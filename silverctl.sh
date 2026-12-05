@@ -258,9 +258,9 @@ cmd_probe() { # [폴더]
   else
     echo "엔진: UE Shipping exe를 못 찾았어요 (아직 실행기만 있거나 다른 엔진)"
   fi
-  # 안티치트: Wine에서 커널 드라이버는 못 돌려요. 있으면 사실상 막혀요.
+  # 안티치트: 커널 드라이버를 쓰는 것들. Wine은 일부 드라이버를 사용자 모드 ntoskrnl로 올리지만, 빠진 커널 함수가 많아 대개 막혀요.
   local pat
-  for pat in 'ACE-*:Anti-Cheat Expert(텐센트, 커널)' 'SGuard*:Anti-Cheat Expert(텐센트, 커널)' 'AntiCheatExpert:Anti-Cheat Expert(텐센트, 커널)' \
+  for pat in 'ACE-*:Anti-Cheat Expert(텐센트)' 'SGuard*:Anti-Cheat Expert(텐센트)' 'AntiCheatExpert:Anti-Cheat Expert(텐센트)' \
              'EasyAntiCheat*:Easy Anti-Cheat' 'BEService*:BattlEye' 'BattlEye:BattlEye' 'x3.xem:XIGNCODE3(커널)' \
              'GameGuard*:nProtect GameGuard(커널)' 'TP3Helper*:TenProtect(커널)' 'mhyprot*:mhyprot(커널)' 'vgk*:Vanguard(커널)' ; do
     case "$ac" in *"${pat#*:}"*) continue ;; esac
@@ -268,15 +268,15 @@ cmd_probe() { # [폴더]
   done
   if [ -n "$ac" ]; then
     echo "안티치트: ${ac%, }"
-    case "$ac" in *커널*) verdict=blocked ;; *'Easy Anti-Cheat'*|*BattlEye*) verdict=maybe ;; esac
+    case "$ac" in *커널*) verdict=blocked ;; *'Anti-Cheat Expert'*) verdict=ace ;; *'Easy Anti-Cheat'*|*BattlEye*) verdict=maybe ;; esac
   else echo "안티치트: 알려진 것 없음"; fi
   # 권장 실행 방법
   echo
   case "$verdict" in
-    blocked) echo "판정: 커널 안티치트가 있어서 Wine으로는 돌 가능성이 낮아요. GeForce NOW/클라우드나 iOS판(맥에서 실행 허용 시)을 먼저 보세요."
-             case "$ac" in *'Anti-Cheat Expert'*)
-               echo "      ACE는 Steam Deck(SteamOS)처럼 개발사가 허용한 환경에서만 Wine/Proton을 통과시켜요. 맥 Wine은 허용 목록에 없을 가능성이 높아요."
-               echo "      켜 보는 건 괜찮지만, 검사를 속여 우회하는 방법은 이 런처에 넣지 않아요 (약관 위반·계정 제재 위험)." ;; esac ;;
+    blocked) echo "판정: 커널 안티치트가 있어서 Wine으로는 돌 가능성이 낮아요. GeForce NOW/클라우드나 iOS판(맥에서 실행 허용 시)을 먼저 보세요." ;;
+    ace)     echo "판정: ACE가 있어요. 기본 Wine으로는 막히지만, 같은 ACE를 쓰는 명일방주: 엔드필드는"
+             echo "      ACE가 쓰는 커널 함수를 Wine에 채워 넣고 Rosetta 예외 처리를 고친 Wine(Endfield_FineWine)으로 맥에서 돌아요."
+             echo "      그 패치를 이 런타임에 옮겨야 해요. 게임마다 ACE 설정이 달라서 켜 봐야 알아요." ;;
     maybe)   echo "판정: EAC/BattlEye는 개발사가 Wine/Proton을 허용해야 돌아요. 켜서 확인해야 해요." ;;
     *)       echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
   esac
