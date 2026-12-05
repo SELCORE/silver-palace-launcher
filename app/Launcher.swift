@@ -128,6 +128,11 @@ struct ContentView: View {
                 }.frame(width: 160)
                 Toggle("Metal HUD", isOn: toggle("metal_hud"))
                 Toggle("Retina", isOn: toggle("retina"))
+                Toggle("ACE 모듈 (실험)", isOn: Binding(
+                    get: { (r.status["ace"] ?? "").hasPrefix("켜짐") },
+                    set: { v in r.run(["ace", v ? "on" : "off"]) }))
+                    .disabled((r.status["ace"] ?? "없음").hasPrefix("없음"))
+                    .help("Endfield_FineWine의 ACE 패치를 넣은 Wine 모듈. 먼저 silverctl.sh ace-import로 꾸러미를 가져와야 해요.")
             }.disabled(r.busy)
 
             HStack {
