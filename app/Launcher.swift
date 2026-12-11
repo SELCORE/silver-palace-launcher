@@ -1073,30 +1073,24 @@ struct ContentView: View {
                 Text(verbatim: subtitle)
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 12) {
-                    if r.launcherRunning {
-                        Button(r.launcherShown ? "실행기 숨기기" : "실행기 보기") { r.launcherWindow(!r.launcherShown) }
-                            .help("확인이 필요할 때 공식 실행기 창을 잠깐 띄워요")
-                        Button("실행기 끄기") { r.launcherQuit() }
-                            .help(r.downloading ? "받는 중에 끄면 다음에 이어받아요" : "공식 실행기를 꺼요")
-                    } else {
-                        Button("게임 업데이트 확인") { r.gameUpdate() }
-                            .disabled(r.busy || r.launcher.isEmpty || r.gameRunning)
-                            .help("공식 실행기를 창 없이 띄워 패치가 있으면 받아요. 받을 게 없으면 5분 뒤에 저절로 꺼져요")
+                // 영어·독일어처럼 글자가 길면 한 줄에 다 안 들어가요: 그때는 두 줄로 나눠서 막대가 창보다 넓어지지 않게 해요
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { launcherLinks; otherLinks }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 12) { launcherLinks }.fixedSize()
+                        HStack(spacing: 12) { otherLinks }.fixedSize()
                     }
-                    Button("종료") { r.stopWine() }.disabled(r.busy || !r.running)
-                    Button("게임 폴더") { r.run(["open-game"], quiet: true) }.disabled(!r.wineReady)
-                    Button("기록") { showLog = true }
                 }
                 .buttonStyle(.link).font(.system(size: 12)).tint(.white.opacity(0.85))
-                .lineLimit(1).fixedSize()   // 링크가 두 줄로 꺾이지 않게
+                .lineLimit(1)
             }
             .shadow(color: .black.opacity(0.7), radius: 3, y: 1)   // 아래 그러데이션이 옅어져서 글자에 그림자를 받쳐요
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 BigButton(title: primaryTitle, enabled: primaryEnabled, action: primaryAction)
                 Button { openSettings() } label: {
-                    Text("설정").font(.system(size: 15, weight: .semibold))
+                    // 글자 대신 톱니 그림: "Settings"처럼 긴 말이 58pt 단추 안에서 꺾이지 않게
+                    Image(systemName: "gearshape.fill").font(.system(size: 20, weight: .semibold))
                         .frame(width: 58, height: 58)
                         .background(.white.opacity(showSettings ? 0.24 : 0.12), in: RoundedRectangle(cornerRadius: 5))
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palace.gold.opacity(0.35)))
@@ -1105,11 +1099,30 @@ struct ContentView: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .keyboardShortcut(",", modifiers: .command)
                 .help("설정 (⌘,)")
+                .accessibilityLabel(Text("설정"))
             }
         }
         .padding(.horizontal, 22)
         .frame(width: Self.width, height: Self.barHeight)
         // 막대에는 따로 바탕을 깔지 않아요: 배경 그림이 창 아래 끝까지 이어지고, heroArt의 어두운 그러데이션이 글자를 받쳐요
+    }
+
+    @ViewBuilder var launcherLinks: some View {
+        if r.launcherRunning {
+            Button(r.launcherShown ? "실행기 숨기기" : "실행기 보기") { r.launcherWindow(!r.launcherShown) }
+                .help("확인이 필요할 때 공식 실행기 창을 잠깐 띄워요")
+            Button("실행기 끄기") { r.launcherQuit() }
+                .help(r.downloading ? "받는 중에 끄면 다음에 이어받아요" : "공식 실행기를 꺼요")
+        } else {
+            Button("게임 업데이트 확인") { r.gameUpdate() }
+                .disabled(r.busy || r.launcher.isEmpty || r.gameRunning)
+                .help("공식 실행기를 창 없이 띄워 패치가 있으면 받아요. 받을 게 없으면 5분 뒤에 저절로 꺼져요")
+        }
+    }
+    @ViewBuilder var otherLinks: some View {
+        Button("종료") { r.stopWine() }.disabled(r.busy || !r.running)
+        Button("게임 폴더") { r.run(["open-game"], quiet: true) }.disabled(!r.wineReady)
+        Button("기록") { showLog = true }
     }
 
     /// 왼쪽 카드: 평소에는 준비 상태 네 줄, 작업 중에는 단계와 진행 막대
