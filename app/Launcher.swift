@@ -356,21 +356,10 @@ struct Backdrop: View {
 /// 그림마다 CDN 주소, 실행기가 받아 둔 로컬 파일, md5가 적혀 있어요. 그림은 실행기가 받아 둔 것을 먼저 쓰고,
 /// 없으면 CDN에서 받아 md5를 확인해요. 모두 ~/Library/Application Support/Silver Palace Launcher/cache/art/official에만 둬요
 /// (저장소·릴리스에는 넣지 않아요). 아주르 런처가 넥슨 플러그 그림을 쓰던 방식과 같아요.
-struct OfficialItem: Identifiable {
-    let id = UUID()
-    let title: String
-    let link: URL?
-    let kind: String          // 공지, 이벤트
-}
-
 @MainActor
 final class OfficialArt: ObservableObject {
     @Published var background: NSImage?
-    @Published var banners: [(image: NSImage, link: URL?)] = []
-    @Published var notices: [OfficialItem] = []
     @Published var lang = "en_US"
-
-    static let langs = ["zh_CN", "zh_TW", "en_US", "ja_JP", "ko_KR", "th_TH", "fr_FR", "de_DE", "es_LA", "ru_RU", "pt_BR", "id_ID"]
 
     var home: URL {
         ProcessInfo.processInfo.environment["SILVER_HOME"].map { URL(fileURLWithPath: $0) }
@@ -378,14 +367,15 @@ final class OfficialArt: ObservableObject {
     }
     var cache: URL { home.appendingPathComponent("cache/art/official") }
 
-    /// 실버 팰리스가 지원하는 언어 가운데 이 맥의 언어 (런처에서 고른 언어가 있으면 그것). 없으면 영어.
+    /// The official manifest's language key for the launcher's current language (see Language.swift).
     static func preferredLang() -> String {
-        let picked = UserDefaults.standard.string(forKey: "appLanguage") ?? Locale.preferredLanguages.first ?? "en"
-        let l = picked.replacingOccurrences(of: "-", with: "_")
-        if l.hasPrefix("zh") { return (l.contains("Hant") || l.hasSuffix("TW") || l.hasSuffix("HK") || l.hasSuffix("MO")) ? "zh_TW" : "zh_CN" }
-        let map = ["ko": "ko_KR", "ja": "ja_JP", "en": "en_US", "th": "th_TH", "fr": "fr_FR", "de": "de_DE",
-                   "es": "es_LA", "ru": "ru_RU", "pt": "pt_BR", "id": "id_ID"]
-        return map[String(l.prefix(2))] ?? "en_US"
+        switch AppLanguage.current {
+        case .ko: "ko_KR"
+        case .ja: "ja_JP"
+        case .zhHans: "zh_CN"
+        case .zhHant: "zh_TW"
+        case .en: "en_US"
+        }
     }
 
     /// 공식 실행기의 template 폴더 (Wine 사용자 이름은 crossover 등으로 달라요)
@@ -428,22 +418,6 @@ final class OfficialArt: ObservableObject {
         }
 
         if let bg = current("mainThumbnail").first, let img = await image(bg, tdir) { background = img }
-        var bs: [(NSImage, URL?)] = []
-        for c in current("carousel") {
-            guard let im = c["image"] as? [String: Any], let img = await image(im, tdir) else { continue }
-            bs.append((img, (im["link"] as? String).flatMap(URL.init(string:))))
-        }
-        banners = bs
-        let label: [String: String] = lang == "ko_KR" ? ["announcements": "공지", "active": "이벤트"]
-            : lang == "ja_JP" ? ["announcements": "お知らせ", "active": "イベント"]
-            : lang.hasPrefix("zh") ? ["announcements": "公告", "active": "活动"]
-            : ["announcements": "News", "active": "Event"]
-        notices = ["announcements", "active"].flatMap { k in
-            current(k).compactMap { n -> OfficialItem? in
-                guard let t = n["content"] as? String, !t.isEmpty else { return nil }
-                return OfficialItem(title: t, link: (n["link"] as? String).flatMap(URL.init(string:)), kind: label[k] ?? k)
-            }
-        }
     }
 
     /// 그림 한 장: 캐시 → 실행기가 받아 둔 파일 → CDN 순서. md5가 맞는 것만 써요.
@@ -575,7 +549,6 @@ struct ContentView: View {
     @State var showLog = false
     @State var askExe = false
     @StateObject var official = OfficialArt()
-    @State var bannerIndex = 0
     /// 배경으로 공식 사이트 영상을 틀지 (기본은 공식 실행기 그림)
     @AppStorage("backgroundVideo") var motionBackground = false
 
@@ -610,9 +583,6 @@ struct ContentView: View {
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in r.poll() }
         .task { await official.load() }
         .task(id: motionBackground) { if motionBackground { await art.load() } }
-        .onReceive(Timer.publish(every: 6, on: .main, in: .common).autoconnect()) { _ in
-            if !official.banners.isEmpty { withAnimation(.easeInOut(duration: 0.4)) { bannerIndex = (bannerIndex + 1) % official.banners.count } }
-        }
         .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil } })) {
             Button("확인") { r.notice = nil }
         } message: { Text(r.notice ?? "") }
@@ -703,57 +673,8 @@ struct ContentView: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
                     .padding(.horizontal, 16).padding(.bottom, 8)
             }
-            if !official.banners.isEmpty || !official.notices.isEmpty { newsRow.padding(.horizontal, 16).padding(.bottom, 12) }
         }
         .frame(width: Self.width, height: Self.heroHeight)
-    }
-
-    /// 공식 실행기와 같은 배너(돌아가며)와 공지·이벤트 목록. 누르면 브라우저로 글을 열어요.
-    var newsRow: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            if !official.banners.isEmpty {
-                let b = official.banners[bannerIndex % official.banners.count]
-                Button { if let u = b.link { NSWorkspace.shared.open(u) } } label: {
-                    Image(nsImage: b.image).resizable().aspectRatio(2, contentMode: .fill)
-                        .frame(width: 236, height: 118).clipShape(RoundedRectangle(cornerRadius: 6))
-                        .overlay(alignment: .bottom) {
-                            if official.banners.count > 1 {
-                                HStack(spacing: 4) {
-                                    ForEach(0..<official.banners.count, id: \.self) { i in
-                                        Circle().fill(.white.opacity(i == bannerIndex % official.banners.count ? 0.95 : 0.4)).frame(width: 5, height: 5)
-                                    }
-                                }.padding(.bottom, 6)
-                            }
-                        }
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.18)))
-                        .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
-                }
-                .buttonStyle(.plain).focusable(false).help(b.link?.absoluteString ?? "")
-                .id(bannerIndex).transition(.opacity)
-            }
-            if !official.notices.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(official.notices.prefix(4)) { n in
-                        Button { if let u = n.link { NSWorkspace.shared.open(u) } } label: {
-                            HStack(spacing: 6) {
-                                Text(n.kind).font(.system(size: 10, weight: .bold))
-                                    .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 3))
-                                Text(n.title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).focusable(false).help(n.link?.absoluteString ?? "")
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .frame(width: 300, alignment: .leading)
-                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.1)))
-            }
-            Spacer(minLength: 0)
-        }
     }
 
     // MARK: 아래 막대
