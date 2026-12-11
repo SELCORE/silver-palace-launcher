@@ -12,8 +12,10 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Check shell scripts
-        run: bash -n silverctl.sh && bash -n runtime/build-ace.sh && bash -n make-dmg.sh
+      - name: Check shell scripts and translations
+        run: |
+          bash -n silverctl.sh && bash -n runtime/build-ace.sh && bash -n make-dmg.sh
+          plutil -lint app/Localization/*.lproj/*.strings
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         run: brew install mingw-w64
       - name: Build the app
