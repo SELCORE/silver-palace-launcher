@@ -543,7 +543,7 @@ cmd_status() {
   if [ -f "$APP_HOME/exes.conf" ]; then grep -E '^(game|launcher)=' "$APP_HOME/exes.conf"; else echo "game="; echo "launcher="; fi
   echo "installer=$(installer_find)"
   echo "wine_versions=$(cmd_wine_list | grep -c '|installed\||active' || true)"
-  echo "running=$(pgrep -f "$WINE_DIR/bin/wineserver" >/dev/null 2>&1 && echo 1 || echo 0)"
+  echo "running=$(pgrep -f "$WINE_DIR/(lib/wine/../../)?bin/wineserver" >/dev/null 2>&1 && echo 1 || echo 0)"
 }
 cmd_logs() { mkdir -p "$LOG_DIR"; open "$LOG_DIR"; }
 cmd_open_c() { need_prefix; open "$DRIVE_C"; }
@@ -663,7 +663,7 @@ cmd_self_update() {
   esac
   [ "$(plist_get "$app" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "$app 은 이 런처가 아니에요."
   [ -w "$(dirname "$app")" ] && [ -w "$app" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
-  pgrep -f "$WINE_DIR/bin/wineserver" >/dev/null 2>&1 && die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
+  pgrep -f "$WINE_DIR/(lib/wine/../../)?bin/wineserver" >/dev/null 2>&1 && die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
   cur="$(plist_get "$app" CFBundleShortVersionString)"
 
   say "새 런처 찾기"
