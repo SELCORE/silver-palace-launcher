@@ -33,11 +33,6 @@ final class LineBuf: @unchecked Sendable {
     }
 }
 
-struct WineEntry: Identifiable, Equatable {
-    let name: String, state: String, note: String
-    var id: String { name }
-}
-
 @MainActor
 final class Runner: ObservableObject {
     /// One runner for the whole app: the window, the menu bar icon and the hotkeys share it.
@@ -51,7 +46,6 @@ final class Runner: ObservableObject {
     @Published var lastError: String?
     @Published var status: [String: String] = [:]
     @Published var settings: [String: String] = [:]
-    @Published var wines: [WineEntry] = []
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
     @Published var notice: String?         // 알림 창에 띄울 한 줄
@@ -79,6 +73,7 @@ final class Runner: ObservableObject {
     private var tick = 0
     private var statusLoaded = false
     private var autoPlayChecked = false
+    private var runtimeUpdateTried = false
 
     /// 앱이 켜질 때 한 번: 상태를 읽고, 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
     func start() {
@@ -245,14 +240,6 @@ final class Runner: ObservableObject {
     func refresh(done: (() -> Void)? = nil) {
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
         run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out) }
-        run(["wine-list"], quiet: true) { out, _ in
-            self.wines = out.split(separator: "\n").compactMap { line in
-                guard line.hasPrefix("wine=") else { return nil }
-                let f = line.dropFirst(5).split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-                guard f.count >= 2 else { return nil }
-                return WineEntry(name: f[0], state: f[1], note: f.count > 2 ? f[2] : "")
-            }
-        }
     }
 
     // MARK: 상태 읽기
@@ -266,7 +253,12 @@ final class Runner: ObservableObject {
     var hasGame: Bool { !game.isEmpty || !launcher.isEmpty }
     var installer: String { status["installer"] ?? "" }
     var running: Bool { status["running"] == "1" }
-    var aceState: String { status["ace"] ?? "없음" }
+    var aceBuiltin: Bool { (status["ace"] ?? "").hasPrefix("내장") }
+    /// The launcher uses one Wine, Silver Wine. A newer one is due when silverctl says so (runtime_update=1);
+    /// a Wine installed with `install-runtime --from` is the user's own build and is never replaced on its own.
+    var runtimeUpdate: Bool { status["runtime_update"] == "1" }
+    var runtimeCustom: Bool { status["runtime_custom"] == "1" }
+    var runtimeLatest: String { status["runtime_latest"] ?? "" }
     var gameRunning: Bool { status["game_running"] == "1" }
     var hung: Bool { gameRunning && status["game_hung"] == "1" }
     var homeMissing: Bool { status["home_missing"] == "1" }
@@ -319,6 +311,21 @@ final class Runner: ObservableObject {
         if !autoPlayChecked {
             autoPlayChecked = true
             if UserDefaults.standard.bool(forKey: "autoPlay") && canPlay { play() }
+        }
+        // A new Silver Wine replaces the old one in place, but only while nothing runs: no task, game, official
+        // launcher or other Wine process. Tried once per app launch; Settings > Wine can retry.
+        if runtimeUpdate && !runtimeUpdateTried && !busy && !running && !gameRunning && !launcherRunning && !downloading {
+            runtimeUpdateTried = true
+            updateRuntime()
+        }
+    }
+
+    /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
+    func updateRuntime() {
+        let latest = runtimeLatest
+        run(["install-runtime"]) { _, ok in
+            self.showNotice(ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
+                               : String(localized: "새 Wine을 받지 못했어요. 설정 > Wine에서 다시 해 볼 수 있어요."))
         }
     }
 
@@ -467,9 +474,6 @@ final class Runner: ObservableObject {
                         prompt: String(localized: "Evaluation environment for Windows games 디스크 이미지"), start: NSHomeDirectory() + "/Downloads") {
             run(["gptk-import", p])
         }
-    }
-    func importWine() {
-        if let p = pick(folder: true, prompt: String(localized: "bin/wine이 들어 있는 Wine 폴더")) { run(["wine-import", p]) }
     }
     func probe() {
         run(["probe"]) { out, _ in
@@ -1050,7 +1054,7 @@ struct ContentView: View {
     var verdictShort: String {
         switch r.verdict {
         case "ok": String(localized: "막는 요소 없음")
-        case "ace": String(localized: "ACE 있음 (설정 > 고급)")
+        case "ace": String(localized: "ACE 있음 (실버 와인 필요)")
         case "maybe": String(localized: "EAC/BattlEye 있음")
         case "blocked": String(localized: "커널 안티치트")
         default: String(localized: "아직 안 했어요")
@@ -1279,7 +1283,7 @@ struct SettingsPanel: View {
     var verdictLine: String {
         switch r.verdict {
         case "ok": String(localized: "막는 요소는 안 보여요")
-        case "ace": String(localized: "텐센트 ACE가 있어요. 고급에서 ACE 모듈을 켜 봐요")
+        case "ace": String(localized: "텐센트 ACE가 있어요. ACE 패치가 든 실버 와인이 필요해요")
         case "maybe": String(localized: "EAC/BattlEye가 있어요. 켜 봐야 알 수 있어요")
         case "blocked": String(localized: "커널 안티치트가 있어서 Wine으로는 어려워요")
         default: String(localized: "엔진, DX11/DX12, 안티치트를 확인해요")
@@ -1290,35 +1294,30 @@ struct SettingsPanel: View {
     var wineTab: some View {
         Form {
             Section {
-                if r.wines.isEmpty { Text("아직 깔린 Wine이 없어요.").foregroundStyle(.secondary) }
-                ForEach(r.wines) { wine in
-                    HStack(spacing: 10) {
-                        Circle().fill(wine.state == "active" ? Ink.ready : (wine.state == "installed" ? Color.gray : Ink.waiting)).frame(width: 8, height: 8)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: wine.name).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                            if !wine.note.isEmpty {
-                                Text(verbatim: L10n.lookup(wine.note)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                        Spacer()
-                        switch wine.state {
-                        case "active": Text("사용 중").font(.caption).foregroundStyle(.green)
-                        case "installed":
-                            Button("삭제") { r.run(["wine-remove", wine.name]) }
-                            Button("사용") { r.run(["wine-use", wine.name]) }
-                        default:
-                            Button("받기") { r.run(["wine-use", wine.name]) }
-                        }
-                    }
+                LabeledContent("사용 중") {
+                    Text(verbatim: r.runtimeOK ? (r.status["runtime"] ?? "") : String(localized: "없음"))
+                        .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 }
-                Button("다른 Wine 가져오기…") { r.importWine() }
+                if r.runtimeUpdate {
+                    HStack {
+                        Text("새 실버 와인이 있어요: \(r.runtimeLatest)").foregroundStyle(Ink.waiting)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("지금 바꾸기") { r.updateRuntime() }.disabled(r.busy || r.running)
+                    }
+                } else if r.runtimeCustom {
+                    Text("직접 깐 Wine이에요. 런처가 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
+                }
+                if r.runtimeOK && !r.runtimeUpdate {
+                    Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.busy || r.running)
+                }
             } header: {
-                Text("Wine 버전")
+                Text(verbatim: "Wine")
             } footer: {
-                Text("기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요.")
+                Text("Wine은 실버 팰리스용으로 빌드한 실버 와인 하나만 써요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 새 판이 나오면 게임과 공식 실행기가 꺼져 있을 때 런처가 그 자리에서 바꿔요.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            .disabled(r.busy)
             Section("도구") {
                 HStack {
                     Button("winecfg") { r.run(["winecfg"], quiet: true) }
@@ -1346,6 +1345,10 @@ struct SettingsPanel: View {
                 }
                 Text((r.settings["engine"] ?? "d3dmetal") == "dxmt" ? "DXMT는 DX11만 돼요. 게임 탭에서 DirectX를 DX11로 맞춰요." : "D3DMetal은 DX11, DX12 둘 다 돼요.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("MetalFX 업스케일러 (DLSS)", isOn: r.toggle("metalfx"))
+                    .disabled((r.settings["engine"] ?? "d3dmetal") != "d3dmetal")
+                Text("켜면 게임의 안티에일리어싱 목록에 DLSS가 생기고, DLSS가 Apple의 MetalFX 업스케일러로 돌아가요. ACE가 이를 어떻게 보는지는 아직 몰라요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 LabeledContent("D3DMetal") {
                     HStack {
                         Text(verbatim: r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음"))
@@ -1464,7 +1467,6 @@ struct SettingsPanel: View {
     }
 
     // 고급
-    var aceBuiltin: Bool { r.aceState.hasPrefix("내장") }
     var advancedTab: some View {
         Form {
             Section {
@@ -1486,25 +1488,12 @@ struct SettingsPanel: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                if aceBuiltin {
-                    Toggle("tpshell 호환 처리 (실버 와인)", isOn: r.toggle("tpshell"))
-                    Text("켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요.")
-                        .font(.caption).foregroundStyle(Ink.waiting)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요.").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Toggle(isOn: Binding(get: { r.aceState.hasPrefix("켜짐") }, set: { v in r.run(["ace", v ? "on" : "off"]) })) {
-                        HStack(spacing: 6) {
-                            Text("ACE 호환 모듈")
-                            Text("실험").font(.system(size: 10, weight: .semibold)).foregroundStyle(.orange)
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.orange.opacity(0.5)))
-                        }
-                    }
-                    .disabled(r.busy || r.aceState.hasPrefix("없음"))
-                    Text(verbatim: aceNote).font(.caption).foregroundStyle(.secondary)
-                    Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }.disabled(r.busy || !r.hasGame)
-                }
+                Toggle("tpshell 호환 처리 (실버 와인)", isOn: r.toggle("tpshell")).disabled(!r.aceBuiltin)
+                Text("켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요.")
+                    .font(.caption).foregroundStyle(Ink.waiting)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(r.aceBuiltin ? "이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요." : "지금 Wine에는 ACE 패치가 없어요. 설정 > Wine에서 실버 와인으로 바꿔 주세요.")
+                    .font(.caption).foregroundStyle(.secondary)
             } header: {
                 Text("안티치트")
             }
@@ -1513,12 +1502,6 @@ struct SettingsPanel: View {
         .formStyle(.grouped)
         .onAppear { r.loadStorage() }
     }
-    var aceNote: String {
-        if r.aceState.hasPrefix("켜짐") { return String(localized: "켜져 있어요. 문제가 생기면 끄거나 ‘ACE 빼고 이번만 켜기’를 써요.") }
-        if r.aceState.hasPrefix("꺼짐") { return String(localized: "꾸러미는 있어요. 게임 폴더 검사에서 ACE가 나올 때만 켜요.") }
-        return String(localized: "꾸러미가 없어요. runtime/build-ace.sh로 만든 뒤 silverctl.sh ace-import로 가져와요.")
-    }
-
     func pathText(_ p: String) -> some View {
         Text(verbatim: p.isEmpty ? String(localized: "없음") : (p as NSString).lastPathComponent)
             .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)

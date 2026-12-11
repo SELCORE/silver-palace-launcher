@@ -404,7 +404,7 @@ struct CleanItem: Identifiable, Equatable {
     var label: String {
         switch name {
         case "logs": String(localized: "로그와 문제 보고서")
-        case "runtime": String(localized: "받아 둔 Wine 런타임 압축 파일")
+        case "runtime": String(localized: "예전 Wine과 받아 둔 Wine 압축 파일")
         case "temp": String(localized: "Windows 임시 파일")
         case "crashes": String(localized: "게임 크래시 기록")
         case "update": String(localized: "런처 업데이트 임시 파일")

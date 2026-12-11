@@ -42,8 +42,8 @@ The big button walks you through the steps:
    checks a one-time launch value (`-Key`, shared memory and a pipe) from the launcher and quits within seconds without it.
    The launcher presses the official launcher's own Start button, so that value never passes through this app.
 
-**Settings** (⌘,) slides in from the right: Game / Wine (version manager, winecfg, terminal) / Graphics (D3DMetal or DXMT,
-GPTK import, Retina, Metal HUD, macOS Game Mode) / Launcher (language, after the game, menu bar and shortcuts, playtime,
+**Settings** (⌘,) slides in from the right: Game / Wine (the Silver Wine in use, winecfg, terminal) / Graphics (D3DMetal or DXMT,
+MetalFX, GPTK import, Retina, Metal HUD, macOS Game Mode) / Launcher (language, after the game, menu bar and shortcuts, playtime,
 background, updates) / Advanced (input, troubleshooting, anti-cheat, data folder, cleanup, uninstall).
 
 ### Features carried over from the Azur launcher
@@ -113,6 +113,7 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ```
 ./build-app.sh                         # build/Silver Palace Launcher.app
 ./silverctl.sh setup                   # Wine runtime + Windows environment + D3DMetal (if found)
+./silverctl.sh install-runtime         # replace Wine in place with this launcher's Silver Wine
 ./silverctl.sh install [installer.exe] # without a file, looks in Downloads
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC
@@ -120,44 +121,43 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh play                    # the hidden official launcher starts the game
 ./silverctl.sh playtime                # total, today and the last 7 days
 ./silverctl.sh report                  # English problem report with personal details hidden (logs/report-*.txt)
-./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]
+./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]   # runtime: old Wine versions and cached archives
 ./silverctl.sh move-home <folder>      # move the data folder to another disk (move-home --internal moves it back)
 ./silverctl.sh uninstall --keep-game   # or --all to remove the game too
 ```
-Wine versions: `wine-list`, `wine-use <name>`, `wine-import <folder|tar.xz> [name]`, `wine-remove <name>`.
-The active Wine lives in `wine/`, the others in `runtimes/<name>/`. Backups of the original files made when D3DMetal or the
-ACE module is installed stay inside each runtime folder (`.silver/`), so switching versions never mixes them.
-
 Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`,
 `set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_bg 0|1`,
 `set tpshell 0|1` (Silver Wine only, on by default. When on, Wine gives Tencent's protection shell stand-ins for two
 ntdll functions; ACE may treat that as tampering, so the account could be banned. The value is always passed to Wine as
-`WINE_SILVER_TPSHELL`, because Silver Wine builds disagree on what an unset value means.)
+`WINE_SILVER_TPSHELL`, because Silver Wine builds disagree on what an unset value means.),
+`set metalfx 0|1` (on by default, D3DMetal only: passes `D3DM_ENABLE_METALFX=1`, so the game's anti-aliasing list offers
+DLSS, which D3DMetal runs on Apple's MetalFX upscaler. How ACE treats it is not known yet. The game inherits the value
+from the official launcher, so a change quits that launcher right away when it is hidden and idle; otherwise the next
+Play restarts it.)
 
 ## Wine runtime
 
-The default runtime is Silver Wine (`silver-wine-cx26.3.0-dxmt0.80-sp2`), a Wine built only for this game: CrossOver
-26.3 sources with DXMT 0.80 and the ACE patches below already built in. This repository's `wine` workflow builds it and
-publishes it as the `wine-sp2` release; the launcher checks its SHA-256 before installing it. Its `.silver-wine` marker
-says `ace=builtin`, so the launcher shows the tpshell switch instead of the ACE module. The earlier default, the Azur
-Promilia launcher's `runtime-cx26.3.0-dxmt0.80-p13`, can no longer be downloaded, but keeps working where it is installed.
+The launcher uses one Wine: Silver Wine (`silver-wine-cx26.3.0-dxmt0.80-sp2`), built only for this game from CrossOver
+26.3 sources with DXMT 0.80 and the ACE patches below. It is built on a Mac with `runtime/release-wine-mac.sh` and
+published as the `wine-sp2` release; the launcher checks its SHA-256 before installing it.
 
-## ACE compatibility module (experimental, off by default, Azur p13 runtime only)
+- `install-runtime` replaces the Wine in `wine/` in place. It refuses while the game, the official launcher or any other
+  Wine program runs, and puts the old Wine back if the swap fails.
+- When a launcher update brings a newer Silver Wine, the app replaces it by itself the next time nothing is running.
+  Settings > Wine has the same action as a button.
+- `install-runtime --from <tar.xz>` installs a Wine you built yourself (for example with `runtime/build-wine.sh`). It is
+  named after its `.silver-wine` marker, and the launcher never replaces it by itself; `install-runtime` without
+  `--from` goes back to Silver Wine.
+- Wine versions and the ACE module from earlier launcher versions (`runtimes/`, `engines/ace/`) stay on disk until you
+  remove them with Settings > Advanced > Cleanup or `cleanup --apply runtime`.
+
+### ACE patches
 
 The game folder contains Tencent's Anti-Cheat Expert (ACE), which stock Wine cannot run.
 [Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine), which runs Arknights: Endfield (also ACE) on Mac,
-ported the ACE patches of Linux dw-proton to CrossOver 26.3. This module builds its 42 x64 patches for the Azur p13
-runtime, the launcher's earlier default. Silver Wine already contains them.
-
-- Included: Rosetta 2 exception fixes (`0F 1F` NOP, `mov cr3`), ntoskrnl kernel functions and callbacks, server token and
-  directory objects, an lsass stub, NtDelayExecution on QPC
-- Replaced files: `wineserver`, `ntdll.so` (server protocol 1812, always together), `ntoskrnl.exe`, `kernel32.dll`,
-  `wintrust.dll`, `wineboot.exe`, `lsass.exe`
-- The two Endfield-only disguises (wintrust, `GetProcAddress`) only turn on for Endfield's executable names; this launcher never uses them.
-- No patch files are stored here. `runtime/build-ace.sh all` downloads them from a pinned commit and builds the module.
-
-```
-runtime/build-ace.sh all                         # ~/silver-runtime-build/silver-ace-ace1.tar.xz
-./silverctl.sh ace-import ~/silver-runtime-build/silver-ace-ace1.tar.xz
-./silverctl.sh ace on                            # off: ace off, one run without it: play --safe
-```
+ported the ACE patches of Linux dw-proton to CrossOver 26.3, and Silver Wine builds them in: Rosetta 2 exception fixes
+(`0F 1F` NOP, privileged instructions), msync fixes for UE5's many worker threads, the ntoskrnl kernel functions,
+callbacks and server objects that ACE's kernel component needs, and NtDelayExecution waits on QPC. Silver Wine's
+`.silver-wine` marker says `ace=builtin`, so they are always on; Settings > Advanced only has the tpshell switch (see
+`set tpshell` above). No patch files are stored here: `runtime/build-wine.sh` downloads them at pinned commits, and its
+header lists each one.

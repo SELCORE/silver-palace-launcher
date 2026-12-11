@@ -5,15 +5,13 @@
 #   ./silverctl.sh setup                 Wine 런타임 + Windows 환경을 준비해요 (처음 한 번)
 #   ./silverctl.sh gptk-import [dmg]     Apple GPTK(Evaluation environment for Windows games)에서 D3DMetal을 가져와요
 #   ./silverctl.sh engine [d3dmetal|dxmt]  그래픽 엔진 보기 / 바꾸기 (UE5 DX12 게임은 d3dmetal)
-#   ./silverctl.sh wine-list | wine-use <이름> | wine-import <폴더|tar.xz> [이름] | wine-remove <이름>
-#                                        Wine 버전 관리 (여러 런타임을 깔아 두고 골라 써요)
+#   ./silverctl.sh install-runtime [--from <tar.xz>]   Wine을 실버 와인 최신판으로 그 자리에서 바꿔요 (Wine은 하나만 둬요,
+#                                        --from: 직접 빌드한 꾸러미. 그런 Wine은 런처가 알아서 바꾸지 않아요)
 #   ./silverctl.sh install [설치파일.exe]  설치 프로그램을 Wine에서 돌려요 (없으면 다운로드 폴더에서 찾아요)
 #   ./silverctl.sh set-exe <game|launcher> <파일>   실행할 .exe를 직접 정해요
 #   ./silverctl.sh link-game <폴더>      다른 곳(윈도우 PC, 외장 SSD)에 받아 둔 게임 폴더를 가져와요 (APFS면 복제)
 #   ./silverctl.sh probe [폴더]          게임 폴더를 검사해요: 엔진, DX11/DX12, 안티치트, 실행 파일
-#   ./silverctl.sh ace-import <꾸러미>   ACE 호환 모듈(runtime/build-ace.sh pack)을 가져와요
-#   ./silverctl.sh ace [on|off]          ACE 호환 모듈 보기 / 켜기 / 끄기 (실험, 기본 꺼짐)
-#   ./silverctl.sh play [--official|--launcher|--direct|--safe]   게임을 켜요 (기본: 숨긴 공식 실행기가 켜요, --safe: 이번만 ACE 모듈 없이)
+#   ./silverctl.sh play [--official|--launcher|--direct]   게임을 켜요 (기본: 숨긴 공식 실행기가 켜요)
 #   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
 #   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
@@ -27,7 +25,7 @@
 #
 # 앱이 읽는 출력: 'key=value' 상태 줄, '==> 단계' 줄, 'progress=<0~100> <설명>' 진행률 줄
 #
-# 설정: engine(d3dmetal/dxmt) ace(0/1, 실험) dx(auto/11/12) metal_hud(0/1) retina(0/1) left_cmd_ctrl(0/1) extra_args(게임에 넘길 인자)
+# 설정: engine(d3dmetal/dxmt) metalfx(0/1, D3DMetal의 MetalFX로 DLSS) dx(auto/11/12) metal_hud(0/1) retina(0/1) left_cmd_ctrl(0/1) extra_args(게임에 넘길 인자)
 #       game_hangul(0/1, 게임 안 한글 입력) game_mode_force(0/1, Xcode 필요) auto_quit(0/1, 멈춘 게임 자동 종료) tpshell(0/1, 실버 와인)
 #       launcher_bg(0/1, 게임하는 동안 숨긴 공식 실행기를 백그라운드 우선순위로)
 set -euo pipefail
@@ -41,11 +39,9 @@ CACHE_DIR="$APP_HOME/cache"
 SETTINGS="$APP_HOME/settings.conf"
 GAME_ROOT="$DRIVE_C/Games/SilverPalace"      # link-game으로 가져온 게임이 놓이는 자리
 ENGINE_DIR="$APP_HOME/engines"               # d3dmetal / ace 파일 묶음
-RUNTIMES_DIR="$APP_HOME/runtimes"            # 지금 안 쓰는 Wine 런타임이 쉬는 곳 (<이름>/bin/wine)
-ACE_FLAG="$WINE_DIR/.silver-ace-on"          # ACE 호환 모듈이 지금 깔려 있으면 있어요
-# 원래 그래픽 파일과 ACE 백업은 런타임 폴더 안에 둬요. 그래야 Wine 버전을 바꿔도 각자 자기 백업을 들고 다녀요.
+RUNTIMES_DIR="$APP_HOME/runtimes"            # 예전 판이 여러 Wine을 쉬게 두던 곳. 이제는 정리(cleanup runtime)로만 지워요
+# D3DMetal을 넣을 때 떠 두는 원래 그래픽 파일은 런타임 폴더 안에 둬요. 런타임을 바꾸면 백업도 함께 바뀌어요.
 GFX_BK="$WINE_DIR/.silver/dxmt-backup"
-ACE_BK="$WINE_DIR/.silver/ace-backup"
 
 # 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (runtime/build-wine.sh를 wine.yml이 빌드해 이 저장소 릴리스에 올려요).
 # ACE 패치가 처음부터 들어 있어요 (wine/.silver-wine에 ace=builtin).
@@ -53,9 +49,8 @@ RUNTIME_TAG="wine-sp2"
 RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp2"
 RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
 RUNTIME_SHA256="TODO-sp2-sha256"
-# 따로 만든 ACE 모듈(runtime/build-ace.sh)은 예전 기본 런타임인 azur p13의 ntdll.so·wineserver에 맞춰 빌드해서
-# 그 런타임에만 끼울 수 있어요. p13은 이제 받을 수 없지만, 이미 깔아 둔 사람은 계속 써요.
-ACE_RUNTIME_NAME="azur-runtime-cx26.3.0-dxmt0.80-p13"
+# MetalFX: D3DMetal이 게임에 DLSS를 내놓고 Apple의 MetalFX 업스케일러로 돌려요 (D3DM_ENABLE_METALFX=1). 기본값은 여기 하나예요.
+METALFX_DEFAULT=1
 
 # D3DMetal로 바꿀 때 갈아 끼우는 Wine 쪽 파일 (GPTK redist의 배치와 같아요)
 GFX_DLLS="d3d9 d3d10 d3d10_1 d3d10core d3d11 d3d12 d3d12core dxgi atidxx64 nvapi64 nvngx winemetal"
@@ -96,8 +91,8 @@ download() {
 # ---------- 설정 ----------
 setting_default() {
   case "$1" in
-    engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|ace|game_mode_force|auto_quit) echo 0 ;;
-    left_cmd_ctrl|game_hangul|tpshell|launcher_bg) echo 1 ;; extra_args) echo "" ;; *) echo "" ;;
+    engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|game_mode_force|auto_quit) echo 0 ;;
+    left_cmd_ctrl|game_hangul|tpshell|launcher_bg) echo 1 ;; metalfx) echo "$METALFX_DEFAULT" ;; extra_args) echo "" ;; *) echo "" ;;
   esac
 }
 setting() { # <이름>
@@ -110,7 +105,7 @@ cmd_set() { # <이름> <값>
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) die "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) die "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|ace|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg)
+    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg)
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
     *) die "모르는 설정이에요: %s" "$k" ;;
@@ -122,11 +117,23 @@ cmd_set() { # <이름> <값>
   if [ "$k" = game_mode_force ]; then
     if [ "$v" = 0 ]; then game_mode_force_end; elif game_up; then game_mode_force_begin; fi
   fi
+  # MetalFX는 게임이 공식 실행기에게서 물려받는 환경 값이라, 실행기가 새로 켜져야 바뀌어요. 숨어서 쉬고 있는
+  # 실행기는 바로 꺼요. 게임 중, 게임을 켜는 중, 받는 중이거나 창을 열어 둔 실행기는 표시만 해 두고 다음 게임시작 때 새로 켜요.
+  if [ "$k" = metalfx ]; then
+    rm -f "$LAUNCHER_STALE"
+    if launcher_up; then
+      if ! game_up && ! watch_alive && ! launcher_downloading && [ ! -f "$SHOW_FLAG" ]; then
+        cmd_launcher_quit >/dev/null 2>&1 || true
+      else
+        touch "$LAUNCHER_STALE"
+      fi
+    fi
+  fi
   echo "$k=$v"
 }
 cmd_settings() {
   local k
-  for k in engine ace dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg; do
+  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -139,6 +146,8 @@ wine_env() {
   # 실버 와인의 tpshell 우회(텐센트 보호 모듈): 설정 값을 늘 그대로 넘겨요 (1 켬, 0 끔). 값이 없을 때 sp1은 켜고
   # sp2부터는 꺼서, 꼭 적어 보내야 어느 판에서나 똑같이 움직여요. 다른 런타임은 이 값을 무시해요.
   if [ "$(setting tpshell)" = 1 ]; then extra+=(WINE_SILVER_TPSHELL=1); else extra+=(WINE_SILVER_TPSHELL=0); fi
+  # MetalFX: D3DMetal일 때만 넘기고, 끄면 아무것도 넘기지 않아요
+  if [ "$(setting metalfx)" = 1 ] && [ "$(engine_current)" = d3dmetal ]; then extra+=(D3DM_ENABLE_METALFX=1); fi
   # ROSETTA_ADVERTISE_AVX=1: Rosetta can run AVX/AVX2 but hides them (and OSXSAVE/XCR0) from CPUID by default.
   # The game's network plugin uses libsodium AES-256-GCM, which needs AVX; without it the client refuses to
   # connect ("AES-256-GCM is unavailable") and Start on the title screen does nothing.
@@ -162,106 +171,82 @@ check_mac() {
   fi
 }
 
-cmd_install_runtime() { # [--from <tar.xz>]
+cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
+  local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz"
+  if [ "${1:-}" = --from ]; then from="${2:-}"; [ -f "$from" ] || die "런타임 파일이 없어요: %s" "$from"; fi
+  wine_running && die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
   mkdir -p "$APP_HOME" "$CACHE_DIR"
-  local tmp; tmp="$(mktemp -d)"
-  local cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz"
-  if [ "${1:-}" = "--from" ]; then
-    [ -f "${2:-}" ] || die "런타임 파일이 없어요: %s" "${2:-}"
-    cp "$2" "$tmp/rt.tar.xz"
+  # 새 런타임은 데이터 폴더 안에서 풀어요. 데이터 폴더를 외장 디스크로 옮겼어도 마지막에 한 번에 바꿔 끼울 수 있어요.
+  rm -rf "$APP_HOME"/.runtime-new.*
+  tmp="$(mktemp -d "$APP_HOME/.runtime-new.XXXXXX")"
+  if [ -n "$from" ]; then
+    cp "$from" "$tmp/rt.tar.xz"
   elif [ -f "$cached" ] && [ "$(sha_of "$cached")" = "$RUNTIME_SHA256" ]; then
     echo "받아 둔 런타임을 써요."; cp -c "$cached" "$tmp/rt.tar.xz" 2>/dev/null || cp "$cached" "$tmp/rt.tar.xz"
   else
+    runtime_sha_ready || { rm -rf "$tmp"; die "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요."; }
     say "Wine 런타임 받기 (약 296MB)"
     download "$RUNTIME_URL" "$tmp/rt.tar.xz" "Wine 런타임" || { rm -rf "$tmp"; die "런타임을 받지 못했어요."; }
     [ "$(sha_of "$tmp/rt.tar.xz")" = "$RUNTIME_SHA256" ] || { rm -rf "$tmp"; die "런타임 체크섬이 맞지 않아요."; }
     cp "$tmp/rt.tar.xz" "$cached"
   fi
   say "Wine 런타임 풀기"
-  mkdir -p "$tmp/x" && tar -xJf "$tmp/rt.tar.xz" -C "$tmp/x"
+  mkdir -p "$tmp/x"
+  tar -xJf "$tmp/rt.tar.xz" -C "$tmp/x" || { rm -rf "$tmp"; die "압축을 풀지 못했어요."; }
   [ -x "$tmp/x/wine/bin/wine" ] || { rm -rf "$tmp"; die "런타임 압축 안에 Wine이 없어요."; }
   xattr -dr com.apple.quarantine "$tmp/x/wine" 2>/dev/null || true
-  echo "$RUNTIME_NAME" > "$tmp/x/wine/.silver-runtime"
-  echo dxmt > "$tmp/x/wine/.silver-engine"; echo "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" > "$tmp/x/wine/.silver-note"
-  runtime_park
-  rm -rf "${RUNTIMES_DIR:?}/$RUNTIME_NAME"; mv "$tmp/x/wine" "$WINE_DIR"; rm -rf "$tmp"
+  if [ -n "$from" ]; then   # 직접 빌드한 꾸러미: 꾸러미 자기 이름(.silver-wine의 name=)을 쓰고, 런처가 알아서 바꾸지 않아요
+    name="$(awk -F= '$1=="name" {print $2; exit}' "$tmp/x/wine/.silver-wine" 2>/dev/null || true)"
+    [ -n "$name" ] || name="$(basename "${from%.tar.*}")"
+    basename "$from" > "$tmp/x/wine/.silver-custom"
+  fi
+  echo "$name" > "$tmp/x/wine/.silver-runtime"
+  echo dxmt > "$tmp/x/wine/.silver-engine"
+  runtime_swap "$tmp/x/wine"
+  rm -rf "$tmp"
   runtime_activated
 }
 
-# ---------- Wine 버전 관리 ----------
-# 쓰는 런타임은 언제나 $WINE_DIR 하나예요. 나머지는 $RUNTIMES_DIR/<이름>에 쉬고, 바꿀 때 서로 자리를 옮겨요.
+# ---------- Wine 런타임 ----------
+# Wine은 언제나 $WINE_DIR 하나예요. 새 판이 나오면 그 자리에서 바꾸고, 예전 것은 남기지 않아요.
 runtime_active() { cat "$WINE_DIR/.silver-runtime" 2>/dev/null || true; }
-runtime_migrate() { # 예전 판은 백업을 engines/ 아래에 뒀어요
+runtime_migrate() { # 예전 판은 그래픽 백업을 engines/ 아래에 뒀어요
   [ -x "$WINE_DIR/bin/wine" ] || return 0
   if [ -d "$ENGINE_DIR/dxmt-backup" ] && [ ! -d "$GFX_BK" ]; then mkdir -p "$WINE_DIR/.silver"; mv "$ENGINE_DIR/dxmt-backup" "$GFX_BK"; fi
-  if [ -d "$ENGINE_DIR/ace-backup" ] && [ ! -d "$ACE_BK" ]; then mkdir -p "$WINE_DIR/.silver"; mv "$ENGINE_DIR/ace-backup" "$ACE_BK"; fi
   return 0
 }
-runtime_park() { # 지금 런타임을 쉬는 곳으로 옮겨요
-  [ -d "$WINE_DIR" ] || return 0
-  if [ ! -x "$WINE_DIR/bin/wine" ]; then rm -rf "$WINE_DIR"; return 0; fi
-  local cur; cur="$(runtime_active)"; [ -n "$cur" ] || cur="wine-$(date +%Y%m%d%H%M%S)"
-  wserver -k 2>/dev/null || true
-  mkdir -p "$RUNTIMES_DIR"; rm -rf "${RUNTIMES_DIR:?}/$cur"; mv "$WINE_DIR" "$RUNTIMES_DIR/$cur"
+runtime_swap() { # <새 wine 폴더>  쓰던 Wine을 새 것으로 바꿔 끼워요
+  local new="$1" old="$APP_HOME/.runtime-old"
+  rm -rf "$old"
+  if [ -d "$WINE_DIR" ]; then
+    { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null; } || true
+    mv "$WINE_DIR" "$old" || die "Wine을 바꾸지 못했어요."
+  fi
+  if ! mv "$new" "$WINE_DIR"; then
+    [ -d "$old" ] && mv "$old" "$WINE_DIR"
+    die "Wine을 바꾸지 못했어요."
+  fi
+  rm -rf "$old"
 }
 runtime_activated() {
   echo "Wine: $(runtime_active) ($(w --version 2>/dev/null || echo '버전 확인 실패'))"
-  if [ -d "$DRIVE_C" ]; then say "Windows 환경을 새 Wine에 맞추기"; w wineboot -u >/dev/null 2>&1 || true; wserver -w 2>/dev/null || true; fi
+  # 새 런타임은 DXMT 그대로예요. D3DMetal을 쓰는 설정이면 바로 다시 넣어요 (그때 Windows 환경도 맞춰요).
+  if [ "$(setting engine)" = d3dmetal ] && [ -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then
+    say "Windows 환경을 새 Wine에 맞추기"; engine_apply d3dmetal
+  elif [ -d "$DRIVE_C" ]; then
+    say "Windows 환경을 새 Wine에 맞추기"; w wineboot -u >/dev/null 2>&1 || true
+  fi
+  if [ -d "$DRIVE_C" ]; then wserver -w 2>/dev/null || true; fi
   return 0
 }
-runtime_valid() { [ -x "$1/bin/wine" ] && [ -x "$1/bin/wineserver" ] && [ -d "$1/lib/wine" ]; }
-cmd_wine_list() { # wine=<이름>|<active|installed|available>|<설명>
-  local cur d n; cur="$(runtime_active)"
-  [ -x "$WINE_DIR/bin/wine" ] && echo "wine=${cur:-알 수 없음}|active|$(w --version 2>/dev/null || true)"
-  if [ -d "$RUNTIMES_DIR" ]; then
-    for d in "$RUNTIMES_DIR"/*/; do
-      [ -x "$d/bin/wine" ] || continue; n="$(basename "$d")"
-      echo "wine=$n|installed|$(cat "$d/.silver-note" 2>/dev/null || true)"
-    done
-  fi
-  if [ "$cur" != "$RUNTIME_NAME" ] && [ ! -x "$RUNTIMES_DIR/$RUNTIME_NAME/bin/wine" ]; then
-    echo "wine=$RUNTIME_NAME|available|기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)"
-  fi
-}
-cmd_wine_use() { # <이름>
-  local n="${1:?Wine 이름을 주세요 (wine-list)}"
-  [ "$n" = "$(runtime_active)" ] && [ -x "$WINE_DIR/bin/wine" ] && { echo "이미 $n 을 쓰고 있어요."; return 0; }
-  if [ -x "$RUNTIMES_DIR/$n/bin/wine" ]; then
-    say "Wine 바꾸기: %s" "$n"
-    runtime_park
-    mv "$RUNTIMES_DIR/$n" "$WINE_DIR"
-    runtime_activated
-  elif [ "$n" = "$RUNTIME_NAME" ]; then
-    cmd_install_runtime
-  else
-    die "그런 Wine이 없어요: %s (wine-list로 확인)" "$n"
-  fi
-}
-cmd_wine_import() { # <폴더|tar.xz|tar.gz> [이름]   직접 빌드했거나 다른 곳에서 받은 Wine을 들여와요
-  local src="${1:?Wine 폴더나 압축 파일을 주세요}" name="${2:-}" tmp root="" c
-  [ -e "$src" ] || die "없어요: %s" "$src"
-  tmp="$(mktemp -d)"
-  if [ -f "$src" ]; then say "압축 풀기"; tar -xf "$src" -C "$tmp" || { rm -rf "$tmp"; die "압축을 풀지 못했어요."; }; src="$tmp"; fi
-  for c in "$src" "$src/wine" "$src/Contents/Resources/wine" "$src"/*; do runtime_valid "$c" && { root="$c"; break; }; done
-  [ -n "$root" ] || { rm -rf "$tmp"; die "bin/wine, bin/wineserver, lib/wine이 있는 폴더가 아니에요."; }
-  [ -n "$name" ] || name="$(basename "${1%%.tar*}")"
-  name="$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-')"
-  [ "$name" != "$(runtime_active)" ] || { rm -rf "$tmp"; die "지금 쓰는 Wine과 이름이 같아요. 다른 이름을 주세요."; }
-  say "Wine 들여오기: %s" "$name"
-  mkdir -p "$RUNTIMES_DIR"; rm -rf "${RUNTIMES_DIR:?}/$name"
-  ditto "$root" "$RUNTIMES_DIR/$name"; rm -rf "$tmp"
-  rm -rf "$RUNTIMES_DIR/$name/.silver" "$RUNTIMES_DIR/$name/.silver-ace-on"
-  xattr -dr com.apple.quarantine "$RUNTIMES_DIR/$name" 2>/dev/null || true
-  echo "$name" > "$RUNTIMES_DIR/$name/.silver-runtime"; echo dxmt > "$RUNTIMES_DIR/$name/.silver-engine"
-  echo "들여온 Wine" > "$RUNTIMES_DIR/$name/.silver-note"
-  echo "들여왔어요. 쓰려면: ./silverctl.sh wine-use $name"
-}
-cmd_wine_remove() { # <이름>
-  local n="${1:?Wine 이름을 주세요}"
-  [ "$n" != "$(runtime_active)" ] || die "지금 쓰는 Wine은 지울 수 없어요. 먼저 다른 Wine으로 바꿔 주세요."
-  [ -d "$RUNTIMES_DIR/$n" ] || die "그런 Wine이 없어요: %s" "$n"
-  rm -rf "${RUNTIMES_DIR:?}/$n"; echo "지웠어요: $n"
-}
+runtime_sha_ready() { [[ "$RUNTIME_SHA256" =~ ^[0-9a-f]{64}$ ]]; }
+runtime_custom() { [ -f "$WINE_DIR/.silver-custom" ]; }   # install-runtime --from 으로 깐 Wine
+# 새 실버 와인으로 바꿀 차례인지: 깔린 Wine이 이 판의 기본 런타임이 아니고, 직접 깐 Wine도 아닐 때
+runtime_outdated() { [ -x "$WINE_DIR/bin/wine" ] && runtime_sha_ready && ! runtime_custom && [ "$(runtime_active)" != "$RUNTIME_NAME" ]; }
+# 실버 와인은 ACE 패치가 처음부터 들어 있어요: 폴더 맨 위 .silver-wine에 ace=builtin (한 줄에 key=value 하나,
+# 모르는 key는 무시해요)
+runtime_kv() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$WINE_DIR/.silver-wine" 2>/dev/null || true; }
+ace_builtin() { [ "$(runtime_kv ace)" = builtin ]; }
 
 cmd_init_prefix() {
   need_wine; mkdir -p "$LOG_DIR"
@@ -372,75 +357,6 @@ cmd_engine() {
   need_wine
   if [ -z "${1:-}" ]; then echo "engine=$(engine_current) (설정: $(setting engine))"; return; fi
   engine_apply "$1"; cmd_set engine "$1" >/dev/null; echo "엔진: $1"
-}
-
-# ---------- ACE 호환 모듈 (실험) ----------
-# Endfield_FineWine이 dw-proton에서 맥으로 옮긴 ACE 패치(ntoskrnl 커널 함수, 서버 객체·콜백, Rosetta 예외 수정)를
-# 넣어 빌드한 모듈이에요 (runtime/build-ace.sh). ntdll.so와 wineserver는 서버 프로토콜이 같아야 해서 항상 함께 바꿔요.
-# 안티치트를 끄거나 속이는 패치는 아니에요. 엔드필드 전용 위장 두 개(wintrust, GetProcAddress)는
-# 실행 파일 이름이 엔드필드일 때만 켜지고, 이 런처는 그 이름을 쓰지 않아요.
-ace_files() { (cd "$ENGINE_DIR/ace/wine" && find . -type f ! -name '.silver-ace' | sed 's|^\./||'); }
-ace_ready() { [ -f "$ENGINE_DIR/ace/wine/.silver-ace" ]; }
-# 실버 와인처럼 ACE 패치가 처음부터 들어 있는 런타임: 폴더 맨 위 .silver-wine에 ace=builtin (한 줄에 key=value 하나,
-# 모르는 key는 무시해요). 이런 런타임에는 따로 만든 ACE 모듈을 끼우지 않아요.
-runtime_kv() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$WINE_DIR/.silver-wine" 2>/dev/null || true; }
-ace_builtin() { [ "$(runtime_kv ace)" = builtin ]; }
-ace_on() { [ -f "$ACE_FLAG" ]; }
-cmd_ace_import() { # <silver-ace-*.tar.xz>
-  local tgz="${1:?ACE 꾸러미(.tar.xz)를 주세요}" tmp f
-  [ -f "$tgz" ] || die "파일이 없어요: %s" "$tgz"
-  tmp="$(mktemp -d)"; tar -xJf "$tgz" -C "$tmp"
-  [ -f "$tmp/wine/.silver-ace" ] && [ -f "$tmp/wine/bin/wineserver" ] && [ -f "$tmp/wine/lib/wine/x86_64-unix/ntdll.so" ] \
-    || { rm -rf "$tmp"; die "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)."; }
-  for f in $(cd "$tmp/wine" && find . -type f | sed 's|^\./||'); do
-    case "$f" in bin/wineserver|lib/wine/x86_64-unix/*.so|lib/wine/x86_64-windows/*|lib/wine/i386-windows/*|.silver-ace) ;;
-      *) rm -rf "$tmp"; die "꾸러미에 예상 밖의 파일이 있어요: %s" "$f" ;; esac
-  done
-  xattr -cr "$tmp" 2>/dev/null || true
-  if ace_on; then ace_apply 0; fi
-  rm -rf "$ENGINE_DIR/ace"; mkdir -p "$ENGINE_DIR"; mv "$tmp" "$ENGINE_DIR/ace"
-  echo "ACE 모듈을 가져왔어요: $(tr '\n' ' ' < "$ENGINE_DIR/ace/wine/.silver-ace")"
-  echo "켜려면: ./silverctl.sh ace on"
-}
-ace_apply() { # <1|0>  ACE 모듈을 깔거나 원래대로 되돌려요
-  local want="$1" bk="$ACE_BK" f
-  need_wine
-  ace_builtin && return 0
-  if [ "$want" = 1 ]; then
-    ace_on && return 0
-    ace_ready || die "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>"
-    # ntdll.so와 wineserver를 바꾸는 모듈이라 같은 소스로 빌드한 런타임(azur p13)에만 끼울 수 있어요
-    [ "$(runtime_active)" = "$ACE_RUNTIME_NAME" ] || die "ACE 모듈은 %s 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." "$ACE_RUNTIME_NAME"
-    wserver -k 2>/dev/null || true; wserver -w 2>/dev/null || true
-    rm -rf "$bk"; mkdir -p "$bk"
-    while read -r f; do
-      if [ -e "$WINE_DIR/$f" ]; then mkdir -p "$bk/$(dirname "$f")"; cp -p "$WINE_DIR/$f" "$bk/$f"; else echo "$f" >> "$bk/.new-files"; fi
-    done < <(ace_files)
-    while read -r f; do mkdir -p "$WINE_DIR/$(dirname "$f")"; cp -p "$ENGINE_DIR/ace/wine/$f" "$WINE_DIR/$f"; done < <(ace_files)
-    cp "$ENGINE_DIR/ace/wine/.silver-ace" "$ACE_FLAG"
-  else
-    ace_on || return 0
-    [ -d "$bk" ] || die "ACE 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요."
-    wserver -k 2>/dev/null || true; wserver -w 2>/dev/null || true
-    (cd "$bk" && find . -type f ! -name '.new-files' | sed 's|^\./||') | while read -r f; do cp -p "$bk/$f" "$WINE_DIR/$f"; done
-    if [ -f "$bk/.new-files" ]; then while read -r f; do rm -f "$WINE_DIR/$f"; done < "$bk/.new-files"; fi
-    rm -f "$ACE_FLAG"; rm -rf "$bk"
-  fi
-  # 새 모듈(lsass.exe 등)을 Windows 환경의 system32에도 맞춰요
-  [ -d "$DRIVE_C" ] && w wineboot -u >/dev/null 2>&1 || true
-}
-cmd_ace() { # [on|off]
-  need_wine
-  if ace_builtin; then
-    [ -z "${1:-}" ] || die "이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요."
-    echo "ace=builtin ($(runtime_active))"; return 0
-  fi
-  case "${1:-}" in
-    "") echo "ace=$(ace_on && echo on || echo off) (설정 $(setting ace), 꾸러미 $(ace_ready && tr '\n' ' ' < "$ENGINE_DIR/ace/wine/.silver-ace" || echo 없음))" ;;
-    on) ace_apply 1; cmd_set ace 1 >/dev/null; echo "ACE 모듈: 켜짐" ;;
-    off) ace_apply 0; cmd_set ace 0 >/dev/null; echo "ACE 모듈: 꺼짐" ;;
-    *) die "ace on 또는 ace off" ;;
-  esac
 }
 
 # ---------- 게임 ----------
@@ -567,9 +483,8 @@ cmd_probe() { # [폴더]
   fi
   case "$verdict" in
     blocked) echo "판정: 커널 안티치트가 있어서 Wine으로는 돌 가능성이 낮아요. GeForce NOW/클라우드나 iOS판(맥에서 실행 허용 시)을 먼저 보세요." ;;
-    ace)     echo "판정: ACE가 있어요. 기본 Wine으로는 막히지만, 같은 ACE를 쓰는 명일방주: 엔드필드는"
-             echo "      ACE가 쓰는 커널 함수를 Wine에 채워 넣고 Rosetta 예외 처리를 고친 Wine(Endfield_FineWine)으로 맥에서 돌아요."
-             echo "      그 패치를 넣은 모듈이 이 런처에 있어요: ./silverctl.sh ace on (실험). 게임마다 ACE 설정이 달라서 켜 봐야 알아요." ;;
+    ace)     echo "판정: ACE가 있어요. 지금 Wine($(runtime_active))에는 ACE 패치가 없어서 막힐 가능성이 높아요."
+             echo "      ACE 패치가 든 실버 와인으로 바꾸려면: ./silverctl.sh install-runtime" ;;
     maybe)   echo "판정: EAC/BattlEye는 개발사가 Wine/Proton을 허용해야 돌아요. 켜서 확인해야 해요." ;;
     *)       [ -n "$ac" ] || echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
   esac
@@ -579,7 +494,7 @@ cmd_probe() { # [폴더]
   echo "probe verdict=$verdict dx11=$dx11 dx12=$dx12"
 }
 
-cmd_play() { # [--official|--launcher|--direct|--safe]
+cmd_play() { # [--official|--launcher|--direct]
   need_prefix
   local mode="${1:---auto}" exe args=() log
   # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
@@ -590,8 +505,6 @@ cmd_play() { # [--official|--launcher|--direct|--safe]
   fi
   log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   engine_apply "$(setting engine)"
-  if [ "$mode" = --safe ]; then ace_apply 0; mode=--auto; echo "안전 모드: 이번에는 ACE 모듈 없이 켜요 (설정은 그대로)."
-  elif ace_ready || ace_on; then ace_apply "$(setting ace)"; fi
   apply_settings
   case "$mode" in
     --direct) exe="$(exe_of game)" ;;
@@ -605,7 +518,7 @@ cmd_play() { # [--official|--launcher|--direct|--safe]
     local extra=(); read -ra extra <<< "$(setting extra_args)"
     args+=(${extra[@]+"${extra[@]}"})
   fi
-  say "실행: %s %s (엔진: %s, ACE 모듈: %s)" "$(basename "$exe")" "${args[*]:-}" "$(engine_current)" "$({ ace_builtin && echo 내장; } || { ace_on && echo 켜짐; } || echo 꺼짐)"
+  say "실행: %s %s (엔진: %s, Wine: %s)" "$(basename "$exe")" "${args[*]:-}" "$(engine_current)" "$(runtime_active)"
   echo "기록: $log"
   cd "$(dirname "$exe")"
   w "$exe" ${args[@]+"${args[@]}"} >"$log" 2>&1 &
@@ -621,7 +534,12 @@ cmd_play_official() {
   log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
   engine_apply "$(setting engine)"
-  if ace_ready || ace_on; then ace_apply "$(setting ace)"; fi
+  # MetalFX를 바꾸기 전부터 떠 있던 실행기는 껐다가 새로 켜요 (게임을 받는 중이면 그대로 두고 다음에 해요)
+  if [ -f "$LAUNCHER_STALE" ] && launcher_up && ! launcher_downloading; then
+    cmd_launcher_quit >/dev/null 2>&1 || true
+    for i in $(seq 20); do launcher_up || break; sleep 0.5; done
+  fi
+  launcher_up || rm -f "$LAUNCHER_STALE"
   # 게임시작은 늘 실행기 창을 숨긴 채로 해요. ‘실행기 보기’로 열어 둔 창도 숨기고, 이미 떠 있는 실행기에도 숨김 지기를 붙여요.
   rm -f "$SHOW_FLAG"
   if launcher_up; then spwin /hide >/dev/null 2>&1 || true; keeper_ensure
@@ -657,6 +575,7 @@ cmd_stop() { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null || true
 # 받기와 패치만 맡기고, 진행은 받는 폴더 크기로 읽어요. 창은 spwin.exe(app/spwin.c)가 Wine 안에서 숨겨요.
 KEEPER_PID="$APP_HOME/.launcher-keeper.pid"
 SHOW_FLAG="$APP_HOME/.launcher-shown"        # 있으면 사용자가 실행기 창을 보려는 중이라 숨기지 않아요
+LAUNCHER_STALE="$APP_HOME/.launcher-stale"   # 있으면 떠 있는 실행기가 바꾸기 전 MetalFX 값으로 켜져 있어요
 DL_SAMPLE="$CACHE_DIR/download-sample"
 DL_RESULT="$CACHE_DIR/game-update.result"
 LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
@@ -716,6 +635,11 @@ cmd_launcher_window() { # show|hide|list
     list) spwin /list || true ;;
     *) die "show, hide, list 가운데 하나" ;;
   esac
+}
+# 공식 실행기가 게임을 받거나 풀고 있나요?
+launcher_downloading() {
+  case "$(cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}')" in downloading|installing|stalled) return 0 ;; esac
+  return 1
 }
 cmd_launcher_quit() {
   [ -f "$KEEPER_PID" ] && kill "$(cat "$KEEPER_PID")" 2>/dev/null || true
@@ -786,11 +710,13 @@ cmd_status() {
   echo "runtime=$(cat "$WINE_DIR/.silver-runtime" 2>/dev/null || echo 없음)"
   echo "engine=$(engine_current) (설정 $(setting engine))"
   echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
-  echo "ace=$({ ace_builtin && echo 내장; } || { ace_on && echo 켜짐; } || { ace_ready && echo 꺼짐; } || echo 없음) (설정 $(setting ace))"
+  echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
+  echo "runtime_latest=$RUNTIME_NAME"
+  echo "runtime_update=$(runtime_outdated && echo 1 || echo 0)"
+  echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
   echo "prefix=$([ -d "$DRIVE_C" ] && echo 있음 || echo 없음)"
   if [ -f "$APP_HOME/exes.conf" ]; then grep -E '^(game|launcher)=' "$APP_HOME/exes.conf"; else echo "game="; echo "launcher="; fi
   echo "installer=$(installer_find)"
-  echo "wine_versions=$(cmd_wine_list | grep -c '|installed\||active' || true)"
   echo "game_running=$(game_up && echo 1 || echo 0)"
   echo "launcher_running=$(launcher_up && echo 1 || echo 0)"
   echo "running=$(wine_running && echo 1 || echo 0)"
@@ -1046,7 +972,7 @@ cmd_report() { # [--app <런처 앱>]  logs/report-*.txt를 만들고 report=<�
     echo "- Wine runtime: $(runtime_active | grep . || echo none) ($([ -x "$WINE_DIR/bin/wine" ] && w --version 2>/dev/null || echo 'not installed'))"
     echo "- Runtime info: $(tr '\n' ' ' < "$WINE_DIR/.silver-wine" 2>/dev/null || echo none)"
     echo "- Graphics: $(engine_current), D3DMetal $(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 'not imported')"
-    echo "- ACE: $( { ace_builtin && echo built-in; } || { ace_on && echo 'module on'; } || { ace_ready && echo 'module off'; } || echo none)"
+    echo "- ACE patches: $(ace_builtin && echo built-in || echo 'not in this runtime')"
     echo "- Game version: ${gv:-unknown}"
     echo "- Game exe: $([ -f "$(exe_of game)" ] && echo found || echo 'not found'), official launcher: $([ -f "$(exe_of launcher)" ] && echo found || echo 'not found')"
     echo "- Data folder: $([ -L "$APP_HOME" ] && echo "moved ($(fs_type "$(home_real)"))" || echo default)"
@@ -1070,7 +996,9 @@ CLEAN_ITEMS="logs runtime temp crashes update"
 clean_paths() { # <항목> → 지울 경로 (한 줄에 하나)
   case "$1" in
     logs) [ -d "$LOG_DIR" ] && find "$LOG_DIR" -mindepth 1 -maxdepth 1 2>/dev/null ;;
-    runtime) find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.tar.gz' \) 2>/dev/null ;;
+    runtime) # 받아 둔 압축 파일, 예전 판이 쉬게 둔 다른 Wine, 따로 받던 ACE 모듈, 끊긴 설치가 남긴 임시 폴더
+      find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.tar.gz' \) 2>/dev/null || true
+      ls -d "$RUNTIMES_DIR" "$ENGINE_DIR/ace" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" 2>/dev/null || true ;;
     temp) ls -d "$DRIVE_C"/users/*/AppData/Local/Temp/* "$DRIVE_C"/users/*/Temp/* "$DRIVE_C"/windows/temp/* 2>/dev/null ;;
     crashes) ls -d "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Crashes/* "$(game_dir)"/SilverPalace/Saved/Crashes/* \
                "$DRIVE_C"/users/*/AppData/Local/CrashDumps/* 2>/dev/null ;;
@@ -1119,7 +1047,7 @@ cmd_uninstall() { # --keep-game | --all
     say "게임은 두고 런처 데이터만 지워요"
     home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
     rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
-      "$KEEPER_PID" "$SHOW_FLAG"
+      "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old"
     echo "게임과 공식 실행기는 여기에 남겨 뒀어요: $PREFIX"
     echo "uninstalled=keep-game"
   fi
@@ -1408,11 +1336,9 @@ main() {
     setup) cmd_setup ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
     gptk-import) cmd_gptk_import "$@" ;; engine) cmd_engine "$@" ;;
     install|install-launcher) cmd_install_launcher "$@" ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
-    wine-list) cmd_wine_list ;; wine-use) cmd_wine_use "$@" ;; wine-import) cmd_wine_import "$@" ;; wine-remove) cmd_wine_remove "$@" ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
-    ace-import) cmd_ace_import "$@" ;; ace) cmd_ace "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit ;;

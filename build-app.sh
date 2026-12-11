@@ -22,6 +22,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Silver Palace Launcher</string>
   <key>CFBundleDisplayName</key><string>Silver Palace Launcher</string>
+  <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string><string>ja</string><string>zh-Hans</string><string>zh-Hant</string><string>th</string><string>fr</string><string>de</string><string>es</string><string>ru</string><string>pt-BR</string><string>id</string></array>
   <key>CFBundleIdentifier</key><string>io.github.selcore.silverpalace-launcher</string>
