@@ -61,6 +61,14 @@ background, updates) / Advanced (input, troubleshooting, anti-cheat, data folder
 - **Storage**: move the data folder (Wine, the Windows environment and the game) to an external APFS or Mac OS Extended
   disk and back, clean up logs, downloaded archives and temporary files, or uninstall while keeping or removing the game.
 
+While you play, two more things happen on their own:
+
+- The hidden official launcher keeps one of its threads busy (about half a CPU core) even after the game is up. Thirty
+  seconds after the game starts it is moved to macOS background priority (`taskpolicy -b`), and moved back when the game
+  ends or when you open its window. It keeps running; it is not paused. `./silverctl.sh set launcher_bg 0` turns this off.
+- Because the hidden launcher starts the game, macOS can open the game window behind other windows, where the game stops
+  drawing and looks black. If the launcher is the active app when the game window appears, it hands the focus to the game.
+
 ### Launcher updates
 
 On start the launcher checks the latest GitHub release. When a newer version exists it shows a banner with **What's New**
@@ -110,7 +118,9 @@ The active Wine lives in `wine/`, the others in `runtimes/<name>/`. Backups of t
 ACE module is installed stay inside each runtime folder (`.silver/`), so switching versions never mixes them.
 
 Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`,
-`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`
+`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_bg 0|1`,
+`set tpshell 0|1` (Silver Wine only; the value is always passed to Wine as `WINE_SILVER_TPSHELL`, because Silver Wine
+builds disagree on what an unset value means)
 
 ## ACE compatibility module (experimental, off by default)
 

@@ -141,13 +141,14 @@ enum Screenshot {
         return []
     }
 
-    /// The biggest normal-layer window the game owns on screen.
-    static func gameWindow() -> CGWindowID? {
+    /// The biggest normal-layer window the game owns on screen, and the process that owns it.
+    /// Window owners and bounds need no Screen Recording permission (only window titles do).
+    static func gameWindowAndOwner() -> (window: CGWindowID, pid: pid_t)? {
         let pids = Set(gamePIDs())
         guard !pids.isEmpty,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return nil }
-        var best: (CGWindowID, CGFloat)?
+        var best: (CGWindowID, pid_t, CGFloat)?
         for w in list {
             guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pids.contains(pid),
                   ((w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0,
@@ -155,10 +156,11 @@ enum Screenshot {
                   let bd = w[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bd as CFDictionary) else { continue }
             let area = rect.width * rect.height
-            if area > (best?.1 ?? 0) { best = (num, area) }
+            if area > (best?.2 ?? 0) { best = (num, pid, area) }
         }
-        return best?.0
+        return best.map { ($0.0, $0.1) }
     }
+    static func gameWindow() -> CGWindowID? { gameWindowAndOwner()?.window }
 
     static func take() {
         let r = Runner.shared

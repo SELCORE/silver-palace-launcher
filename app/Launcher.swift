@@ -327,6 +327,22 @@ final class Runner: ObservableObject {
 
     private func gameStarted() {
         if (UserDefaults.standard.string(forKey: "afterGame") ?? "restore") != "none" { window?.miniaturize(nil) }
+        bringGameForward(tries: 20)
+    }
+    /// The hidden official launcher starts the game, so macOS may open the game window behind other windows, where
+    /// the game stops drawing and looks black or frozen. While the launcher is the active app, it hands the focus
+    /// to the game once the game window is on screen (tries every 2 s, about 40 s). It never takes the focus from
+    /// another app the user switched to, and gives up after the first hand-over.
+    private func bringGameForward(tries: Int) {
+        guard tries > 0, gameRunning, NSApp.isActive else { return }
+        if let pid = Screenshot.gameWindowAndOwner()?.pid, let game = NSRunningApplication(processIdentifier: pid) {
+            NSApp.yieldActivation(to: game)
+            _ = game.activate(from: NSRunningApplication.current, options: [])
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            MainActor.assumeIsolated { Runner.shared.bringGameForward(tries: tries - 1) }
+        }
     }
     private func gameEnded() {
         switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
