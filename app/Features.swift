@@ -352,6 +352,7 @@ struct UpdateSheet: View {
     /// 메인 화면과 같은 공식 실행기 그림 (없으면 기본 바탕)
     var art: NSImage? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var notesHeight: CGFloat = 80
     static let width: CGFloat = 600
     /// 새 버전: 업데이트 확인이 찾은 것, 없으면 변경 사항을 불러온 릴리스의 것
     var version: String? { r.newVersion ?? r.releaseVersion }
@@ -362,7 +363,7 @@ struct UpdateSheet: View {
             notes
             footer
         }
-        .frame(width: Self.width, height: 540)
+        .frame(width: Self.width)   // 높이는 내용에 맞춰요 (변경 사항이 짧으면 창도 낮아져요)
         .background(Ink.ground)
         .foregroundStyle(Ink.silver)
         .environment(\.colorScheme, .dark)
@@ -425,9 +426,17 @@ struct UpdateSheet: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 28).padding(.vertical, 6)
+                .background(GeometryReader { g in Color.clear.preference(key: NotesHeight.self, value: g.size.height) })
             }
+            .frame(height: min(max(notesHeight, 40), 300))   // 길면 300pt에서 스크롤
+            .onPreferenceChange(NotesHeight.self) { notesHeight = $0 }
         }
-        .frame(maxHeight: .infinity)
+        .padding(.bottom, 12)
+    }
+
+    struct NotesHeight: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
     }
 
     /// 아래: GitHub 링크, 나중에, 업데이트

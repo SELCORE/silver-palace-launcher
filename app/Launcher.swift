@@ -1348,7 +1348,7 @@ struct SettingsPanel: View {
                 Button { close() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26) }
                     .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("닫기")
             }
-            .padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 8)
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
             Ornament().padding(.horizontal, 20).padding(.bottom, 10)
             Picker("", selection: $tab) {
                 Text("게임").tag(0); Text("Wine").tag(1); Text("그래픽").tag(2); Text("런처").tag(3); Text("고급").tag(4)
