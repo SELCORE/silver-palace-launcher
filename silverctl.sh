@@ -13,8 +13,10 @@
 #   ./silverctl.sh probe [폴더]          게임 폴더를 검사해요: 엔진, DX11/DX12, 안티치트, 실행 파일
 #   ./silverctl.sh ace-import <꾸러미>   ACE 호환 모듈(runtime/build-ace.sh pack)을 가져와요
 #   ./silverctl.sh ace [on|off]          ACE 호환 모듈 보기 / 켜기 / 끄기 (실험, 기본 꺼짐)
-#   ./silverctl.sh play [--launcher|--direct|--safe]   실행기 또는 게임을 켜요 (--safe: 이번만 ACE 모듈 없이)
+#   ./silverctl.sh play [--launcher|--direct|--safe]   게임을 켜요 (게임이 없으면 실행기, --safe: 이번만 ACE 모듈 없이)
 #   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
+#   ./silverctl.sh game-update [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
+#   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit
 #   ./silverctl.sh stop | status | logs | settings | set <이름> <값> | wine-terminal | winecfg | open-c | open-game
 #
 # 앱이 읽는 출력: 'key=value' 상태 줄, '==> 단계' 줄, 'progress=<0~100> <설명>' 진행률 줄
@@ -519,7 +521,7 @@ cmd_play() { # [--launcher|--direct]
   case "$mode" in
     --direct) exe="$(exe_of game)" ;;
     --launcher) exe="$(exe_of launcher)" ;;
-    *) exe="$(exe_of launcher)"; [ -n "$exe" ] || exe="$(exe_of game)" ;;
+    *) exe="$(exe_of game)"; [ -n "$exe" ] && [ -f "$exe" ] || exe="$(exe_of launcher)" ;;
   esac
   [ -n "$exe" ] && [ -f "$exe" ] || { find_exes >/dev/null; die "실행할 파일이 없어요. install-launcher 또는 link-game을 먼저 해 주세요."; }
   # 게임에만 DirectX와 추가 인자를 넘겨요 (맨 위 SilverPalaceClient.exe는 인자를 Shipping exe로 그대로 넘겨요)
@@ -536,6 +538,123 @@ cmd_play() { # [--launcher|--direct]
 }
 
 cmd_stop() { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null || true; echo "Wine 프로세스를 모두 껐어요."; }
+# ---------- 공식 실행기는 뒤에서만: 게임 받기·패치 ----------
+# 게임 파일 목록(getMainPackageManifestV7)은 암호화·서명돼 있어서 직접 받지 않아요. 공식 실행기를 창 없이 띄워
+# 받기와 패치만 맡기고, 진행은 받는 폴더 크기로 읽어요. 창은 spwin.exe(app/spwin.c)가 Wine 안에서 숨겨요.
+KEEPER_PID="$APP_HOME/.launcher-keeper.pid"
+SHOW_FLAG="$APP_HOME/.launcher-shown"        # 있으면 사용자가 실행기 창을 보려는 중이라 숨기지 않아요
+DL_SAMPLE="$CACHE_DIR/download-sample"
+DL_RESULT="$CACHE_DIR/game-update.result"
+LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
+spwin_exe() {
+  local d f; d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for f in "$d/spwin.exe" "$d/build/Silver Palace Launcher.app/Contents/Resources/spwin.exe"; do
+    [ -f "$f" ] && { echo "$f"; return 0; }
+  done
+  return 1
+}
+spwin() { local e; e="$(spwin_exe)" || return 2; w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+launcher_up() { pgrep -f "$LAUNCHER_PAT" >/dev/null 2>&1; }
+game_up() { pgrep -f 'SilverPalaceClient(-Win64-Shipping)?\.exe' >/dev/null 2>&1; }
+game_dir() { # 게임이 놓이는(놓일) 폴더
+  local g l; g="$(exe_of game)"; l="$(exe_of launcher)"
+  if [ -n "$g" ] && [ -f "$g" ]; then
+    case "$g" in *-Win64-Shipping.exe) (cd "$(dirname "$g")/../../.." && pwd) ;; *) dirname "$g" ;; esac
+  elif [ -n "$l" ]; then echo "$(dirname "$l")/Silver Palace"
+  else echo "$GAME_ROOT"; fi
+}
+cmd_download_status() {
+  local dir dl now bytes=0 parts=0 last=0 lastb=0 changed=0 state rate=0
+  dir="$(game_dir)"; dl="$dir/Downloading"; now="$(date +%s)"
+  [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" || true
+  if [ -d "$dl" ]; then
+    bytes=$(( $(du -sk "$dl" 2>/dev/null | awk '{print $1}') * 1024 ))
+    parts="$(find "$dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$last" -gt 0 ] && [ "$bytes" -gt "$lastb" ]; then
+      state=downloading; changed=$now
+      [ "$now" -gt "$last" ] && rate=$(( (bytes - lastb) / (now - last) / 1048576 ))
+    elif [ "$last" -gt 0 ] && [ "$bytes" -lt "$lastb" ]; then state=installing; changed=$now
+    elif [ $(( now - ${changed:-0} )) -gt 120 ]; then
+      if launcher_up; then state=stalled; else state=paused; fi
+    else state=downloading; fi
+    [ "${changed:-0}" -gt 0 ] || changed=$now
+  else
+    if [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
+    changed=$now
+  fi
+  mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"
+  echo "state=$state"
+  echo "bytes=$bytes"
+  echo "gb=$(awk -v b="$bytes" 'BEGIN {printf "%.1f", b / 1073741824}')"
+  echo "parts=$parts"
+  echo "rate_mb=$rate"
+  echo "launcher=$(launcher_up && echo running || echo off)"
+  echo "window=$([ -f "$SHOW_FLAG" ] && echo shown || echo hidden)"
+  echo "game_dir=$dir"
+  [ -f "$DL_RESULT" ] && echo "last_result=$(cat "$DL_RESULT")"
+  return 0
+}
+cmd_launcher_window() { # show|hide|list
+  need_prefix
+  case "${1:-list}" in
+    show) touch "$SHOW_FLAG"; spwin /show >/dev/null || true; echo "window=shown" ;;
+    hide) rm -f "$SHOW_FLAG"; spwin /hide >/dev/null || true; echo "window=hidden" ;;
+    list) spwin /list || true ;;
+    *) die "show, hide, list 가운데 하나" ;;
+  esac
+}
+cmd_launcher_quit() {
+  [ -f "$KEEPER_PID" ] && kill "$(cat "$KEEPER_PID")" 2>/dev/null || true
+  rm -f "$KEEPER_PID" "$SHOW_FLAG"
+  pkill -f "$LAUNCHER_PAT" 2>/dev/null || true
+  echo "공식 실행기를 껐어요."
+}
+# 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
+cmd_launcher_keeper() {
+  local start seen=0 done_n=0 st t0
+  start="$(date +%s)"; echo $$ > "$KEEPER_PID"
+  while launcher_up; do
+    [ -f "$SHOW_FLAG" ] || spwin /hide >/dev/null 2>&1 || true
+    st="$(cmd_download_status | awk -F= '$1=="state" {print $2}')"
+    case "$st" in
+      downloading|installing|stalled) seen=1; done_n=0 ;;
+      done)
+        done_n=$((done_n + 1))
+        t0=$(( $(date +%s) - start ))
+        # 받은 게 있으면 끝나고 30초 뒤에, 받을 게 없었으면 5분 동안 아무 일이 없을 때 꺼요 (창을 보고 있으면 그대로)
+        if [ ! -f "$SHOW_FLAG" ] && { { [ $seen = 1 ] && [ $done_n -ge 10 ]; } || { [ $seen = 0 ] && [ $t0 -ge 300 ]; }; }; then
+          if [ $seen = 1 ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받기 끝" > "$DL_RESULT"
+          else echo "ok $(date +%Y-%m-%d\ %H:%M) 받을 업데이트 없음" > "$DL_RESULT"; fi
+          pkill -f "$LAUNCHER_PAT" 2>/dev/null || true
+          break
+        fi ;;
+    esac
+    sleep 3
+  done
+  rm -f "$KEEPER_PID"
+}
+cmd_game_update() { # [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
+  need_prefix
+  local l log; l="$(exe_of launcher)"
+  [ -n "$l" ] && [ -f "$l" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."
+  log="$LOG_DIR/launcher-$(date +%Y%m%d-%H%M%S).log"
+  if [ "${1:-}" = --show ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
+  spwin_exe >/dev/null || warn "spwin.exe가 없어서 실행기 창을 숨기지 못해요 (build-app.sh에 mingw-w64가 필요해요)."
+  rm -f "$DL_RESULT"
+  if launcher_up; then
+    say "공식 실행기가 이미 떠 있어요"
+  else
+    say "공식 실행기를 뒤에서 켜요"
+    apply_settings
+    (cd "$(dirname "$l")" && w "$l" >"$log" 2>&1 &)
+  fi
+  if ! { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; }; then
+    nohup /bin/bash "${BASH_SOURCE[0]}" launcher-keeper >/dev/null 2>&1 &
+  fi
+  echo "받기와 패치는 공식 실행기가 뒤에서 해요. 진행은 런처 화면에 보여요."
+  echo "로그인이나 확인이 필요하면 ‘실행기 보기’를 눌러요."
+}
+
 cmd_status() {
   echo "home=$APP_HOME"
   echo "runtime=$(cat "$WINE_DIR/.silver-runtime" 2>/dev/null || echo 없음)"
@@ -546,6 +665,8 @@ cmd_status() {
   if [ -f "$APP_HOME/exes.conf" ]; then grep -E '^(game|launcher)=' "$APP_HOME/exes.conf"; else echo "game="; echo "launcher="; fi
   echo "installer=$(installer_find)"
   echo "wine_versions=$(cmd_wine_list | grep -c '|installed\||active' || true)"
+  echo "game_running=$(game_up && echo 1 || echo 0)"
+  echo "launcher_running=$(launcher_up && echo 1 || echo 0)"
   echo "running=$(pgrep -f "$WINE_DIR/(lib/wine/../../)?bin/wineserver" >/dev/null 2>&1 && echo 1 || echo 0)"
 }
 cmd_logs() { mkdir -p "$LOG_DIR"; open "$LOG_DIR"; }
@@ -715,9 +836,11 @@ main() {
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
     ace-import) cmd_ace_import "$@" ;; ace) cmd_ace "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; status) cmd_status ;; logs) cmd_logs ;;
+    download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
+    launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit ;;
     settings) cmd_settings ;; set) cmd_set "$@" ;; get) setting "${1:?}" ;;
     wine-terminal) cmd_wine_terminal ;; winecfg) need_prefix; w winecfg ;;
-    -h|--help|help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "모르는 명령이에요: $c (./silverctl.sh help)" ;;
   esac
 }
