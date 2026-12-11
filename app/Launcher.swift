@@ -118,14 +118,14 @@ final class Runner: ObservableObject {
                     self.take(lines, quiet: quiet, buf: buf)
                     if !quiet {
                         self.busy = false; self.progress = nil
-                        if code != 0 { self.log += "(끝: 오류 \(code))\n" }
+                        if code != 0 { self.log += String(localized: "(끝: 오류 \(String(code)))") + "\n" }
                         self.refresh()
                     }
                     then?(buf.text, code == 0)
                 }
             }
         }
-        do { try p.run() } catch { log += "실행 실패: \(error)\n"; busy = false }
+        do { try p.run() } catch { log += String(localized: "실행 실패: \(error.localizedDescription)") + "\n"; busy = false }
     }
 
     private func take(_ lines: [String], quiet: Bool, buf: LineBuf) {
@@ -368,15 +368,7 @@ final class OfficialArt: ObservableObject {
     var cache: URL { home.appendingPathComponent("cache/art/official") }
 
     /// The official manifest's language key for the launcher's current language (see Language.swift).
-    static func preferredLang() -> String {
-        switch AppLanguage.current {
-        case .ko: "ko_KR"
-        case .ja: "ja_JP"
-        case .zhHans: "zh_CN"
-        case .zhHant: "zh_TW"
-        case .en: "en_US"
-        }
-    }
+    static func preferredLang() -> String { AppLanguage.current.officialCode }
 
     /// 공식 실행기의 template 폴더 (Wine 사용자 이름은 crossover 등으로 달라요)
     func templateDir() -> URL? {
@@ -1006,7 +998,6 @@ struct SettingsPanel: View {
                 }
                 TextField("게임 인자", text: $extraArgs, prompt: Text("예: -windowed"))
                     .onSubmit { r.run(["set", "extra_args", extraArgs], quiet: true); r.settings["extra_args"] = extraArgs }
-                Button("실행기 없이 게임 바로 켜기") { r.run(["play", "--direct"]) }.disabled(r.busy || r.game.isEmpty)
             }
         }
         .formStyle(.grouped)
@@ -1110,6 +1101,13 @@ struct SettingsPanel: View {
     var advancedTab: some View {
         Form {
             Section {
+                LanguageSettingRow()
+            } header: {
+                Text("언어")
+            } footer: {
+                Text("바꾸면 런처를 다시 열어요.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 LabeledContent("지금 버전") { Text("v\(r.appVersion)").foregroundStyle(.secondary) }
                 Toggle("켤 때 새 버전 확인", isOn: $autoUpdateCheck)
                 HStack {
@@ -1136,7 +1134,7 @@ struct SettingsPanel: View {
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.orange.opacity(0.5)))
                     }
                 }
-                .disabled(r.busy || r.aceState.hasPrefix("없음"))
+                .disabled(r.busy || r.aceState.hasPrefix("없음") || r.aceState.hasPrefix("내장"))
                 Text(aceNote).font(.caption).foregroundStyle(.secondary)
                 Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }.disabled(r.busy || !r.hasGame)
             } header: {
@@ -1146,6 +1144,7 @@ struct SettingsPanel: View {
         .formStyle(.grouped)
     }
     var aceNote: String {
+        if r.aceState.hasPrefix("내장") { return String(localized: "이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요.") }
         if r.aceState.hasPrefix("켜짐") { return "켜져 있어요. 문제가 생기면 끄거나 ‘ACE 빼고 이번만 켜기’를 써요." }
         if r.aceState.hasPrefix("꺼짐") { return "꾸러미는 있어요. 게임 폴더 검사에서 ACE가 나올 때만 켜요." }
         return "꾸러미가 없어요. runtime/build-ace.sh로 만든 뒤 silverctl.sh ace-import로 가져와요."
@@ -1160,7 +1159,7 @@ struct SettingsPanel: View {
 @main
 struct SilverPalaceLauncherApp: App {
     var body: some Scene {
-        WindowGroup("실버 팰리스 런처") { ContentView() }
+        WindowGroup("실버 팰리스 런처") { ContentView().firstRunLanguage() }
             .windowResizability(.contentSize)
             .windowStyle(.hiddenTitleBar)
     }
