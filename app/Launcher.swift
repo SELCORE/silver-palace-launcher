@@ -851,8 +851,8 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     static let width: CGFloat = 960
-    /// 창 전체(제목 막대 28pt + 내용)가 공식 그림과 같은 16:9(960x540)가 되게 맞춘 높이예요. 그래야 그림이 위아래로 잘리지 않아요.
-    static let heroHeight: CGFloat = 540 - 28 - 150
+    /// 내용(위 그림 자리 + 아래 막대)이 공식 그림과 같은 16:9(960x540)가 되게 맞춘 높이예요. 그래야 그림이 위아래로 잘리지 않아요.
+    static let heroHeight: CGFloat = 540 - 150
     static let barHeight: CGFloat = 150
 
     enum Primary { case loading, missing, busy, setup, install, download, downloading, play, running }
@@ -917,13 +917,19 @@ struct ContentView: View {
                         .frame(width: w, height: h)
                         .clipped()
                 } else if let bg = official.background {
-                    // 공식 실행기 배경을 창 너비에 맞춰 창 맨 위부터 통째로 그려요 (공식 실행기처럼 위아래를 자르지 않아요).
-                    // 창이 그림과 같은 16:9라 딱 맞고, 창이 조금 더 길면 남는 아래는 아래 막대 그러데이션이 덮어요.
+                    // 공식 실행기 배경을 창 너비에 맞춰 통째로 그려요 (위아래를 자르지 않아요). 내용 자리가 그림과 같은 16:9라
+                    // 아래에 맞추면 제목 막대 아래에 딱 들어가고, 로고가 창 버튼에 걸리지 않아요.
+                    // 제목 막대 자리는 검은 띠 대신 같은 그림을 흐리게 깔아 이어져 보이게 해요.
                     let ih = bg.size.width > 0 ? w * bg.size.height / bg.size.width : h
-                    Image(nsImage: bg).resizable()
-                        .frame(width: w, height: ih)
-                        .frame(width: w, height: h, alignment: .top)
-                        .clipped()
+                    ZStack(alignment: .bottom) {
+                        Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
+                            .frame(width: w, height: h)
+                            .blur(radius: 24, opaque: true)
+                        Image(nsImage: bg).resizable()
+                            .frame(width: w, height: ih)
+                    }
+                    .frame(width: w, height: h)
+                    .clipped()
                 } else {
                     Backdrop().frame(width: w, height: h)
                 }
