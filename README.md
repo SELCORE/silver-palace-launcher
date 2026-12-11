@@ -84,12 +84,16 @@ the official launcher.
 
 ### Publishing a release
 
+Releases are built on the maintainer's Mac, not in GitHub Actions:
 ```
-git tag v0.3.0 && git push origin v0.3.0
+./release-mac.sh v0.3.0
 ```
-The `release` workflow builds the app with that version and uploads `SilverPalaceLauncher.dmg` (install) and
-`SilverPalaceLauncher.zip` (in-app updater). If `docs/releases/<tag>.md` exists, it goes at the top of the release notes,
-which the launcher shows before updating. Locally: `./build-app.sh && ./make-dmg.sh`.
+It checks that the tree is clean and pushed and that `docs/releases/<tag>.md` exists, builds the app with that version
+(mingw-w64 is needed for `spwin.exe`: `brew install mingw-w64`), checks its signature and translations, packages
+`SilverPalaceLauncher.dmg` (install) and `SilverPalaceLauncher.zip` (in-app updater), then creates the tag and the GitHub
+release with `gh` (`brew install gh`, then `gh auth login` once). The release notes are `docs/releases/<tag>.md`, which
+the launcher shows before updating, followed by `docs/releases/footer.md`. The `release` workflow does the same in
+GitHub Actions, but only when started by hand. A local build without publishing: `./build-app.sh && ./make-dmg.sh`.
 
 Translations live in `app/Localization/<language>.lproj/Localizable.strings`, keyed by the Korean source strings.
 `python3 app/Localization/check-strings.py` (CI runs it) checks that every language has every string with the same
