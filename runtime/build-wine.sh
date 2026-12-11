@@ -32,9 +32,9 @@
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
 #   fetch     CrossOver source + base patches + the Silver Palace patches above
-#   patch     apply the Silver Palace patches again to the fetched source (skips what is applied,
-#             changes nothing if a patch does not fit); after a patch-only change: patch, build,
-#             bundle, package (make rebuilds what changed)
+#   patch     apply this script's own source edits again (tpshell retarget, hidden-window pacing);
+#             the Endfield patches go in at fetch (to change them, fetch again). After an edit-only
+#             change: patch, build, bundle, package (make rebuilds what changed)
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
 # The package also carries wine/.silver-wine (rev, ace=builtin, tpshell=optin) for the launcher, and
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
@@ -140,33 +140,32 @@ silver_patch_list() { # the patch files, in order
   done
 }
 
-# Applies each listed patch once and notes it in $src/.silver-patches (fetch starts a new tree).
-# A patch is only applied if all of it applies: patch(1) would otherwise keep the hunks that fit.
-# A later patch can change the text an earlier one added, so "patch -R --dry-run" cannot tell that
-# every patch is in: em-backports/0001 is applied but does not reverse on a fully patched tree.
+# The Endfield patches go in once, when fetch makes a new tree, and $src/.silver-endfield then says
+# which (ENDFIELD_REV and the list); the patch step only checks that record. To change them: fetch.
+# A patch is applied only if a dry run shows that all of it fits (patch(1) keeps the hunks that fit).
+# "patch -R --dry-run" cannot tell whether a patch is in: em-backports/0001 does not reverse on a
+# fully patched tree, because ace-core/0013 rewrites the functions it adds.
 cmd_silver_patches() {
-  local src="$WORK/wine-src" p n applied
+  local src="$WORK/wine-src" record p n want
   [ -d "$src" ] || die "run fetch first"
-  applied="$src/.silver-patches"
-  # A tree patched before this list existed has every patch: the tpshell retarget only ran after them.
-  if [ ! -f "$applied" ] && grep -q silver_tpshell_wanted "$src/dlls/kernel32/module.c"; then
-    silver_patch_list | sed "s|^$PATCHES/x64/||" > "$applied"
-    echo "patched by an earlier build-wine.sh: all listed patches are in"
-  fi
+  record="$src/.silver-endfield"
+  want="$ENDFIELD_REV $(silver_patch_list | sed "s|^$PATCHES/x64/||" | tr '\n' ' ')"
+  # A tree patched before this record existed, on the maintainer's word that it has every patch.
+  if [ ! -f "$record" ] && [ "${SILVER_PATCHED_TREE:-}" = 1 ]; then echo "$want" > "$record"; fi
   say "Applying the Silver Palace patches"
-  while IFS= read -r p; do
-    n="${p#"$PATCHES"/x64/}"
-    if [ -f "$applied" ] && grep -qxF -- "$n" "$applied"; then echo "already $n"; continue; fi
-    if (cd "$src" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then
-      echo "already $n"   # applied by a run that stopped before noting it
-    else
+  if [ -f "$record" ]; then
+    [ "$(cat "$record")" = "$want" ] || die "this tree has other Endfield patches than the ones listed: run fetch"
+    echo "already: the Endfield patches at $ENDFIELD_REV"
+  else
+    while IFS= read -r p; do
+      n="${p#"$PATCHES"/x64/}"
       (cd "$src" && patch -p1 --dry-run -s -f < "$p" >/dev/null 2>&1) ||
-        die "$n neither applies to $src nor is in it, so it was left out: run fetch for a new tree"
+        die "$n does not fit $src. Run fetch for a new tree, or, if this tree already has every listed patch (an earlier build-wine.sh applied them), run patch once with SILVER_PATCHED_TREE=1"
       (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
       echo "applied $n"
-    fi
-    echo "$n" >> "$applied"
-  done < <(silver_patch_list)
+    done < <(silver_patch_list)
+    echo "$want" > "$record"
+  fi
   silver_tpshell_retarget "$src/dlls/kernel32/module.c"
   silver_hidden_pacing "$src/dlls/winemac.drv"
 }
