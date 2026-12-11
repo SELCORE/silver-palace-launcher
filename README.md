@@ -36,7 +36,9 @@ The big button walks you through the steps:
    the official launcher.
 3. **Download Game**: the official launcher downloads the game (about 42 GB) in the background with its window hidden.
    Progress shows on the left card.
-4. **Play**: the hidden official launcher signs in and starts the game.
+4. **Play**: the hidden official launcher starts the game. The game only runs when the official launcher starts it: it
+   checks a one-time launch value (`-Key`, shared memory and a pipe) from the launcher and quits within seconds without it.
+   The launcher presses the official launcher's own Start button, so that value never passes through this app.
 
 **Settings** (⌘,) slides in from the right: Game / Wine (version manager, winecfg, terminal) / Graphics (D3DMetal or DXMT,
 GPTK import, Retina, Metal HUD, macOS Game Mode) / Launcher (language, after the game, menu bar and shortcuts, playtime,
@@ -54,7 +56,7 @@ background, updates) / Advanced (input, troubleshooting, anti-cheat, data folder
 - **Freeze watch**: when the game window is in front and the game has not responded for more than 30 seconds, the launcher
   warns you. Optionally it quits the frozen game after one more minute.
 - **Report a Problem**: builds an English report (environment, state and recent logs) with email addresses, your user name,
-  home folder path and login values hidden, lets you read and edit it, then opens a prefilled GitHub issue.
+  home folder path and launch tokens hidden, lets you read and edit it, then opens a prefilled GitHub issue.
 - **Game Mode**: optionally forces macOS Game Mode on while you play (uses `gamepolicyctl`, which comes with Xcode).
 - **Text input fix**: hands finished characters from the Mac input method to the game, so Korean, Japanese and Chinese
   text does not break apart.
@@ -66,6 +68,8 @@ While you play, two more things happen on their own:
 - The hidden official launcher keeps one of its threads busy (about half a CPU core) even after the game is up. Thirty
   seconds after the game starts it is moved to macOS background priority (`taskpolicy -b`), and moved back when the game
   ends or when you open its window. It keeps running; it is not paused. `./silverctl.sh set launcher_bg 0` turns this off.
+- The official launcher's window stays hidden. Play hides it even if you opened it with **Show Launcher** before, and
+  when you close it with its own close button, the next start is hidden again.
 - Because the hidden launcher starts the game, macOS can open the game window behind other windows, where the game stops
   drawing and looks black. If the launcher is the active app when the game window appears, it hands the focus to the game.
 
@@ -106,7 +110,7 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC
 ./silverctl.sh probe                   # engine, DX11/DX12, anti-cheat → verdict
-./silverctl.sh play                    # the hidden official launcher signs in and starts the game
+./silverctl.sh play                    # the hidden official launcher starts the game
 ./silverctl.sh playtime                # total, today and the last 7 days
 ./silverctl.sh report                  # English problem report with personal details hidden (logs/report-*.txt)
 ./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]

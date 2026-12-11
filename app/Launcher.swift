@@ -323,7 +323,7 @@ final class Runner: ObservableObject {
     }
 
     // MARK: 게임 전후
-    func play() { run(["play"]) }   // 숨긴 공식 실행기가 게임을 켜요 (로그인 값이 필요해서)
+    func play() { run(["play"]) }   // 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서)
 
     private func gameStarted() {
         if (UserDefaults.standard.string(forKey: "afterGame") ?? "restore") != "none" { window?.miniaturize(nil) }
@@ -933,7 +933,7 @@ struct ContentView: View {
                 HStack(spacing: 12) {
                     if r.launcherRunning {
                         Button(r.launcherShown ? "실행기 숨기기" : "실행기 보기") { r.launcherWindow(!r.launcherShown) }
-                            .help("로그인이나 확인이 필요할 때 공식 실행기 창을 잠깐 띄워요")
+                            .help("확인이 필요할 때 공식 실행기 창을 잠깐 띄워요")
                         Button("실행기 끄기") { r.launcherQuit() }
                             .help(r.downloading ? "받는 중에 끄면 다음에 이어받아요" : "공식 실행기를 꺼요")
                     } else {
