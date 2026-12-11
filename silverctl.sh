@@ -434,12 +434,13 @@ cmd_link_game() { # <게임 폴더>
   echo "가져왔어요: C:\\Games\\SilverPalace"
   find_exes
 }
-# 실행기와 게임 exe를 찾아 기록해요. UE 게임 본체는 <프로젝트>/Binaries/Win64/<이름>-Win64-Shipping.exe
+# 실행기와 게임 exe를 찾아 기록해요. 게임은 공식 실행기가 켜는 맨 위 SilverPalaceClient.exe를 먼저 써요.
+# 이 파일이 <프로젝트>/Binaries/Win64/SilverPalaceClient-Win64-Shipping.exe를 띄우고, 안티치트(ACE)도 이 순서로 올라와요.
+# Shipping exe를 바로 켜면 그 과정을 건너뛰어서, 맨 위 파일이 없을 때만 써요.
 find_exes() {
   local game launcher
-  game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
-  # 공식 실행기가 게임 경로로 찾는 본편 실행 파일 (UE Shipping exe를 띄우는 껍데기일 수 있어요)
-  [ -n "$game" ] || game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
+  game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
+  [ -n "$game" ] || game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
   # 공식 실행기: 이름이 딱 Launcher.exe인 것을 먼저, 없으면 비슷한 이름. 감시/업데이트/크래시 도우미는 빼요.
   launcher="$(find "$DRIVE_C" -maxdepth 6 -type f \( -iname '*launcher*.exe' -o -iname 'silver*palace*.exe' -o -iname 'elementa*.exe' \) \
      -not -path '*/windows/*' -not -iname '*uninst*' -not -iname '*crash*' -not -iname '*monitor*' -not -iname '*update*' \
@@ -458,7 +459,8 @@ cmd_probe() { # [폴더]
   local dir="${1:-}" g l
   if [ -z "$dir" ]; then   # 따로 안 주면 찾아 둔 게임(없으면 실행기) 폴더를 검사해요
     g="$(exe_of game)"; l="$(exe_of launcher)"
-    if [ -n "$g" ] && [ -f "$g" ]; then dir="$(cd "$(dirname "$g")/../../.." && pwd)"
+    if [ -n "$g" ] && [ -f "$g" ]; then
+      case "$g" in *-Win64-Shipping.exe|*-Win64-Shipping.EXE) dir="$(cd "$(dirname "$g")/../../.." && pwd)" ;; *) dir="$(dirname "$g")" ;; esac
     elif [ -n "$l" ] && [ -f "$l" ]; then dir="$(dirname "$l")"
     else dir="$GAME_ROOT"; fi
   fi
@@ -520,7 +522,8 @@ cmd_play() { # [--launcher|--direct]
     *) exe="$(exe_of launcher)"; [ -n "$exe" ] || exe="$(exe_of game)" ;;
   esac
   [ -n "$exe" ] && [ -f "$exe" ] || { find_exes >/dev/null; die "실행할 파일이 없어요. install-launcher 또는 link-game을 먼저 해 주세요."; }
-  if [[ "$exe" == *-Win64-Shipping.exe ]]; then
+  # 게임에만 DirectX와 추가 인자를 넘겨요 (맨 위 SilverPalaceClient.exe는 인자를 Shipping exe로 그대로 넘겨요)
+  if [ "$exe" = "$(exe_of game)" ] || [[ "$exe" == *-Win64-Shipping.exe ]]; then
     case "$(setting dx)" in 11) args+=(-dx11) ;; 12) args+=(-dx12) ;; esac
     local extra=(); read -ra extra <<< "$(setting extra_args)"
     args+=(${extra[@]+"${extra[@]}"})
