@@ -23,20 +23,26 @@
  *                     처음부터 있으면 10초 간격으로만 다시 눌러요. 게임 창이 보이면 끝나요.
  *                     단계마다 한 줄을 곧바로 내보내요 (ms는 1970년부터의 밀리초):
  *                       event=window ms=…            실행기 본 창이 있어요
- *                       event=click ms=… n=…         게임 시작을 n번째로 눌렀어요
- *                       event=dialog ms=…            알림 창의 확인을 눌렀어요
+ *                       event=click ms=… n=… id=…    게임 시작을 n번째로 눌렀어요 (id: 누른 창)
+ *                       event=dialog ms=… id=…       알림 창의 확인을 눌렀어요
+ *                       event=wnd ms=… id=… vis=… owned=… size=… class=… title=[…]
+ *                                                    실행기 창이 뜨거나 바뀌었어요 (vis=0: 우리가 숨겼어요)
+ *                       event=wnd ms=… id=… gone=1   실행기 창이 닫혔어요
  *                       event=game ms=… n=…          게임 프로세스가 떴어요 (n: 게임 프로세스 수)
  *                       event=gamewin ms=… size=…    게임 창이 보여요 (WxH)
  *                     마지막 줄: result=ok (종료 코드 0), nowindow 또는 nogame (1), nogamewin (3), download (4),
  *                     gameexit (5: 게임 창이 뜨기 전에 게임이 꺼졌어요).
  *                     처음 누르기까지 기다리는 시간과 다시 누르는 간격, 그 간격으로 누르는 횟수는 환경 값
  *                     SPWIN_FIRST_MS(1500), SPWIN_EVERY_MS(2500), SPWIN_MAX_CLICKS(6)로 바꿀 수 있어요 (창이 처음부터
- *                     있으면 곧바로 눌러요). 그 횟수를 넘으면 제한 시간까지 10초(SPWIN_SLOW_MS)마다 눌러요.
+ *                     있으면 곧바로 눌러요). 실행기가 알림 창으로 답하지 않은 채 그 횟수를 넘으면 제한 시간까지
+ *                     10초(SPWIN_SLOW_MS)마다 눌러요 (알림 창을 닫으면 다시 처음 간격으로 눌러요).
+ *   출력은 모두 UTF-8이에요 (창 제목에 한국어가 있어도 줄이 깨지지 않게).
  *
  * 빌드: x86_64-w64-mingw32-gcc -O2 -municode -mconsole -o spwin.exe spwin.c
  */
 #include <windows.h>
 #include <tlhelp32.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
@@ -86,6 +92,67 @@ static BOOL id_in(DWORD pid, const DWORD *ids, int n)
     return FALSE;
 }
 
+/* 한 줄을 UTF-8로 내보내요. wprintf는 한국어 같은 글자에서 멈춰서 줄이 끊기고 다음 줄과 붙어요. */
+static void out(const wchar_t *fmt, ...)
+{
+    wchar_t w[1024]; char u[4096]; va_list ap;
+
+    va_start(ap, fmt);
+    _vsnwprintf(w, 1024, fmt, ap);
+    va_end(ap);
+    w[1023] = 0;
+    if (WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof(u), NULL, NULL) > 0) fputs(u, stdout);
+    fflush(stdout);
+}
+
+static ULONGLONG unix_ms(void)
+{
+    FILETIME ft; ULARGE_INTEGER u;
+    GetSystemTimeAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+    return (u.QuadPart - 116444736000000000ULL) / 10000;
+}
+
+/* 게임시작(/start) 동안 실행기 창이 뜨고, 바뀌고(숨김·크기), 닫히는 것을 한 줄씩 남겨요. 어떤 알림 창이 떴고
+   얼마 만에 숨겨졌는지 기록(logs/play-*.log)에서 볼 수 있어요. PICK이 보는 창(보이는 창과 우리가 숨긴 창)만 적어요. */
+#define MAX_JOT 64
+static struct { HWND w; LONG cw, ch; int vis; BOOL here; } jots[MAX_JOT];
+static int njot; static BOOL jotting;
+
+static void jot(HWND hwnd, int vis, BOOL owned, LONG cw, LONG ch)
+{
+    int k = 0;
+    wchar_t title[128] = L"", cls[64] = L"";
+
+    while (k < njot && jots[k].w != hwnd) k++;
+    if (k == njot)
+    {
+        if (njot == MAX_JOT) return;
+        jots[njot++].w = hwnd; jots[k].vis = -1;
+    }
+    jots[k].here = TRUE;
+    if (jots[k].vis == vis && jots[k].cw == cw && jots[k].ch == ch) return;
+    jots[k].vis = vis; jots[k].cw = cw; jots[k].ch = ch;
+    GetWindowTextW(hwnd, title, 128);   /* 다른 프로세스 창이라 메시지를 보내지 않고 바로 읽어요 */
+    GetClassNameW(hwnd, cls, 64);
+    out(L"event=wnd ms=%I64u id=%p vis=%d owned=%d size=%ldx%ld class=%ls title=[%ls]\n",
+        unix_ms(), (void *)hwnd, vis, owned, cw, ch, cls, title);
+}
+
+/* PICK 다음에 불러요: 이번에 보이지 않은 창은 닫힌 거예요 (실행기가 스스로 숨긴 창도요) */
+static void jot_gone(void)
+{
+    for (int k = 0; k < njot; k++)
+    {
+        if (!jots[k].here && jots[k].vis != -1)
+        {
+            out(L"event=wnd ms=%I64u id=%p gone=1\n", unix_ms(), (void *)jots[k].w);
+            jots[k].vis = -1;
+        }
+        jots[k].here = FALSE;
+    }
+}
+
 /* snap_procs() 다음에 불러요 */
 static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
 {
@@ -106,7 +173,7 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
         wchar_t title[256] = L"", cls[256] = L"";
         GetWindowTextW(hwnd, title, 256);
         GetClassNameW(hwnd, cls, 256);
-        wprintf(L"%p visible=%d hidden_by_us=%d class=%ls title=[%ls]\n", (void *)hwnd, visible, GetPropW(hwnd, L"spwin.hidden") != NULL, cls, title);
+        out(L"%p visible=%d hidden_by_us=%d class=%ls title=[%ls]\n", (void *)hwnd, visible, GetPropW(hwnd, L"spwin.hidden") != NULL, cls, title);
         count++;
         break;
     }
@@ -120,6 +187,7 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
         {
             RECT r; GetClientRect(hwnd, &r);
             LONG a = (r.right - r.left) * (r.bottom - r.top);
+            if (jotting) jot(hwnd, visible, owned, r.right - r.left, r.bottom - r.top);
             if (visible && !owned) shown++;
             if (a > best_area) { best_area = a; best = hwnd; }
             /* 알림 창 후보: 너무 작지 않은 창 (트레이·IME 창은 보이지 않아서 빠져요) */
@@ -161,24 +229,14 @@ static void press(HWND w, double fx, double fy)
 
 /* ---------- 게임시작 (/start, /wait, /gamewin) ---------- */
 
-static ULONGLONG unix_ms(void)
-{
-    FILETIME ft; ULARGE_INTEGER u;
-    GetSystemTimeAsFileTime(&ft);
-    u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
-    return (u.QuadPart - 116444736000000000ULL) / 10000;
-}
-
 static void event(const wchar_t *what, const wchar_t *extra)
 {
-    wprintf(L"event=%ls ms=%I64u%ls%ls\n", what, unix_ms(), extra ? L" " : L"", extra ? extra : L"");
-    fflush(stdout);
+    out(L"event=%ls ms=%I64u%ls%ls\n", what, unix_ms(), extra ? L" " : L"", extra ? extra : L"");
 }
 
 static int result(const wchar_t *what, int code)
 {
-    wprintf(L"result=%ls\n", what);
-    fflush(stdout);
+    out(L"result=%ls\n", what);
     return code;
 }
 
@@ -283,22 +341,24 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
     ULONGLONG t0 = GetTickCount64(), end = t0 + (ULONGLONG)seconds * 1000, seen = 0, last = 0, gone = 0, dl_at = t0, now;
     int first = env_int(L"SPWIN_FIRST_MS", 1500), every = env_int(L"SPWIN_EVERY_MS", 2500);
     int max_clicks = env_int(L"SPWIN_MAX_CLICKS", 6), slow = env_int(L"SPWIN_SLOW_MS", 10000), clicks = 0, dialogs = 0;
+    int unanswered = 0;   /* 알림 창이 뜨지 않은 채 누른 횟수 (알림 창이 뜨면 실행기가 답한 거라 다시 세요) */
     /* 받는 폴더가 처음에 어땠는지 (-1: 없음). 받다 만 폴더가 그대로 남아 있는 건 받는 중이 아니에요. */
     LONGLONG dl0 = dl_dir ? dir_bytes(dl_dir) : -1, dl;
-    wchar_t buf[64];
+    wchar_t buf[96];
 
+    jotting = TRUE;
     for (;;)
     {
         now = GetTickCount64();
         snap_procs();
-        if (ngame > 0) { swprintf(buf, 64, L"n=%d", ngame); event(L"game", buf); break; }
+        if (ngame > 0) { swprintf(buf, 96, L"n=%d", ngame); event(L"game", buf); break; }
         if (dl_dir && now - dl_at >= 500)
         {
             dl_at = now;
             if ((dl = dir_bytes(dl_dir)) >= 0 && dl != dl0) return result(L"download", 4);
         }
         if (now > end) return result(seen ? L"nogame" : L"nowindow", 1);
-        enum_as(PICK);
+        enum_as(PICK); jot_gone();
         if (best && !seen)
         {
             /* 처음부터 떠 있던 실행기(미리 켜 둔 것)는 준비가 끝났으니 바로 눌러요 */
@@ -309,17 +369,17 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
         if (best)
         {
             HWND main = best, note = note_to_press(clicks, now);
-            ULONGLONG gap = clicks < max_clicks && dl0 < 0 ? (ULONGLONG)every : (ULONGLONG)slow;
+            ULONGLONG gap = unanswered < max_clicks && dl0 < 0 ? (ULONGLONG)every : (ULONGLONG)slow;
             if (shown) enum_as(HIDE);   /* 실행기가 창을 다시 띄워도 곧바로 숨겨요 */
             if (note && dialogs < 10)
             {
-                press(note, dx, dy); dialogs++; last = now;
-                event(L"dialog", NULL);
+                press(note, dx, dy); dialogs++; unanswered = 0; last = now;
+                swprintf(buf, 96, L"id=%p", (void *)note); event(L"dialog", buf);
             }
             else if (now - seen >= (ULONGLONG)first && (clicks == 0 || now - last >= gap))
             {
-                press(main, sx, sy); clicks++; last = now;
-                swprintf(buf, 64, L"n=%d", clicks); event(L"click", buf);
+                press(main, sx, sy); clicks++; unanswered++; last = now;
+                swprintf(buf, 96, L"n=%d id=%p", clicks, (void *)main); event(L"click", buf);
             }
         }
         Sleep(100);
@@ -330,9 +390,9 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
     {
         now = GetTickCount64();
         snap_procs();
-        enum_as(PICK);
+        enum_as(PICK); jot_gone();
         if (shown) enum_as(HIDE);
-        if (find_game_window()) { swprintf(buf, 64, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
+        if (find_game_window()) { swprintf(buf, 96, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
         if (ngame == 0) { if (!gone) gone = now; else if (now - gone >= 3000) return result(L"gameexit", 5); }
         else gone = 0;
         if (now > end) return result(L"nogamewin", 3);
@@ -348,14 +408,14 @@ int wmain(int argc, wchar_t **argv)
     snap_procs();
     if (argc > 1 && !_wcsicmp(argv[1], L"/gamewin"))
     {
-        if (!find_game_window()) { wprintf(L"gamewin=none\n"); return 1; }
-        wprintf(L"gamewin=%ldx%ld\n", game_w, game_h);
+        if (!find_game_window()) { out(L"gamewin=none\n"); return 1; }
+        out(L"gamewin=%ldx%ld\n", game_w, game_h);
         return 0;
     }
-    if (argc > 1 && !_wcsicmp(argv[1], L"/count")) { wprintf(L"procs=%d\n", nlauncher); return 0; }
+    if (argc > 1 && !_wcsicmp(argv[1], L"/count")) { out(L"procs=%d\n", nlauncher); return 0; }
     if (argc > 1 && !_wcsicmp(argv[1], L"/hide")) mode = HIDE;
     else if (argc > 1 && !_wcsicmp(argv[1], L"/show")) mode = SHOW;
     EnumWindows(each_window, 0);
-    if (mode != LIST) wprintf(L"windows=%d\n", count);
+    if (mode != LIST) out(L"windows=%d\n", count);
     return count ? 0 : 1;
 }

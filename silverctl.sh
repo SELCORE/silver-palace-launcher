@@ -606,7 +606,7 @@ PLAY_TIMES="$LOG_DIR/play-times.log"   # 게임시작마다 단계별 걸린 시
 # 게임시작: 실행기 창 찾기, 게임 시작 누르기, 알림 창 닫기, 게임 창 기다리기를 spwin.exe 하나가 0.1초마다 살피며 해요.
 # 단계는 앱의 진행 막대에 보이고, 게임 창이 뜨면 끝나요. 미리 켜 둔 실행기가 있으면 깨워서 바로 눌러요.
 cmd_play_official() {
-  local i t0 from=cold line ms tw="" tc="" tg="" tgw="" res="" clicks=0 e log
+  local i t0 from=cold line ms tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0 e log
   game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
   t0="$(now_ms)"
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
@@ -640,6 +640,7 @@ cmd_play_official() {
     case "$line" in
       event=window*) tw="$ms"; progress 40 "게임 시작을 누르는 중" ;;
       event=click*) [ -n "$tc" ] || tc="$ms"; clicks=$((clicks + 1)) ;;
+      event=dialog*) dialogs=$((dialogs + 1)) ;;
       event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
       event=gamewin*) tgw="$ms"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$t0")" ;;
       result=*) res="${line#result=}" ;;
@@ -648,7 +649,7 @@ cmd_play_official() {
   # 실행기가 받다 만 업데이트를 이어 받느라 게임을 켜지 않았으면 받는 중이라고 알려요
   case "$res" in nogame|nowindow) if launcher_downloading; then res=download; fi ;; esac
   echo "play_result=${res:-none}"
-  echo "$(date '+%Y-%m-%d %H:%M:%S') from=$from window=$(secs_since "$tw" "$t0") click=$(secs_since "$tc" "$t0") game=$(secs_since "$tg" "$t0") gamewin=$(secs_since "$tgw" "$t0") clicks=$clicks result=${res:-none}" >> "$PLAY_TIMES"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') from=$from window=$(secs_since "$tw" "$t0") click=$(secs_since "$tc" "$t0") game=$(secs_since "$tg" "$t0") gamewin=$(secs_since "$tgw" "$t0") clicks=$clicks dialogs=$dialogs result=${res:-none}" >> "$PLAY_TIMES"
   case "$res" in
     ok)
       # 게임 창이 뜨고 조금 뒤에 숨긴 공식 실행기를 꺼요 (실행기는 쉬지 않고 CPU 코어 하나를 써요)
