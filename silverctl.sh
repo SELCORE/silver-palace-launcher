@@ -854,10 +854,14 @@ launcher_kill() {
 }
 # wineserver가 없는데 남은 이 런처의 Wine 프로세스(explorer.exe 같은)를 꺼요. 다른 Wine(CrossOver 등)은 건드리지 않게
 # 환경 변수 WINEPREFIX가 이 런처의 것인 프로세스만 골라요.
+# wineserver 없이 남은 .exe 가운데 이 런처의 Wine으로 돈 것만 꺼요. macOS의 ps는 다른 프로세스의 환경 변수(WINEPREFIX)를
+# 보여 주지 않아서 (맥 2026-12-12), 그 프로세스가 연 실행 파일·라이브러리(lsof txt)가 이 런처의 Wine 폴더에 있는지 봐요.
 wine_orphans_kill() {
-  local p
+  local p real
+  real="$(home_real)/wine/"
   for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
-    ps -E -ww -o command= -p "$p" 2>/dev/null | grep -qF "WINEPREFIX=$PREFIX" && kill -KILL "$p" 2>/dev/null || true
+    lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -qE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" \
+      && kill -KILL "$p" 2>/dev/null || true
   done
 }
 # 적어 둔 pid만 멈춰요. 멈춘 다음에 다시 봐요: 그사이 게임시작이나 ‘실행기 보기’가 실행기를 깨웠으면 멈춘 걸 풀어요
