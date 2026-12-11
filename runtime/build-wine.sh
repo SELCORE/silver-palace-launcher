@@ -181,6 +181,8 @@ cmd_silver_patches() {
 # window counts as not shown until it has run once. The waits use a kevent timer marked critical:
 # macOS delays the ordinary timed waits of an app none of whose windows can be seen by tens of ms
 # (measured for the DXMT hidden-fps patch in the base's dxmt-apply.py, which stays off here).
+# Frames that take no drawable are not paced: DXMT's blit-model swap chain presents nothing while
+# minimized (the base's DXMT_HIDDEN_FPS covers that case). Silver Palace runs on D3DMetal.
 silver_hidden_pacing() { # <dlls/winemac.drv>
   python3 -I - "$1" <<'PY'
 import re
@@ -195,8 +197,8 @@ have = [mark in s for s in src.values()]
 if all(have):
     print('already silver hidden pacing (v1)')
     sys.exit(0)
-if any(have):
-    sys.exit('ERROR: dlls/winemac.drv: silver hidden pacing is only partly applied')
+if any('silver-hidden-pacing' in s for s in src.values()):
+    sys.exit('ERROR: dlls/winemac.drv has another or a partial silver hidden pacing: run fetch for a new tree')
 
 def once(name, pattern, repl):  # repl(indent, line) -> text that replaces the line
     if len(re.findall(pattern, src[name], flags=re.M)) != 1:
@@ -216,7 +218,8 @@ once('cocoa_window.m', r'^([ \t]*)- \(void\) checkWineDisplayLink\n', lambda i, 
 once('cocoa_window.m', r'^([ \t]*)if \(displayID == _lastDisplayID\)\n', lambda i, line:
      i + '__atomic_store_n(&silverPresentShown, displayID != 0, __ATOMIC_RELEASE);\n' + line)
 once('d3dmetal_objc.m', r'^()#import "d3dmetal_objc.h"\n', lambda i, line: line +
-     '#include <errno.h>\n#include <stdlib.h>\n#include <sys/event.h>\n#include <time.h>\n')
+     '#include <errno.h>\n#include <pthread.h>\n#include <stdint.h>\n#include <stdlib.h>\n'
+     '#include <sys/event.h>\n#include <time.h>\n#include <unistd.h>\n')
 once('d3dmetal_objc.m', r'^()@implementation WineMetalLayer\n', lambda i, line: '''\
 /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), %s:
  * a shown window gets drawables at the display's refresh rate, a hidden, minimized, covered or
@@ -241,24 +244,44 @@ static uint64_t silver_hidden_interval(void)
 
 /* macOS delays the ordinary timed waits (nanosleep, mach_wait_until, condition variables) of an app
  * none of whose windows can be seen by tens of milliseconds; a kevent timer marked critical is not
- * delayed. One kqueue per thread that presents, kept for good. A signal or a timer left from a wait
- * that a signal cut short only ends this wait early: the caller reads the clock again. */
+ * delayed. Each thread that waits has its own kqueue (+ 1 in a thread-specific value; -1: none),
+ * closed when the thread ends. A signal, or a timer left from a wait that a signal cut short, only
+ * ends this wait early: the caller reads the clock again. */
+static pthread_key_t silver_kq_key;
+static pthread_once_t silver_kq_once = PTHREAD_ONCE_INIT;
+static int silver_kq_key_ok;
+
+static void silver_kq_close(void *kq1)
+{
+    if ((intptr_t)kq1 > 0) close((int)((intptr_t)kq1 - 1));
+}
+
+static void silver_kq_key_create(void)
+{
+    silver_kq_key_ok = !pthread_key_create(&silver_kq_key, silver_kq_close);
+}
+
 static void silver_wait(uint64_t ns)
 {
-    static __thread int kq1;  /* kqueue + 1; 0 before the first wait, -1 if there is none */
     struct kevent64_s ev;
     struct timespec ts;
-    int n;
+    intptr_t kq1 = -1;
+    int kq, n;
 
-    if (!kq1)
+    pthread_once(&silver_kq_once, silver_kq_key_create);
+    if (silver_kq_key_ok && !(kq1 = (intptr_t)pthread_getspecific(silver_kq_key)))
     {
-        int kq = kqueue();
-        kq1 = kq >= 0 ? kq + 1 : -1;
+        kq1 = (kq = kqueue()) >= 0 ? kq + 1 : -1;
+        if (pthread_setspecific(silver_kq_key, (void *)kq1))
+        {
+            silver_kq_close((void *)kq1);
+            kq1 = -1;
+        }
     }
     if (kq1 > 0)
     {
         EV_SET64(&ev, 1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_CRITICAL | NOTE_NSECONDS, (int64_t)ns, 0, 0, 0);
-        n = kevent64(kq1 - 1, &ev, 1, &ev, 1, 0, NULL);
+        n = kevent64((int)(kq1 - 1), &ev, 1, &ev, 1, 0, NULL);
         if ((n == 1 && !(ev.flags & EV_ERROR)) || (n < 0 && errno == EINTR)) return;
     }
     ts.tv_sec = ns / 1000000000;
@@ -296,11 +319,11 @@ static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last)
 
 @implementation WineMetalLayer
 {
-    uint64_t silverLastNext;  /* when nextDrawable last returned, for silver_pace_hidden */
+    uint64_t silverLastNext;  /* when the previous frame went on, for silver_pace_hidden */
 }
 ''' % mark)
-once('d3dmetal_objc.m', r'^([ \t]*)return \[super nextDrawable\];\n', lambda i, line:
-     i + 'silver_pace_hidden(self, &silverLastNext);\n' + line)
+once('d3dmetal_objc.m', r'^([ \t]*)- \(id<CAMetalDrawable>\) nextDrawable\n\1\{\n', lambda i, line:
+     line + i + '    silver_pace_hidden(self, &silverLastNext);\n\n')
 
 for name, s in src.items():
     with open(d + '/' + name, 'w', encoding='utf-8') as f:
