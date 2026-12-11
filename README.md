@@ -10,16 +10,39 @@ Elementa Games, Epic Games, Apple, CodeWeavers와 관련이 없어요. 계정 �
 GPTK의 D3DMetal(D3D11 + D3D12)을 기본 엔진으로 써요. GPTK는 재배포할 수 없어서 developer.apple.com에서
 `Evaluation environment for Windows games`를 직접 받아야 해요 (다운로드 폴더에 있으면 알아서 찾아요).
 
-## 쓰는 법
+## 앱으로 쓰기 (Yaagl처럼)
+창은 한 장이에요. 아래 막대에 지금 상태와 진행 막대, 오른쪽에 큰 단추 하나가 있고 단추는 차례대로 바뀌어요.
+
+1. **Wine 준비하기**: Wine 런타임(약 296MB)을 받고 Windows 환경을 만들어요. 받는 동안 진행률이 보여요.
+2. **게임 설치**: 다운로드 폴더(와 바탕화면)에서 실버 팰리스 설치 파일(.exe)을 찾아 바로 설치해요.
+   못 찾으면 **설치 파일 고르기…**로 직접 골라요. 설치가 끝나면 게임/실행기 .exe를 알아서 찾고,
+   못 찾으면 직접 고르게 물어봐요 (받은 .exe가 설치 프로그램이 아니라 게임 자체일 때).
+3. **게임 시작**: 실행기(없으면 게임)를 켜요. 켜져 있는 동안은 **실행 중**이에요.
+
+오른쪽 위 **설정**(⌘,)에는 네 칸이 있어요.
+- 게임: 설치/폴더 가져오기/실행 파일 직접 고르기, 게임 폴더 검사, DirectX, 게임 인자
+- Wine: Wine 버전 관리(여러 런타임을 깔아 두고 바꾸기, 직접 빌드한 Wine 가져오기, 지우기), winecfg, Wine 터미널, C 드라이브 열기, 모두 끄기
+- 그래픽: D3DMetal/DXMT, GPTK 가져오기, Retina, Metal HUD
+- 고급: 왼쪽 Command를 Ctrl로, ACE 호환 모듈 (실험)
+
+빌드된 앱은 GitHub Actions의 `build` 작업 결과물(SilverPalaceLauncher.zip)로도 받을 수 있어요.
+서명이 임시라서 처음 열 때는 Finder에서 오른쪽 클릭 > 열기로 열어요.
+
+## 터미널로 쓰기
 ```
 ./build-app.sh                       # build/Silver Palace Launcher.app
 ./silverctl.sh setup                 # Wine 런타임 + Windows 환경 + (있으면) D3DMetal
-./silverctl.sh install-launcher <공식 실행기 설치파일.exe>
+./silverctl.sh install [설치파일.exe] # 없으면 다운로드 폴더에서 찾아요
+./silverctl.sh set-exe game <게임.exe> # 실행 파일을 직접 정해요
 #   또는 윈도우 PC에서 받은 폴더를 가져오기
 ./silverctl.sh link-game <게임 폴더>
 ./silverctl.sh probe                 # 엔진, DX11/DX12, 안티치트 검사 → 판정
 ./silverctl.sh play                  # 실행기(없으면 게임) 켜기 / play --direct 게임 바로
 ```
+Wine 버전: `wine-list`, `wine-use <이름>`, `wine-import <폴더|tar.xz> [이름]`, `wine-remove <이름>`.
+쓰는 Wine은 `wine/`, 나머지는 `runtimes/<이름>/`에 있어요. D3DMetal/ACE를 끼울 때 만드는 원래 파일 백업은
+각 런타임 폴더 안(`.silver/`)에 같이 다녀서, 버전을 바꿔도 섞이지 않아요.
+
 설정: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`
 
 ## ACE 호환 모듈 (실험, 기본 꺼짐)

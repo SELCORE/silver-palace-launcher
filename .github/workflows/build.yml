@@ -1,0 +1,21 @@
+name: build
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: silverctl.sh 문법 검사
+        run: bash -n silverctl.sh && bash -n runtime/build-ace.sh
+      - name: 앱 빌드
+        run: VERSION="0.2.0-${GITHUB_SHA::7}" ./build-app.sh
+      - name: 압축
+        run: cd build && ditto -c -k --keepParent "Silver Palace Launcher.app" SilverPalaceLauncher.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SilverPalaceLauncher
+          path: build/SilverPalaceLauncher.zip
