@@ -600,6 +600,7 @@ struct ContentView: View {
                     Button("기록") { showLog = true }
                 }
                 .buttonStyle(.link).font(.system(size: 12)).tint(.white.opacity(0.85))
+                .lineLimit(1).fixedSize()   // 링크가 두 줄로 꺾이지 않게
             }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
@@ -857,10 +858,14 @@ struct SettingsPanel: View {
         }
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .foregroundStyle(.primary)
-        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
-        .environment(\.colorScheme, .light)
-        .shadow(color: .black.opacity(0.3), radius: 16, x: -4)
+        // 첫 화면이 글자를 흰색으로 정해 두기 때문에, 패널에서는 시스템 글자색으로 되돌리고 어두운 모양으로 맞춰요.
+        // (밝은 모양으로 두면 흰 글자가 밝은 바탕 위에 얹혀 안 보였어요.)
+        .foregroundStyle(Color(nsColor: .labelColor))
+        .environment(\.colorScheme, .dark)
+        .scrollContentBackground(.hidden)
+        .background(Color(red: 0.11, green: 0.10, blue: 0.15).ignoresSafeArea())
+        .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.08)).frame(width: 1).ignoresSafeArea() }
+        .shadow(color: .black.opacity(0.4), radius: 16, x: -4)
         .onAppear { extraArgs = r.settings["extra_args"] ?? "" }
     }
 
