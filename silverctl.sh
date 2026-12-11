@@ -437,8 +437,11 @@ cmd_link_game() { # <게임 폴더>
 find_exes() {
   local game launcher
   game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
-  launcher="$(find "$DRIVE_C" -maxdepth 5 -type f \( -iname '*launcher*.exe' -o -iname 'silver*palace*.exe' -o -iname 'elementa*.exe' \) \
-     -not -path '*/windows/*' -not -iname '*uninst*' -not -iname '*crash*' -not -iname '*-Win64-Shipping.exe' 2>/dev/null | head -1)"
+  # 공식 실행기: 이름이 딱 Launcher.exe인 것을 먼저, 없으면 비슷한 이름. 감시/업데이트/크래시 도우미는 빼요.
+  launcher="$(find "$DRIVE_C" -maxdepth 6 -type f \( -iname '*launcher*.exe' -o -iname 'silver*palace*.exe' -o -iname 'elementa*.exe' \) \
+     -not -path '*/windows/*' -not -iname '*uninst*' -not -iname '*crash*' -not -iname '*monitor*' -not -iname '*update*' \
+     -not -iname '*helper*' -not -iname '*-Win64-Shipping.exe' 2>/dev/null \
+     | awk '{ n=tolower($0); sub(/.*\//, "", n); print (n=="launcher.exe" ? 0 : 1) "\t" $0 }' | sort -s -n -k1,1 | head -1 | cut -f2-)"
   if [ -z "$game$launcher" ] && grep -q '^manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
     echo "직접 정한 실행 파일을 그대로 둬요."; return 0
   fi
@@ -449,7 +452,14 @@ exe_of() { [ -f "$APP_HOME/exes.conf" ] || find_exes >/dev/null; awk -F= -v k="$
 
 # 게임 폴더 검사: 사전 다운로드가 열리면 가장 먼저 돌려 볼 명령이에요.
 cmd_probe() { # [폴더]
-  local dir="${1:-$GAME_ROOT}"; [ -d "$dir" ] || die "폴더가 없어요: $dir"
+  local dir="${1:-}" g l
+  if [ -z "$dir" ]; then   # 따로 안 주면 찾아 둔 게임(없으면 실행기) 폴더를 검사해요
+    g="$(exe_of game)"; l="$(exe_of launcher)"
+    if [ -n "$g" ] && [ -f "$g" ]; then dir="$(cd "$(dirname "$g")/../../.." && pwd)"
+    elif [ -n "$l" ] && [ -f "$l" ]; then dir="$(dirname "$l")"
+    else dir="$GAME_ROOT"; fi
+  fi
+  [ -d "$dir" ] || die "폴더가 없어요: $dir"
   local exe s dx11=0 dx12=0 sm6=0 verdict=ok ac=""
   say "게임 폴더 검사: $dir"
   exe="$(find "$dir" -type f -iname '*-Win64-Shipping.exe' 2>/dev/null | head -1)"
