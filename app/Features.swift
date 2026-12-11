@@ -286,7 +286,7 @@ struct ReportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("문제 보고").font(.system(size: 15, weight: .semibold))
+                Text("문제 보고").font(Palace.title(17))
                 Spacer()
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -349,54 +349,127 @@ struct ReportSheet: View {
 
 struct UpdateSheet: View {
     @ObservedObject var r: Runner
+    /// 메인 화면과 같은 공식 실행기 그림 (없으면 기본 바탕)
+    var art: NSImage? = nil
     @Environment(\.dismiss) private var dismiss
+    static let width: CGFloat = 600
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("새 런처 v\(r.newVersion ?? "")").font(.system(size: 17, weight: .bold))
-            Text("지금 쓰는 버전: v\(r.appVersion)").font(.system(size: 12)).foregroundStyle(.secondary)
-            ScrollView {
-                Group {
-                    if let notes = r.releaseNotes {
-                        Text(Self.render(notes)).textSelection(.enabled)
-                    } else {
-                        Text("변경 사항을 불러오는 중…").foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: 12))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-            }
-            .background(RoundedRectangle(cornerRadius: 8).fill(Ink.well))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Ink.rule))
-            HStack {
-                if let u = r.releaseURL, let url = URL(string: u) {
-                    Button("GitHub에서 보기") { NSWorkspace.shared.open(url) }
-                }
-                Spacer()
-                Button("나중에") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("업데이트") { dismiss(); r.startUpdate() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(r.maintenanceBlocked)
-                    .help(r.wineBusy ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
-            }
+        VStack(spacing: 0) {
+            header
+            notes
+            footer
         }
-        .padding(20)
-        .frame(width: 560, height: 460)
+        .frame(width: Self.width, height: 540)
+        .background(Ink.ground)
+        .foregroundStyle(Ink.silver)
+        .environment(\.colorScheme, .dark)
         .task { await r.loadReleaseNotes() }
     }
 
-    /// GitHub release notes are Markdown: keep links and emphasis, turn headings and bullets into plain lines.
-    static func render(_ md: String) -> AttributedString {
-        let lines = md.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").map { line -> String in
-            var l = line
-            while l.hasPrefix("#") { l.removeFirst() }
-            if l.hasPrefix("* ") || l.hasPrefix("- ") { l = "• " + l.dropFirst(2) }
-            return l.trimmingCharacters(in: .whitespaces).isEmpty ? "" : l
+    /// 위: 그림 위에 새 버전 이름과 지금 버전 → 새 버전
+    var header: some View {
+        ZStack(alignment: .bottomLeading) {
+            Group {
+                if let art { Image(nsImage: art).resizable().aspectRatio(contentMode: .fill) } else { Backdrop() }
+            }
+            .frame(width: Self.width, height: 200, alignment: .top)
+            .clipped()
+            LinearGradient(stops: [.init(color: .clear, location: 0.2),
+                                   .init(color: Ink.ground.opacity(0.7), location: 0.65),
+                                   .init(color: Ink.ground, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("새 런처 v\(r.newVersion ?? "")").font(Palace.title(27, weight: .bold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 6, y: 1)
+                Text(verbatim: "v\(r.appVersion)  →  v\(r.newVersion ?? "")")
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palace.gold)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(Ink.well.opacity(0.7), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palace.gold.opacity(0.4)))
+                    .help(Text("지금 쓰는 버전: v\(r.appVersion)"))
+            }
+            .padding(.horizontal, 28).padding(.bottom, 12)
         }
-        let text = lines.joined(separator: "\n")
+        .frame(width: Self.width, height: 200)
+    }
+
+    /// 가운데: 변경 사항 (항목마다 금빛 마름모)
+    var notes: some View {
+        VStack(spacing: 8) {
+            Ornament().padding(.horizontal, 28)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 11) {
+                    if let n = r.releaseNotes {
+                        ForEach(Array(Self.blocks(n).enumerated()), id: \.offset) { _, b in block(b) }
+                    } else {
+                        Text("변경 사항을 불러오는 중…").foregroundStyle(Ink.dim)
+                    }
+                }
+                .font(.system(size: 12.5))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.vertical, 6)
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// 아래: GitHub 링크, 나중에, 업데이트
+    var footer: some View {
+        HStack(spacing: 12) {
+            if let u = r.releaseURL, let url = URL(string: u) {
+                Button("GitHub에서 보기") { NSWorkspace.shared.open(url) }
+                    .buttonStyle(.link).tint(Ink.dim).font(.system(size: 12))
+            }
+            Spacer()
+            Button("나중에") { dismiss() }
+                .buttonStyle(Hairline()).keyboardShortcut(.cancelAction)
+            BigButton(title: String(localized: "업데이트"), enabled: !r.maintenanceBlocked, width: 168, height: 42, fontSize: 16) {
+                dismiss(); r.startUpdate()
+            }
+            .help(r.wineBusy ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
+        }
+        .padding(.horizontal, 28).padding(.vertical, 14)
+        .background(Ink.panel)
+        .overlay(alignment: .top) { Rectangle().fill(Palace.gold.opacity(0.22)).frame(height: 1) }
+    }
+
+    enum Block { case heading(String), bullet(AttributedString), text(AttributedString) }
+
+    @ViewBuilder func block(_ b: Block) -> some View {
+        switch b {
+        case .heading(let t):
+            Text(verbatim: t).font(Palace.title(16)).foregroundStyle(Palace.gold).padding(.top, 2)
+        case .bullet(let t):
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "diamond.fill").font(.system(size: 7)).foregroundStyle(Palace.gold.opacity(0.85))
+                Text(t).foregroundStyle(Ink.silver.opacity(0.82)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
+        case .text(let t):
+            Text(t).foregroundStyle(Ink.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// GitHub release notes are Markdown: headings, bullets and paragraphs become blocks; links and emphasis stay,
+    /// and bold lead-ins ("**Feature:**") are drawn in white.
+    static func blocks(_ md: String) -> [Block] {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        func inline(_ s: String) -> AttributedString {
+            var a = (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
+            let strong = a.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }.map(\.range)
+            for range in strong { a[range].swiftUI.foregroundColor = .white }
+            return a
+        }
+        return md.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").compactMap { raw -> Block? in
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.isEmpty { return nil }
+            if l.hasPrefix("#") { return .heading(String(l.drop(while: { $0 == "#" })).trimmingCharacters(in: .whitespaces)) }
+            if l.hasPrefix("- ") || l.hasPrefix("* ") { return .bullet(inline(String(l.dropFirst(2)))) }
+            return .text(inline(l))
+        }
     }
 }
 

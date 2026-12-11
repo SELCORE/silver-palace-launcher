@@ -1,6 +1,7 @@
 // 실버 팰리스 런처 (맥용, 비공식): silverctl.sh를 감싸는 SwiftUI 창.
 // 화면은 아주르 프로밀리아 런처와 같은 배치예요: 위는 공식 사이트 첫 화면 영상, 아래는 색 막대(상태 카드, 제목, 큰 단추, 설정).
 import SwiftUI
+import CoreText
 import CryptoKit
 import AppKit
 import UniformTypeIdentifiers
@@ -569,11 +570,11 @@ final class Runner: ObservableObject {
 
 func short(_ p: String) -> String { p.isEmpty ? String(localized: "없음") : (p as NSString).lastPathComponent }
 
-// MARK: - 밤의 계기판: 흑연 바탕, 은색 선, 불 켜진 키 하나.
+// MARK: - 실버 팰리스의 밤: 남보라 바탕, 은빛 글자, 오래된 금빛 선.
 enum Ink {
-    static let ground   = Color(red: 0.067, green: 0.071, blue: 0.082)
-    static let panel    = Color(red: 0.098, green: 0.104, blue: 0.118)
-    static let well     = Color(red: 0.052, green: 0.055, blue: 0.064)
+    static let ground   = Color(red: 0.071, green: 0.063, blue: 0.11)
+    static let panel    = Color(red: 0.102, green: 0.092, blue: 0.15)
+    static let well     = Color(red: 0.047, green: 0.042, blue: 0.078)
     static let rule     = Color.white.opacity(0.075)
     static let silver   = Color(red: 0.86, green: 0.875, blue: 0.9)
     static let dim      = Color(red: 0.58, green: 0.61, blue: 0.67)
@@ -582,6 +583,34 @@ enum Ink {
     static let waiting  = Color(red: 0.96, green: 0.73, blue: 0.38)
     static let danger   = Color(red: 0.95, green: 0.45, blue: 0.42)
     static let off      = Color(red: 0.27, green: 0.29, blue: 0.33)
+}
+
+/// 실버 팰리스 분위기의 장식: 금빛 선과 명조 제목
+enum Palace {
+    static let gold = Color(red: 0.87, green: 0.77, blue: 0.56)
+    /// 제목 글꼴: 라틴 글자는 시스템 명조(New York), 한중일 글자는 각 언어의 명조로 이어서 그려요.
+    static func title(_ size: CGFloat, weight: NSFont.Weight = .semibold) -> Font {
+        let base = NSFont.systemFont(ofSize: size, weight: weight)
+        guard let serif = base.fontDescriptor.withDesign(.serif) else { return .system(size: size, weight: .semibold, design: .serif) }
+        let cascade = ["AppleMyungjo", "HiraMinProN-W6", "STSongti-SC-Bold", "STSongti-TC-Bold"]
+            .map { NSFontDescriptor(fontAttributes: [.name: $0]) }
+        let font = NSFont(descriptor: serif.addingAttributes([.cascadeList: cascade]), size: size) ?? base
+        return Font(font as CTFont)
+    }
+}
+
+/// 가운데 마름모가 있는 금빛 가는 선
+struct Ornament: View {
+    var body: some View {
+        HStack(spacing: 7) {
+            Rectangle().fill(LinearGradient(colors: [Palace.gold.opacity(0), Palace.gold.opacity(0.5)], startPoint: .leading, endPoint: .trailing))
+                .frame(height: 1)
+            Image(systemName: "diamond.fill").font(.system(size: 6)).foregroundStyle(Palace.gold.opacity(0.85))
+            Rectangle().fill(LinearGradient(colors: [Palace.gold.opacity(0.5), Palace.gold.opacity(0)], startPoint: .leading, endPoint: .trailing))
+                .frame(height: 1)
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 enum LampState { case ready, next, later, warn, bad
@@ -624,7 +653,7 @@ struct Backdrop: View {
         Canvas { ctx, size in
             let w = size.width, h = size.height
             ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                     with: .linearGradient(Gradient(colors: [Color(red: 0.09, green: 0.10, blue: 0.12), Ink.ground, Color(red: 0.04, green: 0.045, blue: 0.055)]),
+                     with: .linearGradient(Gradient(colors: [Color(red: 0.12, green: 0.10, blue: 0.19), Ink.ground, Color(red: 0.04, green: 0.035, blue: 0.07)]),
                                            startPoint: .zero, endPoint: CGPoint(x: w * 0.4, y: h)))
             ctx.fill(Path(ellipseIn: CGRect(x: w * 0.42, y: -h * 0.35, width: w * 0.9, height: h * 1.1)),
                      with: .radialGradient(Gradient(colors: [Color(red: 0.62, green: 0.68, blue: 0.78).opacity(0.22), .clear]),
@@ -880,7 +909,15 @@ struct ContentView: View {
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .background(WindowAccessor { w in if let w { r.window = w } })
-        .onAppear { r.openMainWindow = { openWindow(id: "main") }; r.start(); r.windowOpened() }
+        .onAppear {
+            r.openMainWindow = { openWindow(id: "main") }; r.start(); r.windowOpened()
+            // 화면 확인용 (SILVER_PREVIEW=update|settings): 업데이트 창이나 설정 패널을 바로 띄워요
+            switch ProcessInfo.processInfo.environment["SILVER_PREVIEW"] {
+            case "update": r.newVersion = r.newVersion ?? "9.9.9"; r.showUpdate = true
+            case "settings": showSettings = true
+            default: break
+            }
+        }
         .onDisappear { r.windowClosed() }
         .task { await official.load() }
         .task(id: motionBackground) { if motionBackground { await art.load() } }
@@ -893,7 +930,7 @@ struct ContentView: View {
             }
         } message: { Text(r.notice ?? "") }
         .sheet(isPresented: $showLog) { LogSheet(r: r) }
-        .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r) }
+        .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r, art: official.background) }
         .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
         .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $askExe) {
             Button("게임 실행 파일 고르기…") { r.pickExe("game") }
@@ -1016,7 +1053,8 @@ struct ContentView: View {
     func banner<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 10) { content() }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+            .background(Ink.well.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palace.gold.opacity(0.3)))
             .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
@@ -1025,7 +1063,8 @@ struct ContentView: View {
         HStack(spacing: 20) {
             statusCard
             VStack(alignment: .leading, spacing: 7) {
-                Text("실버 팰리스").font(.system(size: 24, weight: .bold))
+                Text("실버 팰리스").font(Palace.title(26, weight: .bold))
+                    .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
                 Text(verbatim: subtitle)
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
@@ -1054,6 +1093,7 @@ struct ContentView: View {
                     Text("설정").font(.system(size: 15, weight: .semibold))
                         .frame(width: 58, height: 58)
                         .background(.white.opacity(showSettings ? 0.24 : 0.12), in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palace.gold.opacity(0.35)))
                 }
                 .buttonStyle(.plain).focusable(false)
                 .foregroundStyle(.white.opacity(0.85))
@@ -1085,7 +1125,7 @@ struct ContentView: View {
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                 Spacer(minLength: 0)
             } else {
-                Text("준비 상태").font(.system(size: 13, weight: .bold)).padding(.bottom, 1)
+                Text("준비 상태").font(Palace.title(14)).foregroundStyle(Palace.gold).padding(.bottom, 1)
                 row(r.wineReady ? .ready : .next, "Wine", r.wineReady ? short(r.status["runtime"] ?? "") : String(localized: "준비 전"))
                 row(r.gptkOK ? .ready : .warn, "D3DMetal",
                     r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음 · DXMT(DX11)로 켜요"))
@@ -1103,8 +1143,8 @@ struct ContentView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(width: 330, height: 116, alignment: .topLeading)
-        .background(.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.1)))
+        .background(Ink.well.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palace.gold.opacity(0.3)))
     }
     var downloadTitle: String {
         switch r.dlState {
@@ -1213,13 +1253,20 @@ struct ContentView: View {
 struct BigButton: View {
     let title: String
     let enabled: Bool
+    var width: CGFloat = 222
+    var height: CGFloat = 58
+    var fontSize: CGFloat = 19
     let action: () -> Void
     @State private var hover = false
 
+    init(title: String, enabled: Bool, width: CGFloat = 222, height: CGFloat = 58, fontSize: CGFloat = 19, action: @escaping () -> Void) {
+        self.title = title; self.enabled = enabled; self.width = width; self.height = height; self.fontSize = fontSize; self.action = action
+    }
+
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 19, weight: .bold))
-                .frame(width: 222, height: 58)
+            Text(title).font(Palace.title(fontSize, weight: .bold))
+                .frame(width: width, height: height)
                 .foregroundStyle(enabled ? Color(red: 0.16, green: 0.13, blue: 0.2) : .white.opacity(0.7))
                 .background(
                     LinearGradient(colors: enabled
@@ -1227,6 +1274,7 @@ struct BigButton: View {
                                    : [Color.white.opacity(0.22), Color.white.opacity(0.14)],
                                    startPoint: .top, endPoint: .bottom),
                     in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color(red: 0.55, green: 0.45, blue: 0.28).opacity(enabled ? 0.45 : 0), lineWidth: 1).padding(3))
                 .shadow(color: .black.opacity(enabled ? 0.3 : 0), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
@@ -1245,7 +1293,7 @@ struct LogSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("기록").font(.system(size: 15, weight: .semibold))
+                Text("기록").font(Palace.title(17))
                 Spacer()
                 Button("로그 폴더") { r.run(["logs"], quiet: true) }
                 Button("지우기") { r.log = "" }.disabled(r.log.isEmpty)
@@ -1269,6 +1317,7 @@ struct LogSheet: View {
         .padding(20)
         .frame(width: 720, height: 460)
         .foregroundStyle(Ink.silver)
+        .background(Ink.ground)
     }
 }
 
@@ -1287,7 +1336,7 @@ struct SettingsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("설정").font(.system(size: 18, weight: .bold))
+                Text("설정").font(Palace.title(21))
                 Spacer()
                 if r.busy {
                     ProgressView().controlSize(.small)
@@ -1297,7 +1346,8 @@ struct SettingsPanel: View {
                 Button { close() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26) }
                     .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("닫기")
             }
-            .padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 10)
+            .padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 8)
+            Ornament().padding(.horizontal, 20).padding(.bottom, 10)
             Picker("", selection: $tab) {
                 Text("게임").tag(0); Text("Wine").tag(1); Text("그래픽").tag(2); Text("런처").tag(3); Text("고급").tag(4)
             }
@@ -1320,8 +1370,8 @@ struct SettingsPanel: View {
         .foregroundStyle(Color(nsColor: .labelColor))
         .environment(\.colorScheme, .dark)
         .scrollContentBackground(.hidden)
-        .background(Color(red: 0.11, green: 0.10, blue: 0.15).ignoresSafeArea())
-        .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.08)).frame(width: 1).ignoresSafeArea() }
+        .background(LinearGradient(colors: [Ink.panel, Ink.ground], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .overlay(alignment: .leading) { Rectangle().fill(Palace.gold.opacity(0.25)).frame(width: 1).ignoresSafeArea() }
         .shadow(color: .black.opacity(0.4), radius: 16, x: -4)
         .onAppear { extraArgs = r.settings["extra_args"] ?? "" }
     }
