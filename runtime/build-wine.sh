@@ -33,7 +33,10 @@
 #   patch     apply the Silver Palace patches again to the fetched source (skips what is applied);
 #             after a patch-only change: patch, build, bundle, package (make rebuilds what changed)
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
-# The package also carries wine/.silver-wine (rev, ace=builtin, tpshell) for the launcher.
+# The package also carries wine/.silver-wine (rev, ace=builtin, tpshell) for the launcher, and
+# wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
+# process sets those variables at startup unless they are already set (the launcher still wins;
+# AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
 # Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp1),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
@@ -83,7 +86,9 @@ edit_base() { # <grep -F pattern> <sed expression>
 }
 
 cmd_prepare() {
-  [ -f "$BASE/.rev-$AZUR_REV-$SILVER_REV" ] && [ -d "$PATCHES/x64" ] && return 0
+  # Done again whenever this script changes (its edits of the base script may have changed).
+  local stamp; stamp="$BASE/.prepared-$(sha_of "$0" | cut -c1-16)"
+  [ -f "$stamp" ] && [ -d "$PATCHES/x64" ] && return 0
   say "Base scripts (azur-promilia-launcher @ $AZUR_REV)"
   rm -rf "$BASE"; mkdir -p "$BASE"
   local line f want
@@ -105,6 +110,11 @@ cmd_prepare() {
 from runtime/build-runtime.sh of https://github.com/SELCORE/azur-promilia-launcher (commit ${SILVER_AZUR_REV}),\
 plus these patches of https://github.com/stoicswe/Endfield_FineWine (commit ${SILVER_ENDFIELD_REV}):\
 ${SILVER_PATCH_LIST}|'
+  edit_base 'in runtime/patches/apply.py (revision ${PATCH_REV}' \
+    's|in runtime/patches/apply.py (revision \${PATCH_REV}|in runtime/patches/apply.py (azur-promilia-launcher at the commit above|'
+  # The standard engine ships no defaults file; this one ships Silver Palace's (write_engine_env).
+  edit_base '  rm -f "$f"' \
+    's|^  rm -f "\$f"$|  rm -f "$f"; if [ -n "${SILVER_ENGINE_ENV:-}" ]; then mkdir -p "${f%/*}"; cp "$SILVER_ENGINE_ENV" "$f"; fi|'
 
   say "Endfield_FineWine patches ($ENDFIELD_REV)"
   rm -rf "$PATCHES"; mkdir -p "$PATCHES"
@@ -115,7 +125,7 @@ ${SILVER_PATCH_LIST}|'
   mv "$PATCHES/patches/x64" "$PATCHES/x64.tmp"
   find "$PATCHES" -mindepth 1 -maxdepth 1 ! -name x64.tmp -exec rm -rf {} +
   mv "$PATCHES/x64.tmp" "$PATCHES/x64"
-  touch "$BASE/.rev-$AZUR_REV-$SILVER_REV"
+  touch "$stamp"
 }
 
 silver_patch_list() { # the patch files, in order
@@ -184,7 +194,28 @@ write_marker() {
     "tpshell=on" "azur=$AZUR_REV" "endfield=$ENDFIELD_REV" > "$dist/.silver-wine"
 }
 
+# Silver Palace's engine defaults (base apply.py 12; measurements from its notes 10-15). They cut
+# what Wine itself costs the game's threads; the switches are the base's, off unless set.
+write_engine_env() {
+  cat > "$WORK/silver-engine.env" <<'ENV'
+# Silver Wine: defaults for Silver Palace (runtime/build-wine.sh in silver-palace-launcher).
+# Every Wine process sets these at startup unless the variable is already set, so the launcher and
+# the user still win. AZUR_NO_ENGINE_DEFAULTS=1 skips this file.
+# QueryPerformanceCounter from rdtsc in user mode instead of a system call (Unreal Engine reads the
+# clock all the time): 55 -> 12 ns a call on a performance core, 140 -> 28 ns on an efficiency core.
+# It turns itself off unless the process runs under Rosetta and rdtsc agrees with the system clock.
+WINE_AZUR_QPC_USER=1
+# Faster page-protection bookkeeping when memory is committed and decommitted; same results
+# (a commit took 4.3 us instead of 9.6 us in Azur Promilia).
+WINE_AZUR_VPROT_FAST=1
+# Controllers: pass on at most 120 input reports a second per device. A DualSense sends 250 even
+# when nobody touches it, and every report is a round trip through winedevice and wineserver.
+WINE_AZUR_HID_MAX_HZ=120
+ENV
+}
+
 base() { # run a step of the base script with this build's names
+  SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
     echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, off with WINE_SILVER_TPSHELL=0")" \
@@ -196,7 +227,7 @@ step() {
     prepare) cmd_prepare ;;
     fetch) cmd_prepare; base fetch; cmd_silver_patches ;;
     patch) cmd_prepare; cmd_silver_patches ;;
-    package) cmd_prepare; write_marker; base package ;;
+    package) cmd_prepare; write_marker; write_engine_env; base package ;;
     deps|configure|build|dxmt|bundle) cmd_prepare; base "$1" ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
   esac
