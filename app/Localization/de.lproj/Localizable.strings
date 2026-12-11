@@ -67,7 +67,6 @@
 "확인하는 중…" = "Wird geprüft …";
 "작업 중이에요" = "Wird ausgeführt";
 "처음 실행이라 준비가 필요해요 (Wine 런타임 약 296MB, Windows 환경)" = "Erster Start: Einrichtung nötig (Wine-Laufzeit ca. 296 MB, Windows-Umgebung)";
-"받아 둔 Windows 설치 파일(.exe)을 골라 주세요" = "Wähle das heruntergeladene Windows-Installationsprogramm (.exe)";
 "다운로드 폴더의 설치 파일: %@" = "Installationsprogramm in „Downloads“: %@";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Der offizielle Launcher lädt im Hintergrund ohne Fenster (ca. 42 GB). Der Fortschritt wird hier angezeigt.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "Das Spiel wird vom offiziellen Launcher geladen · Launcher v%@";
@@ -76,7 +75,6 @@
 "작업 중 %lld%%" = "In Arbeit %lld %%";
 "작업 중…" = "In Arbeit …";
 "준비 시작" = "Einrichten";
-"설치 파일 고르기" = "Installer wählen";
 "게임 설치" = "Spiel installieren";
 "게임 받기" = "Spiel herunterladen";
 "설치 중…" = "Installation …";
@@ -357,3 +355,14 @@
 "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요." = "Diese Launcher-Version hat noch keine Prüfsumme für die Wine-Laufzeit und kann sie daher nicht laden.";
 "Wine을 바꾸지 못했어요." = "Wine konnte nicht ersetzt werden.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Start: %@ %@ (Engine: %@, Wine: %@)";
+"공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Lädt den Installer von der offiziellen Website, installiert den offiziellen Launcher und lädt dann das Spiel (ca. 42 GB)";
+"다운로드" = "Herunterladen";
+"공식 설치 파일" = "Offizieller Installer";
+"공식 설치 파일 확인" = "Offizieller Installer wird geprüft";
+"공식 설치 파일 주소에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." = "Die Adresse des offiziellen Installers ist nicht erreichbar. Prüfe deine Internetverbindung.";
+"공식 설치 파일 주소가 예상과 달라서 받지 않았어요: %@" = "Die Adresse des offiziellen Installers ist nicht die erwartete, daher wurde nichts geladen: %@";
+"공식 설치 파일의 크기를 알 수 없어서 받지 않았어요." = "Die Größe des offiziellen Installers ist unbekannt, daher wurde nichts geladen.";
+"공식 설치 파일 받기 (%@MB)" = "Offizieller Installer wird geladen (%@ MB)";
+"공식 설치 파일을 받지 못했어요." = "Der offizielle Installer konnte nicht geladen werden.";
+"받은 설치 파일의 크기가 맞지 않아요." = "Die Größe des geladenen Installers stimmt nicht.";
+"받은 파일이 Windows 설치 파일이 아니에요." = "Die geladene Datei ist kein Windows-Installer.";

@@ -34,8 +34,10 @@ Mac's language, or English. You can change it later in Settings > Launcher.
 
 The big button walks you through the steps:
 1. **Set Up**: downloads the Silver Wine runtime (about 296 MB) and creates the Windows environment.
-2. **Install Game**: runs the Silver Palace installer (.exe) from your Downloads folder (or one you choose), which installs
-   the official launcher.
+2. **Download**: downloads the PC installer from the [official website](https://silverpalace.elementagames.com), runs it
+   in Wine to install the official launcher, and goes straight on to step 3. If an installer is already in your Downloads
+   folder, it uses that one, and the button reads **Install Game**. Follow the installer's window and accept its terms
+   yourself.
 3. **Download Game**: the official launcher downloads the game (about 42 GB) in the background with its window hidden.
    Progress shows on the left card.
 4. **Play**: the hidden official launcher starts the game. The game only runs when the official launcher starts it: it
@@ -114,6 +116,7 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./build-app.sh                         # build/Silver Palace Launcher.app
 ./silverctl.sh setup                   # Wine runtime + Windows environment + D3DMetal (if found)
 ./silverctl.sh install-runtime         # replace Wine in place with this launcher's Silver Wine
+./silverctl.sh get-game                # Download button: official installer (if needed), install, then game-update
 ./silverctl.sh install [installer.exe] # without a file, looks in Downloads
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC

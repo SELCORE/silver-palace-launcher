@@ -7,6 +7,8 @@
 #   ./silverctl.sh engine [d3dmetal|dxmt]  그래픽 엔진 보기 / 바꾸기 (UE5 DX12 게임은 d3dmetal)
 #   ./silverctl.sh install-runtime [--from <tar.xz>]   Wine을 실버 와인 최신판으로 그 자리에서 바꿔요 (Wine은 하나만 둬요,
 #                                        --from: 직접 빌드한 꾸러미. 그런 Wine은 런처가 알아서 바꾸지 않아요)
+#   ./silverctl.sh get-game              다운로드 단추: 공식 실행기가 없으면 공식 설치 파일을 받아 설치하고, 이어서 게임을 받아요
+#   ./silverctl.sh get-installer         공식 사이트의 PC 설치 파일만 받아요 (https, elementagames.com, 크기, .exe 머리 확인)
 #   ./silverctl.sh install [설치파일.exe]  설치 프로그램을 Wine에서 돌려요 (없으면 다운로드 폴더에서 찾아요)
 #   ./silverctl.sh set-exe <game|launcher> <파일>   실행할 .exe를 직접 정해요
 #   ./silverctl.sh link-game <폴더>      다른 곳(윈도우 PC, 외장 SSD)에 받아 둔 게임 폴더를 가져와요 (APFS면 복제)
@@ -43,7 +45,8 @@ RUNTIMES_DIR="$APP_HOME/runtimes"            # 예전 판이 여러 Wine을 쉬�
 # D3DMetal을 넣을 때 떠 두는 원래 그래픽 파일은 런타임 폴더 안에 둬요. 런타임을 바꾸면 백업도 함께 바뀌어요.
 GFX_BK="$WINE_DIR/.silver/dxmt-backup"
 
-# 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (runtime/build-wine.sh를 wine.yml이 빌드해 이 저장소 릴리스에 올려요).
+# 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (맥에서 runtime/build-wine.sh로 빌드하고 runtime/release-wine-mac.sh가
+# 이 저장소 릴리스에 올려요).
 # ACE 패치가 처음부터 들어 있어요 (wine/.silver-wine에 ace=builtin).
 RUNTIME_TAG="wine-sp2"
 RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp2"
@@ -51,6 +54,10 @@ RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download
 RUNTIME_SHA256="TODO-sp2-sha256"
 # MetalFX: D3DMetal이 게임에 DLSS를 내놓고 Apple의 MetalFX 업스케일러로 돌려요 (D3DM_ENABLE_METALFX=1). 기본값은 여기 하나예요.
 METALFX_DEFAULT=1
+# 공식 PC 설치 파일: 공식 사이트(silverpalace.elementagames.com)의 PC 다운로드 단추와 같은 공개 주소예요. 늘 최신 설치
+# 파일로 넘겨줘요. 체크섬을 따로 내지 않아서, 받을 때 https, elementagames.com 주소, 크기, Windows 실행 파일 머리를 확인해요.
+INSTALLER_URL="https://hestore.elementagames.com/api/he/download?appId=sdk_launchen_prod&source=KHNpZ21vYnx8KQ&platform=global_prod"
+INSTALLER_DIR="$CACHE_DIR/installer"
 
 # D3DMetal로 바꿀 때 갈아 끼우는 Wine 쪽 파일 (GPTK redist의 배치와 같아요)
 GFX_DLLS="d3d9 d3d10 d3d10_1 d3d10core d3d11 d3d12 d3d12core dxgi atidxx64 nvapi64 nvngx winemetal"
@@ -76,8 +83,8 @@ progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; 
 # 받으면서 진행률을 찍어요: download <url> <저장할 곳> <설명>
 download() {
   local url="$1" out="$2" label="$3" total pid sz last=-1 pct
-  total="$(curl -fsIL --retry 2 -A "Mozilla/5.0" "$url" 2>/dev/null | awk 'tolower($1)=="content-length:" {v=$2} END {gsub("\r","",v); print v+0}')" || total=0
-  curl -fsL --retry 3 -A "Mozilla/5.0" -o "$out" "$url" & pid=$!
+  total="$(curl -fsIL --proto '=https' --proto-redir '=https' --retry 2 -A "Mozilla/5.0" "$url" 2>/dev/null | awk 'tolower($1)=="content-length:" {v=$2} END {gsub("\r","",v); print v+0}')" || total=0
+  curl -fsL --proto '=https' --proto-redir '=https' --retry 3 -A "Mozilla/5.0" -o "$out" "$url" & pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
     if [ "${total:-0}" -gt 0 ] && [ -f "$out" ]; then
@@ -396,6 +403,55 @@ cmd_install_launcher() { # [설치 프로그램 .exe]
   if [ -z "$(exe_of game)" ] && [ -z "$(exe_of launcher)" ]; then
     warn "설치된 실행 파일을 찾지 못했어요. 이 .exe가 설치 프로그램이 아니라 게임 자체라면 '실행 파일 직접 고르기'로 정해 주세요."
   fi
+}
+# 공식 설치 파일을 받아요. 다운로드 폴더나 캐시에 같은 이름, 같은 크기의 파일이 있으면 그걸 써요.
+# 받은 경로는 installer= 줄과 INSTALLER_GOT에 남겨요.
+INSTALLER_GOT=""
+cmd_get_installer() {
+  local hdr final host name total f part
+  mkdir -p "$INSTALLER_DIR"
+  say "공식 설치 파일 확인"
+  hdr="$(mktemp "$INSTALLER_DIR/.head.XXXXXX")"
+  final="$(curl -fsSIL --proto '=https' --proto-redir '=https' --max-redirs 5 --retry 2 -A "Mozilla/5.0" \
+    -D "$hdr" -o /dev/null -w '%{url_effective}' "$INSTALLER_URL" 2>/dev/null)" || final=""
+  total="$(awk 'tolower($1)=="content-length:" {v=$2} END {gsub("\r","",v); print v+0}' "$hdr" 2>/dev/null || echo 0)"
+  rm -f "$hdr"
+  [ -n "$final" ] || die "공식 설치 파일 주소에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
+  host="${final#https://}"; host="${host%%/*}"
+  [[ "$final" == https://* && "$host" =~ ^([a-z0-9-]+\.)*elementagames\.com$ ]] \
+    || die "공식 설치 파일 주소가 예상과 달라서 받지 않았어요: %s" "$host"
+  [ "${total:-0}" -gt 10485760 ] || die "공식 설치 파일의 크기를 알 수 없어서 받지 않았어요."
+  name="$(basename "${final%%\?*}")"
+  [[ "$name" =~ ^[A-Za-z0-9._-]+\.exe$ ]] || name="SilverPalace-installer.exe"
+  for f in "$INSTALLER_DIR/$name" "$HOME/Downloads/$name"; do
+    if [ -f "$f" ] && [ "$(stat -f%z "$f" 2>/dev/null || echo 0)" = "$total" ] && [ "$(head -c2 "$f")" = MZ ]; then
+      echo "받아 둔 설치 파일을 써요."; INSTALLER_GOT="$f"; echo "installer=$f"; return 0
+    fi
+  done
+  part="$INSTALLER_DIR/$name.part"; rm -f "$part"
+  say "공식 설치 파일 받기 (%sMB)" "$((total / 1048576))"
+  download "$final" "$part" "공식 설치 파일" || { rm -f "$part"; die "공식 설치 파일을 받지 못했어요."; }
+  [ "$(stat -f%z "$part" 2>/dev/null || echo 0)" = "$total" ] || { rm -f "$part"; die "받은 설치 파일의 크기가 맞지 않아요."; }
+  [ "$(head -c2 "$part")" = MZ ] || { rm -f "$part"; die "받은 파일이 Windows 설치 파일이 아니에요."; }
+  mv -f "$part" "$INSTALLER_DIR/$name"
+  INSTALLER_GOT="$INSTALLER_DIR/$name"; echo "installer=$INSTALLER_GOT"
+}
+# 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
+# 이어서 공식 실행기가 창 없이 게임을 받아요. 설치 창의 안내와 약관 동의는 사용자가 직접 해요.
+cmd_get_game() {
+  need_prefix
+  local l exe
+  l="$(exe_of launcher)"
+  if [ -z "$l" ] || [ ! -f "$l" ]; then
+    exe="$(installer_find)"
+    if [ -z "$exe" ]; then cmd_get_installer; exe="$INSTALLER_GOT"; fi
+    cmd_install_launcher "$exe"
+    l="$(exe_of launcher)"
+    if [ -z "$l" ] || [ ! -f "$l" ]; then echo "launcher_missing=1"; return 0; fi
+    # 런처가 받은 설치 파일은 공식 실행기가 깔리면 쓸 일이 없어요 (공식 실행기는 스스로 업데이트해요)
+    case "$exe" in "$INSTALLER_DIR"/*) rm -f "$exe" ;; esac
+  fi
+  cmd_game_update
 }
 cmd_set_exe() { # <game|launcher> <파일>
   local k="${1:?game 또는 launcher}" f="${2:?.exe 파일을 주세요}" g l
@@ -782,7 +838,10 @@ gamepolicyctl_bin() {
 }
 game_mode_force_begin() {
   local g; g="$(gamepolicyctl_bin)"; [ -n "$g" ] || return 0
-  if "$g" game-mode set on >/dev/null 2>&1; then mkdir -p "$PLAY_DIR"; touch "$GM_FORCED"; fi
+  # 표시를 먼저 남겨요. 명령이 오류 코드를 내도 게임 모드가 고정됐을 수 있어서, 게임이 끝나면 언제나 자동으로 돌려놔요
+  # (고정된 채로 남으면 Spotlight 색인도 멈춰요).
+  mkdir -p "$PLAY_DIR"; touch "$GM_FORCED"
+  "$g" game-mode set on >/dev/null 2>&1 || true
   return 0
 }
 game_mode_force_end() {
@@ -999,7 +1058,8 @@ clean_paths() { # <항목> → 지울 경로 (한 줄에 하나)
     runtime) # 받아 둔 압축 파일, 예전 판이 쉬게 둔 다른 Wine, 따로 받던 ACE 모듈, 끊긴 설치가 남긴 임시 폴더
       find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.tar.gz' \) 2>/dev/null || true
       ls -d "$RUNTIMES_DIR" "$ENGINE_DIR/ace" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" 2>/dev/null || true ;;
-    temp) ls -d "$DRIVE_C"/users/*/AppData/Local/Temp/* "$DRIVE_C"/users/*/Temp/* "$DRIVE_C"/windows/temp/* 2>/dev/null ;;
+    temp) ls -d "$DRIVE_C"/users/*/AppData/Local/Temp/* "$DRIVE_C"/users/*/Temp/* "$DRIVE_C"/windows/temp/* \
+            "$INSTALLER_DIR" 2>/dev/null ;;
     crashes) ls -d "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Crashes/* "$(game_dir)"/SilverPalace/Saved/Crashes/* \
                "$DRIVE_C"/users/*/AppData/Local/CrashDumps/* 2>/dev/null ;;
     update) [ -d "$UPDATE_DIR" ] && echo "$UPDATE_DIR" ;;
@@ -1335,7 +1395,7 @@ main() {
   case "$c" in
     setup) cmd_setup ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
     gptk-import) cmd_gptk_import "$@" ;; engine) cmd_engine "$@" ;;
-    install|install-launcher) cmd_install_launcher "$@" ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
+    install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;

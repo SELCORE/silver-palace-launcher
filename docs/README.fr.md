@@ -28,7 +28,7 @@ Au premier lancement, le lanceur vous demande sa langue. Vous pouvez choisir par
 Le grand bouton en bas à droite indique l'étape suivante. Il suffit de le suivre dans l'ordre.
 
 1. **Préparer** : télécharge le Wine compilé pour Silver Palace (Silver Wine) et crée l'environnement Windows.
-2. **Installer le jeu** : lance dans Wine l'installateur PC (.exe) téléchargé sur le [site officiel](https://silverpalace.elementagames.com), qui installe le lanceur officiel. S'il se trouve dans le dossier Téléchargements, le lanceur le trouve tout seul. Suivez vous-même les étapes de l'installateur, y compris l'acceptation des conditions.
+2. **Télécharger** : télécharge l'installateur PC depuis le [site officiel](https://silverpalace.elementagames.com), le lance dans Wine pour installer le lanceur officiel, puis passe directement à l'étape 3. Si un installateur se trouve déjà dans le dossier Téléchargements, il l'utilise et le bouton affiche **Installer le jeu**. Suivez vous-même les étapes de l'installateur, y compris l'acceptation des conditions.
 3. **Télécharger le jeu** : le lanceur officiel télécharge le jeu (environ 42 Go) en arrière-plan, avec sa fenêtre masquée. La progression s'affiche sur la carte de gauche.
 4. **Jouer** : le lanceur officiel masqué démarre le jeu. Le jeu ne fonctionne que s'il est démarré par le lanceur officiel ; ce lanceur appuie donc à votre place sur le bouton de démarrage du lanceur officiel. La connexion au compte se fait dans le jeu.
 

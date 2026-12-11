@@ -28,7 +28,7 @@ Saat pertama kali dibuka, launcher akan menanyakan bahasa. Anda bisa memilih dar
 Tombol besar di kanan bawah menunjukkan langkah berikutnya. Cukup tekan sesuai urutan.
 
 1. **Siapkan**: mengunduh Wine yang dibuat untuk Silver Palace (Silver Wine) dan membuat lingkungan Windows.
-2. **Pasang game**: menjalankan penginstal PC (.exe) yang diunduh dari [situs resmi](https://silverpalace.elementagames.com) di Wine untuk memasang launcher resmi. Jika file ada di folder Unduhan, launcher akan menemukannya sendiri. Ikuti sendiri langkah-langkah di jendela penginstal, termasuk menyetujui ketentuan.
+2. **Unduh**: mengunduh penginstal PC dari [situs resmi](https://silverpalace.elementagames.com), menjalankannya di Wine untuk memasang launcher resmi, lalu langsung lanjut ke langkah 3. Jika sudah ada penginstal di folder Unduhan, file itu yang dipakai dan tombolnya bertuliskan **Pasang game**. Ikuti sendiri langkah-langkah di jendela penginstal, termasuk menyetujui ketentuan.
 3. **Unduh game**: launcher resmi mengunduh game (sekitar 42 GB) di latar belakang dengan jendela tersembunyi. Progresnya tampil di kartu sebelah kiri.
 4. **Main**: launcher resmi yang tersembunyi menjalankan game. Game hanya bisa berjalan jika dijalankan oleh launcher resmi, jadi launcher ini menekan tombol mulai milik launcher resmi untuk Anda. Login akun dilakukan di dalam game.
 
