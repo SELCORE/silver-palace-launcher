@@ -7,8 +7,7 @@
 # DXMT built with its GPU hang fixes, and x86_64 FreeType/GnuTLS bundled in lib/.
 #
 # On top, for Silver Palace (UE5, DX11/DX12, Tencent ACE anti-cheat), patches from
-# Endfield_FineWine (pinned commit) are compiled in instead of shipped as the optional
-# "ACE module" (runtime/build-ace.sh):
+# Endfield_FineWine (pinned commit) are compiled in, so the launcher needs no separate ACE module:
 #   stage1-macos/0001          Rosetta 2 exception fixes (0F 1F NOP, privileged instructions)
 #   stage1-macos/0004-0006     msync fixes (alert index on thread exit, wait-all rollback,
 #                              one waiter node per thread): UE5 runs many worker threads on msync
@@ -42,6 +41,8 @@
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
+# Builds and releases run on the maintainer's Mac: bump SILVER_REV, push, then
+# runtime/release-wine-mac.sh wine-<rev>. To try a build first: silverctl.sh install-runtime --from <tar.xz>.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
