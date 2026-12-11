@@ -366,8 +366,7 @@
 "공식 설치 파일을 받지 못했어요." = "Couldn't download the official installer.";
 "받은 설치 파일의 크기가 맞지 않아요." = "The downloaded installer's size doesn't match.";
 "받은 파일이 Windows 설치 파일이 아니에요." = "The downloaded file isn't a Windows installer.";
-"저장 공간이 모자라요. 남은 공간은 %@GB인데 게임을 받으려면 %@GB가 필요해요 (공식 PC 요구 사양 115GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요." = "Not enough storage. %@ GB is free, but the game needs %@ GB to download (official PC requirement: 115 GiB). Free up space, or move the data folder to an external disk in Settings > Advanced > Data Folder.";
+"저장 공간이 모자라요. 남은 공간은 %@인데 게임을 받으려면 %@가 필요해요 (공식 PC 요구 사양 %@GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요." = "Not enough storage. %@ is free, but the game needs %@ to download (official PC requirement: %@ GiB). Free up space, or move the data folder to an external disk in Settings > Advanced > Data Folder.";
 "그래도 받기" = "Download Anyway";
 "저장 공간" = "Storage";
-"남은 %@GB · 필요 %@GB" = "%@ GB free · %@ GB needed";
-"저장 공간이 모자라요: 남은 공간 %@GB, 받는 데 필요한 공간 %@GB (공식 PC 요구 사양 %@GiB)" = "Not enough storage: %@ GB free, %@ GB needed for the download (official PC requirement: %@ GiB)";
+"남은 %@ · 필요 %@" = "%@ free · %@ needed";

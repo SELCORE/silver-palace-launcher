@@ -45,6 +45,8 @@ final class Runner: ObservableObject {
     @Published var progress: Double?       // 0...1, 모르면 nil
     @Published var lastError: String?
     @Published var status: [String: String] = [:]
+    /// 데이터 폴더가 있는 볼륨에서 쓸 수 있는 공간 (바이트). 더 받을 게 있을 때만 상태를 읽으면서 재요 (applyStatus).
+    @Published var diskFree: Int64?
     @Published var settings: [String: String] = [:]
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
@@ -297,6 +299,11 @@ final class Runner: ObservableObject {
         let was = gameRunning, first = !statusLoaded
         status = s
         statusLoaded = true
+        // silverctl의 공간 검사와 같은 값이에요: macOS가 필요할 때 비우는 공간(지워도 되는 스냅숏 등)도 쳐요
+        if diskNeed > 0, let home = s["home"], !home.isEmpty {
+            diskFree = try? URL(fileURLWithPath: home).resolvingSymlinksInPath()
+                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        } else { diskFree = nil }
         if !first {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
@@ -432,33 +439,28 @@ final class Runner: ObservableObject {
         }
     }
 
-    /// 공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
-    func gameUpdate(force: Bool = false) {
-        run(["game-update"] + (force ? ["--force"] : [])) { out, _ in
-            self.poll()
-            self.warnSpace(out) { self.gameUpdate(force: true) }
+    /// 받기를 시작하는 명령(get-game, game-update)을 돌려요. silverctl이 남은 공간이 공식 PC 요구 사양보다 모자라다고 하면
+    /// (space_short=남은|필요|요구 사양 GiB) 알리고, ‘그래도 받기’를 누르면 공간 검사 없이(--force) 다시 해요.
+    private func runDownload(_ args: [String], then: @escaping (String, Bool) -> Void) {
+        run(args) { out, ok in
+            then(out, ok)
+            let n = (Runner.parse(out)["space_short"] ?? "").split(separator: "|").map(String.init)
+            guard n.count == 3 else { return }
+            self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요."),
+                            action: String(localized: "그래도 받기")) { self.runDownload(args + ["--force"], then: then) }
         }
     }
+    /// 공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
+    func gameUpdate() { runDownload(["game-update"]) { _, _ in self.poll() } }
     /// 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 없으면 공식 사이트에서 받아요)로 설치하고, 이어서
     /// 공식 실행기가 뒤에서 게임을 받아요. 설치는 끝났는데 실행 파일을 못 찾았으면 notFound를 불러요.
-    func getGame(force: Bool = false, notFound: @escaping () -> Void) {
-        run(["get-game"] + (force ? ["--force"] : [])) { out, ok in
+    func getGame(notFound: @escaping () -> Void) {
+        runDownload(["get-game"]) { out, ok in
             self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { notFound() } }
             self.poll()
-            self.warnSpace(out) { self.getGame(force: true, notFound: notFound) }
         }
     }
-    /// silverctl이 받기 전에 남은 공간이 공식 요구 사양(115GiB)보다 적다고 하면(space_short=남은|필요) 알리고, 그래도 받을지 물어요.
-    func warnSpace(_ out: String, retry: @escaping () -> Void) {
-        guard let v = Runner.parse(out)["space_short"] else { return }
-        let n = v.split(separator: "|").compactMap { Int64($0) }
-        guard n.count == 2 else { return }
-        let free = String(n[0] / 1_000_000_000), need = String((n[1] + 999_999_999) / 1_000_000_000)
-        showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(free)GB인데 게임을 받으려면 \(need)GB가 필요해요 (공식 PC 요구 사양 115GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요."),
-                   action: String(localized: "그래도 받기"), perform: retry)
-    }
-    /// 게임을 처음 받는 데 더 필요한 공간과 남은 공간 (바이트, silverctl status). 게임이 깔려 있으면 diskNeed는 0이에요.
-    var diskFree: Int64 { Int64(status["disk_free"] ?? "") ?? -1 }
+    /// 게임을 처음 받는 데 더 필요한 공간 (바이트, silverctl status). 게임이 깔려 있거나 공식 실행기가 떠 있으면 0이에요.
     var diskNeed: Int64 { Int64(status["disk_need"] ?? "") ?? 0 }
     func launcherWindow(_ show: Bool) {
         run(["launcher-window", show ? "show" : "hide"], quiet: true) { _, _ in self.poll() }
@@ -1034,14 +1036,13 @@ struct ContentView: View {
                     r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음 · DXMT(DX11)로 켜요"))
                 row(r.game.isEmpty ? (r.wineReady ? .next : .later) : .ready, "게임",
                     r.game.isEmpty ? (r.launcher.isEmpty ? String(localized: "설치 전") : String(localized: "아직 안 받았어요")) : short(r.game))
-                if r.game.isEmpty && r.diskNeed > 0 && r.diskFree >= 0 {
-                    row(r.diskFree >= r.diskNeed ? .ready : .warn, "저장 공간",
-                        String(localized: "남은 \(String(r.diskFree / 1_000_000_000))GB · 필요 \(String((r.diskNeed + 999_999_999) / 1_000_000_000))GB"))
-                } else if r.game.isEmpty {
-                    row(verdictLamp, "검사", verdictShort)
-                } else {
+                if !r.game.isEmpty {
                     row(r.gameRunning ? .ready : .later, "플레이",
                         String(localized: "오늘 \(Fmt.duration(r.playedToday)) · 모두 \(Fmt.duration(r.playedTotal))"))
+                } else if r.verdict == nil, r.diskNeed > 0, let free = r.diskFree {   // 검사 결과가 없을 때만 공간을 보여요
+                    row(free >= r.diskNeed ? .ready : .warn, "저장 공간", String(localized: "남은 \(Fmt.bytes(free)) · 필요 \(Fmt.bytes(r.diskNeed))"))
+                } else {
+                    row(verdictLamp, "검사", verdictShort)
                 }
             }
         }

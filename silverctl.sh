@@ -85,18 +85,23 @@ sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
 
 # 받으면서 진행률을 찍어요: download <url> <저장할 곳> <설명>
+# 크기는 받는 요청의 응답 머리(-D)에서 읽어요. GitHub 파일 서버는 크기만 묻는 요청(HEAD)에 401로 답해서,
+# 따로 물으면 진행률이 0에서 안 움직였어요. 넘겨받은(302) 응답 말고 마지막 2xx 응답의 Content-Length만 써요.
 download() {
-  local url="$1" out="$2" label="$3" total pid sz last=-1 pct
-  total="$(curl -fsIL --proto '=https' --proto-redir '=https' --retry 2 -A "Mozilla/5.0" "$url" 2>/dev/null | awk 'tolower($1)=="content-length:" {v=$2} END {gsub("\r","",v); print v+0}')" || total=0
-  curl -fsL --proto '=https' --proto-redir '=https' --retry 3 -A "Mozilla/5.0" -o "$out" "$url" & pid=$!
+  local url="$1" out="$2" label="$3" hdr="$2.headers" total=0 pid sz last=-1 pct rc=0
+  rm -f "$hdr"
+  curl -fsL --proto '=https' --proto-redir '=https' --retry 3 -A "Mozilla/5.0" -D "$hdr" -o "$out" "$url" & pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
-    if [ "${total:-0}" -gt 0 ] && [ -f "$out" ]; then
+    [ "$total" -gt 0 ] || total="$(awk '/^HTTP\// {c = $2; v = 0} tolower($1) == "content-length:" {v = $2} END {gsub("\r", "", v); print (c ~ /^2/) ? v + 0 : 0}' "$hdr" 2>/dev/null || echo 0)"
+    if [ "$total" -gt 0 ] && [ -f "$out" ]; then
       sz="$(stat -f%z "$out" 2>/dev/null || echo 0)"; pct=$((sz * 100 / total))
       [ "$pct" != "$last" ] && { progress "$pct" "%s (%s/%sMB)" "$label" "$((sz / 1048576))" "$((total / 1048576))"; last=$pct; }
     fi
   done
-  wait "$pid"
+  wait "$pid" || rc=$?
+  rm -f "$hdr"
+  return $rc
 }
 
 # ---------- 설정 ----------
@@ -442,10 +447,11 @@ cmd_get_installer() {
 }
 # 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
 # 이어서 공식 실행기가 창 없이 게임을 받아요. 설치 창의 안내와 약관 동의는 사용자가 직접 해요.
-cmd_get_game() { # [--force]
+cmd_get_game() { # [--force]  --force: 남은 공간이 모자라도 받아요
+  local l exe a force=0
+  for a in "$@"; do [ "$a" = --force ] && force=1; done
   need_prefix
-  local l exe
-  [ "${1:-}" = --force ] || space_check
+  [ $force = 1 ] || space_check
   l="$(exe_of launcher)"
   if [ -z "$l" ] || [ ! -f "$l" ]; then
     exe="$(installer_find)"
@@ -456,7 +462,7 @@ cmd_get_game() { # [--force]
     # 런처가 받은 설치 파일은 공식 실행기가 깔리면 쓸 일이 없어요 (공식 실행기는 스스로 업데이트해요)
     case "$exe" in "$INSTALLER_DIR"/*) rm -f "$exe" ;; esac
   fi
-  cmd_game_update --force   # 공간은 위에서 이미 봤어요
+  game_update_start 0
 }
 cmd_set_exe() { # <game|launcher> <파일>
   local k="${1:?game 또는 launcher}" f="${2:?.exe 파일을 주세요}" g l
@@ -604,7 +610,7 @@ cmd_play_official() {
   # 게임시작은 늘 실행기 창을 숨긴 채로 해요. ‘실행기 보기’로 열어 둔 창도 숨기고, 이미 떠 있는 실행기에도 숨김 지기를 붙여요.
   rm -f "$SHOW_FLAG"
   if launcher_up; then spwin /hide >/dev/null 2>&1 || true; keeper_ensure
-  else cmd_game_update >/dev/null; fi
+  else game_update_start 0 >/dev/null; fi
   say "공식 실행기로 게임을 켜요 (창은 숨긴 채로)"
   echo "기록: $log"
   {
@@ -657,28 +663,24 @@ game_dir() { # 게임이 놓이는(놓일) 폴더
   elif [ -n "$l" ]; then echo "$(dirname "$l")/Silver Palace"
   else echo "$GAME_ROOT"; fi
 }
-# 데이터 폴더(게임이 놓이는 곳)가 있는 볼륨의 남은 공간 (바이트). 데이터 폴더를 외장 디스크로 옮겼으면 그 디스크예요.
-disk_free() {
-  local p="$DRIVE_C"; [ -d "$p" ] || p="$APP_HOME"; [ -d "$p" ] || p="$HOME"
-  df -Pk "$p" 2>/dev/null | awk 'NR==2 {print $4 * 1024; exit}'
-}
-# 게임을 처음 받는 데 더 필요한 공간 (바이트): 공식 요구 사양에서 게임 폴더에 이미 받아 둔 만큼을 빼요. 게임이 깔려 있으면 0.
+# 게임을 처음 받는 데 더 필요한 공간 (바이트): 공식 요구 사양에서 게임 폴더에 이미 받아 둔 만큼을 빼요.
+# 게임이 깔려 있거나 공식 실행기가 떠 있으면(받거나 패치하는 중) 0이에요. 그때는 재지도, 막지도 않아요.
 space_need() {
   local g have need
-  g="$(exe_of game)"; if [ -n "$g" ] && [ -f "$g" ]; then echo 0; return 0; fi
+  g="$(exe_of game)"; if { [ -n "$g" ] && [ -f "$g" ]; } || launcher_up; then echo 0; return 0; fi
   have=$(( $(kb_of "$(game_dir)") * 1024 ))
   need=$(( GAME_SPACE_GIB * 1073741824 - have )); [ "$need" -gt 0 ] || need=0
   echo "$need"
 }
-# 받기 전에 공간을 봐요. 모자라면 space_short=<남은 바이트>|<필요한 바이트> 줄과 주의를 찍고 3으로 끝나요 (앱이 물어봐요).
+# 받기를 시작하는 명령(get-game, game-update)이 먼저 공간을 봐요. 모자라면 space_short=<남은>|<필요>|<요구 사양 GiB>
+# 줄(바이트)과 주의를 찍고 3으로 끝나요. 앱이 알리고, ‘그래도 받기’를 누르면 --force로 다시 해요.
 space_check() {
   local free need
   need="$(space_need)"; [ "$need" -gt 0 ] || return 0
-  free="$(disk_free)"; [[ "$free" =~ ^[0-9]+$ ]] || return 0
+  free="$(free_bytes "$(game_dir)")"; [[ "$free" =~ ^[0-9]+$ ]] || return 0
   [ "$free" -ge "$need" ] && return 0
-  echo "space_short=$free|$need"
-  warn "저장 공간이 모자라요: 남은 공간 %sGB, 받는 데 필요한 공간 %sGB (공식 PC 요구 사양 %sGiB)" \
-    "$((free / 1000000000))" "$(( (need + 999999999) / 1000000000 ))" "$GAME_SPACE_GIB"
+  echo "space_short=$free|$need|$GAME_SPACE_GIB"
+  warn "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 999999999) / 1000000000 ))" "$((free / 1000000000))"
   exit 3
 }
 cmd_download_status() {
@@ -764,15 +766,19 @@ keeper_ensure() { # 숨김 지기가 없으면 띄워요
   { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; } && return 0
   nohup /bin/bash "${BASH_SOURCE[0]}" launcher-keeper >/dev/null 2>&1 &
 }
-cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
-  need_prefix
-  local l log a show=0 force=0; l="$(exe_of launcher)"
+cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이)
+  local a show=0 force=0
   for a in "$@"; do case "$a" in --show) show=1 ;; --force) force=1 ;; esac; done
+  need_prefix
+  [ -f "$(exe_of launcher)" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."
+  [ $force = 1 ] || space_check
+  game_update_start $show
+}
+game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없이 공식 실행기를 띄워요 (게임시작과 다운로드 단추도 써요)
+  local l log; l="$(exe_of launcher)"
   [ -n "$l" ] && [ -f "$l" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."
-  # 게임을 처음 받을 때만 남은 공간을 봐요 (이미 떠 있는 실행기가 받는 중이면 그대로 둬요)
-  if [ $force = 0 ] && ! launcher_up; then space_check; fi
   log="$LOG_DIR/launcher-$(date +%Y%m%d-%H%M%S).log"
-  if [ $show = 1 ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
+  if [ "$1" = 1 ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
   spwin_exe >/dev/null || warn "spwin.exe가 없어서 실행기 창을 숨기지 못해요 (build-app.sh에 mingw-w64가 필요해요)."
   rm -f "$DL_RESULT"
   if launcher_up; then
@@ -800,8 +806,7 @@ cmd_status() {
   echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
   echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
   echo "runtime_latest=$RUNTIME_NAME"
-  echo "disk_free=$(disk_free)"
-  echo "disk_need=$(space_need)"
+  echo "disk_need=$(space_need)"   # 남은 공간은 앱이 직접 재요 (osascript를 6초마다 띄우지 않게)
   echo "runtime_update=$(runtime_outdated && echo 1 || echo 0)"
   echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
   echo "prefix=$([ -d "$DRIVE_C" ] && echo 있음 || echo 없음)"
@@ -1169,7 +1174,23 @@ vol_name() {
     *) diskutil info "$m" 2>/dev/null | awk -F': +' '/Volume Name:/ {print $2; exit}' || true ;;
   esac
 }
-free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $4 + 0}'; }
+# <경로>가 있는 볼륨에서 쓸 수 있는 공간 (바이트). 아직 없는 경로는 있는 윗 폴더로, 링크(외장 디스크로 옮긴 데이터 폴더)는
+# 따라가서 재요. Finder처럼 macOS가 필요할 때 비우는 공간(지워도 되는 스냅숏, iCloud 캐시 등)도 쳐요. 그 값을 못 읽으면
+# df로 대신해요: 장치 이름에 빈칸이 있어도 되게, 사용률(%) 칸 바로 앞 칸을 읽어요.
+FREE_JS='function run(a) {
+  ObjC.import("Foundation");
+  const k = "NSURLVolumeAvailableCapacityForImportantUsageKey";
+  const v = $.NSURL.fileURLWithPath(a[0]).resourceValuesForKeysError($([k]), null).objectForKey(k);
+  return v.isNil() ? "" : String(v.longLongValue);
+}'
+free_bytes() { # <경로>
+  local p="$1" v
+  while [ ! -d "$p" ] && [ "$p" != / ] && [ "$p" != . ]; do p="$(dirname "$p")"; done
+  p="$(cd "$p" 2>/dev/null && pwd -P || echo "$p")"
+  v="$(osascript -l JavaScript -e "$FREE_JS" "$p" 2>/dev/null || true)"
+  if [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -gt 0 ]; then echo "$v"; return 0; fi
+  df -Pk "$p" 2>/dev/null | awk 'NR == 2 { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+%$/) { print $(i - 1) * 1024; exit } }'
+}
 used_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $3 + 0}'; }
 cmd_home_info() {
   local real; real="$(home_real)"
@@ -1179,7 +1200,7 @@ cmd_home_info() {
   if home_missing; then echo "home_missing=1"; return 0; fi
   echo "home_missing=0"
   echo "home_bytes=$(( $(kb_of "$real") * 1024 ))"
-  echo "home_free=$(( $(free_kb "$real") * 1024 ))"
+  echo "home_free=$(free_bytes "$real")"
   echo "home_volume=$(vol_name "$real")"
   echo "home_fs=$(fs_type "$real")"
 }
@@ -1230,7 +1251,7 @@ cmd_move_home() { # <옮길 곳(폴더)> | --internal
     if [ "$dest" = --internal ]; then rm -f "$APP_HOME"; mv "$real" "$APP_HOME"
     else mv "$real" "$target"; [ -L "$APP_HOME" ] && rm -f "$APP_HOME"; ln -s "$target" "$APP_HOME"; fi
   else
-    need="$(kb_of "$real")"; free="$(free_kb "$parent")"
+    need="$(kb_of "$real")"; free="$(free_bytes "$parent")"; free=$(( ${free:-0} / 1024 ))
     [ "$free" -gt $((need + 1048576)) ] || die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 1048576) / 1048576 + 1 ))" "$((free / 1048576))"
     say "데이터 폴더 옮기기"
     rm -rf "$tmp"
