@@ -324,12 +324,14 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
         }
         Sleep(100);
     }
-    /* 게임 창이 보일 때까지 (게임이 꺼지면 바로 알려요) */
+    /* 게임 창이 보일 때까지 (게임이 꺼지면 바로 알려요). 그동안 실행기가 창을 다시 띄워도 숨겨요. */
     end = GetTickCount64() + 90000;
     for (;;)
     {
         now = GetTickCount64();
         snap_procs();
+        enum_as(PICK);
+        if (shown) enum_as(HIDE);
         if (find_game_window()) { swprintf(buf, 64, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
         if (ngame == 0) { if (!gone) gone = now; else if (now - gone >= 3000) return result(L"gameexit", 5); }
         else gone = 0;

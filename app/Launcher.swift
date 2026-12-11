@@ -289,9 +289,11 @@ final class Runner: ObservableObject {
     /// 3초마다: 받기 상태, 6초마다: 전체 상태. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
     func poll() {
         tick += 1
-        let before = dlState
+        let before = dlState, wasShown = launcherShown && launcherRunning
         run(["download-status"], quiet: true) { out, _ in
             self.dl = Runner.parse(out)
+            // The user closed the official launcher they were looking at: don't pre-start it again behind their back.
+            if wasShown && !self.launcherRunning { self.warmBlocked = true }
             if self.dlState == "done" && (before != "done" || self.game.isEmpty) && !before.isEmpty {
                 self.run(["find-exes"], quiet: true) { _, _ in self.refresh() }
             }
@@ -332,7 +334,8 @@ final class Runner: ObservableObject {
 
     // MARK: 공식 실행기 미리 켜 두기
     private var windowOpen = false
-    /// The user quit the official launcher or stopped Wine: no pre-start until the window opens again.
+    /// The user quit the official launcher (also with its own close button) or stopped Wine: no pre-start until the
+    /// window opens again.
     private var warmBlocked = false
     private var warmTried = Date.distantPast
     /// While the window is open, keeps the hidden official launcher pre-started so Game Start only has to press its
