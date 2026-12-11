@@ -24,10 +24,13 @@
  *                     단계마다 한 줄을 곧바로 내보내요 (ms는 1970년부터의 밀리초):
  *                       event=window ms=…            실행기 본 창이 있어요
  *                       event=click ms=… n=… id=…    게임 시작을 n번째로 눌렀어요 (id: 누른 창)
- *                       event=dialog ms=… id=…       알림 창의 확인을 눌렀어요
+ *                       event=dialog ms=… id=… n=…   알림 창의 확인을 눌렀어요 (n: 그 창을 몇 번째로 눌렀는지)
  *                       event=wnd ms=… id=… vis=… owned=… size=… class=… title=[…]
  *                                                    실행기 창이 뜨거나 바뀌었어요 (vis=0: 우리가 숨겼어요)
  *                       event=wnd ms=… id=… gone=1   실행기 창이 닫혔어요
+ *                       event=shown ms=… on=1|0      사용자가 ‘실행기 보기’로 실행기를 열었어요(1) 또는 다시 숨겼어요(0).
+ *                                                    여는 동안에는 숨기지도 누르지도 않아요 (환경 값 SPWIN_SHOW_FLAG:
+ *                                                    silverctl이 넘기는 표시 파일 경로, 있으면 보는 중이에요)
  *                       event=game ms=… n=…          게임 프로세스가 떴어요 (n: 게임 프로세스 수)
  *                       event=gamewin ms=… size=…    게임 창이 보여요 (WxH)
  *                     마지막 줄: result=ok (종료 코드 0), nowindow 또는 nogame (1), nogamewin (3), download (4),
@@ -36,6 +39,8 @@
  *                     SPWIN_FIRST_MS(1500), SPWIN_EVERY_MS(2500), SPWIN_MAX_CLICKS(6)로 바꿀 수 있어요 (창이 처음부터
  *                     있으면 곧바로 눌러요). 실행기가 알림 창으로 답하지 않은 채 그 횟수를 넘으면 제한 시간까지
  *                     10초(SPWIN_SLOW_MS)마다 눌러요 (알림 창을 닫으면 다시 처음 간격으로 눌러요).
+ *                     게임 프로세스가 뜬 뒤 게임 창을 기다리는 동안에는 실행기 본 창만 다시 숨겨요 (그때 뜬 다른 창은
+ *                     사용자가 봐야 할 수도 있어서 그대로 둬요).
  *   출력은 모두 UTF-8이에요 (창 제목에 한국어가 있어도 줄이 깨지지 않게).
  *
  * 빌드: x86_64-w64-mingw32-gcc -O2 -municode -mconsole -o spwin.exe spwin.c
@@ -139,18 +144,26 @@ static void jot(HWND hwnd, int vis, BOOL owned, LONG cw, LONG ch)
         unix_ms(), (void *)hwnd, vis, owned, cw, ch, cls, title);
 }
 
-/* PICK 다음에 불러요: 이번에 보이지 않은 창은 닫힌 거예요 (실행기가 스스로 숨긴 창도요) */
+/* PICK 다음에 불러요: 이번에 보이지 않은 창은 닫힌 거예요 (실행기가 스스로 숨긴 창도요). 그 칸은 비워서 다시 써요. */
 static void jot_gone(void)
 {
     for (int k = 0; k < njot; k++)
     {
-        if (!jots[k].here && jots[k].vis != -1)
+        if (!jots[k].here)
         {
             out(L"event=wnd ms=%I64u id=%p gone=1\n", unix_ms(), (void *)jots[k].w);
-            jots[k].vis = -1;
+            jots[k--] = jots[--njot];   /* 마지막 칸을 이 자리로 옮기고 다시 봐요 */
+            continue;
         }
         jots[k].here = FALSE;
     }
+}
+
+/* 숨긴 창에 표시를 남겨요. /show는 이 표시가 있는 창만 되살려요 (실행기가 스스로 숨긴 창은 그대로). */
+static void hide_window(HWND hwnd)
+{
+    SetPropW(hwnd, L"spwin.hidden", (HANDLE)1);
+    ShowWindowAsync(hwnd, SW_HIDE);
 }
 
 /* snap_procs() 다음에 불러요 */
@@ -178,8 +191,7 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
         break;
     }
     case HIDE:
-        /* 숨긴 창에 표시를 남겨요. /show는 이 표시가 있는 창만 되살려요 (실행기가 스스로 숨긴 창은 그대로). */
-        if (visible) { SetPropW(hwnd, L"spwin.hidden", (HANDLE)1); ShowWindowAsync(hwnd, SW_HIDE); count++; }
+        if (visible) { hide_window(hwnd); count++; }
         break;
     case PICK:
         /* 보이는 창이나 우리가 숨긴 창 가운데 가장 큰 것이 본 창이에요 */
@@ -238,6 +250,22 @@ static int result(const wchar_t *what, int code)
 {
     out(L"result=%ls\n", what);
     return code;
+}
+
+/* 사용자가 ‘실행기 보기’로 실행기를 보는 중인가요 (SPWIN_SHOW_FLAG의 파일이 있어요). 바뀌면 event=shown을 남겨요. */
+static BOOL user_showing(void)
+{
+    static const wchar_t *flag; static int was = -1;
+    int now;
+
+    if (was == -1) flag = _wgetenv(L"SPWIN_SHOW_FLAG");
+    now = flag && *flag && GetFileAttributesW(flag) != INVALID_FILE_ATTRIBUTES;
+    if (now != was)
+    {
+        if (was != -1 || now) { wchar_t b[16]; swprintf(b, 16, L"on=%d", now); event(L"shown", b); }
+        was = now;
+    }
+    return now;
 }
 
 static int env_int(const wchar_t *name, int def)
@@ -313,8 +341,8 @@ static LONGLONG dir_bytes(const wchar_t *dir)
 static struct { HWND w; BOOL after_click; int presses; ULONGLONG at; } notes[MAX_NOTES];
 static int nnotes;
 
-/* 이번에 누를 알림 창: 게임 시작을 누른 뒤에 뜬 창만, 창마다 세 번까지 0.5초 간격으로 */
-static HWND note_to_press(int clicks, ULONGLONG now)
+/* 이번에 누를 알림 창: 게임 시작을 누른 뒤에 뜬 창만, 창마다 세 번까지 0.5초 간격으로 (*nth: 그 창을 몇 번째로 누르는지) */
+static HWND note_to_press(int clicks, ULONGLONG now, int *nth)
 {
     HWND pick = NULL;
 
@@ -330,7 +358,7 @@ static HWND note_to_press(int clicks, ULONGLONG now)
         }
         if (!pick && notes[k].after_click && notes[k].presses < 3 && now - notes[k].at >= 500)
         {
-            pick = cand[i]; notes[k].presses++; notes[k].at = now;
+            pick = cand[i]; *nth = ++notes[k].presses; notes[k].at = now;
         }
     }
     return pick;
@@ -342,6 +370,8 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
     int first = env_int(L"SPWIN_FIRST_MS", 1500), every = env_int(L"SPWIN_EVERY_MS", 2500);
     int max_clicks = env_int(L"SPWIN_MAX_CLICKS", 6), slow = env_int(L"SPWIN_SLOW_MS", 10000), clicks = 0, dialogs = 0;
     int unanswered = 0;   /* 알림 창이 뜨지 않은 채 누른 횟수 (알림 창이 뜨면 실행기가 답한 거라 다시 세요) */
+    BOOL showing;
+    HWND main_win = NULL;   /* 게임 시작을 누르는 실행기 본 창 */
     /* 받는 폴더가 처음에 어땠는지 (-1: 없음). 받다 만 폴더가 그대로 남아 있는 건 받는 중이 아니에요. */
     LONGLONG dl0 = dl_dir ? dir_bytes(dl_dir) : -1, dl;
     wchar_t buf[96];
@@ -359,6 +389,7 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
         }
         if (now > end) return result(seen ? L"nogame" : L"nowindow", 1);
         enum_as(PICK); jot_gone();
+        showing = user_showing();
         if (best && !seen)
         {
             /* 처음부터 떠 있던 실행기(미리 켜 둔 것)는 준비가 끝났으니 바로 눌러요 */
@@ -366,32 +397,35 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
             if (now - t0 < 300) first = 0;
             event(L"window", NULL);
         }
-        if (best)
+        if (best && !showing)
         {
-            HWND main = best, note = note_to_press(clicks, now);
+            int nth = 0;
+            HWND note = note_to_press(clicks, now, &nth);
             ULONGLONG gap = unanswered < max_clicks && dl0 < 0 ? (ULONGLONG)every : (ULONGLONG)slow;
+            main_win = best;
             if (shown) enum_as(HIDE);   /* 실행기가 창을 다시 띄워도 곧바로 숨겨요 */
             if (note && dialogs < 10)
             {
-                press(note, dx, dy); dialogs++; unanswered = 0; last = now;
-                swprintf(buf, 96, L"id=%p", (void *)note); event(L"dialog", buf);
+                press(note, dx, dy); dialogs++; last = now;
+                if (nth == 1) unanswered = 0;   /* 새 알림 창은 실행기가 답한 거예요 (같은 창을 다시 누른 건 빼요) */
+                swprintf(buf, 96, L"id=%p n=%d", (void *)note, nth); event(L"dialog", buf);
             }
             else if (now - seen >= (ULONGLONG)first && (clicks == 0 || now - last >= gap))
             {
-                press(main, sx, sy); clicks++; unanswered++; last = now;
-                swprintf(buf, 96, L"n=%d id=%p", clicks, (void *)main); event(L"click", buf);
+                press(main_win, sx, sy); clicks++; unanswered++; last = now;
+                swprintf(buf, 96, L"n=%d id=%p", clicks, (void *)main_win); event(L"click", buf);
             }
         }
         Sleep(100);
     }
-    /* 게임 창이 보일 때까지 (게임이 꺼지면 바로 알려요). 그동안 실행기가 창을 다시 띄워도 숨겨요. */
+    /* 게임 창이 보일 때까지 (게임이 꺼지면 바로 알려요). 그동안 실행기가 본 창을 다시 띄우면 숨겨요. */
     end = GetTickCount64() + 90000;
     for (;;)
     {
         now = GetTickCount64();
         snap_procs();
         enum_as(PICK); jot_gone();
-        if (shown) enum_as(HIDE);
+        if (!user_showing() && main_win && IsWindowVisible(main_win)) hide_window(main_win);
         if (find_game_window()) { swprintf(buf, 96, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
         if (ngame == 0) { if (!gone) gone = now; else if (now - gone >= 3000) return result(L"gameexit", 5); }
         else gone = 0;

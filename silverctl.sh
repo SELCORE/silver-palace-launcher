@@ -640,12 +640,13 @@ cmd_play_official() {
     case "$line" in
       event=window*) tw="$ms"; progress 40 "게임 시작을 누르는 중" ;;
       event=click*) [ -n "$tc" ] || tc="$ms"; clicks=$((clicks + 1)) ;;
-      event=dialog*) dialogs=$((dialogs + 1)) ;;
+      event=dialog*) if [[ "$line" == *" n=1" ]]; then dialogs=$((dialogs + 1)); fi ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
       event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
       event=gamewin*) tgw="$ms"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$t0")" ;;
       result=*) res="${line#result=}" ;;
     esac
-  done < <(w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 180 "$(winpath "$(game_dir)/Downloading")" 2>/dev/null)
+  # 게임시작 중에 ‘실행기 보기’를 누르면 spwin이 그동안 숨기지도 누르지도 않게 표시 파일 경로를 넘겨요
+  done < <(SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 180 "$(winpath "$(game_dir)/Downloading")" 2>/dev/null)
   # 실행기가 받다 만 업데이트를 이어 받느라 게임을 켜지 않았으면 받는 중이라고 알려요
   case "$res" in nogame|nowindow) if launcher_downloading; then res=download; fi ;; esac
   echo "play_result=${res:-none}"
@@ -789,7 +790,8 @@ launcher_stop() {
 launcher_signal() { local p s; for p in $(launcher_pids); do for s in "$@"; do kill -"$s" "$p" 2>/dev/null || true; done; done; }
 # 멈춰 둔 실행기는 끄라는 신호를 받은 다음 깨워야 꺼져요
 launcher_kill() { launcher_signal TERM CONT; rm -f "$PAUSED_FLAG"; }
-launcher_pause() { launcher_pids > "$PAUSED_FLAG"; launcher_signal STOP; }
+# 멈춘 다음에 다시 봐요: 그사이 게임시작이나 ‘실행기 보기’가 실행기를 깨웠으면 멈춘 걸 풀어요 (깨운 뒤에 멈춰 두지 않게)
+launcher_pause() { launcher_pids > "$PAUSED_FLAG"; launcher_signal STOP; if [ -f "$SHOW_FLAG" ] || play_starting; then launcher_resume; fi; }
 # 멈춰 둔 실행기 프로세스가 아직 있나요 (표시 파일에 적어 둔 pid로, 프로세스 목록을 찾지 않고 봐요)
 paused_alive() { local p; { while read -r p; do kill -0 "$p" 2>/dev/null && return 0; done < "$PAUSED_FLAG"; } 2>/dev/null; return 1; }
 launcher_resume() { rm -f "$PAUSED_FLAG"; launcher_signal CONT; }
