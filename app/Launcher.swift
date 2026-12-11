@@ -51,6 +51,8 @@ final class Runner: ObservableObject {
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
     @Published var notice: String?         // 알림 창에 띄울 한 줄
+    /// 공식 실행기가 뒤에서 받는 상태 (download-status)
+    @Published var dl: [String: String] = [:]
 
     var appPath: String { Bundle.main.bundlePath }
     var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
@@ -176,6 +178,31 @@ final class Runner: ObservableObject {
     var installer: String { status["installer"] ?? "" }
     var running: Bool { status["running"] == "1" }
     var aceState: String { status["ace"] ?? "없음" }
+    var gameRunning: Bool { status["game_running"] == "1" }
+    var launcherRunning: Bool { (dl["launcher"] ?? (status["launcher_running"] == "1" ? "running" : "off")) == "running" }
+    var launcherShown: Bool { dl["window"] == "shown" }
+    var dlState: String { dl["state"] ?? "" }
+    var downloading: Bool { ["downloading", "installing", "stalled"].contains(dlState) }
+
+    /// 3초마다: 받기 상태, 6초마다: 전체 상태. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
+    private var tick = 0
+    func poll() {
+        tick += 1
+        let before = dlState
+        run(["download-status"], quiet: true) { out, _ in
+            self.dl = Runner.parse(out)
+            if self.dlState == "done" && (before != "done" || self.game.isEmpty) && !before.isEmpty {
+                self.run(["find-exes"], quiet: true) { _, _ in self.refresh() }
+            }
+        }
+        if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.status = Runner.parse(out) } }
+    }
+    /// 공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
+    func gameUpdate() { run(["game-update"]) { _, _ in self.poll() } }
+    func launcherWindow(_ show: Bool) {
+        run(["launcher-window", show ? "show" : "hide"], quiet: true) { _, _ in self.poll() }
+    }
+    func launcherQuit() { run(["launcher-quit"], quiet: true) { _, _ in self.poll(); self.refresh() } }
     var driveC: String { (status["home"] ?? "") + "/prefix/drive_c" }
 
     // MARK: 파일 고르기와 동작
@@ -437,13 +464,16 @@ struct ContentView: View {
     static let heroHeight: CGFloat = 412
     static let barHeight: CGFloat = 150
 
-    enum Primary { case loading, busy, setup, install, play, running }
+    enum Primary { case loading, busy, setup, install, download, downloading, play, running }
     var primary: Primary {
         if !r.loaded { return .loading }
         if r.busy { return .busy }
         if !r.wineReady { return .setup }
         if !r.hasGame { return .install }
-        return r.running ? .running : .play
+        if r.gameRunning { return .running }
+        if r.downloading { return .downloading }
+        if r.game.isEmpty { return .download }
+        return .play
     }
 
     var body: some View {
@@ -457,7 +487,8 @@ struct ContentView: View {
         .overlay { settingsOverlay }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .onAppear { r.refresh(); r.readUpdateResult(); r.checkUpdate() }
+        .onAppear { r.refresh(); r.readUpdateResult(); r.checkUpdate(); r.poll() }
+        .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in r.poll() }
         .task { await art.load() }
         .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil } })) {
             Button("확인") { r.notice = nil }
@@ -476,7 +507,7 @@ struct ContentView: View {
         let h = Self.heroHeight + 40
         return ZStack {
             if let v = art.video {
-                LoopingVideo(url: v, playing: motionBackground && !r.running && !showSettings)
+                LoopingVideo(url: v, playing: motionBackground && !r.gameRunning && !showSettings)
                     .id(art.generation)
                     .frame(width: Self.width, height: h)
                     .clipped()
@@ -501,8 +532,12 @@ struct ContentView: View {
                     .background(.white.opacity(0.14), in: Capsule())
                 Spacer()
                 HStack(spacing: 6) {
-                    Circle().fill(r.running ? Color.green : Color.gray).frame(width: 7, height: 7)
-                    Text(r.running ? "Wine 실행 중" : (r.wineReady ? "대기 중" : "준비 전")).font(.system(size: 12, weight: .medium))
+                    Circle().fill(r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
+                        .frame(width: 7, height: 7)
+                    Text(r.gameRunning ? "게임 실행 중"
+                         : r.launcherRunning ? (r.launcherShown ? "공식 실행기 열림" : "공식 실행기 (뒤에서)")
+                         : r.running ? "Wine 실행 중" : (r.wineReady ? "대기 중" : "준비 전"))
+                        .font(.system(size: 12, weight: .medium))
                 }
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.black.opacity(0.45), in: Capsule())
@@ -550,8 +585,16 @@ struct ContentView: View {
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button("공식 실행기 열기") { r.run(["play", "--launcher"]) }
-                        .disabled(r.busy || r.launcher.isEmpty)
+                    if r.launcherRunning {
+                        Button(r.launcherShown ? "실행기 숨기기" : "실행기 보기") { r.launcherWindow(!r.launcherShown) }
+                            .help("로그인이나 확인이 필요할 때 공식 실행기 창을 잠깐 띄워요")
+                        Button("실행기 끄기") { r.launcherQuit() }
+                            .help(r.downloading ? "받는 중에 끄면 다음에 이어받아요" : "공식 실행기를 꺼요")
+                    } else {
+                        Button("게임 업데이트 확인") { r.gameUpdate() }
+                            .disabled(r.busy || r.launcher.isEmpty || r.gameRunning)
+                            .help("공식 실행기를 창 없이 띄워 패치가 있으면 받아요. 받을 게 없으면 5분 뒤에 저절로 꺼져요")
+                    }
                     Button("종료") { r.run(["stop"]) }.disabled(r.busy || !r.running)
                     Button("게임 폴더") { r.run(["open-game"], quiet: true) }.disabled(!r.wineReady)
                     Button("기록") { showLog = true }
@@ -581,7 +624,13 @@ struct ContentView: View {
     /// 왼쪽 카드: 평소에는 준비 상태 네 줄, 작업 중에는 단계와 진행 막대
     var statusCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if r.busy {
+            if !r.busy && r.downloading {
+                Text(downloadTitle).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                ProgressView().progressViewStyle(.linear).tint(.white)
+                Text(downloadDetail)
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
+                Spacer(minLength: 0)
+            } else if r.busy {
                 Text(r.stage.isEmpty ? "작업 중" : r.stage).font(.system(size: 13, weight: .bold)).lineLimit(1)
                 Group {
                     if let p = r.progress { ProgressView(value: p) } else { ProgressView() }
@@ -594,8 +643,8 @@ struct ContentView: View {
                 Text("준비 상태").font(.system(size: 13, weight: .bold)).padding(.bottom, 1)
                 row(r.wineReady ? .ready : .next, "Wine", r.wineReady ? short(r.status["runtime"] ?? "") : "준비 전")
                 row(r.gptkOK ? .ready : .warn, "D3DMetal", r.gptkOK ? "버전 \(r.status["d3dmetal"] ?? "")" : "없음 · DXMT(DX11)로 켜요")
-                row(r.hasGame ? .ready : (r.wineReady ? .next : .later), "게임",
-                    r.game.isEmpty ? (r.launcher.isEmpty ? "설치 전" : "실행기만 있어요") : short(r.game))
+                row(r.game.isEmpty ? (r.wineReady ? .next : .later) : .ready, "게임",
+                    r.game.isEmpty ? (r.launcher.isEmpty ? "설치 전" : "아직 안 받았어요") : short(r.game))
                 row(verdictLamp, "검사", verdictShort)
             }
         }
@@ -603,6 +652,21 @@ struct ContentView: View {
         .frame(width: 330, height: 116, alignment: .topLeading)
         .background(.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.1)))
+    }
+    var downloadTitle: String {
+        switch r.dlState {
+        case "installing": "게임 파일을 푸는 중"
+        case "stalled": "받기가 멈췄어요"
+        default: "게임 받는 중"
+        }
+    }
+    var downloadDetail: String {
+        let gb = r.dl["gb"] ?? "0", rate = r.dl["rate_mb"] ?? "0", parts = r.dl["parts"] ?? "0"
+        switch r.dlState {
+        case "stalled": return "\(gb)GB에서 2분 넘게 그대로예요. ‘실행기 보기’로 공식 실행기를 확인해 주세요."
+        case "installing": return "받은 \(parts)개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 \(gb)GB"
+        default: return "\(gb)GB 받음 · \(rate)MB/s · 조각 \(parts)개 · 공식 실행기가 뒤에서 받아요"
+        }
     }
     func row(_ s: LampState, _ t: String, _ d: String) -> some View {
         HStack(spacing: 8) {
@@ -637,6 +701,8 @@ struct ContentView: View {
         case .install: return r.installer.isEmpty
             ? "받아 둔 Windows 설치 파일(.exe)을 골라 주세요"
             : "다운로드 폴더의 설치 파일: \(short(r.installer))"
+        case .download: return "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요."
+        case .downloading: return downloadDetail
         case .play, .running:
             let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
             return r.game.isEmpty
@@ -651,16 +717,19 @@ struct ContentView: View {
         case .busy: r.progress.map { "작업 중 \(Int($0 * 100))%" } ?? "작업 중…"
         case .setup: "준비 시작"
         case .install: r.installer.isEmpty ? "설치 파일 고르기" : "게임 설치"
-        case .play: r.game.isEmpty ? "실행기 열기" : "게임시작"
+        case .download: "게임 받기"
+        case .downloading: r.dlState == "installing" ? "설치 중…" : (r.dlState == "stalled" ? "받기 멈춤" : "받는 중 \(r.dl["gb"] ?? "0")GB")
+        case .play: "게임시작"
         case .running: "게임 실행 중"
         }
     }
-    var primaryEnabled: Bool { [.setup, .install, .play].contains(primary) }
+    var primaryEnabled: Bool { [.setup, .install, .download, .play].contains(primary) }
     func primaryAction() {
         switch primary {
         case .setup: r.run(["setup"])
         case .install: r.install(r.installer.isEmpty ? nil : r.installer) { askExe = true }
-        case .play: r.run(["play"])
+        case .download: r.gameUpdate()
+        case .play: r.run(["play", "--direct"])
         default: break
         }
     }

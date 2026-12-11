@@ -11,8 +11,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: mingw-w64 (공식 실행기 창 숨김 도우미 spwin.exe)
+        run: brew install mingw-w64
       - name: 앱 빌드
         run: |
+          test -n "$(command -v x86_64-w64-mingw32-gcc)"
           VERSION="${GITHUB_REF_NAME#v}" ./build-app.sh
           codesign --verify --deep --strict "build/Silver Palace Launcher.app"
           cd build && ditto -c -k --norsrc --noextattr --keepParent "Silver Palace Launcher.app" SilverPalaceLauncher.zip
