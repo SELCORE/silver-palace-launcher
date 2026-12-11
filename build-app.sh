@@ -8,11 +8,11 @@ rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/Launcher.swift
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
-# 공식 실행기 창을 숨기는 Wine 안 도우미 (mingw-w64가 있을 때만: brew install mingw-w64)
+# spwin.exe: Win32 helper run inside Wine that hides the official launcher window (needs mingw-w64: brew install mingw-w64)
 if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
   x86_64-w64-mingw32-gcc -O2 -Wall -municode -mconsole -s -o "$APP/Contents/Resources/spwin.exe" app/spwin.c
 else
-  echo "주의: x86_64-w64-mingw32-gcc가 없어서 spwin.exe를 빼고 만들어요 (공식 실행기 창이 보여요)." >&2
+  echo "Warning: x86_64-w64-mingw32-gcc not found; building without spwin.exe (the official launcher window will stay visible)." >&2
 fi
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
