@@ -151,7 +151,7 @@
 "게임 모드를 강제로 켜려면 Xcode가 있어야 해요 (Xcode에 든 gamepolicyctl을 써요)." = "Zum Erzwingen des Spielmodus wird Xcode benötigt (es nutzt das mit Xcode gelieferte gamepolicyctl).";
 "게임 스크린샷" = "Spiel-Bildschirmfoto";
 "게임 안 글자 입력 보정 (한글·일본어·중국어)" = "Texteingabe im Spiel korrigieren (Koreanisch, Japanisch, Chinesisch)";
-"게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요." = "Das Spiel gilt als eingefroren, wenn sein Fenster vorne ist und es länger als 30 Sekunden nicht reagiert. Mit automatischem Beenden wartet der Launcher noch eine Minute und schließt das Spiel dann. „Problem melden“ öffnet ein GitHub-Issue mit einem englischen Bericht, in dem persönliche Daten verborgen sind.";
+"게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 런처 고치기는 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)." = "Das Spiel gilt als eingefroren, wenn sein Fenster vorne ist und es länger als 30 Sekunden nicht reagiert. Mit automatischem Beenden wartet der Launcher noch eine Minute und schließt das Spiel dann. „Problem melden“ öffnet ein GitHub-Issue mit einem englischen Bericht, in dem persönliche Daten verborgen sind. „Launcher reparieren“ beendet übrig gebliebene Wine-Prozesse und richtet Wine, die Einstellungen der Windows-Umgebung und die Grafikdateien neu ein (Spieldateien bleiben unberührt).";
 "게임 크래시 기록" = "Absturzberichte des Spiels";
 "게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요." = "Spiel und Einstellungen werden nicht gelöscht. Aufräumen geht nur, wenn Spiel und offizieller Launcher geschlossen sind.";
 "게임까지 모두 제거" = "Alles entfernen, auch das Spiel";
@@ -407,3 +407,12 @@
 "Apple에서 받기" = "Von Apple laden";
 "Apple 개발자 사이트의 내려받기 목록을 열어요 (Apple 계정으로 로그인)" = "Öffnet die Download-Liste der Apple-Entwicklerseite (mit deinem Apple Account anmelden)";
 "1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요)." = "1. Lade mit „Von Apple laden“ das Disk-Image „Evaluation environment for Windows games“. 2. Drücke „Importieren …“ und wähle die geladene Datei (ist das Disk-Image schon geöffnet, wird es sofort importiert).";
+"다 고쳤어요. 하던 걸 다시 해 보세요. 그래도 안 되면 ‘문제 보고…’로 알려 주세요." = "Repariert. Versuche es noch einmal. Wenn es immer noch nicht klappt, sag uns mit „Problem melden …“ Bescheid.";
+"고치기" = "Reparieren";
+"런처 고치기" = "Launcher reparieren";
+"게임을 끈 뒤에 고쳐 주세요." = "Beende das Spiel und repariere dann.";
+"게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요." = "Das Spiel wird gerade geladen. Repariere, wenn es fertig ist.";
+"남은 Wine 프로세스 끄기" = "Übrig gebliebene Wine-Prozesse beenden";
+"Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine läuft nicht richtig und wird neu installiert.";
+"Windows 환경 다시 맞추기" = "Windows-Umgebung neu einrichten";
+"그래픽 파일 다시 넣기" = "Grafikdateien neu einsetzen";

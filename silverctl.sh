@@ -27,6 +27,8 @@
 #   ./silverctl.sh home-info | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 다른 디스크로 옮기거나 되돌려요
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit [--warm]
+#   ./silverctl.sh repair                고치기: 남은 Wine 프로세스를 끄고, Wine·Windows 환경 설정·그래픽 파일을 다시 맞춰요
+#                                        (게임 파일은 건드리지 않아요)
 #   ./silverctl.sh stop | status | logs | settings | set <이름> <값> | wine-terminal | winecfg | open-c | open-game
 #
 # 앱이 읽는 출력: 'key=value' 상태 줄, '==> 단계' 줄, 'progress=<0~100> <설명>' 진행률 줄
@@ -671,6 +673,52 @@ secs_since() { if [ -n "$1" ]; then awk -v a="$1" -v b="$2" 'BEGIN {printf "%.1f
 winpath() { local p="$1"; case "$p" in "$DRIVE_C"/*) p="C:${p#"$DRIVE_C"}" ;; *) p="Z:$p" ;; esac; printf '%s' "${p//\//\\}"; }
 
 cmd_stop() { launcher_resume; rm -f "$WARM_FLAG"; [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null || true; echo "Wine 프로세스를 모두 껐어요."; }
+# 고치기 단추: 런처 쪽 상태만 처음처럼 맞춰요. 게임 파일은 건드리지 않아요 (게임 파일 검사는 공식 실행기 몫이에요).
+#   남은 Wine 프로세스와 표시 파일 정리 → Wine이 안 돌면 다시 깔기 → 레지스트리 설정 다시 쓰기 → 그래픽 파일 다시 넣기
+cmd_repair() {
+  local i eng
+  home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
+  game_up && die "게임을 끈 뒤에 고쳐 주세요."
+  launcher_downloading && die "게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요."
+  say "남은 Wine 프로세스 끄기"
+  launcher_kill
+  [ -x "$WINE_DIR/bin/wineserver" ] && { wserver -k 2>/dev/null || true; }
+  for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
+  wine_orphans_kill
+  rm -f "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG" "$PLAY_STARTING" "$LAUNCHER_STALE"
+  rm -rf "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old"
+  if ! { [ -x "$WINE_DIR/bin/wine" ] && w --version >/dev/null 2>&1; }; then
+    warn "Wine이 제대로 돌지 않아서 다시 깔아요."
+    cmd_install_runtime
+  fi
+  say "Windows 환경 다시 맞추기"
+  if [ -d "$DRIVE_C" ]; then
+    rm -f "$APPLIED"   # 적어 둔 값과 상관없이 설정을 모두 다시 써요
+    reg_add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win10
+    apply_settings
+  else
+    cmd_init_prefix
+  fi
+  eng="$(setting engine)"
+  if [ "$eng" = d3dmetal ] && [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then
+    warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."
+    eng=dxmt; cmd_set engine dxmt >/dev/null
+  fi
+  say "그래픽 파일 다시 넣기"
+  # D3DMetal은 가져온 파일로 늘 다시 덮어써요. DXMT는 런타임 원래 파일이라 바꿔 둔 적이 있을 때만 되돌려요.
+  # (DXMT 원래 파일 백업이 있을 때만: 없으면 지금 파일을 원래 파일로 잘못 떠 둘 수 있어요)
+  if [ "$eng" = d3dmetal ] && [ -d "$GFX_BK" ]; then
+    echo none > "$WINE_DIR/.silver-engine"; engine_apply d3dmetal   # 시스템 폴더 DLL도 다시 깔아요 (wineboot -u)
+  else
+    engine_apply "$eng"; w wineboot -u >/dev/null 2>&1 || true
+  fi
+  wserver -w 2>/dev/null || true
+  # 실행 파일 위치: 직접 고른 게 아니면 다시 찾아요
+  if [ -d "$DRIVE_C" ] && ! grep -qx 'manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
+    rm -f "$APP_HOME/exes.conf"; find_exes >/dev/null || true
+  fi
+  echo "repair=done engine=$(engine_current) runtime=$(runtime_active)"
+}
 # ---------- 공식 실행기는 뒤에서만: 게임 받기·패치 ----------
 # 게임 파일 목록(getMainPackageManifestV7)은 암호화·서명돼 있어서 직접 받지 않아요. 공식 실행기를 창 없이 띄워
 # 받기와 패치만 맡기고, 진행은 받는 폴더 크기로 읽어요. 창은 spwin.exe(app/spwin.c)가 Wine 안에서 숨겨요.
@@ -1625,7 +1673,7 @@ main() {
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
-    probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; status) cmd_status ;; logs) cmd_logs ;;
+    probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; repair) cmd_repair ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit "$@" ;;
     launcher-warm) cmd_launcher_warm "$@" ;; launcher-close-soon) cmd_launcher_close_soon ;;

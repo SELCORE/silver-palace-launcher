@@ -151,7 +151,7 @@
 "게임 모드를 강제로 켜려면 Xcode가 있어야 해요 (Xcode에 든 gamepolicyctl을 써요)." = "Pour forcer le mode Jeu, Xcode est nécessaire (l'outil gamepolicyctl fourni avec Xcode est utilisé).";
 "게임 스크린샷" = "Capture d'écran du jeu";
 "게임 안 글자 입력 보정 (한글·일본어·중국어)" = "Corriger la saisie de texte dans le jeu (coréen, japonais, chinois)";
-"게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요." = "Le jeu est considéré comme figé quand sa fenêtre est au premier plan et qu'il ne répond plus depuis plus de 30 secondes. Avec la fermeture automatique, le lanceur attend encore une minute puis ferme le jeu. « Signaler un problème » ouvre un ticket GitHub avec un rapport en anglais dont les informations personnelles sont masquées.";
+"게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 런처 고치기는 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)." = "Le jeu est considéré comme figé quand sa fenêtre est au premier plan et qu'il ne répond plus depuis plus de 30 secondes. Avec la fermeture automatique, le lanceur attend encore une minute puis ferme le jeu. « Signaler un problème » ouvre un ticket GitHub avec un rapport en anglais dont les informations personnelles sont masquées. Réparer le lanceur ferme les processus Wine restants et remet en place Wine, les réglages de l'environnement Windows et les fichiers graphiques (les fichiers du jeu ne sont pas touchés).";
 "게임 크래시 기록" = "Rapports de plantage du jeu";
 "게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요." = "Le jeu et vos réglages ne sont pas supprimés. Le nettoyage n'est possible que lorsque le jeu et le lanceur officiel sont fermés.";
 "게임까지 모두 제거" = "Tout supprimer, jeu compris";
@@ -407,3 +407,12 @@
 "Apple에서 받기" = "Obtenir chez Apple";
 "Apple 개발자 사이트의 내려받기 목록을 열어요 (Apple 계정으로 로그인)" = "Ouvre la liste des téléchargements du site développeur d'Apple (connexion avec votre compte Apple)";
 "1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요)." = "1. Utilisez « Obtenir chez Apple » pour télécharger l'image disque « Evaluation environment for Windows games ». 2. Appuyez sur « Importer… » et choisissez le fichier téléchargé (si l'image disque est déjà ouverte, elle est importée directement).";
+"다 고쳤어요. 하던 걸 다시 해 보세요. 그래도 안 되면 ‘문제 보고…’로 알려 주세요." = "Réparation terminée. Réessayez. Si ça ne marche toujours pas, dites-le-nous avec « Signaler un problème… ».";
+"고치기" = "Réparer";
+"런처 고치기" = "Réparer le lanceur";
+"게임을 끈 뒤에 고쳐 주세요." = "Quittez le jeu, puis réparez.";
+"게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요." = "Le jeu est en cours de téléchargement. Réparez une fois terminé.";
+"남은 Wine 프로세스 끄기" = "Fermeture des processus Wine restants";
+"Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine ne fonctionne pas correctement, il est réinstallé.";
+"Windows 환경 다시 맞추기" = "Remise en place de l'environnement Windows";
+"그래픽 파일 다시 넣기" = "Remise en place des fichiers graphiques";

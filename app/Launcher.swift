@@ -364,6 +364,14 @@ final class Runner: ObservableObject {
     }
     /// Stops every Wine process, the game too. No pre-start until the window opens again.
     func stopWine() { warmBlocked = true; run(["stop"]) }
+    /// 고치기: 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 그대로)
+    func repair() {
+        warmBlocked = true
+        run(["repair"]) { _, ok in
+            self.warmBlocked = false
+            if ok { self.showNotice(String(localized: "다 고쳤어요. 하던 걸 다시 해 보세요. 그래도 안 되면 ‘문제 보고…’로 알려 주세요.")) }
+        }
+    }
 
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
     func updateRuntime() {
@@ -1147,7 +1155,10 @@ struct ContentView: View {
 
     /// 오류 틀(번역 전 한국어 문장)에 맞는 해결 단추 하나
     var errorFix: (title: LocalizedStringKey, run: () -> Void)? {
-        guard let fix = r.lastErrorKey.flatMap({ ErrorFix(key: $0) }) else { return nil }
+        guard let fix = r.lastErrorKey.flatMap({ ErrorFix(key: $0) }) else {
+            // 따로 고칠 길을 모르는 게임시작 오류는 고치기를 권해요
+            return r.lastArgs.first == "play" ? ("고치기", { r.repair() }) : nil
+        }
         switch fix {
         case .stop: return ("종료", { r.stopWine() })
         case .showLauncher: return ("실행기 보기", { r.launcherWindow(true) })
@@ -1788,11 +1799,14 @@ struct SettingsPanel: View {
             }
             Section {
                 Toggle("멈춘 게임 자동 종료", isOn: r.toggle("auto_quit"))
-                Button("문제 보고…") { r.makeReport() }
+                HStack {
+                    Button("런처 고치기") { r.repair() }.disabled(r.busy || r.gameRunning)
+                    Button("문제 보고…") { r.makeReport() }
+                }
             } header: {
                 Text("문제 해결")
             } footer: {
-                Text("게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요.")
+                Text("게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 런처 고치기는 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

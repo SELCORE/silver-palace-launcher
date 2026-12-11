@@ -151,7 +151,7 @@
 "게임 모드를 강제로 켜려면 Xcode가 있어야 해요 (Xcode에 든 gamepolicyctl을 써요)." = "Forcing Game Mode on requires Xcode (it uses the gamepolicyctl tool included with Xcode).";
 "게임 스크린샷" = "Game Screenshot";
 "게임 안 글자 입력 보정 (한글·일본어·중국어)" = "Fix text input in the game (Korean, Japanese, Chinese)";
-"게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요." = "The game counts as frozen when its window is in front and it hasn't responded for more than 30 seconds. With automatic quit on, the launcher waits one more minute and then closes the game. Report a Problem opens a GitHub issue with an English report that has your personal information hidden.";
+"게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 런처 고치기는 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)." = "The game counts as frozen when its window is in front and it hasn't responded for more than 30 seconds. With automatic quit on, the launcher waits one more minute and then closes the game. Report a Problem opens a GitHub issue with an English report that has your personal information hidden. Repair Launcher quits leftover Wine processes and sets up Wine, the Windows environment settings and the graphics files again (game files are not touched).";
 "게임 크래시 기록" = "Game crash logs";
 "게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요." = "The game and your settings are not deleted. You can only clean up while the game and the official launcher are closed.";
 "게임까지 모두 제거" = "Remove Everything, Including the Game";
@@ -407,3 +407,12 @@
 "Apple에서 받기" = "Get from Apple";
 "Apple 개발자 사이트의 내려받기 목록을 열어요 (Apple 계정으로 로그인)" = "Opens the downloads list on Apple's developer site (sign in with your Apple Account)";
 "1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요)." = "1. Use ‘Get from Apple’ to download the ‘Evaluation environment for Windows games’ disk image. 2. Press ‘Import…’ and choose the downloaded file (if the disk image is already open, it is imported right away).";
+"다 고쳤어요. 하던 걸 다시 해 보세요. 그래도 안 되면 ‘문제 보고…’로 알려 주세요." = "All repaired. Try what you were doing again. If it still fails, tell us with ‘Report a Problem…’.";
+"고치기" = "Repair";
+"런처 고치기" = "Repair Launcher";
+"게임을 끈 뒤에 고쳐 주세요." = "Quit the game, then repair.";
+"게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요." = "The game is downloading. Repair after it finishes.";
+"남은 Wine 프로세스 끄기" = "Quitting leftover Wine processes";
+"Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine doesn't run properly, so it is installed again.";
+"Windows 환경 다시 맞추기" = "Setting up the Windows environment again";
+"그래픽 파일 다시 넣기" = "Putting the graphics files back";
