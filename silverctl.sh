@@ -795,8 +795,23 @@ launcher_stop() {
   launcher_kill
 }
 launcher_signal() { local p s; for p in $(launcher_pids); do for s in "$@"; do kill -"$s" "$p" 2>/dev/null || true; done; done; }
-# 멈춰 둔 실행기는 끄라는 신호를 받은 다음 깨워야 꺼져요
-launcher_kill() { launcher_signal TERM CONT; rm -f "$PAUSED_FLAG"; }
+# 멈춰 둔 실행기는 끄라는 신호를 받은 다음 깨워야 꺼져요. 5초 안에 안 꺼지면 KILL로 꺼요: wineserver가 먼저 없어진
+# 실행기는 TERM을 받고도 끝내지 못하고 남았어요 (맥에서 2026-12-12에 본 일, 부모 없는 실행기와 explorer.exe)
+launcher_kill() {
+  local i
+  launcher_signal TERM CONT; rm -f "$PAUSED_FLAG"
+  for i in 1 2 3 4 5 6 7 8 9 10; do launcher_up || return 0; sleep 0.5; done
+  launcher_signal KILL
+  wine_running || wine_orphans_kill
+}
+# wineserver가 없는데 남은 이 런처의 Wine 프로세스(explorer.exe 같은)를 꺼요. 다른 Wine(CrossOver 등)은 건드리지 않게
+# 환경 변수 WINEPREFIX가 이 런처의 것인 프로세스만 골라요.
+wine_orphans_kill() {
+  local p
+  for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
+    ps eww -o command= -p "$p" 2>/dev/null | grep -qF "WINEPREFIX=$PREFIX" && kill -KILL "$p" 2>/dev/null || true
+  done
+}
 # 적어 둔 pid만 멈춰요. 멈춘 다음에 다시 봐요: 그사이 게임시작이나 ‘실행기 보기’가 실행기를 깨웠으면 멈춘 걸 풀어요
 # (깨운 뒤에 멈춰 두지 않게)
 launcher_pause() {
