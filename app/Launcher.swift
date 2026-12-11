@@ -851,7 +851,8 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     static let width: CGFloat = 960
-    static let heroHeight: CGFloat = 412
+    /// 창 전체(제목 막대 28pt + 내용)가 공식 그림과 같은 16:9(960x540)가 되게 맞춘 높이예요. 그래야 그림이 위아래로 잘리지 않아요.
+    static let heroHeight: CGFloat = 540 - 28 - 150
     static let barHeight: CGFloat = 150
 
     enum Primary { case loading, missing, busy, setup, install, download, downloading, play, running }
@@ -916,21 +917,21 @@ struct ContentView: View {
                         .frame(width: w, height: h)
                         .clipped()
                 } else if let bg = official.background {
-                    // 공식 실행기 배경 (로고와 날짜가 왼쪽 위에 그려져 있어요). 창 버튼에 로고가 걸리지 않게 24pt 내리고,
-                    // 그 아래는 창 끝까지 빈틈 없이 채워요 (넘치는 쪽은 잘라요).
-                    Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: w, height: max(h - 24, 0), alignment: .top)
-                        .clipped()
-                        .offset(y: 24)
+                    // 공식 실행기 배경을 창 너비에 맞춰 창 맨 위부터 통째로 그려요 (공식 실행기처럼 위아래를 자르지 않아요).
+                    // 창이 그림과 같은 16:9라 딱 맞고, 창이 조금 더 길면 남는 아래는 아래 막대 그러데이션이 덮어요.
+                    let ih = bg.size.width > 0 ? w * bg.size.height / bg.size.width : h
+                    Image(nsImage: bg).resizable()
+                        .frame(width: w, height: ih)
                         .frame(width: w, height: h, alignment: .top)
+                        .clipped()
                 } else {
                     Backdrop().frame(width: w, height: h)
                 }
                 // 위는 창 버튼과 글자가 잘 보이게, 아래 막대 자리는 글자가 잘 읽히게 어둡게 (그림은 비쳐 보여요)
-                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18))
-                LinearGradient(stops: [.init(color: .clear, location: 0.5),
-                                       .init(color: Color.key.opacity(0.55), location: 0.72),
-                                       .init(color: Color.key.opacity(0.85), location: 1)],
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.14))
+                LinearGradient(stops: [.init(color: .clear, location: 0.6),
+                                       .init(color: Color.key.opacity(0.4), location: 0.8),
+                                       .init(color: Color.key.opacity(0.75), location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
             .frame(width: w, height: h)
