@@ -1,5 +1,7 @@
 # Silver Palace Launcher for Mac (unofficial, experimental)
 
+**English** · [한국어](docs/README.ko.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-Hans.md) · [繁體中文](docs/README.zh-Hant.md) · [ไทย](docs/README.th.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Русский](docs/README.ru.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Bahasa Indonesia](docs/README.id.md)
+
 A launcher that runs the PC version of Silver Palace on Apple Silicon Macs with Wine and D3DMetal (Apple GPTK).
 Not affiliated with Elementa Games, Epic Games, Apple or CodeWeavers. Any risk to your game account is your own.
 
