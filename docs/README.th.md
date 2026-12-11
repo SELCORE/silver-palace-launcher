@@ -12,7 +12,7 @@
 | ชิป | ชิป Apple (M1 ขึ้นไป) ไม่รองรับ Mac ที่ใช้ Intel |
 | macOS | 14 Sonoma ขึ้นไป |
 | Rosetta 2 | จำเป็น ใน Terminal ให้รัน `softwareupdate --install-rosetta --agree-to-license` |
-| พื้นที่ว่าง | ประมาณ 50 GB สำหรับเกม และประมาณ 1 GB สำหรับ Wine |
+| พื้นที่ว่าง | 115 GB สำหรับเกม (สเปก PC ทางการ หรือประมาณ 124 GB ตามการนับของ macOS) และประมาณ 1 GB สำหรับ Wine ลันเชอร์จะตรวจพื้นที่ว่างก่อนดาวน์โหลดเกม |
 | Apple GPTK | แนะนำ (ดู [D3DMetal](#d3dmetal-apple-gptk) ด้านล่าง) |
 
 ## การติดตั้ง

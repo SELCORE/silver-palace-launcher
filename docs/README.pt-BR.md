@@ -12,7 +12,7 @@ Projeto não oficial, sem relação com Elementa Games, Apple ou CodeWeavers. Qu
 | Chip | Chip Apple (M1 ou mais recente). Macs com Intel não são compatíveis |
 | macOS | 14 Sonoma ou mais recente |
 | Rosetta 2 | Necessário. No Terminal: `softwareupdate --install-rosetta --agree-to-license` |
-| Espaço em disco | Cerca de 50 GB para o jogo e cerca de 1 GB para o Wine |
+| Espaço em disco | 115 GB para o jogo (requisito oficial para PC, cerca de 124 GB pela contagem do macOS) e cerca de 1 GB para o Wine. O launcher confere o espaço livre antes de baixar o jogo |
 | Apple GPTK | Recomendado (veja [D3DMetal](#d3dmetal-apple-gptk) abaixo) |
 
 ## Instalação

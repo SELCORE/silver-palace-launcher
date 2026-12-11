@@ -12,7 +12,7 @@
 | 芯片 | Apple 芯片（M1 或更新）。不支持 Intel Mac |
 | macOS | 14 Sonoma 或更新版本 |
 | Rosetta 2 | 必需。在“终端”中运行 `softwareupdate --install-rosetta --agree-to-license` |
-| 存储空间 | 游戏约 50 GB，Wine 约 1 GB |
+| 存储空间 | 游戏需 115 GB（官方 PC 配置要求，按 macOS 的算法约 124 GB），Wine 约 1 GB。下载游戏前启动器会检查剩余空间 |
 | Apple GPTK | 推荐（见下方 [D3DMetal](#d3dmetal-apple-gptk)） |
 
 ## 安装

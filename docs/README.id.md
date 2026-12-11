@@ -12,7 +12,7 @@ Proyek tidak resmi dan tidak berafiliasi dengan Elementa Games, Apple, atau Code
 | Chip | Chip Apple (M1 atau lebih baru). Mac Intel tidak didukung |
 | macOS | 14 Sonoma atau lebih baru |
 | Rosetta 2 | Wajib. Di Terminal: `softwareupdate --install-rosetta --agree-to-license` |
-| Ruang disk | Sekitar 50 GB untuk game dan sekitar 1 GB untuk Wine |
+| Ruang disk | 115 GB untuk game (persyaratan resmi PC, sekitar 124 GB menurut hitungan macOS) dan sekitar 1 GB untuk Wine. Launcher memeriksa ruang kosong sebelum mengunduh game |
 | Apple GPTK | Disarankan (lihat [D3DMetal](#d3dmetal-apple-gptk) di bawah) |
 
 ## Instalasi

@@ -12,7 +12,7 @@ Elementa Games、Apple、CodeWeavers とは関係のない非公式プロジェ�
 | チップ | Apple シリコン（M1 以降）。Intel Mac には対応していません |
 | macOS | 14 Sonoma 以降 |
 | Rosetta 2 | 必要です。ターミナルで `softwareupdate --install-rosetta --agree-to-license` |
-| ストレージ | ゲームに約 50 GB、Wine に約 1 GB |
+| ストレージ | ゲームに 115 GB（公式の PC 要件。macOS の数え方では約 124 GB）、Wine に約 1 GB。ゲームをダウンロードする前にランチャーが空き容量を確認します |
 | Apple GPTK | 推奨（下の [D3DMetal](#d3dmetal-apple-gptk) を参照） |
 
 ## インストール

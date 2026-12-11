@@ -12,7 +12,7 @@ Not affiliated with Elementa Games, Epic Games, Apple or CodeWeavers. Any risk t
 | Chip | Apple Silicon (M1 or later). Intel Macs are not supported |
 | macOS | 14 Sonoma or later |
 | Rosetta 2 | Required (`softwareupdate --install-rosetta --agree-to-license`) |
-| Disk | About 50 GB free for the game, plus about 1 GB for Wine |
+| Disk | 115 GB free for the game (the official PC requirement; about 124 GB as macOS counts it), plus about 1 GB for Wine. The launcher checks this before it downloads the game |
 
 ## Install
 
@@ -116,7 +116,10 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./build-app.sh                         # build/Silver Palace Launcher.app
 ./silverctl.sh setup                   # Wine runtime + Windows environment + D3DMetal (if found)
 ./silverctl.sh install-runtime         # replace Wine in place with this launcher's Silver Wine
-./silverctl.sh get-game                # Download button: official installer (if needed), install, then game-update
+./silverctl.sh get-game [--force]      # Download button: official installer (if needed), install, then game-update
+./silverctl.sh game-update [--show] [--force]  # the official launcher downloads or patches the game (--show: with its window)
+                                       # get-game and game-update stop first if free space is below the official 115 GB;
+                                       # --force skips that check
 ./silverctl.sh install [installer.exe] # without a file, looks in Downloads
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC

@@ -12,7 +12,7 @@ Projet non officiel, sans lien avec Elementa Games, Apple ou CodeWeavers. Les ri
 | Puce | Puce Apple (M1 ou plus récent). Les Mac Intel ne sont pas pris en charge |
 | macOS | 14 Sonoma ou plus récent |
 | Rosetta 2 | Nécessaire. Dans le Terminal : `softwareupdate --install-rosetta --agree-to-license` |
-| Espace disque | Environ 50 Go pour le jeu et environ 1 Go pour Wine |
+| Espace disque | 115 Go pour le jeu (configuration PC officielle, environ 124 Go selon le calcul de macOS) et environ 1 Go pour Wine. Le lanceur vérifie l'espace libre avant de télécharger le jeu |
 | Apple GPTK | Recommandé (voir [D3DMetal](#d3dmetal-apple-gptk) plus bas) |
 
 ## Installation

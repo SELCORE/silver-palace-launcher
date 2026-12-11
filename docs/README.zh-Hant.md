@@ -12,7 +12,7 @@
 | 晶片 | Apple 晶片（M1 或更新）。不支援 Intel Mac |
 | macOS | 14 Sonoma 或更新版本 |
 | Rosetta 2 | 必要。在「終端機」執行 `softwareupdate --install-rosetta --agree-to-license` |
-| 儲存空間 | 遊戲約 50 GB，Wine 約 1 GB |
+| 儲存空間 | 遊戲需 115 GB（官方 PC 規格需求，依 macOS 的算法約 124 GB），Wine 約 1 GB。下載遊戲前啟動器會檢查剩餘空間 |
 | Apple GPTK | 建議安裝（請見下方 [D3DMetal](#d3dmetal-apple-gptk)） |
 
 ## 安裝

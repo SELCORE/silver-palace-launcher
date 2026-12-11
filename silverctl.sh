@@ -7,7 +7,8 @@
 #   ./silverctl.sh engine [d3dmetal|dxmt]  그래픽 엔진 보기 / 바꾸기 (UE5 DX12 게임은 d3dmetal)
 #   ./silverctl.sh install-runtime [--from <tar.xz>]   Wine을 실버 와인 최신판으로 그 자리에서 바꿔요 (Wine은 하나만 둬요,
 #                                        --from: 직접 빌드한 꾸러미. 그런 Wine은 런처가 알아서 바꾸지 않아요)
-#   ./silverctl.sh get-game              다운로드 단추: 공식 실행기가 없으면 공식 설치 파일을 받아 설치하고, 이어서 게임을 받아요
+#   ./silverctl.sh get-game [--force]    다운로드 단추: 공식 실행기가 없으면 공식 설치 파일을 받아 설치하고, 이어서 게임을 받아요
+#                                        (게임을 처음 받기 전에 남은 공간을 봐요. --force: 모자라도 받아요)
 #   ./silverctl.sh get-installer         공식 사이트의 PC 설치 파일만 받아요 (https, elementagames.com, 크기, .exe 머리 확인)
 #   ./silverctl.sh install [설치파일.exe]  설치 프로그램을 Wine에서 돌려요 (없으면 다운로드 폴더에서 찾아요)
 #   ./silverctl.sh set-exe <game|launcher> <파일>   실행할 .exe를 직접 정해요
@@ -21,7 +22,7 @@
 #   ./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]   지워도 되는 파일 보기 / 지우기
 #   ./silverctl.sh uninstall --keep-game|--all   런처 데이터 지우기 (게임은 두거나 함께)
 #   ./silverctl.sh home-info | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 다른 디스크로 옮기거나 되돌려요
-#   ./silverctl.sh game-update [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
+#   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit
 #   ./silverctl.sh stop | status | logs | settings | set <이름> <값> | wine-terminal | winecfg | open-c | open-game
 #
@@ -58,6 +59,9 @@ METALFX_DEFAULT=1
 # 파일로 넘겨줘요. 체크섬을 따로 내지 않아서, 받을 때 https, elementagames.com 주소, 크기, Windows 실행 파일 머리를 확인해요.
 INSTALLER_URL="https://hestore.elementagames.com/api/he/download?appId=sdk_launchen_prod&source=KHNpZ21vYnx8KQ&platform=global_prod"
 INSTALLER_DIR="$CACHE_DIR/installer"
+# 공식 PC 요구 사양의 저장 공간: 115GB (Windows식 표기라 115GiB로 봐요). 받은 조각 압축과 푼 게임 파일이 잠시 함께
+# 놓여서 게임 크기보다 커요. 게임을 처음 받기 전에만 남은 공간을 이것과 견줘요 (앱의 알림 글에도 115GiB가 적혀 있어요).
+GAME_SPACE_GIB=115
 
 # D3DMetal로 바꿀 때 갈아 끼우는 Wine 쪽 파일 (GPTK redist의 배치와 같아요)
 GFX_DLLS="d3d9 d3d10 d3d10_1 d3d10core d3d11 d3d12 d3d12core dxgi atidxx64 nvapi64 nvngx winemetal"
@@ -438,9 +442,10 @@ cmd_get_installer() {
 }
 # 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
 # 이어서 공식 실행기가 창 없이 게임을 받아요. 설치 창의 안내와 약관 동의는 사용자가 직접 해요.
-cmd_get_game() {
+cmd_get_game() { # [--force]
   need_prefix
   local l exe
+  [ "${1:-}" = --force ] || space_check
   l="$(exe_of launcher)"
   if [ -z "$l" ] || [ ! -f "$l" ]; then
     exe="$(installer_find)"
@@ -451,7 +456,7 @@ cmd_get_game() {
     # 런처가 받은 설치 파일은 공식 실행기가 깔리면 쓸 일이 없어요 (공식 실행기는 스스로 업데이트해요)
     case "$exe" in "$INSTALLER_DIR"/*) rm -f "$exe" ;; esac
   fi
-  cmd_game_update
+  cmd_game_update --force   # 공간은 위에서 이미 봤어요
 }
 cmd_set_exe() { # <game|launcher> <파일>
   local k="${1:?game 또는 launcher}" f="${2:?.exe 파일을 주세요}" g l
@@ -652,6 +657,30 @@ game_dir() { # 게임이 놓이는(놓일) 폴더
   elif [ -n "$l" ]; then echo "$(dirname "$l")/Silver Palace"
   else echo "$GAME_ROOT"; fi
 }
+# 데이터 폴더(게임이 놓이는 곳)가 있는 볼륨의 남은 공간 (바이트). 데이터 폴더를 외장 디스크로 옮겼으면 그 디스크예요.
+disk_free() {
+  local p="$DRIVE_C"; [ -d "$p" ] || p="$APP_HOME"; [ -d "$p" ] || p="$HOME"
+  df -Pk "$p" 2>/dev/null | awk 'NR==2 {print $4 * 1024; exit}'
+}
+# 게임을 처음 받는 데 더 필요한 공간 (바이트): 공식 요구 사양에서 게임 폴더에 이미 받아 둔 만큼을 빼요. 게임이 깔려 있으면 0.
+space_need() {
+  local g have need
+  g="$(exe_of game)"; if [ -n "$g" ] && [ -f "$g" ]; then echo 0; return 0; fi
+  have=$(( $(kb_of "$(game_dir)") * 1024 ))
+  need=$(( GAME_SPACE_GIB * 1073741824 - have )); [ "$need" -gt 0 ] || need=0
+  echo "$need"
+}
+# 받기 전에 공간을 봐요. 모자라면 space_short=<남은 바이트>|<필요한 바이트> 줄과 주의를 찍고 3으로 끝나요 (앱이 물어봐요).
+space_check() {
+  local free need
+  need="$(space_need)"; [ "$need" -gt 0 ] || return 0
+  free="$(disk_free)"; [[ "$free" =~ ^[0-9]+$ ]] || return 0
+  [ "$free" -ge "$need" ] && return 0
+  echo "space_short=$free|$need"
+  warn "저장 공간이 모자라요: 남은 공간 %sGB, 받는 데 필요한 공간 %sGB (공식 PC 요구 사양 %sGiB)" \
+    "$((free / 1000000000))" "$(( (need + 999999999) / 1000000000 ))" "$GAME_SPACE_GIB"
+  exit 3
+}
 cmd_download_status() {
   local dir dl now bytes=0 parts=0 last=0 lastb=0 changed=0 state rate=0
   dir="$(game_dir)"; dl="$dir/Downloading"; now="$(date +%s)"
@@ -735,12 +764,15 @@ keeper_ensure() { # 숨김 지기가 없으면 띄워요
   { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; } && return 0
   nohup /bin/bash "${BASH_SOURCE[0]}" launcher-keeper >/dev/null 2>&1 &
 }
-cmd_game_update() { # [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
+cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
   need_prefix
-  local l log; l="$(exe_of launcher)"
+  local l log a show=0 force=0; l="$(exe_of launcher)"
+  for a in "$@"; do case "$a" in --show) show=1 ;; --force) force=1 ;; esac; done
   [ -n "$l" ] && [ -f "$l" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."
+  # 게임을 처음 받을 때만 남은 공간을 봐요 (이미 떠 있는 실행기가 받는 중이면 그대로 둬요)
+  if [ $force = 0 ] && ! launcher_up; then space_check; fi
   log="$LOG_DIR/launcher-$(date +%Y%m%d-%H%M%S).log"
-  if [ "${1:-}" = --show ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
+  if [ $show = 1 ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
   spwin_exe >/dev/null || warn "spwin.exe가 없어서 실행기 창을 숨기지 못해요 (build-app.sh에 mingw-w64가 필요해요)."
   rm -f "$DL_RESULT"
   if launcher_up; then
@@ -768,6 +800,8 @@ cmd_status() {
   echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
   echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
   echo "runtime_latest=$RUNTIME_NAME"
+  echo "disk_free=$(disk_free)"
+  echo "disk_need=$(space_need)"
   echo "runtime_update=$(runtime_outdated && echo 1 || echo 0)"
   echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
   echo "prefix=$([ -d "$DRIVE_C" ] && echo 있음 || echo 없음)"
@@ -1395,7 +1429,7 @@ main() {
   case "$c" in
     setup) cmd_setup ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
     gptk-import) cmd_gptk_import "$@" ;; engine) cmd_engine "$@" ;;
-    install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
+    install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game "$@" ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
