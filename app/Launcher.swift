@@ -1,50 +1,111 @@
 // 실버 팰리스 런처 (맥용, 비공식): silverctl.sh를 감싸는 SwiftUI 창.
+// 화면은 Yaagl 같은 한 장짜리예요: 넓은 바탕, 아래 막대에 지금 상태 + 진행 막대 + 큰 단추 하나, 나머지는 설정 창.
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+
+// MARK: - silverctl 실행
+
+/// 한 번의 silverctl 실행에서 나온 출력을 줄 단위로 모아요. 백그라운드 읽기와 종료 처리에서 함께 써서 잠가요.
+final class LineBuf: @unchecked Sendable {
+    private var pending = Data()
+    private let lock = NSLock()
+    var text = ""   // 메인 스레드에서만 써요
+
+    func feed(_ d: Data) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        pending.append(d)
+        var out: [String] = []
+        while let i = pending.firstIndex(of: 0x0A) {
+            out.append(String(decoding: pending[pending.startIndex..<i], as: UTF8.self))
+            pending.removeSubrange(pending.startIndex...i)
+        }
+        return out
+    }
+    func flush() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        guard !pending.isEmpty else { return [] }
+        let s = String(decoding: pending, as: UTF8.self)
+        pending = Data()
+        return [s]
+    }
+}
+
+struct WineEntry: Identifiable, Equatable {
+    let name: String, state: String, note: String
+    var id: String { name }
+}
 
 @MainActor
 final class Runner: ObservableObject {
     @Published var log = ""
     @Published var busy = false
+    @Published var stage = ""              // 마지막 '==> ' 줄
+    @Published var stageDetail = ""        // progress 줄의 설명
+    @Published var progress: Double?       // 0...1, 모르면 nil
+    @Published var lastError: String?
     @Published var status: [String: String] = [:]
     @Published var settings: [String: String] = [:]
+    @Published var wines: [WineEntry] = []
+    @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
 
     let script: String = {
         if let p = Bundle.main.path(forResource: "silverctl", ofType: "sh") { return p }
         return FileManager.default.currentDirectoryPath + "/silverctl.sh"
     }()
 
-    func run(_ args: [String], quiet: Bool = false, then: ((String) -> Void)? = nil) {
-        if !quiet { busy = true; log += "\n$ silverctl \(args.joined(separator: " "))\n" }
+    func run(_ args: [String], quiet: Bool = false, then: ((String, Bool) -> Void)? = nil) {
+        if !quiet {
+            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil
+            log += "\n$ silverctl \(args.joined(separator: " "))\n"
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [script] + args
         let pipe = Pipe()
         p.standardOutput = pipe; p.standardError = pipe
-        var all = ""
+        let buf = LineBuf()
         pipe.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            guard !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
-            Task { @MainActor in
-                all += s
-                if !quiet { self.log += s }
-            }
+            guard !d.isEmpty else { return }
+            let lines = buf.feed(d)
+            guard !lines.isEmpty else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.take(lines, quiet: quiet, buf: buf) } }
         }
         p.terminationHandler = { proc in
             pipe.fileHandleForReading.readabilityHandler = nil
-            let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-            Task { @MainActor in
-                if let s = String(data: rest, encoding: .utf8), !s.isEmpty { all += s; if !quiet { self.log += s } }
-                if !quiet {
-                    self.busy = false
-                    if proc.terminationStatus != 0 { self.log += "(끝: 오류 \(proc.terminationStatus))\n" }
-                    self.refresh()
+            let lines = buf.feed(pipe.fileHandleForReading.readDataToEndOfFile()) + buf.flush()
+            let code = proc.terminationStatus
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.take(lines, quiet: quiet, buf: buf)
+                    if !quiet {
+                        self.busy = false; self.progress = nil
+                        if code != 0 { self.log += "(끝: 오류 \(code))\n" }
+                        self.refresh()
+                    }
+                    then?(buf.text, code == 0)
                 }
-                then?(all)
             }
         }
         do { try p.run() } catch { log += "실행 실패: \(error)\n"; busy = false }
+    }
+
+    private func take(_ lines: [String], quiet: Bool, buf: LineBuf) {
+        for l in lines {
+            buf.text += l + "\n"
+            if l.hasPrefix("progress=") {
+                guard !quiet else { continue }
+                let parts = l.dropFirst("progress=".count).split(separator: " ", maxSplits: 1)
+                if let first = parts.first, let n = Double(first) { progress = min(max(n / 100, 0), 1) }
+                if parts.count > 1 { stageDetail = String(parts[1]) }
+                continue
+            }
+            guard !quiet else { continue }
+            if l.hasPrefix("==> ") { stage = String(l.dropFirst(4)); stageDetail = ""; progress = nil }
+            if l.hasPrefix("오류: ") { lastError = String(l.dropFirst(4)) }
+            log += l + "\n"
+        }
     }
 
     static func parse(_ s: String) -> [String: String] {
@@ -56,22 +117,92 @@ final class Runner: ObservableObject {
         return m
     }
 
-    func refresh() {
-        run(["status"], quiet: true) { self.status = Runner.parse($0) }
-        run(["settings"], quiet: true) { self.settings = Runner.parse($0) }
+    func refresh(done: (() -> Void)? = nil) {
+        run(["status"], quiet: true) { out, _ in self.status = Runner.parse(out); done?() }
+        run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out) }
+        run(["wine-list"], quiet: true) { out, _ in
+            self.wines = out.split(separator: "\n").compactMap { line in
+                guard line.hasPrefix("wine=") else { return nil }
+                let f = line.dropFirst(5).split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+                guard f.count >= 2 else { return nil }
+                return WineEntry(name: f[0], state: f[1], note: f.count > 2 ? f[2] : "")
+            }
+        }
     }
 
-    func pick(folder: Bool, types: [UTType] = [], prompt: String) -> String? {
+    // MARK: 상태 읽기
+    var loaded: Bool { !status.isEmpty }
+    var runtimeOK: Bool { let v = status["runtime"] ?? "없음"; return !v.isEmpty && v != "없음" }
+    var prefixOK: Bool { (status["prefix"] ?? "") == "있음" }
+    var wineReady: Bool { runtimeOK && prefixOK }
+    var gptkOK: Bool { let v = status["d3dmetal"] ?? "없음"; return !v.isEmpty && v != "없음" }
+    var game: String { status["game"] ?? "" }
+    var launcher: String { status["launcher"] ?? "" }
+    var hasGame: Bool { !game.isEmpty || !launcher.isEmpty }
+    var installer: String { status["installer"] ?? "" }
+    var running: Bool { status["running"] == "1" }
+    var aceState: String { status["ace"] ?? "없음" }
+    var driveC: String { (status["home"] ?? "") + "/prefix/drive_c" }
+
+    // MARK: 파일 고르기와 동작
+    func pick(folder: Bool, types: [UTType] = [], prompt: String, start: String? = nil) -> String? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = folder
         panel.canChooseFiles = !folder
         if !types.isEmpty { panel.allowedContentTypes = types }
         panel.message = prompt
+        if let start, FileManager.default.fileExists(atPath: start) { panel.directoryURL = URL(fileURLWithPath: start) }
         return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+    static let exeType = UTType(filenameExtension: "exe") ?? .data
+
+    /// 설치 파일을 돌리고, 끝나고도 실행 파일을 못 찾았으면 notFound를 불러요.
+    func install(_ path: String?, notFound: @escaping () -> Void) {
+        var exe = path
+        if exe == nil || exe!.isEmpty {
+            exe = pick(folder: false, types: [Runner.exeType], prompt: "받아 둔 실버 팰리스 설치 파일(.exe)",
+                       start: NSHomeDirectory() + "/Downloads")
+        }
+        guard let exe else { return }
+        run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { notFound() } } }
+    }
+    func linkGame() {
+        if let p = pick(folder: true, prompt: "윈도우에서 받아 둔 실버 팰리스 폴더") { run(["link-game", p]) }
+    }
+    func pickExe(_ kind: String) {
+        let prompt = kind == "game" ? "게임 실행 파일(.exe)" : "공식 실행기(.exe)"
+        if let p = pick(folder: false, types: [Runner.exeType], prompt: prompt, start: driveC) { run(["set-exe", kind, p]) }
+    }
+    func importGPTK() {
+        if let p = pick(folder: false, types: [UTType(filenameExtension: "dmg") ?? .diskImage],
+                        prompt: "Evaluation environment for Windows games 디스크 이미지", start: NSHomeDirectory() + "/Downloads") {
+            run(["gptk-import", p])
+        }
+    }
+    func importWine() {
+        if let p = pick(folder: true, prompt: "bin/wine이 들어 있는 Wine 폴더") { run(["wine-import", p]) }
+    }
+    func probe() {
+        run(["probe"]) { out, _ in
+            if let line = out.split(separator: "\n").last(where: { $0.hasPrefix("probe verdict=") }),
+               let v = line.split(separator: " ").first(where: { $0.hasPrefix("verdict=") }) {
+                self.verdict = String(v.dropFirst("verdict=".count))
+            }
+        }
+    }
+    func binding(_ k: String) -> Binding<String> {
+        Binding(get: { self.settings[k] ?? "" },
+                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) })
+    }
+    func toggle(_ k: String) -> Binding<Bool> {
+        Binding(get: { self.settings[k] == "1" },
+                set: { v in self.settings[k] = v ? "1" : "0"; self.run(["set", k, v ? "1" : "0"], quiet: true) })
     }
 }
 
-// MARK: - 밤의 계기판: 흑연 바탕, 은색 선, 단계마다 표시등 하나, 불 켜진 키 하나.
+func short(_ p: String) -> String { p.isEmpty ? "없음" : (p as NSString).lastPathComponent }
+
+// MARK: - 밤의 계기판: 흑연 바탕, 은색 선, 불 켜진 키 하나.
 enum Ink {
     static let ground   = Color(red: 0.067, green: 0.071, blue: 0.082)
     static let panel    = Color(red: 0.098, green: 0.104, blue: 0.118)
@@ -111,17 +242,17 @@ struct LitKey: ButtonStyle {
     @Environment(\.isEnabled) var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(enabled ? Ink.ground : Ink.faint)
-            .padding(.vertical, 12).frame(maxWidth: .infinity)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(enabled ? Ink.ground : Ink.dim)
+            .padding(.vertical, 15).frame(maxWidth: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(enabled
-                          ? AnyShapeStyle(LinearGradient(colors: [Color(white: 0.95), Color(red: 0.76, green: 0.78, blue: 0.82)], startPoint: .top, endPoint: .bottom))
+                          ? AnyShapeStyle(LinearGradient(colors: [Color(white: 0.96), Color(red: 0.76, green: 0.78, blue: 0.82)], startPoint: .top, endPoint: .bottom))
                           : AnyShapeStyle(Ink.panel))
             )
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(enabled ? Color.white.opacity(0.6) : Ink.rule, lineWidth: 1))
-            .shadow(color: .black.opacity(enabled ? 0.45 : 0), radius: configuration.isPressed ? 2 : 8, y: configuration.isPressed ? 1 : 4)
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(enabled ? Color.white.opacity(0.6) : Ink.rule, lineWidth: 1))
+            .shadow(color: .black.opacity(enabled ? 0.5 : 0), radius: configuration.isPressed ? 2 : 10, y: configuration.isPressed ? 1 : 5)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -135,332 +266,479 @@ struct Hairline: ButtonStyle {
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(enabled ? Ink.silver : Ink.faint)
             .padding(.horizontal, 11).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(configuration.isPressed ? Color.white.opacity(0.1) : Color.white.opacity(enabled ? 0.04 : 0)))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(enabled ? 0.16 : 0.06), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(configuration.isPressed ? Color.white.opacity(0.12) : Color.black.opacity(enabled ? 0.25 : 0.1)))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(enabled ? 0.18 : 0.06), lineWidth: 1))
             .contentShape(Rectangle())
     }
 }
 
+/// 게임 그림 대신 쓰는 바탕: 흑연 위에 은빛 번짐과 겹친 아치 선. 게임 로고나 키 아트는 쓰지 않아요.
+struct Backdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                     with: .linearGradient(Gradient(colors: [Color(red: 0.09, green: 0.10, blue: 0.12), Ink.ground, Color(red: 0.04, green: 0.045, blue: 0.055)]),
+                                           startPoint: .zero, endPoint: CGPoint(x: w * 0.4, y: h)))
+            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.42, y: -h * 0.35, width: w * 0.9, height: h * 1.1)),
+                     with: .radialGradient(Gradient(colors: [Color(red: 0.62, green: 0.68, blue: 0.78).opacity(0.22), .clear]),
+                                           center: CGPoint(x: w * 0.87, y: h * 0.2), startRadius: 0, endRadius: w * 0.5))
+            ctx.fill(Path(ellipseIn: CGRect(x: -w * 0.2, y: h * 0.4, width: w * 0.7, height: h)),
+                     with: .radialGradient(Gradient(colors: [Color(red: 0.45, green: 0.52, blue: 0.66).opacity(0.12), .clear]),
+                                           center: CGPoint(x: w * 0.1, y: h * 0.95), startRadius: 0, endRadius: w * 0.4))
+            // 오른쪽에 겹겹이 선 아치
+            let base = h * 0.98, cx = w * 0.76
+            for i in 0..<9 {
+                let r = h * (0.22 + Double(i) * 0.075)
+                var p = Path()
+                p.move(to: CGPoint(x: cx - r * 0.62, y: base))
+                p.addLine(to: CGPoint(x: cx - r * 0.62, y: base - r * 0.9))
+                p.addArc(center: CGPoint(x: cx, y: base - r * 0.9), radius: r * 0.62, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                p.addLine(to: CGPoint(x: cx + r * 0.62, y: base))
+                ctx.stroke(p, with: .color(Ink.silver.opacity(0.11 - Double(i) * 0.009)), lineWidth: i == 0 ? 1.4 : 1)
+            }
+            // 가로 띠 몇 줄
+            for i in 0..<5 {
+                let y = h * (0.62 + Double(i) * 0.035)
+                var p = Path(); p.move(to: CGPoint(x: w * 0.48, y: y)); p.addLine(to: CGPoint(x: w, y: y))
+                ctx.stroke(p, with: .color(Color.white.opacity(0.025)), lineWidth: 1)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 첫 화면
+
 struct ContentView: View {
     @StateObject var r = Runner()
-    @State var verdict: String?          // probe verdict=ok|ace|maybe|blocked (이번 실행에서)
-    @State var showLog = true
+    @State var showSettings = false
+    @State var showLog = false
+    @State var askExe = false
 
-    // 상태
-    var runtimeOK: Bool { let v = r.status["runtime"] ?? "없음"; return !v.isEmpty && v != "없음" }
-    var ready: Bool { (r.status["prefix"] ?? "") == "있음" }
-    var gptkOK: Bool { let v = r.status["d3dmetal"] ?? "없음"; return !v.isEmpty && v != "없음" }
-    var hasGame: Bool { !(r.status["game"] ?? "").isEmpty || !(r.status["launcher"] ?? "").isEmpty }
-    var running: Bool { r.status["running"] == "1" }
-    var aceState: String { r.status["ace"] ?? "없음" }
-    var loaded: Bool { !r.status.isEmpty }
-
-    var nextHint: String {
-        if !loaded { return "상태를 읽고 있어요" }
-        if !(runtimeOK && ready) { return "먼저 Wine 환경을 준비해요" }
-        if !gptkOK { return "DX12 게임이라 D3DMetal(GPTK)이 필요해요" }
-        if !hasGame { return "사전 다운로드가 열리면 게임을 가져와요" }
-        if verdict == nil { return "켜기 전에 게임 폴더를 검사해 봐요" }
-        return running ? "게임이 켜져 있어요" : "준비됐어요"
+    enum Primary { case loading, busy, setup, install, play, running }
+    var primary: Primary {
+        if !r.loaded { return .loading }
+        if r.busy { return .busy }
+        if !r.wineReady { return .setup }
+        if !r.hasGame { return .install }
+        return r.running ? .running : .play
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Rectangle().fill(Ink.rule).frame(height: 1)
-            HStack(alignment: .top, spacing: 0) {
-                route.frame(width: 400)
-                Rectangle().fill(Ink.rule).frame(width: 1)
-                VStack(spacing: 0) {
-                    settingsPanel
-                    Rectangle().fill(Ink.rule).frame(height: 1)
-                    console
-                }
+        ZStack {
+            Backdrop()
+            VStack(alignment: .leading, spacing: 0) {
+                topBar
+                Spacer()
+                lamps.padding(.horizontal, 32).padding(.bottom, 14)
+                bottomBar
             }
-            Rectangle().fill(Ink.rule).frame(height: 1)
-            footer
         }
-        .background(Ink.ground)
         .foregroundStyle(Ink.silver)
         .tint(Ink.silver)
         .preferredColorScheme(.dark)
-        .frame(minWidth: 860, minHeight: 620)
+        .frame(minWidth: 920, minHeight: 560)
         .onAppear { r.refresh() }
+        .sheet(isPresented: $showSettings) { SettingsSheet(r: r, askExe: $askExe) }
+        .sheet(isPresented: $showLog) { LogSheet(r: r) }
+        .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $askExe) {
+            Button("게임 실행 파일 고르기…") { r.pickExe("game") }
+            Button("나중에", role: .cancel) {}
+        } message: {
+            Text("받은 .exe가 설치 프로그램이 아니라 게임 자체라면 그 파일을, 설치가 끝났다면 C 드라이브 안의 게임 .exe를 골라 주세요.")
+        }
     }
 
-    // MARK: 머리
-    var header: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("실버 팰리스 런처")
-                    .font(.system(size: 22, weight: .semibold, design: .serif))
-                    .tracking(-0.2)
+    // MARK: 위
+    var topBar: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("실버 팰리스")
+                    .font(.system(size: 34, weight: .semibold, design: .serif)).tracking(-0.4)
                 Text("맥용 비공식 런처 · 실험 단계")
-                    .font(.system(size: 12)).foregroundStyle(Ink.dim)
+                    .font(.system(size: 13)).foregroundStyle(Ink.dim)
             }
             Spacer()
-            if r.busy {
-                HStack(spacing: 7) { ProgressView().controlSize(.small); Text("작업 중").font(.system(size: 12)).foregroundStyle(Ink.dim) }
-            }
             HStack(spacing: 7) {
-                Lamp(state: running ? .ready : .later)
-                Text(running ? "Wine 실행 중" : "꺼져 있음").font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(running ? Ink.silver : Ink.dim)
+                Lamp(state: r.running ? .ready : .later)
+                Text(r.running ? "Wine 실행 중" : "꺼져 있음").font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(r.running ? Ink.silver : Ink.dim)
             }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(Ink.well))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Capsule().fill(Ink.well.opacity(0.8)))
             .overlay(Capsule().strokeBorder(Ink.rule))
+            Button { showLog = true } label: { Label("기록", systemImage: "text.alignleft") }
+                .buttonStyle(Hairline()).help("silverctl 출력 기록")
+            Button { showSettings = true } label: { Label("설정", systemImage: "gearshape") }
+                .buttonStyle(Hairline()).keyboardShortcut(",", modifiers: .command)
         }
-        .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 16)
+        .padding(.horizontal, 32).padding(.top, 40)
     }
 
-    // MARK: 왼쪽: 순서대로 밟는 길
-    var route: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("시작까지").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.dim)
-                .padding(.bottom, 12)
-
-            step(1, "Wine 환경",
-                 lamp: runtimeOK && ready ? .ready : .next,
-                 detail: runtimeOK && ready ? (r.status["runtime"] ?? "") : (runtimeOK ? "런타임은 있어요. Windows 환경을 만들어요" : "런타임을 받고 Windows 환경을 만들어요"),
-                 mono: runtimeOK && ready) {
-                if !(runtimeOK && ready) {
-                    Button("준비 시작") { r.run(["setup"]) }.buttonStyle(Hairline()).disabled(r.busy)
-                }
-            }
-            step(2, "D3DMetal (Apple GPTK)",
-                 lamp: gptkOK ? .ready : (ready ? .next : .later),
-                 detail: gptkOK ? "버전 \(r.status["d3dmetal"] ?? "")" : "developer.apple.com에서 받은 디스크 이미지를 가져와요",
-                 mono: gptkOK) {
-                Button(gptkOK ? "다시 가져오기…" : "GPTK 가져오기…") { importGPTK() }.buttonStyle(Hairline()).disabled(r.busy)
-            }
-            step(3, "게임",
-                 lamp: hasGame ? .ready : (ready ? .next : .later),
-                 detail: hasGame ? gameLine : "공식 실행기를 설치하거나, 윈도우에서 받은 폴더를 가져와요",
-                 mono: hasGame) {
-                HStack(spacing: 6) {
-                    Button("실행기 설치…") { installLauncher() }.buttonStyle(Hairline())
-                    Button("폴더 가져오기…") { linkGame() }.buttonStyle(Hairline())
-                }.disabled(r.busy || !ready)
-            }
-            step(4, "게임 폴더 검사",
-                 lamp: verdictLamp,
-                 detail: verdictLine,
-                 mono: false, last: true) {
-                Button(verdict == nil ? "검사하기" : "다시 검사") { probe() }.buttonStyle(Hairline()).disabled(r.busy || !hasGame)
-            }
-
-            Spacer(minLength: 18)
-
-            Text(nextHint).font(.system(size: 12)).foregroundStyle(Ink.dim)
-                .frame(maxWidth: .infinity, alignment: .center).padding(.bottom, 10)
-            Button { r.run(["play"]) } label: {
-                Label(running ? "게임 한 번 더 켜기" : "게임 시작", systemImage: "play.fill")
-            }
-            .buttonStyle(LitKey())
-            .keyboardShortcut(.defaultAction)
-            .disabled(r.busy || !hasGame)
-
-            HStack(spacing: 6) {
-                Button("모두 끄기") { r.run(["stop"]) }.buttonStyle(Hairline()).disabled(!running && !r.busy)
-                Spacer()
-                Menu {
-                    Button("실행기 없이 게임 바로 켜기") { r.run(["play", "--direct"]) }
-                        .disabled(r.busy || (r.status["game"] ?? "").isEmpty)
-                    Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }
-                        .disabled(r.busy || !hasGame)
-                    Divider()
-                    Button("Wine 터미널 열기") { r.run(["wine-terminal"], quiet: true) }.disabled(!ready)
-                    Button("Wine 설정 (winecfg)") { r.run(["winecfg"], quiet: true) }.disabled(!ready)
-                    Button("로그 폴더 열기") { r.run(["logs"], quiet: true) }
-                } label: {
-                    Label("더 보기", systemImage: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                .foregroundStyle(Ink.silver)
-            }.padding(.top, 10)
+    // MARK: 준비 상태 표시등
+    var lamps: some View {
+        HStack(spacing: 18) {
+            lamp("Wine", r.wineReady ? .ready : .next)
+            lamp("D3DMetal", r.gptkOK ? .ready : .warn)
+            lamp("게임", r.hasGame ? .ready : (r.wineReady ? .next : .later))
+            lamp("검사", verdictLamp)
         }
-        .padding(24)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Capsule().fill(Ink.well.opacity(0.7)))
+        .overlay(Capsule().strokeBorder(Ink.rule))
     }
-
-    var gameLine: String {
-        let g = short(r.status["game"]), l = short(r.status["launcher"])
-        return [g == "없음" ? nil : g, l == "없음" ? nil : "실행기 \(l)"].compactMap { $0 }.joined(separator: " · ")
+    func lamp(_ t: String, _ s: LampState) -> some View {
+        HStack(spacing: 6) { Lamp(state: s); Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(s == .later ? Ink.faint : Ink.dim) }
     }
     var verdictLamp: LampState {
-        switch verdict {
+        switch r.verdict {
         case "ok": .ready
         case "ace", "maybe": .warn
         case "blocked": .bad
-        default: hasGame ? .next : .later
+        default: .later
         }
     }
+
+    // MARK: 아래 막대
+    var headline: String {
+        switch primary {
+        case .loading: "상태를 읽고 있어요"
+        case .busy: r.stage.isEmpty ? "작업 중이에요" : r.stage
+        case .setup: r.runtimeOK ? "Windows 환경을 만들어야 해요" : "먼저 Wine을 준비해요"
+        case .install: r.installer.isEmpty ? "게임을 설치해요" : "설치 파일을 찾았어요"
+        case .play: "준비됐어요"
+        case .running: "게임이 켜져 있어요"
+        }
+    }
+    var detail: String {
+        if let e = r.lastError, primary != .busy { return e }
+        switch primary {
+        case .loading: return ""
+        case .busy: return r.stageDetail.isEmpty ? "자세한 진행은 ‘기록’에서 볼 수 있어요" : r.stageDetail
+        case .setup: return "Wine 런타임(약 296MB)을 받고 Windows 환경을 만들어요. 처음 한 번만 해요."
+        case .install: return r.installer.isEmpty
+            ? "받아 둔 Windows 설치 파일(.exe)을 골라 주세요. 게임 폴더째 가져오려면 설정 > 게임."
+            : "\(short(r.installer)) · 설치 창이 뜨면 안내대로 진행해요"
+        case .play:
+            var s = r.game.isEmpty ? "실행기 \(short(r.launcher))" : short(r.game)
+            if !r.gptkOK { s += " · D3DMetal이 없어서 DXMT(DX11)로 켜요" }
+            return s
+        case .running: return "끄려면 오른쪽 ⋯ 메뉴에서 ‘모든 Wine 끄기’"
+        }
+    }
+
+    var bottomBar: some View {
+        HStack(alignment: .center, spacing: 24) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(headline).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text(detail).font(.system(size: 12))
+                    .foregroundStyle(r.lastError != nil && primary != .busy ? Ink.danger : Ink.dim)
+                    .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                if primary == .busy {
+                    Group {
+                        if let p = r.progress { ProgressView(value: p) } else { ProgressView() }
+                    }
+                    .progressViewStyle(.linear).tint(Ink.silver).padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 8) {
+                Button(action: primaryAction) {
+                    HStack(spacing: 8) {
+                        if primary == .busy || primary == .loading { ProgressView().controlSize(.small) }
+                        else { Image(systemName: primaryIcon) }
+                        Text(primaryTitle)
+                    }
+                }
+                .buttonStyle(LitKey())
+                .keyboardShortcut(.defaultAction)
+                .disabled(primary == .busy || primary == .loading || primary == .running)
+                .frame(width: 230)
+
+                Menu {
+                    Button("실행기 없이 게임 바로 켜기") { r.run(["play", "--direct"]) }.disabled(r.busy || r.game.isEmpty)
+                    Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }.disabled(r.busy || !r.hasGame)
+                    Divider()
+                    Button("다른 설치 파일로 설치…") { r.install(nil) { askExe = true } }.disabled(r.busy || !r.wineReady)
+                    Button("게임 폴더 열기") { r.run(["open-game"], quiet: true) }.disabled(!r.wineReady)
+                    Divider()
+                    Button("모든 Wine 끄기") { r.run(["stop"]) }
+                    Button("설정…") { showSettings = true }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).frame(width: 46, height: 50)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.black.opacity(0.3)))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
+                .help("다른 동작")
+            }
+        }
+        .padding(.horizontal, 32).padding(.vertical, 20)
+        .background(.ultraThinMaterial)
+        .background(Ink.well.opacity(0.55))
+        .overlay(alignment: .top) { Rectangle().fill(Ink.rule).frame(height: 1) }
+        .overlay(alignment: .bottom) {
+            Text("Elementa Games, Apple, CodeWeavers와 관련 없는 비공식 도구예요. 계정 제재 위험은 본인 책임이에요.")
+                .font(.system(size: 10.5)).foregroundStyle(Ink.faint).padding(.bottom, 4)
+        }
+    }
+
+    var primaryTitle: String {
+        switch primary {
+        case .loading: "불러오는 중"
+        case .busy: r.progress.map { "\(Int($0 * 100))%" } ?? "작업 중"
+        case .setup: "Wine 준비하기"
+        case .install: r.installer.isEmpty ? "설치 파일 고르기…" : "게임 설치"
+        case .play: "게임 시작"
+        case .running: "실행 중"
+        }
+    }
+    var primaryIcon: String {
+        switch primary {
+        case .setup: "arrow.down.circle.fill"
+        case .install: "square.and.arrow.down.fill"
+        case .running: "gamecontroller.fill"
+        default: "play.fill"
+        }
+    }
+    func primaryAction() {
+        switch primary {
+        case .setup: r.run(["setup"])
+        case .install: r.install(r.installer.isEmpty ? nil : r.installer) { askExe = true }
+        case .play: r.run(["play"])
+        default: break
+        }
+    }
+}
+
+// MARK: - 기록 창
+
+struct LogSheet: View {
+    @ObservedObject var r: Runner
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("기록").font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Button("로그 폴더") { r.run(["logs"], quiet: true) }
+                Button("지우기") { r.log = "" }.disabled(r.log.isEmpty)
+                Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Text(r.log.isEmpty ? "아직 한 일이 없어요." : r.log.trimmingCharacters(in: .newlines))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(r.log.isEmpty ? Ink.faint : Ink.silver.opacity(0.9))
+                        .lineSpacing(2).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.well))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.rule))
+                .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: r.log) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            }
+        }
+        .padding(20)
+        .frame(width: 720, height: 480)
+        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: - 설정 창 (게임 / Wine / 그래픽 / 고급)
+
+struct SettingsSheet: View {
+    @ObservedObject var r: Runner
+    @Binding var askExe: Bool
+    @Environment(\.dismiss) var dismiss
+    @State var extraArgs = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabView {
+                gameTab.tabItem { Text("게임") }
+                wineTab.tabItem { Text("Wine") }
+                graphicsTab.tabItem { Text("그래픽") }
+                advancedTab.tabItem { Text("고급") }
+            }
+            .padding([.horizontal, .top], 16)
+            HStack {
+                if r.busy {
+                    ProgressView().controlSize(.small)
+                    Text(r.stage.isEmpty ? "작업 중" : r.stage).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Button("완료") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 660, height: 560)
+        .preferredColorScheme(.dark)
+        .onAppear { extraArgs = r.settings["extra_args"] ?? "" }
+    }
+
+    // 게임
+    var gameTab: some View {
+        Form {
+            Section("설치된 게임") {
+                LabeledContent("게임 실행 파일") { pathText(r.game) }
+                LabeledContent("공식 실행기") { pathText(r.launcher) }
+                HStack {
+                    Button("설치 파일로 설치…") { dismiss(); r.install(nil) { askExe = true } }
+                    Button("게임 폴더 가져오기…") { r.linkGame() }
+                    Menu("직접 고르기") {
+                        Button("게임 실행 파일…") { r.pickExe("game") }
+                        Button("공식 실행기…") { r.pickExe("launcher") }
+                    }.fixedSize()
+                    Spacer()
+                    Button("Finder에서 보기") { r.run(["open-game"], quiet: true) }
+                }
+                .disabled(r.busy || !r.wineReady)
+                if !r.installer.isEmpty {
+                    Text("다운로드 폴더의 설치 파일: \(short(r.installer))").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("게임 폴더 검사") {
+                LabeledContent("결과") { Text(verdictLine).foregroundStyle(.secondary) }
+                Button(r.verdict == nil ? "검사하기" : "다시 검사") { r.probe() }.disabled(r.busy || !r.hasGame)
+            }
+            Section("실행") {
+                LabeledContent("DirectX") {
+                    Picker("DirectX", selection: r.binding("dx")) {
+                        Text("자동").tag("auto"); Text("DX11").tag("11"); Text("DX12").tag("12")
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                }
+                TextField("게임에 넘길 인자", text: $extraArgs, prompt: Text("예: -windowed"))
+                    .onSubmit { r.run(["set", "extra_args", extraArgs], quiet: true); r.settings["extra_args"] = extraArgs }
+            }
+        }
+        .formStyle(.grouped)
+    }
     var verdictLine: String {
-        switch verdict {
+        switch r.verdict {
         case "ok": "막는 요소는 안 보여요"
-        case "ace": "텐센트 ACE가 있어요. 오른쪽에서 ACE 모듈을 켜 봐요"
+        case "ace": "텐센트 ACE가 있어요. 고급에서 ACE 모듈을 켜 봐요"
         case "maybe": "EAC/BattlEye가 있어요. 켜 봐야 알 수 있어요"
         case "blocked": "커널 안티치트가 있어서 Wine으로는 어려워요"
         default: "엔진, DX11/DX12, 안티치트를 확인해요"
         }
     }
 
-    @ViewBuilder
-    func step<A: View>(_ n: Int, _ title: String, lamp: LampState, detail: String, mono: Bool, last: Bool = false,
-                       @ViewBuilder action: () -> A) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(spacing: 0) {
-                Lamp(state: lamp).padding(.top, 2)
-                if !last { Rectangle().fill(Ink.rule).frame(width: 1).frame(maxHeight: .infinity).padding(.top, 4) }
-            }.frame(width: 14)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Text("\(n)").font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(Ink.faint)
-                    Text(title).font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(lamp == .later ? Ink.dim : Ink.silver)
+    // Wine
+    var wineTab: some View {
+        Form {
+            Section {
+                if r.wines.isEmpty {
+                    Text("아직 깔린 Wine이 없어요.").foregroundStyle(.secondary)
                 }
-                Text(detail)
-                    .font(mono ? .system(size: 11.5, design: .monospaced) : .system(size: 12))
-                    .foregroundStyle(Ink.dim)
-                    .lineLimit(2).truncationMode(.middle)
-                    .textSelection(.enabled)
-                action().padding(.top, 3)
+                ForEach(r.wines) { wine in
+                    HStack(spacing: 10) {
+                        Lamp(state: wine.state == "active" ? .ready : (wine.state == "installed" ? .later : .next))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(wine.name).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            if !wine.note.isEmpty { Text(wine.note).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        Spacer()
+                        switch wine.state {
+                        case "active": Text("사용 중").font(.caption).foregroundStyle(Ink.ready)
+                        case "installed":
+                            Button("삭제") { r.run(["wine-remove", wine.name]) }
+                            Button("사용") { r.run(["wine-use", wine.name]) }
+                        default:
+                            Button("받기") { r.run(["wine-use", wine.name]) }
+                        }
+                    }
+                }
+                Button("다른 Wine 가져오기…") { r.importWine() }
+            } header: {
+                Text("Wine 버전")
+            } footer: {
+                Text("기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와서 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(.bottom, last ? 0 : 18)
-            Spacer(minLength: 0)
+            .disabled(r.busy)
+            Section("도구") {
+                HStack {
+                    Button("Wine 설정 (winecfg)") { r.run(["winecfg"], quiet: true) }
+                    Button("Wine 터미널") { r.run(["wine-terminal"], quiet: true) }
+                    Button("C 드라이브 열기") { r.run(["open-c"], quiet: true) }
+                }.disabled(!r.wineReady)
+                HStack {
+                    Button("모든 Wine 끄기") { r.run(["stop"]) }
+                    Button("로그 폴더") { r.run(["logs"], quiet: true) }
+                    if !r.wineReady { Button("Wine 준비하기") { r.run(["setup"]) }.disabled(r.busy) }
+                }
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .formStyle(.grouped)
     }
 
-    // MARK: 오른쪽 위: 설정
-    var settingsPanel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("그래픽").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.dim)
-            settingRow("엔진", note: engineNote) {
-                Picker("엔진", selection: binding("engine")) {
-                    Text("D3DMetal").tag("d3dmetal"); Text("DXMT").tag("dxmt")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 180).focusable(false)
+    // 그래픽
+    var graphicsTab: some View {
+        Form {
+            Section("그래픽 엔진") {
+                LabeledContent("엔진") {
+                    Picker("엔진", selection: r.binding("engine")) {
+                        Text("D3DMetal").tag("d3dmetal"); Text("DXMT").tag("dxmt")
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 200).disabled(r.busy || !r.wineReady)
+                }
+                Text((r.settings["engine"] ?? "d3dmetal") == "dxmt" ? "DXMT는 DX11만 돼요. 게임 탭에서 DirectX를 DX11로 맞춰요." : "D3DMetal은 DX11, DX12 둘 다 돼요.")
+                    .font(.caption).foregroundStyle(.secondary)
+                LabeledContent("D3DMetal (Apple GPTK)") {
+                    HStack {
+                        Text(r.gptkOK ? "버전 \(r.status["d3dmetal"] ?? "")" : "없음").foregroundStyle(.secondary)
+                        Button(r.gptkOK ? "다시 가져오기…" : "가져오기…") { r.importGPTK() }.disabled(r.busy)
+                    }
+                }
+                Text("developer.apple.com에서 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아 가져와요 (재배포가 안 돼서 직접 받아야 해요).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            settingRow("DirectX", note: "자동이면 게임이 고르게 둬요") {
-                Picker("DirectX", selection: binding("dx")) {
-                    Text("자동").tag("auto"); Text("DX11").tag("11"); Text("DX12").tag("12")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 180).focusable(false)
+            Section("화면") {
+                Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))
+                Toggle("Metal HUD (FPS와 GPU 시간 표시)", isOn: r.toggle("metal_hud"))
             }
-            settingRow("Retina 해상도", note: "선명하지만 더 무거워요") {
-                Toggle("Retina", isOn: toggle("retina")).labelsHidden().toggleStyle(.switch).controlSize(.small).focusable(false)
-            }
-            settingRow("Metal HUD", note: "FPS와 GPU 시간을 화면에 띄워요") {
-                Toggle("Metal HUD", isOn: toggle("metal_hud")).labelsHidden().toggleStyle(.switch).controlSize(.small).focusable(false)
-            }
-            Rectangle().fill(Ink.rule).frame(height: 1)
-            settingRow("ACE 모듈", badge: "실험", note: aceNote) {
-                Toggle("ACE 모듈", isOn: Binding(
-                    get: { aceState.hasPrefix("켜짐") },
-                    set: { v in r.run(["ace", v ? "on" : "off"]) }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).focusable(false)
-                    .disabled(aceState.hasPrefix("없음"))
-            }
-            .help("Endfield_FineWine의 ACE 패치를 넣은 Wine 모듈이에요. 먼저 silverctl.sh ace-import로 꾸러미를 가져와야 해요.")
         }
+        .formStyle(.grouped)
         .disabled(r.busy)
-        .padding(.horizontal, 24).padding(.vertical, 20)
-    }
-    var engineNote: String { (r.settings["engine"] ?? "d3dmetal") == "dxmt" ? "DX11만 돼요. DX을 11로 맞춰요" : "DX11, DX12 둘 다 돼요" }
-    var aceNote: String {
-        if aceState.hasPrefix("켜짐") { return "켜져 있어요. 문제가 생기면 끄거나 ‘ACE 빼고 이번만 켜기’" }
-        if aceState.hasPrefix("꺼짐") { return "꾸러미는 있어요. 게임에 ACE가 있을 때만 켜요" }
-        return "꾸러미가 없어요 (silverctl.sh ace-import)"
     }
 
-    @ViewBuilder
-    func settingRow<C: View>(_ title: String, badge: String? = nil, note: String, @ViewBuilder control: () -> C) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13, weight: .medium))
-                    if let badge {
-                        Text(badge).font(.system(size: 10, weight: .semibold)).foregroundStyle(Ink.waiting)
+    // 고급
+    var advancedTab: some View {
+        Form {
+            Section("입력") {
+                Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
+            }
+            Section {
+                Toggle(isOn: Binding(get: { r.aceState.hasPrefix("켜짐") }, set: { v in r.run(["ace", v ? "on" : "off"]) })) {
+                    HStack(spacing: 6) {
+                        Text("ACE 호환 모듈")
+                        Text("실험").font(.system(size: 10, weight: .semibold)).foregroundStyle(Ink.waiting)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Ink.waiting.opacity(0.5)))
                     }
                 }
-                Text(note).font(.system(size: 11.5)).foregroundStyle(Ink.dim).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            control()
-        }
-    }
-
-    // MARK: 오른쪽 아래: 기록
-    var console: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("기록").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.dim)
-                Spacer()
-                if !r.log.isEmpty {
-                    Button("지우기") { r.log = "" }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Ink.dim)
-                }
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    Text(r.log.isEmpty ? "아직 한 일이 없어요.\n작업을 하면 silverctl 출력이 여기에 쌓여요." : r.log.trimmingCharacters(in: .newlines))
-                        .font(r.log.isEmpty ? .system(size: 12) : .system(size: 11, design: .monospaced))
-                        .foregroundStyle(r.log.isEmpty ? Ink.faint : Ink.silver.opacity(0.88))
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .scrollIndicators(.automatic)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.well))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.rule))
-                .onChange(of: r.log) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+                .disabled(r.busy || r.aceState.hasPrefix("없음"))
+                Text(aceNote).font(.caption).foregroundStyle(.secondary)
+                Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }.disabled(r.busy || !r.hasGame)
+            } header: {
+                Text("안티치트")
             }
         }
-        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 20)
+        .formStyle(.grouped)
+    }
+    var aceNote: String {
+        if r.aceState.hasPrefix("켜짐") { return "켜져 있어요. 문제가 생기면 끄거나 ‘ACE 빼고 이번만 켜기’를 써요." }
+        if r.aceState.hasPrefix("꺼짐") { return "꾸러미는 있어요. 게임 폴더 검사에서 ACE가 나올 때만 켜요." }
+        return "꾸러미가 없어요. runtime/build-ace.sh로 만든 뒤 silverctl.sh ace-import로 가져와요."
     }
 
-    // MARK: 바닥
-    var footer: some View {
-        HStack {
-            Text("Elementa Games, Apple, CodeWeavers와 관련 없는 비공식 도구예요. 계정 제재 위험은 본인 책임이에요.")
-            Spacer()
-            Text("아주르 프로밀리아 런처와 같은 런타임")
-        }
-        .font(.system(size: 11)).foregroundStyle(Ink.faint)
-        .padding(.horizontal, 24).padding(.vertical, 10)
-        .background(Ink.well)
-    }
-
-    // MARK: 동작
-    func importGPTK() {
-        if let p = r.pick(folder: false, types: [UTType(filenameExtension: "dmg")!], prompt: "Evaluation environment for Windows games 디스크 이미지") { r.run(["gptk-import", p]) }
-    }
-    func installLauncher() {
-        if let p = r.pick(folder: false, types: [UTType(filenameExtension: "exe")!], prompt: "공식 실행기 설치 프로그램(.exe)") { r.run(["install-launcher", p]) }
-    }
-    func linkGame() {
-        if let p = r.pick(folder: true, prompt: "윈도우에서 받아 둔 실버 팰리스 폴더") { r.run(["link-game", p]) }
-    }
-    func probe() {
-        r.run(["probe"]) { out in
-            if let line = out.split(separator: "\n").last(where: { $0.hasPrefix("probe verdict=") }),
-               let v = line.split(separator: " ").first(where: { $0.hasPrefix("verdict=") }) {
-                verdict = String(v.dropFirst("verdict=".count))
-            }
-        }
-    }
-
-    func short(_ p: String?) -> String {
-        guard let p, !p.isEmpty else { return "없음" }
-        return (p as NSString).lastPathComponent
-    }
-    func binding(_ k: String) -> Binding<String> {
-        Binding(get: { r.settings[k] ?? "" }, set: { v in r.settings[k] = v; r.run(k == "engine" ? ["engine", v] : ["set", k, v]) })
-    }
-    func toggle(_ k: String) -> Binding<Bool> {
-        Binding(get: { r.settings[k] == "1" }, set: { v in r.settings[k] = v ? "1" : "0"; r.run(["set", k, v ? "1" : "0"], quiet: true) })
+    func pathText(_ p: String) -> some View {
+        Text(p.isEmpty ? "없음" : p).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            .lineLimit(1).truncationMode(.head).textSelection(.enabled).help(p)
     }
 }
 
@@ -470,6 +748,6 @@ struct SilverPalaceLauncherApp: App {
         WindowGroup { ContentView() }
             .windowResizability(.contentMinSize)
             .windowStyle(.hiddenTitleBar)
-            .defaultSize(width: 900, height: 660)
+            .defaultSize(width: 1000, height: 620)
     }
 }
