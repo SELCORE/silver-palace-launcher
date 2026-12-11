@@ -1,6 +1,7 @@
 // 실버 팰리스 런처 (맥용, 비공식): silverctl.sh를 감싸는 SwiftUI 창.
 // 화면은 아주르 프로밀리아 런처와 같은 배치예요: 위는 공식 사이트 첫 화면 영상, 아래는 색 막대(상태 카드, 제목, 큰 단추, 설정).
 import SwiftUI
+import CryptoKit
 import AppKit
 import UniformTypeIdentifiers
 import AVFoundation
@@ -349,6 +350,122 @@ struct Backdrop: View {
     }
 }
 
+// MARK: - 공식 실행기 그림 (배경, 배너, 공지)
+
+/// 공식 실행기(SilverPalaceLauncherGlobal)가 받아 두는 화면 묶음(template/manifest.json)을 읽어요. 평문 JSON이고,
+/// 그림마다 CDN 주소, 실행기가 받아 둔 로컬 파일, md5가 적혀 있어요. 그림은 실행기가 받아 둔 것을 먼저 쓰고,
+/// 없으면 CDN에서 받아 md5를 확인해요. 모두 ~/Library/Application Support/Silver Palace Launcher/cache/art/official에만 둬요
+/// (저장소·릴리스에는 넣지 않아요). 아주르 런처가 넥슨 플러그 그림을 쓰던 방식과 같아요.
+struct OfficialItem: Identifiable {
+    let id = UUID()
+    let title: String
+    let link: URL?
+    let kind: String          // 공지, 이벤트
+}
+
+@MainActor
+final class OfficialArt: ObservableObject {
+    @Published var background: NSImage?
+    @Published var banners: [(image: NSImage, link: URL?)] = []
+    @Published var notices: [OfficialItem] = []
+    @Published var lang = "en_US"
+
+    static let langs = ["zh_CN", "zh_TW", "en_US", "ja_JP", "ko_KR", "th_TH", "fr_FR", "de_DE", "es_LA", "ru_RU", "pt_BR", "id_ID"]
+
+    var home: URL {
+        ProcessInfo.processInfo.environment["SILVER_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Silver Palace Launcher")
+    }
+    var cache: URL { home.appendingPathComponent("cache/art/official") }
+
+    /// 실버 팰리스가 지원하는 언어 가운데 이 맥의 언어 (런처에서 고른 언어가 있으면 그것). 없으면 영어.
+    static func preferredLang() -> String {
+        let picked = UserDefaults.standard.string(forKey: "appLanguage") ?? Locale.preferredLanguages.first ?? "en"
+        let l = picked.replacingOccurrences(of: "-", with: "_")
+        if l.hasPrefix("zh") { return (l.contains("Hant") || l.hasSuffix("TW") || l.hasSuffix("HK") || l.hasSuffix("MO")) ? "zh_TW" : "zh_CN" }
+        let map = ["ko": "ko_KR", "ja": "ja_JP", "en": "en_US", "th": "th_TH", "fr": "fr_FR", "de": "de_DE",
+                   "es": "es_LA", "ru": "ru_RU", "pt": "pt_BR", "id": "id_ID"]
+        return map[String(l.prefix(2))] ?? "en_US"
+    }
+
+    /// 공식 실행기의 template 폴더 (Wine 사용자 이름은 crossover 등으로 달라요)
+    func templateDir() -> URL? {
+        let users = home.appendingPathComponent("prefix/drive_c/users")
+        let fm = FileManager.default
+        for u in (try? fm.contentsOfDirectory(atPath: users.path)) ?? [] {
+            let t = users.appendingPathComponent(u).appendingPathComponent("AppData/Roaming/SilverPalaceLauncherGlobal/template")
+            if fm.fileExists(atPath: t.appendingPathComponent("manifest.json").path) { return t }
+        }
+        return nil
+    }
+
+    func load() async {
+        lang = Self.preferredLang()
+        let fm = FileManager.default
+        try? fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        let saved = cache.appendingPathComponent("manifest.json")
+        let tdir = templateDir()
+        // 실행기가 더 새 묶음을 받아 두었으면 복사해 둬요 (실행기를 지워도 런처 그림은 남아요)
+        if let t = tdir {
+            let src = t.appendingPathComponent("manifest.json")
+            let a = (try? fm.attributesOfItem(atPath: src.path)[.modificationDate] as? Date) ?? .distantPast
+            let b = (try? fm.attributesOfItem(atPath: saved.path)[.modificationDate] as? Date) ?? .distantPast
+            if a > b { try? fm.removeItem(at: saved); try? fm.copyItem(at: src, to: saved) }
+        }
+        guard let data = try? Data(contentsOf: saved),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let modules = root["modules"] as? [String: Any] else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+
+        // 지금 기간에 해당하는 항목의 이 언어 값 (없으면 영어)
+        func current(_ key: String) -> [[String: Any]] {
+            ((modules[key] as? [[String: Any]]) ?? []).compactMap { e in
+                if let st = e["startTime"] as? Double, st > now { return nil }
+                if let et = e["endTime"] as? Double, et < now { return nil }
+                let langs = e["langs"] as? [String: Any] ?? [:]
+                return (langs[lang] ?? langs["en_US"]) as? [String: Any]
+            }
+        }
+
+        if let bg = current("mainThumbnail").first, let img = await image(bg, tdir) { background = img }
+        var bs: [(NSImage, URL?)] = []
+        for c in current("carousel") {
+            guard let im = c["image"] as? [String: Any], let img = await image(im, tdir) else { continue }
+            bs.append((img, (im["link"] as? String).flatMap(URL.init(string:))))
+        }
+        banners = bs
+        let label: [String: String] = lang == "ko_KR" ? ["announcements": "공지", "active": "이벤트"]
+            : lang == "ja_JP" ? ["announcements": "お知らせ", "active": "イベント"]
+            : lang.hasPrefix("zh") ? ["announcements": "公告", "active": "活动"]
+            : ["announcements": "News", "active": "Event"]
+        notices = ["announcements", "active"].flatMap { k in
+            current(k).compactMap { n -> OfficialItem? in
+                guard let t = n["content"] as? String, !t.isEmpty else { return nil }
+                return OfficialItem(title: t, link: (n["link"] as? String).flatMap(URL.init(string:)), kind: label[k] ?? k)
+            }
+        }
+    }
+
+    /// 그림 한 장: 캐시 → 실행기가 받아 둔 파일 → CDN 순서. md5가 맞는 것만 써요.
+    private func image(_ e: [String: Any], _ tdir: URL?) async -> NSImage? {
+        guard let md5 = (e["md5"] as? String)?.lowercased(), md5.count == 32 else { return nil }
+        let ext = ((e["local"] as? String ?? e["cdn"] as? String ?? "") as NSString).pathExtension.lowercased()
+        let file = cache.appendingPathComponent(md5 + "." + (ext.isEmpty ? "img" : ext))
+        if let d = try? Data(contentsOf: file), Self.md5(d) == md5 { return NSImage(data: d) }
+        var data: Data?
+        if let t = tdir, let local = e["local"] as? String, let d = try? Data(contentsOf: t.appendingPathComponent(local)),
+           Self.md5(d) == md5 { data = d }
+        if data == nil, let s = e["cdn"] as? String,
+           let u = URL(string: s) ?? s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init(string:)),
+           let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
+           Self.md5(d) == md5 { data = d }
+        guard let d = data else { return nil }
+        try? d.write(to: file, options: .atomic)
+        return NSImage(data: d)
+    }
+    static func md5(_ d: Data) -> String { Insecure.MD5.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+}
+
 // MARK: - 공식 사이트 첫 화면 영상
 
 /// 공식 사이트(silverpalace.elementagames.com) 첫 화면 영상. 앱이 처음 켤 때 공식 사이트에서 받아
@@ -457,8 +574,10 @@ struct ContentView: View {
     @State var showSettings = false
     @State var showLog = false
     @State var askExe = false
-    /// 배경 영상을 움직일지 (끄면 멈춘 장면)
-    @AppStorage("motionBackground") var motionBackground = true
+    @StateObject var official = OfficialArt()
+    @State var bannerIndex = 0
+    /// 배경으로 공식 사이트 영상을 틀지 (기본은 공식 실행기 그림)
+    @AppStorage("backgroundVideo") var motionBackground = false
 
     static let width: CGFloat = 960
     static let heroHeight: CGFloat = 412
@@ -489,7 +608,11 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear { r.refresh(); r.readUpdateResult(); r.checkUpdate(); r.poll() }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in r.poll() }
-        .task { await art.load() }
+        .task { await official.load() }
+        .task(id: motionBackground) { if motionBackground { await art.load() } }
+        .onReceive(Timer.publish(every: 6, on: .main, in: .common).autoconnect()) { _ in
+            if !official.banners.isEmpty { withAnimation(.easeInOut(duration: 0.4)) { bannerIndex = (bannerIndex + 1) % official.banners.count } }
+        }
         .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil } })) {
             Button("확인") { r.notice = nil }
         } message: { Text(r.notice ?? "") }
@@ -506,10 +629,16 @@ struct ContentView: View {
     var heroArt: some View {
         let h = Self.heroHeight + 40
         return ZStack {
-            if let v = art.video {
-                LoopingVideo(url: v, playing: motionBackground && !r.gameRunning && !showSettings)
+            if motionBackground, let v = art.video {
+                LoopingVideo(url: v, playing: !r.gameRunning && !showSettings)
                     .id(art.generation)
                     .frame(width: Self.width, height: h)
+                    .clipped()
+            } else if let bg = official.background {
+                // 공식 실행기 배경 (로고와 날짜가 왼쪽 위에 그려져 있어요). 창 버튼에 로고가 걸리지 않게 조금 내려요.
+                Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: Self.width).offset(y: 24)
+                    .frame(width: Self.width, height: h, alignment: .top)
                     .clipped()
             } else {
                 Backdrop().frame(width: Self.width, height: h)
@@ -524,13 +653,16 @@ struct ContentView: View {
     var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Text("SILVER PALACE LAUNCHER")
-                    .font(.system(size: 12, weight: .heavy)).tracking(1.6)
-                    .foregroundStyle(.white.opacity(0.85))
+                // 공식 그림에는 로고가 있어서 글자 제목은 영상·기본 바탕일 때만 써요
+                if official.background == nil || motionBackground {
+                    Text("SILVER PALACE LAUNCHER")
+                        .font(.system(size: 12, weight: .heavy)).tracking(1.6)
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                Spacer()
                 Text("비공식").font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.white.opacity(0.14), in: Capsule())
-                Spacer()
                 HStack(spacing: 6) {
                     Circle().fill(r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
                         .frame(width: 7, height: 7)
@@ -569,10 +701,59 @@ struct ContentView: View {
                     .font(.system(size: 12)).lineLimit(2)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-                    .padding(.horizontal, 16).padding(.bottom, 12)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
             }
+            if !official.banners.isEmpty || !official.notices.isEmpty { newsRow.padding(.horizontal, 16).padding(.bottom, 12) }
         }
         .frame(width: Self.width, height: Self.heroHeight)
+    }
+
+    /// 공식 실행기와 같은 배너(돌아가며)와 공지·이벤트 목록. 누르면 브라우저로 글을 열어요.
+    var newsRow: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            if !official.banners.isEmpty {
+                let b = official.banners[bannerIndex % official.banners.count]
+                Button { if let u = b.link { NSWorkspace.shared.open(u) } } label: {
+                    Image(nsImage: b.image).resizable().aspectRatio(2, contentMode: .fill)
+                        .frame(width: 236, height: 118).clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay(alignment: .bottom) {
+                            if official.banners.count > 1 {
+                                HStack(spacing: 4) {
+                                    ForEach(0..<official.banners.count, id: \.self) { i in
+                                        Circle().fill(.white.opacity(i == bannerIndex % official.banners.count ? 0.95 : 0.4)).frame(width: 5, height: 5)
+                                    }
+                                }.padding(.bottom, 6)
+                            }
+                        }
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.18)))
+                        .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+                }
+                .buttonStyle(.plain).focusable(false).help(b.link?.absoluteString ?? "")
+                .id(bannerIndex).transition(.opacity)
+            }
+            if !official.notices.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(official.notices.prefix(4)) { n in
+                        Button { if let u = n.link { NSWorkspace.shared.open(u) } } label: {
+                            HStack(spacing: 6) {
+                                Text(n.kind).font(.system(size: 10, weight: .bold))
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 3))
+                                Text(n.title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).focusable(false).help(n.link?.absoluteString ?? "")
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(width: 300, alignment: .leading)
+                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.1)))
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     // MARK: 아래 막대
@@ -991,11 +1172,11 @@ struct SettingsPanel: View {
                 Toggle("Metal HUD (FPS와 GPU 시간 표시)", isOn: r.toggle("metal_hud"))
             }
             Section {
-                Toggle("배경 영상 움직이기", isOn: $motionBackground)
+                Toggle("배경을 공식 사이트 영상으로", isOn: $motionBackground)
             } header: {
                 Text("런처")
             } footer: {
-                Text("공식 사이트 첫 화면 영상이에요. 처음 켤 때 공식 사이트에서 받아 이 맥에만 저장해요. 게임 중에는 멈춰요.")
+                Text("끄면 공식 실행기와 같은 배경 그림을 써요. 영상은 켤 때 공식 사이트에서 받아 이 맥에만 저장하고, 게임 중에는 멈춰요.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
