@@ -69,9 +69,12 @@ background, updates) / Advanced (input, troubleshooting, anti-cheat, data folder
 
 While you play, two more things happen on their own:
 
-- The hidden official launcher keeps one of its threads busy (about half a CPU core) even after the game is up. Thirty
-  seconds after the game starts it is moved to macOS background priority (`taskpolicy -b`), and moved back when the game
-  ends or when you open its window. It keeps running; it is not paused. `./silverctl.sh set launcher_bg 0` turns this off.
+- The official launcher runs only to start the game and while it downloads or patches the game. It keeps one CPU core
+  busy even after the game is up, and the game does not need it once it runs, so the launcher quits it 30 seconds after the
+  game starts (Settings > Launcher > **Quit the official launcher once the game is up**, on by default). A window you opened
+  with **Show Launcher** and a launcher that is downloading are left alone. With the setting off, the launcher is moved to
+  macOS background priority (`taskpolicy -b`) instead, and back when the game ends or when you open its window
+  (`./silverctl.sh set launcher_bg 0` turns that off too).
 - The official launcher's window stays hidden. Play hides it even if you opened it with **Show Launcher** before, and
   when you close it with its own close button, the next start is hidden again.
 - Because the hidden launcher starts the game, macOS can open the game window behind other windows, where the game stops
@@ -132,7 +135,7 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh uninstall --keep-game   # or --all to remove the game too
 ```
 Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`,
-`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_bg 0|1`,
+`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_close 0|1`, `set launcher_bg 0|1`,
 `set tpshell 0|1` (Silver Wine only, on by default. When on, Wine gives Tencent's protection shell stand-ins for two
 ntdll functions; ACE may treat that as tampering, so the account could be banned. The value is always passed to Wine as
 `WINE_SILVER_TPSHELL`, because Silver Wine builds disagree on what an unset value means.),

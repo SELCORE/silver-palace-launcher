@@ -1433,11 +1433,15 @@ struct SettingsPanel: View {
                     Text("그대로 두기").tag("none")
                 }
                 Toggle("런처를 열면 바로 게임시작", isOn: $autoPlay)
+                Toggle("게임이 켜지면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
             } header: {
                 Text("게임할 때")
             } footer: {
-                Text("게임이 켜지면 런처 창은 Dock으로 내려가요 (‘그대로 두기’를 고르면 그대로 있어요).")
-                    .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("게임이 켜지면 런처 창은 Dock으로 내려가요 (‘그대로 두기’를 고르면 그대로 있어요).")
+                    Text("켜 두면 게임이 켜지고 30초 뒤에 공식 실행기를 꺼요. 꺼 두면 실행기가 게임하는 동안 CPU 코어 하나를 계속 써요.")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Toggle("메뉴 막대에 아이콘 보이기", isOn: $menuBarIcon)

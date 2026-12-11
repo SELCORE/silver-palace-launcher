@@ -30,7 +30,7 @@
 #
 # 설정: engine(d3dmetal/dxmt) metalfx(0/1, D3DMetal의 MetalFX로 DLSS) dx(auto/11/12) metal_hud(0/1) retina(0/1) left_cmd_ctrl(0/1) extra_args(게임에 넘길 인자)
 #       game_hangul(0/1, 게임 안 한글 입력) game_mode_force(0/1, Xcode 필요) auto_quit(0/1, 멈춘 게임 자동 종료) tpshell(0/1, 실버 와인)
-#       launcher_bg(0/1, 게임하는 동안 숨긴 공식 실행기를 백그라운드 우선순위로)
+#       launcher_close(0/1, 게임이 켜지면 숨긴 공식 실행기를 꺼요) launcher_bg(0/1, 끄지 않을 때 백그라운드 우선순위로)
 set -euo pipefail
 
 APP_HOME="${SILVER_HOME:-$HOME/Library/Application Support/Silver Palace Launcher}"
@@ -108,7 +108,7 @@ download() {
 setting_default() {
   case "$1" in
     engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|game_mode_force|auto_quit) echo 0 ;;
-    left_cmd_ctrl|game_hangul|tpshell|launcher_bg) echo 1 ;; metalfx) echo "$METALFX_DEFAULT" ;; extra_args) echo "" ;; *) echo "" ;;
+    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close) echo 1 ;; metalfx) echo "$METALFX_DEFAULT" ;; extra_args) echo "" ;; *) echo "" ;;
   esac
 }
 setting() { # <이름>
@@ -121,7 +121,7 @@ cmd_set() { # <이름> <값>
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) die "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) die "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg)
+    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close)
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
     *) die "모르는 설정이에요: %s" "$k" ;;
@@ -149,7 +149,7 @@ cmd_set() { # <이름> <값>
 }
 cmd_settings() {
   local k
-  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg; do
+  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -729,10 +729,20 @@ launcher_downloading() {
   return 1
 }
 cmd_launcher_quit() {
-  [ -f "$KEEPER_PID" ] && kill "$(cat "$KEEPER_PID")" 2>/dev/null || true
-  rm -f "$KEEPER_PID" "$SHOW_FLAG"
-  pkill -f "$LAUNCHER_PAT" 2>/dev/null || true
+  rm -f "$SHOW_FLAG"
+  launcher_stop
   echo "공식 실행기를 껐어요."
+}
+# 공식 실행기(와 숨김 지기)만 꺼요. 게임 프로세스는 명령줄이 실행기 이름과 겹쳐도 건드리지 않아요.
+launcher_stop() {
+  local p g
+  [ -f "$KEEPER_PID" ] && kill "$(cat "$KEEPER_PID")" 2>/dev/null || true
+  rm -f "$KEEPER_PID"
+  g=" $(pgrep -f 'SilverPalaceClient(-Win64-Shipping)?\.exe' 2>/dev/null | tr '\n' ' ' || true)"
+  for p in $(pgrep -f "$LAUNCHER_PAT" 2>/dev/null || true); do
+    case "$g" in *" $p "*) continue ;; esac
+    kill "$p" 2>/dev/null || true
+  done
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
@@ -959,9 +969,14 @@ cmd_play_watch() {
     now="$(date +%s)"
     if [ $((now - hb)) -ge 30 ]; then
       echo "$start $now" > "$PLAY_OPEN"; hb=$now
-      # 게임이 30초 넘게 떠 있으면 숨긴 공식 실행기를 낮춰요 (30초마다 다시 맞춰서 새로 뜬 실행기도 낮춰요)
+      # 게임이 30초 넘게 떠 있으면 숨긴 공식 실행기를 꺼요. 게임은 실행기 없이도 계속 돌고, 실행기는 쉬지 않고 코어
+      # 하나를 써요. 사용자가 ‘실행기 보기’로 연 창과 받거나 패치하는 중인 실행기는 두고, 끄지 않는 설정이면
+      # 백그라운드 우선순위로 낮춰요 (30초마다 다시 봐서 새로 뜬 실행기도 맞춰요).
       want=0
-      if [ $((now - up_at)) -ge 30 ] && [ "$(setting launcher_bg)" = 1 ] && [ ! -f "$SHOW_FLAG" ]; then want=1; fi
+      if [ $((now - up_at)) -ge 30 ] && [ ! -f "$SHOW_FLAG" ] && launcher_up; then
+        if [ "$(setting launcher_close)" = 1 ] && ! launcher_downloading; then launcher_stop
+        elif [ "$(setting launcher_bg)" = 1 ]; then want=1; fi
+      fi
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
     fi
     pid="$(game_pid)"; [ -n "$pid" ] || continue

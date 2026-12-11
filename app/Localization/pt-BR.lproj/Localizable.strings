@@ -370,3 +370,5 @@
 "그래도 받기" = "Baixar mesmo assim";
 "저장 공간" = "Espaço";
 "남은 %@ · 필요 %@" = "%@ livres · %@ necessários";
+"게임이 켜지면 공식 실행기 끄기" = "Fechar o launcher oficial quando o jogo abrir";
+"켜 두면 게임이 켜지고 30초 뒤에 공식 실행기를 꺼요. 꺼 두면 실행기가 게임하는 동안 CPU 코어 하나를 계속 써요." = "Quando ativado, o launcher oficial fecha 30 segundos depois que o jogo abre. Desativado, ele ocupa um núcleo da CPU enquanto você joga.";
