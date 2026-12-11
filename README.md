@@ -67,13 +67,18 @@ background, updates) / Advanced (input, troubleshooting, anti-cheat, data folder
 - **Storage**: move the data folder (Wine, the Windows environment and the game) to an external APFS or Mac OS Extended
   disk and back, clean up logs, downloaded archives and temporary files, or uninstall while keeping or removing the game.
 
-While you play, two more things happen on their own:
+While you play, a few more things happen on their own:
 
-- The official launcher runs only to start the game and while it downloads or patches the game. It keeps one CPU core
-  busy even after the game is up, and the game does not need it once it runs, so the launcher quits it 30 seconds after the
-  game starts (Settings > Launcher > **Quit the official launcher once the game is up**, on by default). A window you opened
-  with **Show Launcher** and a launcher that is downloading are left alone. With the setting off, the launcher is moved to
-  macOS background priority (`taskpolicy -b`) instead, and back when the game ends or when you open its window
+- The official launcher runs only to start the game and while it downloads or patches the game. While this launcher's
+  window is open, it starts the official launcher hidden in advance and pauses it (`SIGSTOP`) once it has checked for
+  updates, so Play only wakes it and presses its Start button, and the main screen shows each step (Settings > Launcher >
+  **Pre-start the official launcher when this launcher opens**, on by default). Closing the window or quitting the app
+  quits it.
+- The official launcher keeps one CPU core busy even after the game is up. The game keeps running without it once the game
+  window is up, but quitting it earlier made the game quit too, so the launcher quits it 5 seconds after the game window
+  appears (Settings > Launcher > **Quit the official launcher once the game window is up**, on by default). A window you
+  opened with **Show Launcher** and a launcher that is downloading are left alone. With the setting off, the launcher is
+  moved to macOS background priority (`taskpolicy -b`) instead, and back when the game ends or when you open its window
   (`./silverctl.sh set launcher_bg 0` turns that off too).
 - The official launcher's window stays hidden. Play hides it even if you opened it with **Show Launcher** before, and
   when you close it with its own close button, the next start is hidden again.
@@ -127,7 +132,10 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC
 ./silverctl.sh probe                   # engine, DX11/DX12, anti-cheat → verdict
-./silverctl.sh play                    # the hidden official launcher starts the game
+./silverctl.sh play                    # the hidden official launcher starts the game (steps and times: logs/play-times.log)
+./silverctl.sh launcher-warm [<pid>]   # pre-start the official launcher hidden; with the pid of the process it waits
+                                       # for (the app), it is paused once ready and quit when that process ends
+./silverctl.sh launcher-quit [--warm]  # quit the hidden official launcher (--warm: only a pre-started, idle one)
 ./silverctl.sh playtime                # total, today and the last 7 days
 ./silverctl.sh report                  # English problem report with personal details hidden (logs/report-*.txt)
 ./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]   # runtime: old Wine versions and cached archives
@@ -135,7 +143,7 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh uninstall --keep-game   # or --all to remove the game too
 ```
 Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`,
-`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_close 0|1`, `set launcher_bg 0|1`,
+`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_close 0|1`, `set launcher_warm 0|1`, `set launcher_bg 0|1`,
 `set tpshell 0|1` (Silver Wine only, on by default. When on, Wine gives Tencent's protection shell stand-ins for two
 ntdll functions; ACE may treat that as tampering, so the account could be banned. The value is always passed to Wine as
 `WINE_SILVER_TPSHELL`, because Silver Wine builds disagree on what an unset value means.),
