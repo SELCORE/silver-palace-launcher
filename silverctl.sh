@@ -949,6 +949,9 @@ cmd_launcher_keeper() {
     # 게임시작이 실행기를 쓰는 동안에는 spwin /start가 창을 숨기고, 끄거나 멈추지도 않아요
     if play_starting; then sleep 3; continue; fi
     [ -f "$SHOW_FLAG" ] || spwin /hide >/dev/null 2>&1 || true
+    # 게임 중에는 실행기를 그대로 두니 15초에 한 번만 봐요. spwin은 부를 때마다 Wine 프로세스를 하나 띄워요
+    # (맥 2026-12-12: 3초마다 부르면 게임을 켜는 2분 동안 35번)
+    if game_up; then sleep 15; continue; fi
     case "$(dl_state)" in
       downloading|installing|stalled) seen=1; done_n=0 ;;
       done)
