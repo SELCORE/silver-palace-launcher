@@ -224,7 +224,6 @@
 "옮기기" = "Pindahkan";
 "위치" = "Lokasi";
 "이 Mac으로 되돌리기" = "Pindahkan kembali ke Mac ini";
-"이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요." = "Email, nama pengguna, jalur folder rumah, dan token peluncuran sudah disembunyikan. Baca sekali sebelum mengirim, lalu tulis apa yang terjadi di bawah ‘What happened’ paling atas. Issue di GitHub bersifat publik.";
 "정리" = "Pembersihan";
 "제거" = "Copot pemasangan";
 "제목" = "Judul";
@@ -383,3 +382,15 @@
 "게임 창이 뜨면 공식 실행기 끄기" = "Tutup launcher resmi setelah jendela game muncul";
 "미리 켜 두면 게임시작이 빨라져요. 공식 실행기는 창 없이 켜져 업데이트를 확인한 뒤 멈춰 있어서 CPU를 쓰지 않고, 런처를 닫으면 같이 꺼져요." = "Membuka lebih dulu membuat Main lebih cepat. Launcher resmi dibuka tanpa jendela, memeriksa pembaruan, lalu dijeda sehingga tidak memakai CPU, dan ikut tertutup saat launcher ini ditutup.";
 "공식 실행기를 끄지 않으면 게임하는 동안 CPU 코어 하나를 계속 써요." = "Jika launcher resmi tetap terbuka, launcher itu terus memakai satu inti CPU selama Anda bermain.";
+"어떤 문제인가요?" = "Masalah apa ini?";
+"게임이 안 켜져요" = "Game tidak mau terbuka";
+"게임이 멈추거나 꺼져요" = "Game macet atau tertutup";
+"다운로드·설치" = "Unduhan atau pemasangan";
+"그래픽·성능" = "Grafis atau performa";
+"런처 화면" = "Jendela launcher";
+"기타" = "Lainnya";
+"무슨 일이 있었나요?" = "Apa yang terjadi?";
+"어떻게 하면 다시 생기나요? (모르면 비워 두세요)" = "Bagaimana cara membuatnya terjadi lagi? (kosongkan jika tidak tahu)";
+"언제 생겼나요?" = "Kapan terjadinya?";
+"자동으로 넣는 진단 정보" = "Info diagnostik yang ditambahkan otomatis";
+"이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 칸을 채우고 ‘GitHub에 이슈 열기’를 누르면 같은 양식으로 채운 이슈 페이지가 열려요. 이슈는 GitHub에 공개돼요." = "Alamat email, nama pengguna, jalur folder rumah, dan token peluncuran disembunyikan. Isi kolom-kolomnya lalu tekan ‘Buka issue di GitHub’ untuk membuka halaman issue yang terisi dengan formulir yang sama. Issue di GitHub bersifat publik.";

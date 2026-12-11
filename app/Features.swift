@@ -280,8 +280,23 @@ struct ReportSheet: View {
     @State var draft: ReportDraft
     @Environment(\.dismiss) private var dismiss
     @State private var truncated = false
+    @State private var area = 0
+    @State private var what = ""
+    @State private var steps = ""
+    @State private var when = ReportSheet.now()
+    @State private var showDiag = false
 
     static let issueBase = "https://github.com/SELCORE/silver-palace-launcher/issues/new"
+    /// 항목 이름(이 앱의 언어)과 GitHub 양식의 값. .github/ISSUE_TEMPLATE/bug_report.yml의 area 선택지와 같아야 해요.
+    static var areas: [(LocalizedStringKey, String)] {
+        [("게임이 안 켜져요", "The game won't start"), ("게임이 멈추거나 꺼져요", "The game freezes or quits"),
+         ("다운로드·설치", "Download or install"), ("그래픽·성능", "Graphics or performance"),
+         ("런처 화면", "Launcher window"), ("기타", "Other")]
+    }
+    static func now() -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm zzz"
+        return f.string(from: Date())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -290,49 +305,92 @@ struct ReportSheet: View {
                 Spacer()
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요.")
+            Text("이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 칸을 채우고 ‘GitHub에 이슈 열기’를 누르면 같은 양식으로 채운 이슈 페이지가 열려요. 이슈는 GitHub에 공개돼요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            TextField("제목", text: $draft.title)
-            TextEditor(text: $draft.text)
-                .font(.system(size: 11, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Ink.well))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Ink.rule))
+            Picker("어떤 문제인가요?", selection: $area) {
+                ForEach(Self.areas.indices, id: \.self) { i in Text(Self.areas[i].0).tag(i) }
+            }
+            .fixedSize()
+            field("무슨 일이 있었나요?", text: $what, height: 84)
+            field("어떻게 하면 다시 생기나요? (모르면 비워 두세요)", text: $steps, height: 56)
+            HStack {
+                Text("언제 생겼나요?").font(.system(size: 12, weight: .medium))
+                TextField("", text: $when).textFieldStyle(.roundedBorder).frame(width: 220)
+                Spacer()
+                TextField("제목", text: $draft.title).textFieldStyle(.roundedBorder).frame(width: 260)
+            }
+            DisclosureGroup("자동으로 넣는 진단 정보", isExpanded: $showDiag) {
+                editor($draft.text).frame(height: 150)
+            }
+            .font(.system(size: 12, weight: .medium))
             if truncated {
                 Text("보고서가 길어서 GitHub 주소에는 앞부분만 넣었어요. ‘파일 보기’로 연 파일을 이슈에 끌어다 붙여 주세요.")
                     .font(.system(size: 11)).foregroundStyle(Ink.waiting)
             }
+            Spacer(minLength: 0)
             HStack {
                 Button("파일 보기") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: draft.path)]) }
                 Button("복사") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(draft.text, forType: .string)
+                    NSPasteboard.general.setString(markdown, forType: .string)
                 }
                 Spacer()
                 Button("GitHub에 이슈 열기") {
-                    let (url, cut) = Self.issueURL(title: draft.title, body: draft.text)
+                    let (url, cut) = Self.issueURL(title: title, fields: fields, report: draft.text)
                     truncated = cut
                     NSWorkspace.shared.open(url)
                 }
                 .keyboardShortcut(.defaultAction)
+                .disabled(what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(20)
-        .frame(width: 720, height: 540)
+        .frame(width: 720, height: 600)
+        .background(Ink.ground)
     }
 
-    /// A prefilled "new issue" link. GitHub refuses very long addresses, so the body is cut to fit.
-    static func issueURL(title: String, body: String) -> (URL, Bool) {
+    func field(_ label: LocalizedStringKey, text: Binding<String>, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.system(size: 12, weight: .medium))
+            editor(text).frame(height: height)
+        }
+    }
+    func editor(_ text: Binding<String>) -> some View {
+        TextEditor(text: text)
+            .font(.system(size: 11.5, design: .monospaced))
+            .scrollContentBackground(.hidden)
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Ink.well))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Ink.rule))
+    }
+
+    var areaValue: String { Self.areas[min(max(area, 0), Self.areas.count - 1)].1 }
+    var title: String { "[\(areaValue)] " + draft.title }
+    /// GitHub 양식의 칸 id와 값 (bug_report.yml)
+    var fields: [(String, String)] {
+        [("area", areaValue), ("what-happened", what), ("steps", steps), ("when", when)]
+    }
+    /// 양식으로 낸 이슈와 같은 모양의 글 (복사용)
+    var markdown: String {
+        func v(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "_No response_" : s }
+        return "### What kind of problem is it?\n\n\(areaValue)\n\n### What happened?\n\n\(v(what))\n\n### Steps to reproduce\n\n\(v(steps))"
+            + "\n\n### When did it happen?\n\n\(v(when))\n\n### Launcher report\n\n\(draft.text)"
+    }
+
+    /// A "new issue" link that opens the bug_report form with its fields filled in. GitHub refuses very long addresses,
+    /// so the launcher report is cut to fit.
+    static func issueURL(title: String, fields: [(String, String)], report: String) -> (URL, Bool) {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
-        let base = issueBase + "?title=" + enc(title) + "&body="
+        var base = issueBase + "?template=bug_report.yml&title=" + enc(title)
+        for (k, v) in fields where !v.isEmpty { base += "&" + k + "=" + enc(v) }
+        base += "&report="
         let limit = 7000 - base.count
-        var b = enc(body), cut = false
+        var b = enc(report), cut = false
         if b.count > limit {
             cut = true
-            var lines = body.components(separatedBy: "\n")
+            var lines = report.components(separatedBy: "\n")
             func assemble() -> String {
                 var s = lines.joined(separator: "\n")
                 if lines.filter({ $0.hasPrefix("```") }).count % 2 == 1 { s += "\n```" }

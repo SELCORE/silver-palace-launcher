@@ -224,7 +224,6 @@
 "옮기기" = "Déplacer";
 "위치" = "Emplacement";
 "이 Mac으로 되돌리기" = "Ramener sur ce Mac";
-"이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요." = "Les adresses e-mail, votre nom d'utilisateur, le chemin de votre dossier personnel et les jetons de lancement sont masqués. Relisez le rapport avant de publier et décrivez ce qui s'est passé sous « What happened », tout en haut. Les tickets sont publics sur GitHub.";
 "정리" = "Nettoyage";
 "제거" = "Désinstallation";
 "제목" = "Titre";
@@ -383,3 +382,15 @@
 "게임 창이 뜨면 공식 실행기 끄기" = "Quitter le lanceur officiel dès que la fenêtre du jeu est ouverte";
 "미리 켜 두면 게임시작이 빨라져요. 공식 실행기는 창 없이 켜져 업데이트를 확인한 뒤 멈춰 있어서 CPU를 쓰지 않고, 런처를 닫으면 같이 꺼져요." = "Le préouvrir accélère Jouer. Le lanceur officiel s’ouvre sans fenêtre, vérifie les mises à jour puis reste en pause sans utiliser le processeur, et se ferme avec ce lanceur.";
 "공식 실행기를 끄지 않으면 게임하는 동안 CPU 코어 하나를 계속 써요." = "Si le lanceur officiel reste ouvert, il occupe un cœur de processeur pendant que vous jouez.";
+"어떤 문제인가요?" = "Quel genre de problème ?";
+"게임이 안 켜져요" = "Le jeu ne démarre pas";
+"게임이 멈추거나 꺼져요" = "Le jeu se fige ou se ferme";
+"다운로드·설치" = "Téléchargement ou installation";
+"그래픽·성능" = "Graphismes ou performances";
+"런처 화면" = "Fenêtre du lanceur";
+"기타" = "Autre";
+"무슨 일이 있었나요?" = "Que s'est-il passé ?";
+"어떻게 하면 다시 생기나요? (모르면 비워 두세요)" = "Comment le reproduire ? (laissez vide si vous ne savez pas)";
+"언제 생겼나요?" = "Quand est-ce arrivé ?";
+"자동으로 넣는 진단 정보" = "Informations de diagnostic ajoutées automatiquement";
+"이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 칸을 채우고 ‘GitHub에 이슈 열기’를 누르면 같은 양식으로 채운 이슈 페이지가 열려요. 이슈는 GitHub에 공개돼요." = "Les adresses e-mail, le nom d'utilisateur, le chemin du dossier personnel et les jetons de lancement sont masqués. Remplissez les champs et appuyez sur « Ouvrir un ticket sur GitHub » : une page de ticket remplie avec le même formulaire s'ouvre. Les tickets sont publics sur GitHub.";
