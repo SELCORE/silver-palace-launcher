@@ -6,7 +6,9 @@
 # The tag's revision (sp3 for wine-sp3) must be the default SILVER_REV in runtime/build-wine.sh. The script checks
 # that the tree is clean and pushed, builds (niced) unless --no-build, checks the package (sha256, marker revision,
 # required files, no home folder paths left), then creates the tag at HEAD and a prerelease with
-# silver-wine-*-<rev>.tar.xz and its .sha256.
+# silver-wine-*-<rev>.tar.xz and its .sha256. The build's progress also goes to ~/silver-wine-build/build-<rev>.log
+# (follow it from another Terminal window with tail -F); the long steps write their full output to $WORK/*.log,
+# Wine's compiler output to $WORK/build.log.
 # Env: WORK (default $HOME/silver-wine-build/work, no spaces).
 # Needs: Xcode (when xcode-select points at the command line tools, the build uses /Applications/Xcode.app),
 # Homebrew, gh (brew install gh; gh auth login).
@@ -37,8 +39,11 @@ if [ "$MODE" != --no-build ]; then
      [[ "$(xcode-select -p 2>/dev/null)" == /Library/Developer/CommandLineTools* ]]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # the DXMT build needs Xcode's Metal toolchain
   fi
+  log="$HOME/silver-wine-build/build-$REV.log"
+  mkdir -p "${log%/*}"
   echo "==> Building Silver Wine $REV from $(git rev-parse --short HEAD) ($branch) in $WORK"
-  nice -n 10 runtime/build-wine.sh all
+  echo "    progress: $log; full step output: $WORK/*.log"
+  nice -n 10 runtime/build-wine.sh all 2>&1 | tee "$log"
 fi
 
 shopt -s nullglob
