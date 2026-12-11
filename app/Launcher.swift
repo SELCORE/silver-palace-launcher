@@ -325,24 +325,32 @@ final class Runner: ObservableObject {
     // MARK: 게임 전후
     func play() { run(["play"]) }   // 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서)
 
-    private func gameStarted() {
-        if (UserDefaults.standard.string(forKey: "afterGame") ?? "restore") != "none" { window?.miniaturize(nil) }
-        bringGameForward(tries: 20)
-    }
+    private func gameStarted() { bringGameForward(tries: 45) }
     /// The hidden official launcher starts the game, so macOS may open the game window behind other windows, where
     /// the game stops drawing and looks black or frozen. While the launcher is the active app, it hands the focus
-    /// to the game once the game window is on screen (tries every 2 s, about 40 s). It never takes the focus from
-    /// another app the user switched to, and gives up after the first hand-over.
+    /// to the game once the game window is on screen (checks every second, about 45 s), and only then moves its own
+    /// window to the Dock (setting "afterGame"). Minimizing first could pass the focus to the next app, such as a
+    /// browser, and the game would open behind it. It never takes the focus from another app the user switched to;
+    /// then it only moves its window out of the way.
     private func bringGameForward(tries: Int) {
-        guard tries > 0, gameRunning, NSApp.isActive else { return }
+        guard gameRunning else { return }
+        guard tries > 0, NSApp.isActive else { moveWindowAsideForGame(); return }
         if let pid = Screenshot.gameWindowAndOwner()?.pid, let game = NSRunningApplication(processIdentifier: pid) {
             NSApp.yieldActivation(to: game)
             _ = game.activate(from: NSRunningApplication.current, options: [])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                MainActor.assumeIsolated { Runner.shared.moveWindowAsideForGame() }
+            }
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             MainActor.assumeIsolated { Runner.shared.bringGameForward(tries: tries - 1) }
         }
+    }
+    private func moveWindowAsideForGame() {
+        guard gameRunning, (UserDefaults.standard.string(forKey: "afterGame") ?? "restore") != "none",
+              let w = window, w.isVisible, !w.isMiniaturized else { return }
+        w.miniaturize(nil)
     }
     private func gameEnded() {
         switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
