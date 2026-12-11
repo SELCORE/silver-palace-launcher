@@ -60,6 +60,7 @@ final class Runner: ObservableObject {
     @Published var report: ReportDraft?
     @Published var releaseNotes: String?
     @Published var releaseURL: String?
+    @Published var releaseVersion: String?   // 변경 사항을 불러온 릴리스의 버전 (태그에서 v를 뗀 것)
     @Published var showUpdate = false      // 새 버전 변경 사항 창
 
     /// 런처 창 (게임이 켜지면 내려 두고, 끝나면 다시 띄워요)
@@ -152,6 +153,7 @@ final class Runner: ObservableObject {
         let body = (j["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         releaseNotes = body.isEmpty ? String(localized: "변경 사항이 적혀 있지 않아요.") : body
         releaseURL = j["html_url"] as? String
+        releaseVersion = (j["tag_name"] as? String).map { $0.hasPrefix("v") ? String($0.dropFirst()) : $0 }
     }
 
     let script: String = {
@@ -1265,7 +1267,7 @@ struct BigButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(Palace.title(fontSize, weight: .bold))
+            Text(title).font(.system(size: fontSize, weight: .bold))
                 .frame(width: width, height: height)
                 .foregroundStyle(enabled ? Color(red: 0.16, green: 0.13, blue: 0.2) : .white.opacity(0.7))
                 .background(

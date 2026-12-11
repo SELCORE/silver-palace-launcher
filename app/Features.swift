@@ -353,6 +353,8 @@ struct UpdateSheet: View {
     var art: NSImage? = nil
     @Environment(\.dismiss) private var dismiss
     static let width: CGFloat = 600
+    /// 새 버전: 업데이트 확인이 찾은 것, 없으면 변경 사항을 불러온 릴리스의 것
+    var version: String? { r.newVersion ?? r.releaseVersion }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -370,26 +372,37 @@ struct UpdateSheet: View {
     /// 위: 그림 위에 새 버전 이름과 지금 버전 → 새 버전
     var header: some View {
         ZStack(alignment: .bottomLeading) {
+            // 공식 그림은 왼쪽에 로고와 날짜가 있어서, 크게 키워 오른쪽(인물들)만 보여요
             Group {
-                if let art { Image(nsImage: art).resizable().aspectRatio(contentMode: .fill) } else { Backdrop() }
+                if let art {
+                    Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: Self.width * 1.7, height: Self.width * 1.7 * 9 / 16)
+                        .offset(y: -40)
+                } else { Backdrop() }
             }
-            .frame(width: Self.width, height: 200, alignment: .top)
+            .frame(width: Self.width, height: 200, alignment: .topTrailing)
             .clipped()
-            LinearGradient(stops: [.init(color: .clear, location: 0.2),
-                                   .init(color: Ink.ground.opacity(0.7), location: 0.65),
+            LinearGradient(stops: [.init(color: Ink.ground.opacity(0.85), location: 0),
+                                   .init(color: Ink.ground.opacity(0.35), location: 0.55),
+                                   .init(color: .clear, location: 0.8)],
+                           startPoint: .leading, endPoint: .trailing)
+            LinearGradient(stops: [.init(color: .clear, location: 0.35),
+                                   .init(color: Ink.ground.opacity(0.75), location: 0.75),
                                    .init(color: Ink.ground, location: 1)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 8) {
-                Text("새 런처 v\(r.newVersion ?? "")").font(Palace.title(27, weight: .bold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 6, y: 1)
-                Text(verbatim: "v\(r.appVersion)  →  v\(r.newVersion ?? "")")
-                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Palace.gold)
-                    .padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(Ink.well.opacity(0.7), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palace.gold.opacity(0.4)))
-                    .help(Text("지금 쓰는 버전: v\(r.appVersion)"))
+                if let v = version {
+                    Text("새 런처 v\(v)").font(Palace.title(27, weight: .bold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 6, y: 1)
+                    Text(verbatim: "v\(r.appVersion)  →  v\(v)")
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Palace.gold)
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(Ink.well.opacity(0.7), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palace.gold.opacity(0.4)))
+                        .help(Text("지금 쓰는 버전: v\(r.appVersion)"))
+                }
             }
             .padding(.horizontal, 28).padding(.bottom, 12)
         }
@@ -463,7 +476,10 @@ struct UpdateSheet: View {
             for range in strong { a[range].swiftUI.foregroundColor = .white }
             return a
         }
-        return md.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n").compactMap { raw -> Block? in
+        // 릴리스 본문은 "새 소식 --- 설치 안내" 순서라 첫 가로줄 앞(새 소식)만 보여요
+        let lines = md.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n")
+        let news = lines.prefix { !["---", "***", "___"].contains($0.trimmingCharacters(in: .whitespaces)) }
+        return news.compactMap { raw -> Block? in
             let l = raw.trimmingCharacters(in: .whitespaces)
             if l.isEmpty { return nil }
             if l.hasPrefix("#") { return .heading(String(l.drop(while: { $0 == "#" })).trimmingCharacters(in: .whitespaces)) }
