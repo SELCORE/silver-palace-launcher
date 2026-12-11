@@ -141,12 +141,14 @@ enum Screenshot {
         return []
     }
 
-    /// The biggest normal-layer window the game owns on screen, and the process that owns it.
+    /// The biggest normal-layer window the game owns on screen, and the process that owns it. With anySpace, also
+    /// windows on other Spaces (a full-screen game has its own), then only ones of at least 640x360.
     /// Window owners and bounds need no Screen Recording permission (only window titles do).
-    static func gameWindowAndOwner() -> (window: CGWindowID, pid: pid_t)? {
+    static func gameWindowAndOwner(anySpace: Bool = false) -> (window: CGWindowID, pid: pid_t)? {
         let pids = Set(gamePIDs())
+        let opts: CGWindowListOption = anySpace ? [.optionAll, .excludeDesktopElements] : [.optionOnScreenOnly, .excludeDesktopElements]
         guard !pids.isEmpty,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+              let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]]
         else { return nil }
         var best: (CGWindowID, pid_t, CGFloat)?
         for w in list {
@@ -154,7 +156,8 @@ enum Screenshot {
                   ((w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0,
                   let num = (w[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   let bd = w[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bd as CFDictionary) else { continue }
+                  let rect = CGRect(dictionaryRepresentation: bd as CFDictionary),
+                  !anySpace || (rect.width >= 640 && rect.height >= 360) else { continue }
             let area = rect.width * rect.height
             if area > (best?.2 ?? 0) { best = (num, pid, area) }
         }
@@ -375,8 +378,8 @@ struct UpdateSheet: View {
                 Button("나중에") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("업데이트") { dismiss(); r.startUpdate() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(r.busy || r.running)
-                    .help(r.running ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
+                    .disabled(r.busy || r.wineBusy)
+                    .help(r.wineBusy ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
             }
         }
         .padding(20)
@@ -446,7 +449,7 @@ struct StorageSections: View {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.homeInfo["home_real"] ?? r.status["home"] ?? "")])
                 }
             }
-            .disabled(r.busy || r.running)
+            .disabled(r.busy || r.wineBusy)
         } header: {
             Text("데이터 폴더")
         } footer: {
@@ -476,7 +479,7 @@ struct StorageSections: View {
             Button("고른 항목 지우기") {
                 r.cleanup(Array(selected)); selected = []
             }
-            .disabled(selected.isEmpty || r.busy || r.running)
+            .disabled(selected.isEmpty || r.busy || r.wineBusy)
         } header: {
             Text("정리")
         } footer: {
@@ -486,7 +489,7 @@ struct StorageSections: View {
 
         Section {
             Button("런처 제거…", role: .destructive) { askUninstall = true }
-                .disabled(r.busy || r.running)
+                .disabled(r.busy || r.wineBusy)
                 .confirmationDialog("런처를 제거할까요?", isPresented: $askUninstall) {
                     Button("게임은 남기고 제거") { r.uninstall(keepGame: true) }
                     Button("게임까지 모두 제거", role: .destructive) { r.uninstall(keepGame: false) }

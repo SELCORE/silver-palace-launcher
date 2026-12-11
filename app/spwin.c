@@ -14,13 +14,18 @@
  *                     본 창이 아닌 작은 알림 창(예: 기기 사양 알림)이 있으면 그 창의 그 자리를 눌러요.
  *                     알림 창이 없으면 clicked=none, 종료 코드 1.
  *   spwin.exe /wait <초>
- *                     실행기 본 창이 뜰 때까지 기다렸다가 곧바로 숨겨요 (런처를 열 때 실행기를 미리 켜 둘 때).
+ *                     실행기 본 창이 뜰 때까지 기다렸다가 곧바로 숨겨요 (실행기를 창 없이 켤 때 창이 깜빡이지 않게).
  *                     출력: event=window ms=… 다음 result=ok, 제한 시간이 지나면 result=nowindow (종료 코드 1)
+ *   spwin.exe /gamewin
+ *                     게임 창이 떠 있는지만 알려줘요 (출력: gamewin=<W>x<H>, 없으면 gamewin=none과 종료 코드 1).
+ *                     실행기는 게임 창이 뜬 뒤에만 꺼요. 그 전에 끄면 게임이 꺼지거나 창이 뜨지 않아요.
  *   spwin.exe /start <x> <y> <dx> <dy> <초> [<받는 폴더>]
  *                     게임시작을 프로세스 하나 안에서 0.1초마다 살피며 해요. 실행기 본 창이 보이면 곧바로 숨기고 (x, y)를
- *                     눌러요. 게임 프로세스가 뜰 때까지 간격을 두고 다시 누르고, 알림 창이 뜨면 곧바로 (dx, dy)를 눌러
- *                     닫아요. 받는 폴더(Z:\로 시작하는 Windows 경로)가 있거나 생기면 실행기가 업데이트를 받는 중이라 누르지
- *                     않아요 (다시 누르면 받기가 멈출 수 있어요). 게임 창이 보이면 끝나요.
+ *                     눌러요. 게임 프로세스가 뜰 때까지 간격을 두고 다시 누르고, 그 뒤에 뜬 알림 창은 (dx, dy)를 눌러
+ *                     닫아요 (누르기 전부터 있던 창은 약관일 수 있어서 건드리지 않아요). 받는 폴더(C:\나 Z:\로 시작하는
+ *                     Windows 경로)가 새로 생기거나 크기가 바뀌면 실행기가 업데이트를 받는 중이라 더 누르지 않아요 (다시
+ *                     누르면 받기가 멈출 수 있어요). 받다 만 폴더가 처음부터 있으면 10초 간격으로만 다시 눌러요.
+ *                     게임 창이 보이면 끝나요.
  *                     단계마다 한 줄을 곧바로 내보내요 (ms는 1970년부터의 밀리초):
  *                       event=window ms=…            실행기 본 창이 있어요
  *                       event=click ms=… n=…         게임 시작을 n번째로 눌렀어요
@@ -29,8 +34,9 @@
  *                       event=gamewin ms=… size=…    게임 창이 보여요 (WxH)
  *                     마지막 줄: result=ok (종료 코드 0), nowindow 또는 nogame (1), nogamewin (3), download (4),
  *                     gameexit (5: 게임 창이 뜨기 전에 게임이 꺼졌어요).
- *                     처음 누르기까지 기다리는 시간과 다시 누르는 간격, 횟수는 환경 값 SPWIN_FIRST_MS(1500),
- *                     SPWIN_EVERY_MS(2500), SPWIN_MAX_CLICKS(6)로 바꿀 수 있어요 (창이 처음부터 있으면 곧바로 눌러요).
+ *                     처음 누르기까지 기다리는 시간과 다시 누르는 간격, 그 간격으로 누르는 횟수는 환경 값
+ *                     SPWIN_FIRST_MS(1500), SPWIN_EVERY_MS(2500), SPWIN_MAX_CLICKS(6)로 바꿀 수 있어요 (창이 처음부터
+ *                     있으면 곧바로 눌러요). 그 횟수를 넘으면 제한 시간까지 10초(SPWIN_SLOW_MS)마다 눌러요.
  *
  * 빌드: x86_64-w64-mingw32-gcc -O2 -municode -mconsole -o spwin.exe spwin.c
  */
@@ -43,6 +49,9 @@
 enum { LIST, HIDE, SHOW, PICK };
 static int mode = LIST, count;
 static HWND best, small; static LONG best_area, small_area;
+/* PICK: 알림 창 후보 (본 창이 아닌, 너무 작지 않은 창). 본 창보다 작은 것만 알림 창으로 봐요. */
+#define MAX_CAND 32
+static HWND cand[MAX_CAND]; static LONG cand_area[MAX_CAND]; static int ncand;
 
 static const wchar_t *targets[] = { L"SilverPalaceLauncherGlobal.exe", L"Launcher.exe", NULL };
 static const wchar_t *games[] = { L"SilverPalaceClient-Win64-Shipping.exe", L"SilverPalaceClient.exe", NULL };
@@ -107,7 +116,11 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
             LONG a = (r.right - r.left) * (r.bottom - r.top);
             if (a > best_area) { best_area = a; best = hwnd; }
             /* 알림 창: 본 창보다 작고 너무 작지 않은 창 (트레이·IME 창은 보이지 않아서 빠져요) */
-            if (a >= 30000 && (!small || a < small_area)) { small_area = a; small = hwnd; }
+            if (a >= 30000)
+            {
+                if (!small || a < small_area) { small_area = a; small = hwnd; }
+                if (ncand < MAX_CAND) { cand[ncand] = hwnd; cand_area[ncand++] = a; }
+            }
         }
         break;
     case SHOW:
@@ -126,7 +139,7 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
 
 static void enum_as(int m)
 {
-    mode = m; count = 0; best = small = NULL; best_area = small_area = 0;
+    mode = m; count = ncand = 0; best = small = NULL; best_area = small_area = 0;
     EnumWindows(each_window, 0);
 }
 
@@ -212,6 +225,12 @@ static BOOL CALLBACK each_game_window(HWND hwnd, LPARAM unused)
     return FALSE;
 }
 
+static BOOL find_game_window(void)
+{
+    game_win = NULL; EnumWindows(each_game_window, 0);
+    return game_win != NULL;
+}
+
 static int wait_window(int seconds)
 {
     ULONGLONG end = GetTickCount64() + (ULONGLONG)seconds * 1000;
@@ -225,18 +244,77 @@ static int wait_window(int seconds)
     return result(L"nowindow", 1);
 }
 
+/* 폴더 안 파일 크기의 합 (하위 폴더까지, 바이트). 폴더가 없으면 -1이에요. */
+static LONGLONG dir_bytes(const wchar_t *dir)
+{
+    wchar_t pat[MAX_PATH * 2], sub[MAX_PATH * 2];
+    WIN32_FIND_DATAW f;
+    HANDLE h;
+    LONGLONG n = 0, s;
+
+    if (GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES) return -1;
+    swprintf(pat, MAX_PATH * 2, L"%ls\\*", dir);
+    if ((h = FindFirstFileW(pat, &f)) == INVALID_HANDLE_VALUE) return 0;
+    do
+    {
+        if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            n += ((LONGLONG)f.nFileSizeHigh << 32) | f.nFileSizeLow;
+        else if (wcscmp(f.cFileName, L".") && wcscmp(f.cFileName, L".."))
+        {
+            swprintf(sub, MAX_PATH * 2, L"%ls\\%ls", dir, f.cFileName);
+            if ((s = dir_bytes(sub)) > 0) n += s;
+        }
+    } while (FindNextFileW(h, &f));
+    FindClose(h);
+    return n;
+}
+
+/* 알림 창마다: 처음 본 때가 게임 시작을 누른 뒤였는지, 몇 번 눌렀는지, 마지막으로 누른 때 */
+#define MAX_NOTES 32
+static struct { HWND w; BOOL after_click; int presses; ULONGLONG at; } notes[MAX_NOTES];
+static int nnotes;
+
+/* 이번에 누를 알림 창: 게임 시작을 누른 뒤에 뜬 창만, 창마다 세 번까지 0.5초 간격으로 */
+static HWND note_to_press(int clicks, ULONGLONG now)
+{
+    HWND pick = NULL;
+
+    for (int i = 0; i < ncand; i++)
+    {
+        int k = 0;
+        if (cand_area[i] >= best_area) continue;
+        while (k < nnotes && notes[k].w != cand[i]) k++;
+        if (k == nnotes)
+        {
+            if (nnotes == MAX_NOTES) continue;
+            notes[k].w = cand[i]; notes[k].after_click = clicks > 0; notes[k].presses = 0; notes[k].at = 0; nnotes++;
+        }
+        if (!pick && notes[k].after_click && notes[k].presses < 3 && now - notes[k].at >= 500)
+        {
+            pick = cand[i]; notes[k].presses++; notes[k].at = now;
+        }
+    }
+    return pick;
+}
+
 static int start(double sx, double sy, double dx, double dy, int seconds, const wchar_t *dl_dir)
 {
-    ULONGLONG t0 = GetTickCount64(), end = t0 + (ULONGLONG)seconds * 1000, seen = 0, last = 0, gone = 0, now;
+    ULONGLONG t0 = GetTickCount64(), end = t0 + (ULONGLONG)seconds * 1000, seen = 0, last = 0, gone = 0, dl_at = t0, now;
     int first = env_int(L"SPWIN_FIRST_MS", 1500), every = env_int(L"SPWIN_EVERY_MS", 2500);
-    int max_clicks = env_int(L"SPWIN_MAX_CLICKS", 6), clicks = 0, dialogs = 0, n;
+    int max_clicks = env_int(L"SPWIN_MAX_CLICKS", 6), slow = env_int(L"SPWIN_SLOW_MS", 10000), clicks = 0, dialogs = 0, n;
+    /* 받는 폴더가 처음에 어땠는지 (-1: 없음). 받다 만 폴더가 그대로 남아 있는 건 받는 중이 아니에요. */
+    LONGLONG dl0 = dl_dir ? dir_bytes(dl_dir) : -1, dl;
     wchar_t buf[64];
 
     for (;;)
     {
         now = GetTickCount64();
         if ((n = count_procs(games)) > 0) { swprintf(buf, 64, L"n=%d", n); event(L"game", buf); break; }
-        if (dl_dir && GetFileAttributesW(dl_dir) != INVALID_FILE_ATTRIBUTES) { event(L"download", NULL); return result(L"download", 4); }
+        if (dl_dir && now - dl_at >= 500)
+        {
+            dl_at = now;
+            if ((dl = dir_bytes(dl_dir)) >= 0 && dl != dl0) { event(L"download", NULL); return result(L"download", 4); }
+        }
         if (now > end) return result(seen ? L"nogame" : L"nowindow", 1);
         enum_as(PICK);
         if (best && !seen)
@@ -248,14 +326,15 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
         }
         if (best)
         {
-            HWND main = best, note = (small && small_area < best_area && IsWindowVisible(small)) ? small : NULL;
+            HWND main = best, note = note_to_press(clicks, now);
+            ULONGLONG gap = clicks < max_clicks && dl0 < 0 ? (ULONGLONG)every : (ULONGLONG)slow;
             enum_as(HIDE);   /* 실행기가 창을 다시 띄워도 곧바로 숨겨요 */
-            if (note && clicks > 0 && dialogs < 10)
+            if (note && dialogs < 10)
             {
                 press(note, dx, dy, TRUE); dialogs++; last = now;
                 event(L"dialog", NULL);
             }
-            else if (clicks < max_clicks && now - seen >= (ULONGLONG)first && (clicks == 0 || now - last >= (ULONGLONG)every))
+            else if (now - seen >= (ULONGLONG)first && (clicks == 0 || now - last >= gap))
             {
                 press(main, sx, sy, TRUE); clicks++; last = now;
                 swprintf(buf, 64, L"n=%d", clicks); event(L"click", buf);
@@ -268,8 +347,7 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
     for (;;)
     {
         now = GetTickCount64();
-        game_win = NULL; EnumWindows(each_game_window, 0);
-        if (game_win) { swprintf(buf, 64, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
+        if (find_game_window()) { swprintf(buf, 64, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
         if (count_procs(games) == 0) { if (!gone) gone = now; else if (now - gone >= 3000) return result(L"gameexit", 5); }
         else gone = 0;
         if (now > end) return result(L"nogamewin", 3);
@@ -282,6 +360,12 @@ int wmain(int argc, wchar_t **argv)
     if (argc > 6 && !_wcsicmp(argv[1], L"/start"))
         return start(_wtof(argv[2]), _wtof(argv[3]), _wtof(argv[4]), _wtof(argv[5]), _wtoi(argv[6]), argc > 7 ? argv[7] : NULL);
     if (argc > 2 && !_wcsicmp(argv[1], L"/wait")) return wait_window(_wtoi(argv[2]));
+    if (argc > 1 && !_wcsicmp(argv[1], L"/gamewin"))
+    {
+        if (!find_game_window()) { wprintf(L"gamewin=none\n"); return 1; }
+        wprintf(L"gamewin=%ldx%ld\n", game_w, game_h);
+        return 0;
+    }
     if (argc > 3 && !_wcsicmp(argv[1], L"/click")) return click(_wtof(argv[2]), _wtof(argv[3]), FALSE);
     if (argc > 3 && !_wcsicmp(argv[1], L"/dialog")) return click(_wtof(argv[2]), _wtof(argv[3]), TRUE);
     if (argc > 1 && !_wcsicmp(argv[1], L"/count")) { wprintf(L"procs=%d\n", count_procs(targets)); return 0; }

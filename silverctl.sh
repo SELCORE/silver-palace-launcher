@@ -647,6 +647,8 @@ cmd_play_official() {
       result=*) res="${line#result=}" ;;
     esac
   done < <(w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 180 "$(winpath "$(game_dir)/Downloading")" 2>/dev/null)
+  # 실행기가 받다 만 업데이트를 이어 받느라 게임을 켜지 않았으면 받는 중이라고 알려요
+  case "$res" in nogame|nowindow) if launcher_downloading; then res=download; fi ;; esac
   echo "play_result=${res:-none}"
   echo "$(date '+%Y-%m-%d %H:%M:%S') from=$from window=$(secs_since "$tw" "$t0") click=$(secs_since "$tc" "$t0") game=$(secs_since "$tg" "$t0") gamewin=$(secs_since "$tgw" "$t0") clicks=$clicks result=${res:-none}" >> "$PLAY_TIMES"
   case "$res" in
@@ -665,7 +667,7 @@ secs_since() { if [ -n "$1" ]; then awk -v a="$1" -v b="$2" 'BEGIN {printf "%.1f
 # 맥 경로를 Wine 안 경로로 (C: 드라이브 안이면 C:\…, 아니면 맥 전체가 보이는 Z:\…)
 winpath() { local p="$1"; case "$p" in "$DRIVE_C"/*) p="C:${p#"$DRIVE_C"}" ;; *) p="Z:$p" ;; esac; printf '%s' "${p//\//\\}"; }
 
-cmd_stop() { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null || true; echo "Wine 프로세스를 모두 껐어요."; }
+cmd_stop() { launcher_resume; rm -f "$WARM_FLAG"; [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null || true; echo "Wine 프로세스를 모두 껐어요."; }
 # ---------- 공식 실행기는 뒤에서만: 게임 받기·패치 ----------
 # 게임 파일 목록(getMainPackageManifestV7)은 암호화·서명돼 있어서 직접 받지 않아요. 공식 실행기를 창 없이 띄워
 # 받기와 패치만 맡기고, 진행은 받는 폴더 크기로 읽어요. 창은 spwin.exe(app/spwin.c)가 Wine 안에서 숨겨요.
@@ -809,12 +811,13 @@ cmd_launcher_warm() { # [<앱 pid>]
   game_update_start 0 >/dev/null
   echo "warm=started"
 }
-# 게임이 떠 있는 동안 숨긴 공식 실행기를 어떻게 할지 정해요. 끄는 설정이면 꺼요 (창을 열어 뒀거나 받거나 푸는 중이면 둬요).
+# 게임이 떠 있는 동안 숨긴 공식 실행기를 어떻게 할지 정해요. 끄는 설정이면 게임 창이 뜬 뒤에 꺼요 (창을 열어 뒀거나 받거나
+# 푸는 중이면 둬요). 게임 창이 뜨기 전에 끄면 게임이 스스로 꺼지거나 창이 뜨지 않아요 (맥에서 재 봤어요).
 # 끄지 않는 설정이면 백그라운드 우선순위로 내릴지(1) 알려줘요.
 launcher_after_game() {
   { [ ! -f "$SHOW_FLAG" ] && launcher_up; } || { echo 0; return 0; }
   if [ "$(setting launcher_close)" = 1 ]; then
-    case "$(dl_state)" in downloading|installing) ;; *) launcher_stop ;; esac
+    case "$(dl_state)" in downloading|installing) ;; *) if spwin /gamewin >/dev/null; then launcher_stop; fi ;; esac
     echo 0
   else
     setting launcher_bg
@@ -865,8 +868,8 @@ cmd_launcher_keeper() {
     esac
     sleep 3
   done
-  # 실행기가 꺼지면(창의 X로 닫아도) ‘실행기 보기’ 상태도 지워요. 다음에 켤 때는 다시 숨긴 채로 시작해요.
-  rm -f "$KEEPER_PID" "$SHOW_FLAG"
+  # 실행기가 꺼지면(창의 X로 닫아도) ‘실행기 보기’와 미리 켜 둔 상태도 지워요. 다음에 켤 때는 다시 숨긴 채로 시작해요.
+  rm -f "$KEEPER_PID" "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG"
 }
 keeper_ensure() { # 숨김 지기가 없으면 띄워요
   { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; } && return 0
@@ -895,6 +898,8 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
     say "공식 실행기를 뒤에서 켜요"
     apply_settings
     (cd "$(dirname "$l")" && w "$l" >"$log" 2>&1 &)
+    # 창 없이 켤 때는 본 창이 뜨는 순간 숨겨요 (숨김 지기는 3초마다 봐서 그 사이에 창이 잠깐 보여요)
+    [ "$1" = 1 ] || (spwin /wait 60 >/dev/null 2>&1 &)
   fi
   keeper_ensure
   echo "받기와 패치는 공식 실행기가 뒤에서 해요. 진행은 런처 화면에 보여요."
@@ -1071,8 +1076,9 @@ cmd_play_watch() {
     now="$(date +%s)"
     if [ $((now - hb)) -ge 30 ]; then
       echo "$start $now" > "$PLAY_OPEN"; hb=$now
-      # 숨긴 공식 실행기는 게임 창이 뜨고 곧 꺼요 (launcher-close-soon). 여기서는 30초마다 다시 봐서 그 뒤에 새로 뜬
-      # 실행기도 끄거나, 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요. 게임은 실행기 없이도 계속 돌아요.
+      # 숨긴 공식 실행기는 게임 창이 뜨고 곧 꺼요 (launcher-close-soon). 여기서는 30초마다 다시 봐서, 게임 창이 늦게
+      # 떴거나 그 뒤에 새로 뜬 실행기도 끄거나, 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요. 게임은 창이 뜬 뒤에는
+      # 실행기 없이도 계속 돌아요.
       want="$(launcher_after_game)"
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
     fi

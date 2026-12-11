@@ -268,6 +268,9 @@ final class Runner: ObservableObject {
     /// was done, paused so it uses no CPU.
     var launcherWarm: Bool { launcherRunning && status["launcher_warm"] == "1" }
     var launcherPaused: Bool { launcherRunning && status["launcher_paused"] == "1" }
+    /// Wine is in use for something that maintenance (Wine swap, cleanup, update, uninstall) must wait for. A pre-started
+    /// launcher that only waits for Game Start doesn't count: silverctl quits it first (warm_release, same conditions).
+    var wineBusy: Bool { running && !(launcherWarm && !launcherShown && !gameRunning && !downloading) }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled"].contains(dlState) }
     var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy }
@@ -292,6 +295,7 @@ final class Runner: ObservableObject {
             if self.dlState == "done" && (before != "done" || self.game.isEmpty) && !before.isEmpty {
                 self.run(["find-exes"], quiet: true) { _, _ in self.refresh() }
             }
+            self.tryWarm()
         }
         if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
     }
@@ -319,7 +323,7 @@ final class Runner: ObservableObject {
         }
         // A new Silver Wine replaces the old one in place, but only while nothing runs: no task, game, official
         // launcher or other Wine process. Tried once per app launch; Settings > Wine can retry.
-        if runtimeUpdate && !runtimeUpdateTried && !busy && !gameRunning && (!running || launcherWarm) && !downloading {
+        if runtimeUpdate && !runtimeUpdateTried && !busy && !wineBusy && !downloading {
             runtimeUpdateTried = true
             updateRuntime()
         }
@@ -336,9 +340,12 @@ final class Runner: ObservableObject {
     func warmLauncher() { warmPending = true; tryWarm() }
     private func tryWarm() {
         guard warmPending, windowOpen, loaded else { return }
-        if gameRunning || launcherRunning { warmPending = false; return }   // already running, nothing to do
-        guard wineReady, !game.isEmpty, !downloading, !busy, !(runtimeUpdate && !runtimeUpdateTried) else { return }
+        if gameRunning { warmPending = false; return }   // the game is up: Game Start is done with the launcher
+        // Only with the game fully there ("done"): a half-finished download left behind would keep the launcher busy
+        // and Game Start greyed out.
+        guard wineReady, !game.isEmpty, dlState == "done", !busy, !(runtimeUpdate && !runtimeUpdateTried) else { return }
         warmPending = false
+        // silverctl starts the launcher hidden, or keeps one that is already up (it may be quitting after a game)
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
     func windowOpened() { windowOpen = true; if statusLoaded { warmLauncher() } }
@@ -386,12 +393,13 @@ final class Runner: ObservableObject {
     /// window to the Dock (setting "afterGame"). Minimizing first could pass the focus to the next app, such as a
     /// browser, and the game would open behind it. It never takes the focus from another app the user switched to;
     /// then it only moves its window out of the way. A game window on another Space (full screen) is not "on screen",
-    /// so after three tries it activates the game process itself.
+    /// so after three tries it also takes a game window on any Space. A game process without a window can't take the
+    /// focus (it isn't a regular app until it shows one), so it waits for the window.
     private func bringGameForward(tries: Int) {
         guard gameRunning else { return }
         guard tries > 0, NSApp.isActive else { moveWindowAsideForGame(); return }
-        if let pid = Screenshot.gameWindowAndOwner()?.pid ?? (tries <= 42 ? Screenshot.gamePIDs().first : nil),
-           let game = NSRunningApplication(processIdentifier: pid) {
+        if let pid = Screenshot.gameWindowAndOwner()?.pid ?? (tries <= 42 ? Screenshot.gameWindowAndOwner(anySpace: true)?.pid : nil),
+           let game = NSRunningApplication(processIdentifier: pid), game.activationPolicy == .regular {
             NSApp.yieldActivation(to: game)
             _ = game.activate(from: NSRunningApplication.current, options: [])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -509,7 +517,7 @@ final class Runner: ObservableObject {
     func launcherWindow(_ show: Bool) {
         run(["launcher-window", show ? "show" : "hide"], quiet: true) { _, _ in self.poll() }
     }
-    func launcherQuit() { run(["launcher-quit"], quiet: true) { _, _ in self.poll(); self.refresh() } }
+    func launcherQuit() { warmPending = false; run(["launcher-quit"], quiet: true) { _, _ in self.poll(); self.refresh() } }
     var driveC: String { (status["home"] ?? "") + "/prefix/drive_c" }
 
     // MARK: 파일 고르기와 동작
@@ -1380,13 +1388,13 @@ struct SettingsPanel: View {
                         Text("새 실버 와인이 있어요: \(r.runtimeLatest)").foregroundStyle(Ink.waiting)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Button("지금 바꾸기") { r.updateRuntime() }.disabled(r.busy || r.running)
+                        Button("지금 바꾸기") { r.updateRuntime() }.disabled(r.busy || r.wineBusy)
                     }
                 } else if r.runtimeCustom {
                     Text("직접 깐 Wine이에요. 런처가 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
                 }
                 if r.runtimeOK && !r.runtimeUpdate {
-                    Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.busy || r.running)
+                    Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.busy || r.wineBusy)
                 }
             } header: {
                 Text(verbatim: "Wine")
@@ -1524,12 +1532,12 @@ struct SettingsPanel: View {
                 HStack {
                     Button("지금 확인") { r.checkUpdate(force: true) }.disabled(r.busy)
                     if let v = r.newVersion {
-                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.busy || r.running)
+                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.busy || r.wineBusy)
                     }
                 }
                 if let pv = r.rollbackVersion {
                     Button("v\(pv)로 되돌리기…") { askRollback = true }
-                        .disabled(r.busy || r.running)
+                        .disabled(r.busy || r.wineBusy)
                         .confirmationDialog("v\(pv)로 되돌릴까요?", isPresented: $askRollback) {
                             Button("되돌리기") { r.rollback() }
                             Button("취소", role: .cancel) {}
