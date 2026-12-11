@@ -899,6 +899,8 @@ struct ContentView: View {
     @State var showSettings = false
     @State var showLog = false
     @State var settingsTab = 0      // 설정 창을 열 때 처음 보여 줄 칸
+    @State var serverOpened = Date() >= ServerOpen.date
+    @AppStorage(ServerOpen.alertKey) var serverAlert = false
     @State var askExe = false
     @StateObject var official = OfficialArt()
     /// 배경으로 공식 사이트 영상을 틀지 (기본은 공식 실행기 그림)
@@ -952,6 +954,7 @@ struct ContentView: View {
         }
         .onDisappear { r.windowClosed() }
         .task { await official.load() }
+        .task { await ServerOpen.reschedule() }
         .task(id: motionBackground) { if motionBackground { await art.load() } }
         .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil; r.noticeActions = [] } })) {
             if r.noticeActions.isEmpty {
@@ -1071,6 +1074,25 @@ struct ContentView: View {
                     Button("문제 보고…") { r.makeReport() }
                 }
             }
+            if !serverOpened {
+                // 서버 오픈 카운트다운: 30초마다 다시 그려요
+                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    if ctx.date < ServerOpen.date {
+                        banner {
+                            Image(systemName: "hourglass")
+                            Text("서버 오픈까지 \(ServerOpen.left(from: ctx.date))").font(.system(size: 12, weight: .semibold))
+                            Text(verbatim: ServerOpen.localTime).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
+                            Button { toggleServerAlert() } label: {
+                                Label(serverAlert ? LocalizedStringKey("알림 켜짐") : LocalizedStringKey("열리면 알림"),
+                                      systemImage: serverAlert ? "bell.fill" : "bell")
+                            }
+                            .help(serverAlert ? LocalizedStringKey("누르면 알림을 꺼요") : LocalizedStringKey("서버가 열리는 시간에 macOS 알림을 보내요"))
+                        }
+                    } else {
+                        Color.clear.frame(height: 0).onAppear { serverOpened = true }
+                    }
+                }
+            }
             if let v = r.newVersion {
                 banner {
                     Image(systemName: "arrow.down.circle.fill")
@@ -1098,6 +1120,21 @@ struct ContentView: View {
             }
         }
         .frame(width: Self.width, height: Self.heroHeight)
+    }
+
+    func toggleServerAlert() {
+        let want = !serverAlert
+        Task { @MainActor in
+            let on = await ServerOpen.setAlert(want)
+            if want && !on {   // 켜려고 했는데 macOS가 막았어요
+                r.showNotice(String(localized: "알림이 꺼져 있어요. 시스템 설정 > 알림에서 Silver Palace Launcher를 켜 주세요."),
+                             action: String(localized: "시스템 설정 열기")) {
+                    if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                        NSWorkspace.shared.open(u)
+                    }
+                }
+            }
+        }
     }
 
     /// 오류 틀(번역 전 한국어 문장)에 맞는 해결 단추 하나

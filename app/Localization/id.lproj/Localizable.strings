@@ -397,3 +397,11 @@
 "설치 창에서 약관에 동의해 주세요" = "Setujui ketentuan di jendela pemasang";
 "공식 실행기가 뒤에서 받아요" = "Launcher resmi mengunduhnya di latar belakang";
 "처음 한 번 실행 환경을 준비해요 (약 295MB)" = "Menyiapkan lingkungan sekali saja (sekitar 295MB)";
+"실버 팰리스 서버가 열렸어요" = "Server Silver Palace sudah dibuka";
+"런처에서 게임시작을 눌러 접속해 보세요." = "Tekan Main di launcher untuk masuk.";
+"서버 오픈까지 %@" = "Server dibuka dalam %@";
+"알림 켜짐" = "Pengingat aktif";
+"열리면 알림" = "Ingatkan saya";
+"누르면 알림을 꺼요" = "Tekan untuk mematikan pengingat";
+"서버가 열리는 시간에 macOS 알림을 보내요" = "Mengirim notifikasi macOS saat server dibuka";
+"알림이 꺼져 있어요. 시스템 설정 > 알림에서 Silver Palace Launcher를 켜 주세요." = "Notifikasi mati. Aktifkan Silver Palace Launcher di Pengaturan Sistem > Notifikasi.";

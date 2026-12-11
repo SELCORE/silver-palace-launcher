@@ -4,6 +4,7 @@
 import SwiftUI
 import AppKit
 import Carbon.HIToolbox
+import UserNotifications
 
 // MARK: - silverctl messages
 
@@ -55,6 +56,62 @@ enum Fmt {
     }
     static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
     static func bytes(_ s: String?) -> String { bytes(Int64(s ?? "") ?? 0) }
+}
+
+// MARK: - Server open countdown
+
+/// The official servers open on 2026-12-14 at 12:00 KST (03:00 UTC). Until then the main window shows a countdown,
+/// and the user can ask for a notification at that time. Permission is asked only when they press the button.
+enum ServerOpen {
+    static let date = Date(timeIntervalSince1970: 1_797_217_200)   // 2026-12-14 03:00:00 UTC
+    static let alertKey = "serverOpenAlert"
+    static let requestID = "server-open"
+
+    /// Time left, like "1d 6h" or "1일 6시간", in the app's language
+    static func left(from now: Date) -> String {
+        let f = DateComponentsFormatter()
+        f.unitsStyle = .abbreviated
+        f.allowedUnits = [.day, .hour, .minute]
+        f.maximumUnitCount = 2
+        return f.string(from: max(60, date.timeIntervalSince(now))) ?? ""
+    }
+    /// The opening time in this Mac's time zone, like "Dec 14 (Sun) 12:00"
+    static var localTime: String {
+        date.formatted(.dateTime.month(.abbreviated).day().weekday(.abbreviated).hour().minute())
+    }
+
+    /// Turns the notification on or off and returns whether it is on. Turning it on asks macOS for permission
+    /// the first time.
+    static func setAlert(_ on: Bool) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        var granted = false
+        if on {
+            granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+            if granted { await schedule() }
+        } else {
+            center.removePendingNotificationRequests(withIdentifiers: [requestID])
+        }
+        UserDefaults.standard.set(granted, forKey: alertKey)
+        return granted
+    }
+    /// Adds the notification again (same id, so never twice) when the user had turned it on
+    static func reschedule() async {
+        guard UserDefaults.standard.bool(forKey: alertKey), Date() < date else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized else { return }
+        await schedule()
+    }
+    private static func schedule() async {
+        guard Date() < date else { return }
+        let c = UNMutableNotificationContent()
+        c.title = String(localized: "실버 팰리스 서버가 열렸어요")
+        c.body = String(localized: "런처에서 게임시작을 눌러 접속해 보세요.")
+        c.sound = .default
+        let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let req = UNNotificationRequest(identifier: requestID, content: c,
+                                        trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
+        try? await UNUserNotificationCenter.current().add(req)
+    }
 }
 
 // MARK: - Global hotkeys

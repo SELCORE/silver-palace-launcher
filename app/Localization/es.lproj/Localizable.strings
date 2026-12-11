@@ -397,3 +397,11 @@
 "설치 창에서 약관에 동의해 주세요" = "Acepta los términos en la ventana del instalador";
 "공식 실행기가 뒤에서 받아요" = "El lanzador oficial lo descarga en segundo plano";
 "처음 한 번 실행 환경을 준비해요 (약 295MB)" = "Prepara el entorno una sola vez (unos 295 MB)";
+"실버 팰리스 서버가 열렸어요" = "Los servidores de Silver Palace están abiertos";
+"런처에서 게임시작을 눌러 접속해 보세요." = "Pulsa Jugar en el lanzador para conectarte.";
+"서버 오픈까지 %@" = "Los servidores abren en %@";
+"알림 켜짐" = "Aviso activado";
+"열리면 알림" = "Avisarme";
+"누르면 알림을 꺼요" = "Pulsa para desactivar el aviso";
+"서버가 열리는 시간에 macOS 알림을 보내요" = "Envía una notificación de macOS cuando abran los servidores";
+"알림이 꺼져 있어요. 시스템 설정 > 알림에서 Silver Palace Launcher를 켜 주세요." = "Las notificaciones están desactivadas. Activa Silver Palace Launcher en Ajustes del Sistema > Notificaciones.";
