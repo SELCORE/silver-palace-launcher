@@ -32,8 +32,9 @@
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
 #   fetch     CrossOver source + base patches + the Silver Palace patches above
-#   patch     apply the Silver Palace patches again to the fetched source (skips what is applied);
-#             after a patch-only change: patch, build, bundle, package (make rebuilds what changed)
+#   patch     apply the Silver Palace patches again to the fetched source (skips what is applied,
+#             changes nothing if a patch does not fit); after a patch-only change: patch, build,
+#             bundle, package (make rebuilds what changed)
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
 # The package also carries wine/.silver-wine (rev, ace=builtin, tpshell=optin) for the launcher, and
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
@@ -139,19 +140,32 @@ silver_patch_list() { # the patch files, in order
   done
 }
 
+# Applies each listed patch once and notes it in $src/.silver-patches (fetch starts a new tree).
+# A patch is only applied if all of it applies: patch(1) would otherwise keep the hunks that fit.
+# A later patch can change the text an earlier one added, so "patch -R --dry-run" cannot tell that
+# every patch is in: em-backports/0001 is applied but does not reverse on a fully patched tree.
 cmd_silver_patches() {
-  local src="$WORK/wine-src" p n
+  local src="$WORK/wine-src" p n applied
   [ -d "$src" ] || die "run fetch first"
+  applied="$src/.silver-patches"
+  # A tree patched before this list existed has every patch: the tpshell retarget only ran after them.
+  if [ ! -f "$applied" ] && grep -q silver_tpshell_wanted "$src/dlls/kernel32/module.c"; then
+    silver_patch_list | sed "s|^$PATCHES/x64/||" > "$applied"
+    echo "patched by an earlier build-wine.sh: all listed patches are in"
+  fi
   say "Applying the Silver Palace patches"
   while IFS= read -r p; do
     n="${p#"$PATCHES"/x64/}"
-    case "$n" in   # once retargeted, these two no longer match their own text
-      stage2-dwproton/misc/0009-*|stage2-dwproton/misc/0010-*)
-        if grep -q silver_tpshell_wanted "$src/dlls/kernel32/module.c"; then echo "already $n"; continue; fi ;;
-    esac
-    if (cd "$src" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then echo "already $n"; continue; fi
-    (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
-    echo "applied $n"
+    if [ -f "$applied" ] && grep -qxF -- "$n" "$applied"; then echo "already $n"; continue; fi
+    if (cd "$src" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then
+      echo "already $n"   # applied by a run that stopped before noting it
+    else
+      (cd "$src" && patch -p1 --dry-run -s -f < "$p" >/dev/null 2>&1) ||
+        die "$n neither applies to $src nor is in it, so it was left out: run fetch for a new tree"
+      (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
+      echo "applied $n"
+    fi
+    echo "$n" >> "$applied"
   done < <(silver_patch_list)
   silver_tpshell_retarget "$src/dlls/kernel32/module.c"
   silver_hidden_pacing "$src/dlls/winemac.drv"
