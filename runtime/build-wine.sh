@@ -25,19 +25,23 @@
 #                              SilverPalaceClient.exe and SilverPalaceClient-Win64-Shipping.exe.
 #                              It hands the protection shell a stand-in for two ntdll functions, so
 #                              the anti-cheat may treat it as tampering: use it only if needed.
+# Silver Wine's own: winemac.drv hands a hidden, minimized, covered or off-Space window at most
+#   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
-#   fetch     CrossOver source + base patches + the Silver Palace patches above
-#   patch     apply the Silver Palace patches again to the fetched source (skips what is applied);
-#             after a patch-only change: patch, build, bundle, package (make rebuilds what changed)
+#   fetch     CrossOver source + base patches + the Silver Palace patches above; a new tree needs
+#             configure again before build (make would remake config.h without the base's Vulkan lines)
+#   patch     apply this script's own source edits again (tpshell retarget, hidden-window pacing);
+#             the Endfield patches go in at fetch (to change them, fetch again). After an edit-only
+#             change: patch, build, bundle, package (make rebuilds what changed)
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
 # The package also carries wine/.silver-wine (rev, ace=builtin, tpshell=optin) for the launcher, and
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
 # process sets those variables at startup unless they are already set (the launcher still wins;
 # AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
-# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp2),
+# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp3),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
@@ -47,7 +51,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp2}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp3}"   # bump when the patch set or base commit changes
 export WORK
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
@@ -137,21 +141,166 @@ silver_patch_list() { # the patch files, in order
   done
 }
 
+# The Endfield patches go in once, when fetch makes a new tree, and $src/.silver-endfield then says
+# which (ENDFIELD_REV and the list); the patch step only checks that record. To change them: fetch.
+# A patch is applied only if a dry run shows that all of it fits (patch(1) keeps the hunks that fit).
+# "patch -R --dry-run" cannot tell whether a patch is in: em-backports/0001 does not reverse on a
+# fully patched tree, because ace-core/0013 rewrites the functions it adds.
 cmd_silver_patches() {
-  local src="$WORK/wine-src" p n
+  local src="$WORK/wine-src" record p n want
   [ -d "$src" ] || die "run fetch first"
+  record="$src/.silver-endfield"
+  want="$ENDFIELD_REV $(silver_patch_list | sed "s|^$PATCHES/x64/||" | tr '\n' ' ')"
   say "Applying the Silver Palace patches"
-  while IFS= read -r p; do
-    n="${p#"$PATCHES"/x64/}"
-    case "$n" in   # once retargeted, these two no longer match their own text
-      stage2-dwproton/misc/0009-*|stage2-dwproton/misc/0010-*)
-        if grep -q silver_tpshell_wanted "$src/dlls/kernel32/module.c"; then echo "already $n"; continue; fi ;;
-    esac
-    if (cd "$src" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then echo "already $n"; continue; fi
-    (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
-    echo "applied $n"
-  done < <(silver_patch_list)
+  if [ -f "$record" ]; then
+    [ "$(cat "$record")" = "$want" ] || die "this tree has other Endfield patches than the ones listed: run fetch"
+    echo "already: the Endfield patches at $ENDFIELD_REV"
+  else
+    while IFS= read -r p; do
+      n="${p#"$PATCHES"/x64/}"
+      (cd "$src" && patch -p1 --dry-run -s -f < "$p" >/dev/null 2>&1) ||
+        die "$n does not fit $src (nothing of it applied): run fetch for a new tree"
+      (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
+      echo "applied $n"
+    done < <(silver_patch_list)
+    echo "$want" > "$record"
+  fi
   silver_tpshell_retarget "$src/dlls/kernel32/module.c"
+  silver_hidden_pacing "$src/dlls/winemac.drv"
+}
+
+# Silver Palace drew ~105 FPS for nobody and used ~0.9 more CPU core while its window was covered
+# (M5 Pro, 60 Hz display, game limit 60 or 240, VSync on or off): a shown window gets Metal drawables
+# at the display's refresh rate, which is what holds a game's frame limit, but a hidden, minimized,
+# covered or off-Space window gets them at once. This edit makes WineMetalLayer's nextDrawable wait
+# for such a window (how and why: the comments it adds). D3DMetal, DXMT and MoltenVK all draw into
+# WineMetalView's WineMetalLayer. Frames that take no drawable are not paced: DXMT's blit-model swap
+# chain presents nothing while minimized (the base's DXMT_HIDDEN_FPS, off here, covers that).
+silver_hidden_pacing() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import re
+import sys
+d = sys.argv[1]
+mark = 'silver-hidden-pacing v1'
+src = {}
+for name in ('cocoa_window.h', 'cocoa_window.m', 'd3dmetal_objc.m'):
+    with open(d + '/' + name, encoding='utf-8') as f:
+        src[name] = f.read()
+if all(mark in s for s in src.values()):
+    print('already ' + mark)
+    sys.exit(0)
+if any('silver-hidden-pacing' in s for s in src.values()):
+    sys.exit('ERROR: dlls/winemac.drv has another or a partial silver-hidden-pacing: run fetch for a new tree')
+if src['cocoa_window.m'].count('[WineMetalLayer layer]') != 1:
+    sys.exit('ERROR: dlls/winemac.drv: WineMetalView no longer makes a WineMetalLayer, so nothing would be paced')
+
+def once(name, pattern, repl):  # repl(indent, line) -> text that replaces the line
+    if len(re.findall(pattern, src[name], flags=re.M)) != 1:
+        sys.exit('ERROR: dlls/winemac.drv/%s: no single line matches %s' % (name, pattern))
+    src[name] = re.sub(pattern, lambda m: repl(m.group(1), m.group(0)), src[name], count=1, flags=re.M)
+
+once('cocoa_window.h', r'^([ \t]*)- \(void\) setRetinaMode:\(BOOL\)mode;\n', lambda i, line: line +
+     '\n' + i + '- (BOOL) silverPresentShown;  /* ' + mark + ' */\n')
+# _lastDisplayID is only set at the end of checkWineDisplayLink, which runs on every order in or out,
+# occlusion, Space, screen and minimize change: non-zero while the window can be seen.
+once('cocoa_window.m', r'^([ \t]*)- \(void\) checkWineDisplayLink\n', lambda i, line:
+     i + '/* ' + mark + ': YES while the window can be seen (it has a display link);\n' +
+     i + ' * read by WineMetalLayer on the thread that presents. NO until checkWineDisplayLink finds it on a display. */\n' +
+     i + '- (BOOL) silverPresentShown\n' +
+     i + '{\n' +
+     i + '    return __atomic_load_n(&_lastDisplayID, __ATOMIC_RELAXED) != 0;\n' +
+     i + '}\n\n' + line)
+once('cocoa_window.m', r'^([ \t]*)_lastDisplayID = displayID;\n', lambda i, line:
+     i + '__atomic_store_n(&_lastDisplayID, displayID, __ATOMIC_RELAXED);\n')
+once('d3dmetal_objc.m', r'^()#import "d3dmetal_objc.h"\n', lambda i, line: line +
+     '#include <errno.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <sys/event.h>\n'
+     '#include <time.h>\n#include <unistd.h>\n')
+once('d3dmetal_objc.m', r'^()@implementation WineMetalLayer\n', lambda i, line: '''\
+/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), %s:
+ * a shown window gets drawables at the display's refresh rate, a hidden, minimized, covered or
+ * off-Space one at once, and a game then draws as fast as it can for nobody. For such a window
+ * nextDrawable waits until 1/WINE_SILVER_HIDDEN_FPS s (default 60; 0, or anything but 1 to 1000,
+ * turns it off) have passed since its previous frame. */
+static uint64_t silver_hidden_interval(void)
+{
+    static uint64_t cached = UINT64_MAX;
+    uint64_t interval = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+
+    if (interval == UINT64_MAX)
+    {
+        const char *s = getenv("WINE_SILVER_HIDDEN_FPS");
+        long fps = s && *s ? strtol(s, NULL, 10) : 60;
+
+        interval = fps > 0 && fps <= 1000 ? 1000000000ull / fps : 0;
+        __atomic_store_n(&cached, interval, __ATOMIC_RELAXED);
+    }
+    return interval;
+}
+
+/* macOS delays the ordinary timed waits (nanosleep, mach_wait_until, condition variables) of an app
+ * none of whose windows can be seen by tens of milliseconds (measured for the DXMT hidden-fps patch
+ * of azur-promilia-launcher); a kevent timer marked critical is not delayed. A signal can end the
+ * wait early: the caller reads the clock again. */
+static void silver_wait(uint64_t ns)
+{
+    struct kevent64_s ev;
+    struct timespec ts;
+    int kq = kqueue(), n, err;
+
+    if (kq >= 0)
+    {
+        EV_SET64(&ev, 1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_CRITICAL | NOTE_NSECONDS, (int64_t)ns, 0, 0, 0);
+        n = kevent64(kq, &ev, 1, &ev, 1, 0, NULL);
+        err = errno;
+        close(kq);
+        if ((n == 1 && !(ev.flags & EV_ERROR)) || (n < 0 && err == EINTR)) return;
+    }
+    ts.tv_sec = ns / 1000000000;
+    ts.tv_nsec = ns %% 1000000000;
+    nanosleep(&ts, NULL);
+}
+
+static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last)
+{
+    uint64_t interval = silver_hidden_interval(), prev, now, due;
+    id delegate;
+    NSWindow *window;
+
+    if (!interval) return;
+    prev = __atomic_load_n(last, __ATOMIC_RELAXED);
+    now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    due = prev + interval;
+    if (prev && now < due)
+    {
+        delegate = layer.delegate;
+        window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
+        if ([window isKindOfClass:[WineWindow class]] && ![(WineWindow *)window silverPresentShown])
+        {
+            while (now < due)
+            {
+                silver_wait(due - now);
+                now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+            }
+            /* a frame that waited counts from when it was due, so overshoot does not lower the rate */
+            if (now - due < interval) now = due;
+        }
+    }
+    __atomic_store_n(last, now, __ATOMIC_RELAXED);
+}
+
+@implementation WineMetalLayer
+{
+    uint64_t silverLastNext;  /* when the previous frame went on, for silver_pace_hidden */
+}
+''' % mark)
+once('d3dmetal_objc.m', r'^([ \t]*)- \(id<CAMetalDrawable>\) nextDrawable\n\1\{\n', lambda i, line:
+     line + i + '    silver_pace_hidden(self, &silverLastNext);\n\n')
+
+for name, s in src.items():
+    with open(d + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
 }
 
 # misc/0010 turns the tpshell workaround on for Endfield.exe only. Here it is for Silver Palace's
@@ -224,7 +373,8 @@ base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
-    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1")" \
+    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1"
+    echo "       winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second")" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
