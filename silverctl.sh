@@ -350,9 +350,9 @@ gfx_files() { # <wine lib/wine 폴더> 안의 바꿀 파일 목록 (상대 경�
     done
   done
 }
-engine_apply() { # <d3dmetal|dxmt>
+engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일을 다시 넣어요 (고치기)
   local want="$1" cur lw="$WINE_DIR/lib/wine" bk="$GFX_BK" f
-  cur="$(engine_current)"; [ "$cur" = "$want" ] && return 0
+  cur="$(engine_current)"; [ "$cur" = "$want" ] && [ "${2:-}" != force ] && return 0
   case "$want" in
     d3dmetal)
       [ -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ] || die "D3DMetal이 없어요. 먼저 ./silverctl.sh gptk-import"
@@ -708,7 +708,7 @@ cmd_repair() {
   # D3DMetal은 가져온 파일로 늘 다시 덮어써요. DXMT는 런타임 원래 파일이라 바꿔 둔 적이 있을 때만 되돌려요.
   # (DXMT 원래 파일 백업이 있을 때만: 없으면 지금 파일을 원래 파일로 잘못 떠 둘 수 있어요)
   if [ "$eng" = d3dmetal ] && [ -d "$GFX_BK" ]; then
-    echo none > "$WINE_DIR/.silver-engine"; engine_apply d3dmetal   # 시스템 폴더 DLL도 다시 깔아요 (wineboot -u)
+    engine_apply d3dmetal force   # 시스템 폴더 DLL도 다시 깔아요 (wineboot -u)
   else
     engine_apply "$eng"; w wineboot -u >/dev/null 2>&1 || true
   fi
@@ -857,7 +857,7 @@ launcher_kill() {
 wine_orphans_kill() {
   local p
   for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
-    ps eww -o command= -p "$p" 2>/dev/null | grep -qF "WINEPREFIX=$PREFIX" && kill -KILL "$p" 2>/dev/null || true
+    ps -E -ww -o command= -p "$p" 2>/dev/null | grep -qF "WINEPREFIX=$PREFIX" && kill -KILL "$p" 2>/dev/null || true
   done
 }
 # 적어 둔 pid만 멈춰요. 멈춘 다음에 다시 봐요: 그사이 게임시작이나 ‘실행기 보기’가 실행기를 깨웠으면 멈춘 걸 풀어요

@@ -82,7 +82,7 @@ enum ServerOpen {
 
     /// Turns the notification on or off and returns whether it is on. Turning it on asks macOS for permission
     /// the first time.
-    static func setAlert(_ on: Bool) async -> Bool {
+    @MainActor static func setAlert(_ on: Bool) async -> Bool {
         let center = UNUserNotificationCenter.current()
         var granted = false
         if on {
@@ -277,9 +277,15 @@ struct WindowAccessor: NSViewRepresentable {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
         MainActor.assumeIsolated { Runner.shared.start() }
+    }
+    /// Shows our notification (server open) even while the launcher is the app in front
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
     /// With the menu bar icon on, closing the window keeps the launcher running there.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -436,15 +442,25 @@ struct ReportSheet: View {
     }
 
     /// A "new issue" link that opens the bug_report form with its fields filled in. GitHub refuses very long addresses,
-    /// so the launcher report is cut to fit.
+    /// so each typed field is capped and the launcher report is cut to fit what is left.
     static func issueURL(title: String, fields: [(String, String)], report: String) -> (URL, Bool) {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
-        var base = issueBase + "?template=bug_report.yml&title=" + enc(title)
-        for (k, v) in fields where !v.isEmpty { base += "&" + k + "=" + enc(v) }
+        var cut = false
+        /// Encoded text of at most `cap` characters (Korean takes 9 per letter), shortened with "…" when needed
+        func capped(_ s: String, _ cap: Int) -> String {
+            var e = enc(s)
+            guard e.count > cap else { return e }
+            cut = true
+            var t = Substring(s)
+            while !t.isEmpty && e.count > cap { t = t.dropLast(Swift.max(1, t.count / 10)); e = enc(String(t) + " …") }
+            return e
+        }
+        var base = issueBase + "?template=bug_report.yml&title=" + capped(title, 600)
+        for (k, v) in fields where !v.isEmpty { base += "&" + k + "=" + capped(v, 1500) }
         base += "&report="
         let limit = 7000 - base.count
-        var b = enc(report), cut = false
+        var b = enc(report)
         if b.count > limit {
             cut = true
             var lines = report.components(separatedBy: "\n")

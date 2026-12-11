@@ -46,7 +46,10 @@ final class Runner: ObservableObject {
     @Published var progress: Double?       // 0...1, 모르면 nil
     @Published var lastError: String?
     var lastErrorKey: String?              // 오류 문장의 틀(번역 전 한국어): 해결 단추를 고르는 데 써요
-    var lastArgs: [String] = []            // 마지막으로 보이게 돌린 명령: ‘다시 시도’가 다시 돌려요
+    private var lastRun: (args: [String], then: ((String, Bool) -> Void)?)?   // 마지막으로 보이게 돌린 명령과 그 뒤처리
+    var lastCommand: String? { lastRun?.args.first }
+    /// ‘다시 시도’: 마지막 명령을 그 뒤처리(업데이트 뒤 다시 열기, 공간 부족 알림 같은)까지 그대로 다시 해요
+    func retryLast() { if let l = lastRun { run(l.args, then: l.then) } }
     @Published var settingsTabRequest: Int?   // 이 칸으로 설정 창을 열어 달라는 요청 (알림·오류 단추에서)
     @Published var status: [String: String] = [:]
     @Published var settings: [String: String] = [:]
@@ -166,7 +169,7 @@ final class Runner: ObservableObject {
 
     func run(_ args: [String], quiet: Bool = false, then: ((String, Bool) -> Void)? = nil) {
         if !quiet {
-            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastArgs = args
+            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then)
             log += "\n$ silverctl \(args.joined(separator: " "))\n"
         }
         let p = Process()
@@ -359,6 +362,7 @@ final class Runner: ObservableObject {
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
     func windowOpened() { windowOpen = true; warmBlocked = false; tryWarm() }
+    private var windowClosedAt: Date?   // 창을 닫은 때 (메뉴 막대에만 있는 동안의 패치 확인에 써요)
 
     // MARK: 게임 패치 자동 확인
     static let patchCheckKey = "autoPatchCheck"
@@ -368,7 +372,8 @@ final class Runner: ObservableObject {
     /// nothing to get). With the window open the pre-started launcher already checks.
     private func tryPatchCheck() {
         let d = UserDefaults.standard
-        guard !windowOpen, d.object(forKey: Self.patchCheckKey) as? Bool ?? true, canPlay, !launcherRunning,
+        guard !windowOpen, let closed = windowClosedAt, closed.timeIntervalSinceNow < -60,
+              d.object(forKey: Self.patchCheckKey) as? Bool ?? true, canPlay, !launcherRunning,
               dlState == "done", !wineBusy, Power.onAC,
               Date().timeIntervalSince1970 - d.double(forKey: "lastPatchCheck") > Self.patchCheckInterval else { return }
         d.set(Date().timeIntervalSince1970, forKey: "lastPatchCheck")
@@ -376,7 +381,7 @@ final class Runner: ObservableObject {
     }
     /// Closing the launcher window without a game quits a pre-started official launcher too.
     func windowClosed() {
-        windowOpen = false
+        windowOpen = false; windowClosedAt = Date()
         run(["launcher-quit", "--warm"], quiet: true) { _, _ in self.poll() }
     }
     /// Stops every Wine process, the game too. No pre-start until the window opens again.
@@ -584,8 +589,9 @@ final class Runner: ObservableObject {
     /// Apple 개발자 사이트의 내려받기 목록에서 GPTK(Evaluation environment for Windows games)를 찾아 줘요
     static let gptkPage = URL(string: "https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games")!
     func importGPTK() {
-        // 받은 디스크 이미지를 이미 열어 두었으면 고를 것 없이 거기서 가져와요
-        if let v = (try? FileManager.default.contentsOfDirectory(atPath: "/Volumes"))?
+        // 처음 가져올 때 받은 디스크 이미지를 이미 열어 두었으면 고를 것 없이 거기서 가져와요
+        // (다시 가져올 때는 새로 받은 파일을 고를 수 있게 늘 물어요)
+        if !gptkOK, let v = (try? FileManager.default.contentsOfDirectory(atPath: "/Volumes"))?
             .first(where: { $0.hasPrefix("Evaluation environment for Windows games") }) {
             run(["gptk-import", "/Volumes/" + v])
             return
@@ -1183,7 +1189,8 @@ struct ContentView: View {
     var errorFix: (title: LocalizedStringKey, run: () -> Void)? {
         guard let fix = r.lastErrorKey.flatMap({ ErrorFix(key: $0) }) else {
             // 따로 고칠 길을 모르는 게임시작 오류는 고치기를 권해요
-            return r.lastArgs.first == "play" ? ("고치기", { r.repair() }) : nil
+            if r.lastCommand != "play" { return nil }
+            return ("고치기", { r.repair() })
         }
         switch fix {
         case .stop: return ("종료", { r.stopWine() })
@@ -1192,9 +1199,8 @@ struct ContentView: View {
         case .moveDisk: return ("다른 디스크로 옮기기…", { openSettings(tab: 4) })
         case .graphics: return ("그래픽 설정 열기", { openSettings(tab: 2) })
         case .retry:
-            let args = r.lastArgs
-            if args.isEmpty { return nil }
-            return ("다시 시도", { r.run(args) })
+            if r.lastCommand == nil { return nil }
+            return ("다시 시도", { r.retryLast() })
         }
     }
 
@@ -1414,7 +1420,7 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { closeSettings() }
                     .transition(.opacity)
-                SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings, tab: settingsTab)
+                SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings, tab: $settingsTab)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(1)
             }
@@ -1503,7 +1509,7 @@ struct SettingsPanel: View {
     @Binding var askExe: Bool
     @Binding var motionBackground: Bool
     let close: () -> Void
-    @State var tab = 0
+    @Binding var tab: Int          // 메인 창이 열 칸을 정해요 (오류·알림의 해결 단추)
     @State var extraArgs = ""
     @State var askRollback = false
 
