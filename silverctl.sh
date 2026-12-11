@@ -15,6 +15,12 @@
 #   ./silverctl.sh ace [on|off]          ACE 호환 모듈 보기 / 켜기 / 끄기 (실험, 기본 꺼짐)
 #   ./silverctl.sh play [--official|--launcher|--direct|--safe]   게임을 켜요 (기본: 숨긴 공식 실행기가 켜요, --safe: 이번만 ACE 모듈 없이)
 #   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
+#   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
+#   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
+#   ./silverctl.sh report [--app <앱>]   문제 보고서(영어, 개인 정보 가림)를 logs/report-*.txt로 만들어요
+#   ./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]   지워도 되는 파일 보기 / 지우기
+#   ./silverctl.sh uninstall --keep-game|--all   런처 데이터 지우기 (게임은 두거나 함께)
+#   ./silverctl.sh home-info | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 다른 디스크로 옮기거나 되돌려요
 #   ./silverctl.sh game-update [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit
 #   ./silverctl.sh stop | status | logs | settings | set <이름> <값> | wine-terminal | winecfg | open-c | open-game
@@ -22,6 +28,7 @@
 # 앱이 읽는 출력: 'key=value' 상태 줄, '==> 단계' 줄, 'progress=<0~100> <설명>' 진행률 줄
 #
 # 설정: engine(d3dmetal/dxmt) ace(0/1, 실험) dx(auto/11/12) metal_hud(0/1) retina(0/1) left_cmd_ctrl(0/1) extra_args(게임에 넘길 인자)
+#       game_hangul(0/1, 게임 안 한글 입력) game_mode_force(0/1, Xcode 필요) auto_quit(0/1, 멈춘 게임 자동 종료) tpshell(0/1, 실버 와인)
 set -euo pipefail
 
 APP_HOME="${SILVER_HOME:-$HOME/Library/Application Support/Silver Palace Launcher}"
@@ -49,11 +56,23 @@ RUNTIME_SHA256="66d4f63e0d78528e619150dcf155ad3d6eb0807cfdbb0b1b22b2ab0c7cfc56f1
 # D3DMetal로 바꿀 때 갈아 끼우는 Wine 쪽 파일 (GPTK redist의 배치와 같아요)
 GFX_DLLS="d3d9 d3d10 d3d10_1 d3d10core d3d11 d3d12 d3d12core dxgi atidxx64 nvapi64 nvngx winemetal"
 
-say()  { printf '\n==> %s\n' "$*"; }
-warn() { printf '주의: %s\n' "$*" >&2; }
-die()  { printf '오류: %s\n' "$*" >&2; exit 1; }
+# 메시지: say/warn/die/progress의 첫 인자는 고정된 틀이고, 틀의 %s 자리에 나머지 인자가 들어가요 (글자 %는 %%).
+# 앱이 부를 때(SILVER_UI=1)는 틀과 인자를 따로 넘겨요: "@틀<US>인자<US>인자" (US = 0x1f). 앱은 틀을 키로
+# app/Localization/<언어>.lproj에서 번역을 찾아 인자를 끼워 보여 줘요. 터미널에서는 한국어 그대로 찍어요.
+fmt() {
+  local t="${1-}" a; shift || true
+  if [ "${SILVER_UI:-0}" = 1 ]; then
+    printf '@%s' "$t"; for a in "$@"; do printf '\037%s' "$a"; done
+  else
+    # shellcheck disable=SC2059  # 틀은 이 파일에 적힌 글자예요
+    printf "$t" "$@"
+  fi
+}
+say()  { printf '\n==> %s\n' "$(fmt "$@")"; }
+warn() { printf '주의: %s\n' "$(fmt "$@")" >&2; }
+die()  { printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
 sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
-progress() { printf 'progress=%s %s\n' "$1" "${2:-}"; }   # 앱의 진행 막대용
+progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
 
 # 받으면서 진행률을 찍어요: download <url> <저장할 곳> <설명>
 download() {
@@ -64,7 +83,7 @@ download() {
     sleep 1
     if [ "${total:-0}" -gt 0 ] && [ -f "$out" ]; then
       sz="$(stat -f%z "$out" 2>/dev/null || echo 0)"; pct=$((sz * 100 / total))
-      [ "$pct" != "$last" ] && { progress "$pct" "$label ($((sz / 1048576))/$((total / 1048576))MB)"; last=$pct; }
+      [ "$pct" != "$last" ] && { progress "$pct" "%s (%s/%sMB)" "$label" "$((sz / 1048576))" "$((total / 1048576))"; last=$pct; }
     fi
   done
   wait "$pid"
@@ -73,8 +92,8 @@ download() {
 # ---------- 설정 ----------
 setting_default() {
   case "$1" in
-    engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|ace) echo 0 ;; left_cmd_ctrl) echo 1 ;;
-    extra_args) echo "" ;; *) echo "" ;;
+    engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|ace|game_mode_force|auto_quit) echo 0 ;;
+    left_cmd_ctrl|game_hangul|tpshell) echo 1 ;; extra_args) echo "" ;; *) echo "" ;;
   esac
 }
 setting() { # <이름>
@@ -87,20 +106,34 @@ cmd_set() { # <이름> <값>
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) die "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) die "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|ace) case "$v" in 0|1) ;; *) die "$k는 0 또는 1" ;; esac ;;
+    metal_hud|retina|left_cmd_ctrl|ace|game_hangul|game_mode_force|auto_quit|tpshell)
+      case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
-    *) die "모르는 설정이에요: $k" ;;
+    *) die "모르는 설정이에요: %s" "$k" ;;
   esac
   mkdir -p "$APP_HOME"; touch "$SETTINGS"
   grep -v "^$k=" "$SETTINGS" > "$SETTINGS.tmp" || true
   printf '%s=%s\n' "$k" "$v" >> "$SETTINGS.tmp"; mv "$SETTINGS.tmp" "$SETTINGS"
+  # 게임 모드 강제는 게임이 켜져 있으면 바로 바꿔요
+  if [ "$k" = game_mode_force ]; then
+    if [ "$v" = 0 ]; then game_mode_force_end; elif game_up; then game_mode_force_begin; fi
+  fi
   echo "$k=$v"
 }
-cmd_settings() { local k; for k in engine ace dx metal_hud retina left_cmd_ctrl extra_args; do echo "$k=$(setting "$k")"; done; }
+cmd_settings() {
+  local k
+  for k in engine ace dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell; do
+    echo "$k=$(setting "$k")"
+  done
+  # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
+  echo "game_mode_tool=$([ -n "$(gamepolicyctl_bin)" ] && echo 1 || echo 0)"
+}
 
 # ---------- Wine ----------
 wine_env() {
-  local hud=0; [ "$(setting metal_hud)" = 1 ] && hud=1
+  local hud=0 extra=(); [ "$(setting metal_hud)" = 1 ] && hud=1
+  # 실버 와인의 tpshell 우회(텐센트 보호 모듈): 기본은 켜짐, 설정 tpshell=0이면 꺼요 (다른 런타임은 이 값을 무시해요)
+  [ "$(setting tpshell)" = 0 ] && extra+=(WINE_SILVER_TPSHELL=0)
   # ROSETTA_ADVERTISE_AVX=1: Rosetta can run AVX/AVX2 but hides them (and OSXSAVE/XCR0) from CPUID by default.
   # The game's network plugin uses libsodium AES-256-GCM, which needs AVX; without it the client refuses to
   # connect ("AES-256-GCM is unavailable") and Start on the title screen does nothing.
@@ -108,11 +141,11 @@ wine_env() {
     ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}" \
     MTL_HUD_ENABLED="$hud" DXMT_LOG_PATH="$LOG_DIR" \
     DYLD_FALLBACK_LIBRARY_PATH="$WINE_DIR/lib:$WINE_DIR/lib/external:/usr/lib" \
-    DYLD_FALLBACK_FRAMEWORK_PATH="$WINE_DIR/lib/external" "$@"
+    DYLD_FALLBACK_FRAMEWORK_PATH="$WINE_DIR/lib/external" ${extra[@]+"${extra[@]}"} "$@"
 }
 w() { wine_env "$WINE_DIR/bin/wine" "$@"; }
 wserver() { wine_env "$WINE_DIR/bin/wineserver" "$@"; }
-reg_add() { w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: $*"; }
+reg_add() { w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: %s" "$*"; }
 need_wine()   { [ -x "$WINE_DIR/bin/wine" ] || die "Wine이 없어요. 먼저 ./silverctl.sh setup"; }
 need_prefix() { need_wine; [ -d "$DRIVE_C" ] || die "Windows 환경이 없어요. 먼저 ./silverctl.sh setup"; }
 
@@ -129,7 +162,7 @@ cmd_install_runtime() { # [--from <tar.xz>]
   local tmp; tmp="$(mktemp -d)"
   local cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz"
   if [ "${1:-}" = "--from" ]; then
-    [ -f "${2:-}" ] || die "런타임 파일이 없어요: ${2:-}"
+    [ -f "${2:-}" ] || die "런타임 파일이 없어요: %s" "${2:-}"
     cp "$2" "$tmp/rt.tar.xz"
   elif [ -f "$cached" ] && [ "$(sha_of "$cached")" = "$RUNTIME_SHA256" ]; then
     echo "받아 둔 런타임을 써요."; cp -c "$cached" "$tmp/rt.tar.xz" 2>/dev/null || cp "$cached" "$tmp/rt.tar.xz"
@@ -189,19 +222,19 @@ cmd_wine_use() { # <이름>
   local n="${1:?Wine 이름을 주세요 (wine-list)}"
   [ "$n" = "$(runtime_active)" ] && [ -x "$WINE_DIR/bin/wine" ] && { echo "이미 $n 을 쓰고 있어요."; return 0; }
   if [ -x "$RUNTIMES_DIR/$n/bin/wine" ]; then
-    say "Wine 바꾸기: $n"
+    say "Wine 바꾸기: %s" "$n"
     runtime_park
     mv "$RUNTIMES_DIR/$n" "$WINE_DIR"
     runtime_activated
   elif [ "$n" = "$RUNTIME_NAME" ]; then
     cmd_install_runtime
   else
-    die "그런 Wine이 없어요: $n (wine-list로 확인)"
+    die "그런 Wine이 없어요: %s (wine-list로 확인)" "$n"
   fi
 }
 cmd_wine_import() { # <폴더|tar.xz|tar.gz> [이름]   직접 빌드했거나 다른 곳에서 받은 Wine을 들여와요
   local src="${1:?Wine 폴더나 압축 파일을 주세요}" name="${2:-}" tmp root="" c
-  [ -e "$src" ] || die "없어요: $src"
+  [ -e "$src" ] || die "없어요: %s" "$src"
   tmp="$(mktemp -d)"
   if [ -f "$src" ]; then say "압축 풀기"; tar -xf "$src" -C "$tmp" || { rm -rf "$tmp"; die "압축을 풀지 못했어요."; }; src="$tmp"; fi
   for c in "$src" "$src/wine" "$src/Contents/Resources/wine" "$src"/*; do runtime_valid "$c" && { root="$c"; break; }; done
@@ -209,7 +242,7 @@ cmd_wine_import() { # <폴더|tar.xz|tar.gz> [이름]   직접 빌드했거나 �
   [ -n "$name" ] || name="$(basename "${1%%.tar*}")"
   name="$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-')"
   [ "$name" != "$(runtime_active)" ] || { rm -rf "$tmp"; die "지금 쓰는 Wine과 이름이 같아요. 다른 이름을 주세요."; }
-  say "Wine 들여오기: $name"
+  say "Wine 들여오기: %s" "$name"
   mkdir -p "$RUNTIMES_DIR"; rm -rf "${RUNTIMES_DIR:?}/$name"
   ditto "$root" "$RUNTIMES_DIR/$name"; rm -rf "$tmp"
   rm -rf "$RUNTIMES_DIR/$name/.silver" "$RUNTIMES_DIR/$name/.silver-ace-on"
@@ -221,7 +254,7 @@ cmd_wine_import() { # <폴더|tar.xz|tar.gz> [이름]   직접 빌드했거나 �
 cmd_wine_remove() { # <이름>
   local n="${1:?Wine 이름을 주세요}"
   [ "$n" != "$(runtime_active)" ] || die "지금 쓰는 Wine은 지울 수 없어요. 먼저 다른 Wine으로 바꿔 주세요."
-  [ -d "$RUNTIMES_DIR/$n" ] || die "그런 Wine이 없어요: $n"
+  [ -d "$RUNTIMES_DIR/$n" ] || die "그런 Wine이 없어요: %s" "$n"
   rm -rf "${RUNTIMES_DIR:?}/$n"; echo "지웠어요: $n"
 }
 
@@ -232,18 +265,32 @@ cmd_init_prefix() {
     WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -i >"$LOG_DIR/wineboot.log" 2>&1 || true
     wserver -w || true
   fi
-  [ -d "$DRIVE_C" ] || die "Windows 환경을 만들지 못했어요. 로그: $LOG_DIR/wineboot.log"
+  [ -d "$DRIVE_C" ] || die "Windows 환경을 만들지 못했어요. 로그: %s/wineboot.log" "$LOG_DIR"
   reg_add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win10
   apply_settings
   mkdir -p "$GAME_ROOT"
   echo "Windows 환경: $PREFIX"
 }
 
+# 레지스트리 값 하나를 써요. 바뀐 때만 써요 (reg는 Wine을 띄우느라 한 번에 1~2초 걸려요).
+# 마지막으로 쓴 값은 Windows 환경 안에 적어 둬서, 환경을 새로 만들면 다시 써요.
+APPLIED="$PREFIX/.silver-applied"
+reg_set() { # <키> <이름> <y|n 같은 문자열 값>
+  local id="$1\\$2"
+  grep -qxF "$id=$3" "$APPLIED" 2>/dev/null && return 0
+  reg_add "$1" /v "$2" /t REG_SZ /d "$3"
+  { grep -vF "$id=" "$APPLIED" 2>/dev/null || true; printf '%s=%s\n' "$id" "$3"; } > "$APPLIED.tmp" && mv "$APPLIED.tmp" "$APPLIED"
+}
+yn() { [ "$(setting "$1")" = 1 ] && echo y || echo n; }
 apply_settings() {
-  local y; y=$([ "$(setting retina)" = 1 ] && echo y || echo n)
-  reg_add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /t REG_SZ /d "$y"
-  y=$([ "$(setting left_cmd_ctrl)" = 1 ] && echo y || echo n)
-  reg_add 'HKCU\Software\Wine\Mac Driver' /v LeftCommandIsCtrl /t REG_SZ /d "$y"
+  local exe
+  reg_set 'HKCU\Software\Wine\Mac Driver' RetinaMode "$(yn retina)"
+  reg_set 'HKCU\Software\Wine\Mac Driver' LeftCommandIsCtrl "$(yn left_cmd_ctrl)"
+  # 게임 안 한글 입력: 게임이 자기 창의 IME를 꺼 두면 맥 한글 입력기가 조합을 못 해서 자모가 풀려 나와요.
+  # 런타임의 ImeFallback(아주르 런처 패치, 실버 와인에도 있어요)이 그 창의 키를 먼저 입력기에 보내 완성된 글자로 넘겨요.
+  for exe in SilverPalaceClient-Win64-Shipping.exe SilverPalaceClient.exe; do
+    reg_set "HKCU\\Software\\Wine\\AppDefaults\\$exe\\Mac Driver" ImeFallback "$(yn game_hangul)"
+  done
 }
 
 # ---------- 그래픽 엔진 ----------
@@ -329,16 +376,20 @@ cmd_engine() {
 # 실행 파일 이름이 엔드필드일 때만 켜지고, 이 런처는 그 이름을 쓰지 않아요.
 ace_files() { (cd "$ENGINE_DIR/ace/wine" && find . -type f ! -name '.silver-ace' | sed 's|^\./||'); }
 ace_ready() { [ -f "$ENGINE_DIR/ace/wine/.silver-ace" ]; }
+# 실버 와인처럼 ACE 패치가 처음부터 들어 있는 런타임: 폴더 맨 위 .silver-wine에 ace=builtin (한 줄에 key=value 하나,
+# 모르는 key는 무시해요). 이런 런타임에는 따로 만든 ACE 모듈을 끼우지 않아요.
+runtime_kv() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$WINE_DIR/.silver-wine" 2>/dev/null || true; }
+ace_builtin() { [ "$(runtime_kv ace)" = builtin ]; }
 ace_on() { [ -f "$ACE_FLAG" ]; }
 cmd_ace_import() { # <silver-ace-*.tar.xz>
   local tgz="${1:?ACE 꾸러미(.tar.xz)를 주세요}" tmp f
-  [ -f "$tgz" ] || die "파일이 없어요: $tgz"
+  [ -f "$tgz" ] || die "파일이 없어요: %s" "$tgz"
   tmp="$(mktemp -d)"; tar -xJf "$tgz" -C "$tmp"
   [ -f "$tmp/wine/.silver-ace" ] && [ -f "$tmp/wine/bin/wineserver" ] && [ -f "$tmp/wine/lib/wine/x86_64-unix/ntdll.so" ] \
     || { rm -rf "$tmp"; die "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)."; }
   for f in $(cd "$tmp/wine" && find . -type f | sed 's|^\./||'); do
     case "$f" in bin/wineserver|lib/wine/x86_64-unix/*.so|lib/wine/x86_64-windows/*|lib/wine/i386-windows/*|.silver-ace) ;;
-      *) rm -rf "$tmp"; die "꾸러미에 예상 밖의 파일이 있어요: $f" ;; esac
+      *) rm -rf "$tmp"; die "꾸러미에 예상 밖의 파일이 있어요: %s" "$f" ;; esac
   done
   xattr -cr "$tmp" 2>/dev/null || true
   if ace_on; then ace_apply 0; fi
@@ -349,11 +400,12 @@ cmd_ace_import() { # <silver-ace-*.tar.xz>
 ace_apply() { # <1|0>  ACE 모듈을 깔거나 원래대로 되돌려요
   local want="$1" bk="$ACE_BK" f
   need_wine
+  ace_builtin && return 0
   if [ "$want" = 1 ]; then
     ace_on && return 0
     ace_ready || die "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>"
     # ntdll.so와 wineserver를 바꾸는 모듈이라 같은 소스로 빌드한 기본 런타임에만 끼울 수 있어요
-    [ "$(runtime_active)" = "$RUNTIME_NAME" ] || die "ACE 모듈은 기본 런타임($RUNTIME_NAME)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요."
+    [ "$(runtime_active)" = "$RUNTIME_NAME" ] || die "ACE 모듈은 기본 런타임(%s)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." "$RUNTIME_NAME"
     wserver -k 2>/dev/null || true; wserver -w 2>/dev/null || true
     rm -rf "$bk"; mkdir -p "$bk"
     while read -r f; do
@@ -374,6 +426,10 @@ ace_apply() { # <1|0>  ACE 모듈을 깔거나 원래대로 되돌려요
 }
 cmd_ace() { # [on|off]
   need_wine
+  if ace_builtin; then
+    [ -z "${1:-}" ] || die "이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요."
+    echo "ace=builtin ($(runtime_active))"; return 0
+  fi
   case "${1:-}" in
     "") echo "ace=$(ace_on && echo on || echo off) (설정 $(setting ace), 꾸러미 $(ace_ready && tr '\n' ' ' < "$ENGINE_DIR/ace/wine/.silver-ace" || echo 없음))" ;;
     on) ace_apply 1; cmd_set ace 1 >/dev/null; echo "ACE 모듈: 켜짐" ;;
@@ -406,13 +462,13 @@ cmd_install_launcher() { # [설치 프로그램 .exe]
   local exe log; log="$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log"
   exe="${1:-$(installer_find)}"
   [ -n "$exe" ] || die "설치 파일을 찾지 못했어요. 받은 .exe를 직접 골라 주세요."
-  [ -f "$exe" ] || die "파일이 없어요: $exe"
+  [ -f "$exe" ] || die "파일이 없어요: %s" "$exe"
   xattr -d com.apple.quarantine "$exe" 2>/dev/null || true
-  say "설치 프로그램 실행: $(basename "$exe")"
+  say "설치 프로그램 실행: %s" "$(basename "$exe")"
   echo "설치 창이 뜨면 안내대로 진행해요. 설치 위치를 물으면 C:\\Games\\SilverPalace 를 권해요."
   echo "설치가 끝나고 창을 닫으면 런처가 실행 파일을 찾아요."
   apply_settings
-  (cd "$(dirname "$exe")" && w "$exe") >"$log" 2>&1 || warn "설치 프로그램이 오류로 끝났어요. 로그: $log"
+  (cd "$(dirname "$exe")" && w "$exe") >"$log" 2>&1 || warn "설치 프로그램이 오류로 끝났어요. 로그: %s" "$log"
   wserver -w 2>/dev/null || true
   say "설치된 실행 파일 찾기"
   find_exes
@@ -423,8 +479,8 @@ cmd_install_launcher() { # [설치 프로그램 .exe]
 cmd_set_exe() { # <game|launcher> <파일>
   local k="${1:?game 또는 launcher}" f="${2:?.exe 파일을 주세요}" g l
   case "$k" in game|launcher) ;; *) die "game 또는 launcher" ;; esac
-  [ -f "$f" ] || die "파일이 없어요: $f"
-  case "$f" in *.exe|*.EXE|*.Exe) ;; *) die ".exe 파일이 아니에요: $f" ;; esac
+  [ -f "$f" ] || die "파일이 없어요: %s" "$f"
+  case "$f" in *.exe|*.EXE|*.Exe) ;; *) die ".exe 파일이 아니에요: %s" "$f" ;; esac
   g="$(exe_of game)"; l="$(exe_of launcher)"
   if [ "$k" = game ]; then g="$f"; else l="$f"; fi
   mkdir -p "$APP_HOME"; { echo "game=$g"; echo "launcher=$l"; echo "manual=1"; } > "$APP_HOME/exes.conf"
@@ -432,7 +488,7 @@ cmd_set_exe() { # <game|launcher> <파일>
 }
 cmd_link_game() { # <게임 폴더>
   need_prefix
-  local src="${1:?게임 폴더를 주세요}"; [ -d "$src" ] || die "폴더가 없어요: $src"
+  local src="${1:?게임 폴더를 주세요}"; [ -d "$src" ] || die "폴더가 없어요: %s" "$src"
   say "게임 파일 가져오기"
   rm -rf "$GAME_ROOT"; mkdir -p "$(dirname "$GAME_ROOT")"
   # 같은 APFS 디스크면 복제(공간 거의 안 씀), 아니면 복사
@@ -470,9 +526,9 @@ cmd_probe() { # [폴더]
     elif [ -n "$l" ] && [ -f "$l" ]; then dir="$(dirname "$l")"
     else dir="$GAME_ROOT"; fi
   fi
-  [ -d "$dir" ] || die "폴더가 없어요: $dir"
+  [ -d "$dir" ] || die "폴더가 없어요: %s" "$dir"
   local exe s dx11=0 dx12=0 sm6=0 verdict=ok ac=""
-  say "게임 폴더 검사: $dir"
+  say "게임 폴더 검사: %s" "$dir"
   exe="$(find "$dir" -type f -iname '*-Win64-Shipping.exe' 2>/dev/null | head -1)"
   [ -n "$exe" ] || exe="$(find "$dir" -type f -iname 'SilverPalaceClient.exe' 2>/dev/null | head -1)"
   if [ -n "$exe" ]; then
@@ -539,11 +595,12 @@ cmd_play() { # [--official|--launcher|--direct|--safe]
     local extra=(); read -ra extra <<< "$(setting extra_args)"
     args+=(${extra[@]+"${extra[@]}"})
   fi
-  say "실행: $(basename "$exe") ${args[*]:-} (엔진: $(engine_current), ACE 모듈: $(ace_on && echo 켜짐 || echo 꺼짐))"
+  say "실행: %s %s (엔진: %s, ACE 모듈: %s)" "$(basename "$exe")" "${args[*]:-}" "$(engine_current)" "$(ace_on && echo 켜짐 || echo 꺼짐)"
   echo "기록: $log"
   cd "$(dirname "$exe")"
   w "$exe" ${args[@]+"${args[@]}"} >"$log" 2>&1 &
   echo "pid=$!"
+  watch_start
 }
 
 # 공식 실행기 화면에서 ‘게임 시작’ 단추와 기기 사양 알림의 ‘확인’ 단추 자리 (창 크기에 대한 비율)
@@ -578,6 +635,7 @@ cmd_play_official() {
     echo "게임이 켜지지 않았어요. ‘실행기 보기’로 실행기 화면을 확인해 주세요."
   } >"$log" 2>&1 &
   echo "pid=$!"
+  watch_start
 }
 
 cmd_stop() { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k 2>/dev/null || true; echo "Wine 프로세스를 모두 껐어요."; }
@@ -700,17 +758,29 @@ cmd_game_update() { # [--show]  공식 실행기를 창 없이 띄워 게임을 
 
 cmd_status() {
   echo "home=$APP_HOME"
+  if home_missing; then   # 데이터 폴더를 옮겨 둔 디스크가 빠져 있어요
+    echo "home_missing=1"; echo "home_real=$(readlink "$APP_HOME")"
+    echo "runtime=없음"; echo "prefix=없음"; echo "game_running=0"; echo "launcher_running=0"; echo "running=0"
+    return 0
+  fi
+  play_close_stale
   echo "runtime=$(cat "$WINE_DIR/.silver-runtime" 2>/dev/null || echo 없음)"
   echo "engine=$(engine_current) (설정 $(setting engine))"
   echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
-  echo "ace=$(ace_on && echo 켜짐 || { ace_ready && echo 꺼짐; } || echo 없음) (설정 $(setting ace))"
+  echo "ace=$({ ace_builtin && echo 내장; } || { ace_on && echo 켜짐; } || { ace_ready && echo 꺼짐; } || echo 없음) (설정 $(setting ace))"
   echo "prefix=$([ -d "$DRIVE_C" ] && echo 있음 || echo 없음)"
   if [ -f "$APP_HOME/exes.conf" ]; then grep -E '^(game|launcher)=' "$APP_HOME/exes.conf"; else echo "game="; echo "launcher="; fi
   echo "installer=$(installer_find)"
   echo "wine_versions=$(cmd_wine_list | grep -c '|installed\||active' || true)"
   echo "game_running=$(game_up && echo 1 || echo 0)"
   echo "launcher_running=$(launcher_up && echo 1 || echo 0)"
-  echo "running=$(pgrep -f "$WINE_DIR/(lib/wine/../../)?bin/wineserver" >/dev/null 2>&1 && echo 1 || echo 0)"
+  echo "running=$(wine_running && echo 1 || echo 0)"
+  echo "home_moved=$([ -L "$APP_HOME" ] && echo 1 || echo 0)"
+  echo "play_open=$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null || true)"
+  echo "game_hung=$([ -f "$HUNG_FLAG" ] && echo 1 || echo 0)"
+  echo "auto_quit_at=$(cat "$AUTOQUIT_FLAG" 2>/dev/null || echo 0)"
+  echo "game_mode_forced=$([ -f "$GM_FORCED" ] && echo 1 || echo 0)"
+  cmd_playtime | grep -E '^playtime_(total|today)='
 }
 cmd_logs() { mkdir -p "$LOG_DIR"; open "$LOG_DIR"; }
 cmd_open_c() { need_prefix; open "$DRIVE_C"; }
@@ -736,6 +806,388 @@ cmd_setup() {
   echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 }
 
+# ---------- 플레이 기록 · 멈춤 감지 · 게임 모드 ----------
+# play가 게임을 켜면 감시꾼(play-watch)이 뒤에서 따로 돌아요. 런처를 꺼도 계속 돌고, 게임이 꺼지면 같이 끝나요.
+#   playtime/sessions.log  끝난 판마다 "<시작> <끝>" (epoch 초)
+#   playtime/open          지금 판 "<시작> <마지막으로 본 때>" (감시꾼이 죽으면 이 값으로 닫아요)
+#   playtime/hung          게임이 멈춘 것 같을 때 "<때> <보고서 파일>"
+#   playtime/auto-quit     멈춘 게임을 자동으로 끈 마지막 때
+PLAY_DIR="$APP_HOME/playtime"
+PLAY_LOG="$PLAY_DIR/sessions.log"
+PLAY_OPEN="$PLAY_DIR/open"
+HUNG_FLAG="$PLAY_DIR/hung"
+AUTOQUIT_FLAG="$PLAY_DIR/auto-quit"
+WATCH_PID="$PLAY_DIR/watch.pid"
+GM_FORCED="$PLAY_DIR/game-mode-forced"
+HANG_CPU=2          # 게임 프로세스 CPU가 이보다 낮고 (코어 하나 기준 %)
+HANG_QUIET=30       # 게임 로그가 이만큼(초) 조용한 채로
+HANG_CHECKS=10      # 3초마다 재서 이만큼 이어지면 멈춘 걸로 봐요 (게임 창이 맨 앞일 때만 세요)
+HANG_QUIT_AFTER=60  # 자동 종료를 켜 두면 멈춘 뒤 이만큼(초) 더 기다렸다가 꺼요
+
+# macOS 게임 모드: 전체 화면 게임이면 macOS가 알아서 켜지만, Wine 게임은 못 알아볼 때가 많아요.
+# Xcode에 든 gamepolicyctl로 게임하는 동안만 강제로 켜고, 끝나면 자동으로 돌려놔요.
+gamepolicyctl_bin() {
+  local c d
+  d="$(xcode-select -p 2>/dev/null || true)"
+  for c in "$d/usr/bin/gamepolicyctl" /Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl \
+           /Applications/Xcode*.app/Contents/Developer/usr/bin/gamepolicyctl "$HOME"/Applications/Xcode*.app/Contents/Developer/usr/bin/gamepolicyctl; do
+    [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  return 0
+}
+game_mode_force_begin() {
+  local g; g="$(gamepolicyctl_bin)"; [ -n "$g" ] || return 0
+  if "$g" game-mode set on >/dev/null 2>&1; then mkdir -p "$PLAY_DIR"; touch "$GM_FORCED"; fi
+  return 0
+}
+game_mode_force_end() {
+  [ -f "$GM_FORCED" ] || return 0
+  local g; g="$(gamepolicyctl_bin)"
+  if [ -n "$g" ]; then "$g" game-mode set auto >/dev/null 2>&1 || true; fi
+  rm -f "$GM_FORCED"
+}
+
+watch_alive() { [ -f "$WATCH_PID" ] && kill -0 "$(cat "$WATCH_PID" 2>/dev/null)" 2>/dev/null; }
+watch_start() {
+  watch_alive && return 0
+  mkdir -p "$PLAY_DIR"
+  SILVER_UI=0 nohup /bin/bash "${BASH_SOURCE[0]}" play-watch >/dev/null 2>&1 &
+  return 0
+}
+play_session_close() { # 열린 판을 기록으로 옮겨요
+  local s="" e=""
+  [ -f "$PLAY_OPEN" ] || return 0
+  read -r s e < "$PLAY_OPEN" || true
+  if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; fi
+  rm -f "$PLAY_OPEN"
+}
+play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
+  [ -f "$PLAY_OPEN" ] || return 0
+  watch_alive && return 0
+  if game_up; then watch_start; else play_session_close; rm -f "$HUNG_FLAG"; game_mode_force_end; fi
+  return 0
+}
+game_pid() { # 게임 창을 가진 프로세스 (Shipping exe, 없으면 맨 위 exe)
+  local p
+  p="$(pgrep -f 'SilverPalaceClient-Win64-Shipping\.exe' 2>/dev/null | head -1 || true)"
+  [ -n "$p" ] || p="$(pgrep -f 'SilverPalaceClient\.exe' 2>/dev/null | head -1 || true)"
+  echo "$p"
+}
+front_pid() { lsappinfo info -only pid "$(lsappinfo front 2>/dev/null)" 2>/dev/null | awk -F= '{gsub(/[^0-9]/, "", $2); print $2; exit}' || true; }
+game_log() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것
+  local d f t bt=0 best=""
+  for d in "$(game_dir)/SilverPalace/Saved/Logs" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Logs; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*.log; do
+      [ -f "$f" ] || continue
+      t="$(stat -f%m "$f" 2>/dev/null || echo 0)"
+      if [ "$t" -gt "$bt" ]; then bt=$t; best="$f"; fi
+    done
+  done
+  echo "$best"
+}
+hang_mark() { # <pid> <cpu> <게임 로그>
+  local f; mkdir -p "$LOG_DIR" "$PLAY_DIR"
+  f="$LOG_DIR/hang-$(date +%Y%m%d-%H%M%S).txt"
+  {
+    echo "Silver Palace hang report, $(date '+%Y-%m-%d %H:%M:%S %z')"
+    echo "Game process: pid $1, CPU $2% (threshold ${HANG_CPU}%), game log quiet for ${HANG_QUIET}s or more, ${HANG_CHECKS} checks in a row"
+    ps -o pid=,ppid=,%cpu=,%mem=,rss=,etime=,state= -p "$1" 2>/dev/null || true
+    if [ -n "$3" ] && [ -f "$3" ]; then echo; echo "--- Game log tail ($(basename "$3"))"; tail -n 80 "$3"; fi
+  } 2>/dev/null | redact > "$f"
+  echo "$(date +%s) $f" > "$HUNG_FLAG"
+}
+cmd_play_watch() {
+  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp
+  mkdir -p "$PLAY_DIR"
+  if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
+  echo $$ > "$WATCH_PID"
+  # 공식 실행기를 거치면 게임 창이 뜨기까지 몇 분 걸려요
+  for i in $(seq 120); do game_up && break; sleep 3; done
+  if ! game_up; then play_session_close; rm -f "$WATCH_PID"; return 0; fi
+  now="$(date +%s)"
+  [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
+  [[ "$start" =~ ^[0-9]+$ ]] || start=$now
+  echo "$start $now" > "$PLAY_OPEN"; hb=$now
+  rm -f "$HUNG_FLAG"
+  if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
+  while game_up; do
+    sleep 3
+    now="$(date +%s)"
+    if [ $((now - hb)) -ge 30 ]; then echo "$start $now" > "$PLAY_OPEN"; hb=$now; fi
+    pid="$(game_pid)"; [ -n "$pid" ] || continue
+    cpu="$(ps -o %cpu= -p "$pid" 2>/dev/null | tr -d ' ' || true)"; cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
+    quiet=1; lg="$(game_log)"
+    if [ -n "$lg" ]; then t="$(stat -f%m "$lg" 2>/dev/null || echo 0)"; [ $((now - t)) -ge $HANG_QUIET ] || quiet=0; fi
+    fp="$(front_pid)"
+    # 게임 창이 뒤에 있으면 일부러 쉬는 걸 수 있어서, 처음 멈춤은 게임이 맨 앞일 때만 세요
+    if [ "$cpu" -lt $HANG_CPU ] && [ $quiet = 1 ] && { [ $hung = 1 ] || [ "$fp" = "$pid" ]; }; then
+      low=$((low + 1))
+    else
+      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; fi
+    fi
+    if [ $hung = 0 ] && [ $low -ge $HANG_CHECKS ]; then hung=1; hung_at=$now; hang_mark "$pid" "$cpu" "$lg"; fi
+    if [ $hung = 1 ] && [ "$(setting auto_quit)" = 1 ] && [ $((now - hung_at)) -ge $HANG_QUIT_AFTER ]; then
+      echo "$now" > "$AUTOQUIT_FLAG"
+      wserver -k 2>/dev/null || true
+      break
+    fi
+  done
+  echo "$start $(date +%s)" > "$PLAY_OPEN"; play_session_close
+  rm -f "$HUNG_FLAG"
+  game_mode_force_end
+  rm -f "$WATCH_PID"
+}
+midnight() { date -j -f '%Y%m%d%H%M%S' "$(date +%Y%m%d)000000" +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }
+cmd_playtime() { # 모두, 오늘, 최근 7일, 판 수, 마지막 판 (초)
+  local now t0
+  play_close_stale
+  now="$(date +%s)"; t0="$(midnight)"
+  { cat "$PLAY_LOG" 2>/dev/null || true; awk -v n="$now" '{print $1, n; exit}' "$PLAY_OPEN" 2>/dev/null || true; } |
+    awk -v t0="$t0" -v w0="$((now - 7 * 86400))" '
+      $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 > $1 {
+        tot += $2 - $1; n++
+        s = ($1 > t0 ? $1 : t0); if ($2 > s) today += $2 - s
+        s = ($1 > w0 ? $1 : w0); if ($2 > s) week += $2 - s
+        if ($2 > le) { le = $2; ld = $2 - $1 }
+      }
+      END { printf "playtime_total=%d\nplaytime_today=%d\nplaytime_week=%d\nplaytime_sessions=%d\nplaytime_last=%d %d\n", tot, today, week, n, le, ld }'
+}
+
+# ---------- 문제 보고서 ----------
+# GitHub 이슈에 붙일 보고서를 영어로 만들어요. 개인 정보(이메일, 사용자 이름, 홈 폴더, -Key 같은 로그인 값, 긴 토큰)는 가려요.
+REDACT_SED='s/(-[Kk][Ee][Yy][=:])[^[:space:]"&;,]+/\1<hidden>/g
+s/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)[^[:space:]"]+/\1<hidden>/g
+s/(([Tt][Oo][Kk][Ee][Nn]|[Tt][Ii][Cc][Kk][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ii][Gg][Nn][Aa][Tt][Uu][Rr][Ee]|[Ss][Ee][Ss][Ss][Ii][Oo][Nn][A-Za-z_]*)"?[[:space:]]*[=:][[:space:]]*"?)[^[:space:]"&;,]+/\1<hidden>/g
+s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z][A-Za-z]+/<email>/g
+s/[A-Za-z0-9+=_-]{40,}/<blob>/g'
+redact() {
+  R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" awk '
+    function rep(s, a, b,   i, out, ls, la) {   # 대소문자 없이 a를 b로 (정규식 아님)
+      if (length(a) < 2) return s
+      out = ""; la = tolower(a)
+      while ((i = index(tolower(s), la)) > 0) { out = out substr(s, 1, i - 1) b; s = substr(s, i + length(a)) }
+      return out s
+    }
+    {
+      $0 = rep($0, ENVIRON["R_HOME"], "~")
+      if (length(ENVIRON["R_FULL"]) >= 2) $0 = rep($0, ENVIRON["R_FULL"], "<name>")
+      u = ENVIRON["R_USER"]
+      if (u != "") { $0 = rep($0, "/Users/" u, "/Users/<user>"); $0 = rep($0, "users/" u, "users/<user>"); $0 = rep($0, "users\\" u, "users\\<user>") }
+      print
+    }' | sed -E "$REDACT_SED"
+}
+report_tail() { # <제목> <파일> [줄 수]
+  [ -n "$2" ] && [ -f "$2" ] || return 0
+  printf '\n### %s (%s)\n```\n' "$1" "$(basename "$2")"
+  tail -n "${3:-40}" "$2" | tr -d '\r' | LC_ALL=C cut -c1-400
+  printf '```\n'
+}
+newest() { ls -t "$@" 2>/dev/null | head -1 || true; }
+cmd_report() { # [--app <런처 앱>]  logs/report-*.txt를 만들고 report=<경로>를 찍어요
+  local app="" f ver gv="" hung="" aq=""
+  [ "${1:-}" = --app ] && app="${2:-}"
+  mkdir -p "$LOG_DIR"; f="$LOG_DIR/report-$(date +%Y%m%d-%H%M%S).txt"
+  ver="?"; [ -n "$app" ] && ver="$(plist_get "$app" CFBundleShortVersionString)"
+  gv="$(find "$(game_dir)" -maxdepth 4 -path '*Saved/Version/Version.txt' 2>/dev/null | head -1 || true)"
+  [ -n "$gv" ] && gv="$(head -c 40 "$gv" | tr -d '\r\n')"
+  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG")"
+  [ -f "$AUTOQUIT_FLAG" ] && aq="$(date -r "$(cat "$AUTOQUIT_FLAG")" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
+  {
+    echo "### What happened"
+    echo "<!-- Describe the problem: what you did, what you expected, what you saw. -->"
+    echo
+    echo "### Environment"
+    echo "- Launcher: v${ver:-?}"
+    echo "- macOS: $(sw_vers -productVersion 2>/dev/null || echo '?') ($(sw_vers -buildVersion 2>/dev/null || echo '?'))"
+    echo "- Mac: $(sysctl -n hw.model 2>/dev/null || echo '?'), $(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo '?'), $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )) GB"
+    echo "- Rosetta: $(/usr/bin/pgrep -q oahd 2>/dev/null && echo running || echo 'not running')"
+    echo "- Wine runtime: $(runtime_active | grep . || echo none) ($([ -x "$WINE_DIR/bin/wine" ] && w --version 2>/dev/null || echo 'not installed'))"
+    echo "- Runtime info: $(tr '\n' ' ' < "$WINE_DIR/.silver-wine" 2>/dev/null || echo none)"
+    echo "- Graphics: $(engine_current), D3DMetal $(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 'not imported')"
+    echo "- ACE: $( { ace_builtin && echo built-in; } || { ace_on && echo 'module on'; } || { ace_ready && echo 'module off'; } || echo none)"
+    echo "- Game version: ${gv:-unknown}"
+    echo "- Game exe: $([ -f "$(exe_of game)" ] && echo found || echo 'not found'), official launcher: $([ -f "$(exe_of launcher)" ] && echo found || echo 'not found')"
+    echo "- Data folder: $([ -L "$APP_HOME" ] && echo "moved ($(fs_type "$(home_real)"))" || echo default)"
+    echo "- Settings: $(cmd_settings | tr '\n' ' ')"
+    echo
+    echo "### State"
+    echo "- Game running: $(game_up && echo yes || echo no), official launcher running: $(launcher_up && echo yes || echo no)"
+    echo "- Hang detected: ${hung:+yes, see $(basename "$hung")}${hung:-no}"
+    echo "- Last auto quit: ${aq:-never}"
+    echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
+    report_tail "Hang report" "$hung" 30
+    report_tail "Launcher play log" "$(newest "$LOG_DIR"/play-*.log)" 30
+    report_tail "Official launcher log" "$(newest "$LOG_DIR"/launcher-*.log)" 20
+    report_tail "Game log" "$(game_log)" 60
+  } 2>/dev/null | redact > "$f"
+  echo "report=$f"
+}
+
+# ---------- 정리 · 지우기 ----------
+CLEAN_ITEMS="logs runtime temp crashes update"
+clean_paths() { # <항목> → 지울 경로 (한 줄에 하나)
+  case "$1" in
+    logs) [ -d "$LOG_DIR" ] && find "$LOG_DIR" -mindepth 1 -maxdepth 1 2>/dev/null ;;
+    runtime) find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.tar.gz' \) 2>/dev/null ;;
+    temp) ls -d "$DRIVE_C"/users/*/AppData/Local/Temp/* "$DRIVE_C"/users/*/Temp/* "$DRIVE_C"/windows/temp/* 2>/dev/null ;;
+    crashes) ls -d "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Crashes/* "$(game_dir)"/SilverPalace/Saved/Crashes/* \
+               "$DRIVE_C"/users/*/AppData/Local/CrashDumps/* 2>/dev/null ;;
+    update) [ -d "$UPDATE_DIR" ] && echo "$UPDATE_DIR" ;;
+  esac
+  return 0
+}
+kb_of() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
+paths_kb() { local p k=0; while IFS= read -r p; do [ -e "$p" ] && k=$((k + $(kb_of "$p"))); done; echo "$k"; }
+cmd_cleanup() { # [--apply <항목,항목>]   항목: logs runtime temp crashes update
+  local apply="" n kb total=0 p real
+  if [ "${1:-}" = --apply ]; then
+    apply=",${2:?지울 항목을 주세요},"
+    wine_running && die "게임과 공식 실행기를 끈 뒤에 정리해 주세요."
+  fi
+  real="$(home_real)"
+  for n in $CLEAN_ITEMS; do
+    kb="$(clean_paths "$n" | paths_kb)"
+    if [ -z "$apply" ]; then echo "cleanup=$n|$((kb * 1024))"; continue; fi
+    case "$apply" in *",$n,"*) ;; *) continue ;; esac
+    while IFS= read -r p; do
+      case "$p" in "$APP_HOME"/?*|"$real"/?*|"$UPDATE_DIR") rm -rf "$p" ;; esac
+    done < <(clean_paths "$n")
+    echo "cleaned=$n|$((kb * 1024))"; total=$((total + kb))
+  done
+  if [ -n "$apply" ]; then echo "freed=$((total * 1024))"; fi
+  return 0
+}
+cmd_uninstall() { # --keep-game | --all
+  local mode="${1:-}" real
+  case "$mode" in --keep-game|--all) ;; *) die "uninstall 뒤에 --keep-game 또는 --all을 주세요." ;; esac
+  wine_running && die "게임과 공식 실행기를 끈 뒤에 지워 주세요."
+  real="$(home_real)"
+  # 엉뚱한 폴더를 지우지 않도록 이름을 한 번 더 봐요
+  [ "$(basename "$real")" = "Silver Palace Launcher" ] || die "데이터 폴더 이름이 예상과 달라서 지우지 않았어요: %s" "$real"
+  if [ -f "$WATCH_PID" ]; then kill "$(cat "$WATCH_PID")" 2>/dev/null || true; fi
+  if [ -f "$KEEPER_PID" ]; then kill "$(cat "$KEEPER_PID")" 2>/dev/null || true; fi
+  game_mode_force_end
+  rm -rf "$HOME/Library/Caches/$LAUNCHER_ID"
+  if [ "$mode" = --all ]; then
+    say "게임과 런처 데이터를 모두 지워요"
+    if [ -d "$real" ]; then rm -rf "$real"; fi
+    if [ -L "$APP_HOME" ]; then rm -f "$APP_HOME"; fi
+    echo "uninstalled=all"
+  else
+    say "게임은 두고 런처 데이터만 지워요"
+    home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
+    rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
+      "$KEEPER_PID" "$SHOW_FLAG"
+    echo "게임과 공식 실행기는 여기에 남겨 뒀어요: $PREFIX"
+    echo "uninstalled=keep-game"
+  fi
+}
+
+# ---------- 데이터 폴더 옮기기 ----------
+# 게임(약 42GB)이 든 데이터 폴더를 외장 SSD 같은 다른 디스크로 옮기고, 원래 자리에는 그곳을 가리키는 링크를 둬요.
+home_real() { (cd "$APP_HOME" 2>/dev/null && pwd -P) || echo "$APP_HOME"; }
+re_escape() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
+wine_running() { # 이 런처의 Wine(wineserver)이 떠 있나요? 데이터 폴더를 옮겼으면 진짜 경로로도 찾아요
+  local a b
+  a="$(re_escape "$WINE_DIR")"; b="$(re_escape "$(home_real)/wine")"
+  pgrep -f "($a|$b)/(lib/wine/\.\./\.\./)?bin/wineserver" >/dev/null 2>&1
+}
+home_missing() { [ -L "$APP_HOME" ] && [ ! -d "$APP_HOME" ]; }
+mount_of() { df -P "$1" 2>/dev/null | awk 'NR == 2 {for (i = 6; i <= NF; i++) printf "%s%s", (i > 6 ? " " : ""), $i}'; }
+fs_type() { # apfs, hfs, exfat, msdos, ...
+  local m; m="$(mount_of "$1")"
+  /sbin/mount 2>/dev/null | M=" on $m (" awk '{ i = index($0, ENVIRON["M"]); if (i) { s = substr($0, i + length(ENVIRON["M"])); sub(/[,)].*/, "", s); print s; exit } }' || true
+}
+vol_name() {
+  local m; m="$(mount_of "$1")"
+  case "$m" in
+    /Volumes/*) basename "$m" ;;
+    *) diskutil info "$m" 2>/dev/null | awk -F': +' '/Volume Name:/ {print $2; exit}' || true ;;
+  esac
+}
+free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $4 + 0}'; }
+used_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $3 + 0}'; }
+cmd_home_info() {
+  local real; real="$(home_real)"
+  echo "home=$APP_HOME"
+  echo "home_real=$real"
+  echo "home_moved=$([ -L "$APP_HOME" ] && echo 1 || echo 0)"
+  if home_missing; then echo "home_missing=1"; return 0; fi
+  echo "home_missing=0"
+  echo "home_bytes=$(( $(kb_of "$real") * 1024 ))"
+  echo "home_free=$(( $(free_kb "$real") * 1024 ))"
+  echo "home_volume=$(vol_name "$real")"
+  echo "home_fs=$(fs_type "$real")"
+}
+tree_sig() { # <폴더> → "<파일 수> <링크 수> <파일 크기 합>"
+  local files links bytes
+  files="$(find "$1" -type f 2>/dev/null | wc -l | tr -d ' ')"
+  links="$(find "$1" -type l 2>/dev/null | wc -l | tr -d ' ')"
+  bytes="$(find "$1" -type f -print0 2>/dev/null | xargs -0 stat -f%z 2>/dev/null | awk '{s += $1} END {printf "%.0f", s}')"
+  echo "$files $links $bytes"
+}
+copy_progress() { # <원본> <대상> <원본 KB>
+  local pid u0 u pct last=-1 total="$3" vol
+  vol="$(dirname "$2")"; u0="$(used_kb "$vol")"
+  ditto "$1" "$2" & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 2
+    u="$(used_kb "$vol")"; pct=$(( (u - u0) * 100 / (total > 0 ? total : 1) ))
+    [ $pct -gt 99 ] && pct=99; [ $pct -lt 0 ] && pct=0
+    if [ "$pct" != "$last" ]; then
+      progress "$pct" "데이터 옮기기 (%s/%s GB)" "$(( (u - u0) / 1048576 ))" "$(( total / 1048576 + 1 ))"; last=$pct
+    fi
+  done
+  wait "$pid"
+}
+cmd_move_home() { # <옮길 곳(폴더)> | --internal
+  local dest="${1:?옮길 곳(폴더)을 주세요}" real target tmp parent fs need free old
+  home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
+  wine_running && die "게임과 공식 실행기를 끈 뒤에 옮겨 주세요."
+  [ -d "$APP_HOME" ] || die "옮길 데이터 폴더가 아직 없어요."
+  real="$(home_real)"
+  if [ "$dest" = --internal ]; then
+    [ -L "$APP_HOME" ] || { echo "이미 이 맥 안에 있어요."; echo "moved=$APP_HOME"; return 0; }
+    target="$APP_HOME"; parent="$(dirname "$APP_HOME")"; tmp="$APP_HOME.moving"
+  else
+    [ -d "$dest" ] || die "폴더가 없어요: %s" "$dest"
+    dest="$(cd "$dest" && pwd -P)"
+    target="$dest/Silver Palace Launcher"; parent="$dest"; tmp="$target.moving"
+    [ "$target" != "$real" ] || { echo "이미 그곳에 있어요."; echo "moved=$target"; return 0; }
+    case "$dest/" in "$real"/*) die "데이터 폴더 안으로는 옮길 수 없어요." ;; esac
+    [ ! -e "$target" ] || die "그곳에 이미 '%s' 폴더가 있어요. 치우거나 다른 곳을 골라 주세요." "Silver Palace Launcher"
+  fi
+  fs="$(fs_type "$parent")"
+  case "$fs" in apfs|hfs) ;; *) die "이 디스크(%s)로는 옮길 수 없어요. APFS나 Mac OS 확장으로 포맷한 디스크를 골라 주세요." "${fs:-?}" ;; esac
+  [ -w "$parent" ] || die "그곳에 쓸 수 없어요: %s" "$parent"
+  if [ "$(mount_of "$real")" = "$(mount_of "$parent")" ]; then
+    # 같은 디스크면 이름만 바꿔요
+    say "데이터 폴더 옮기기"
+    if [ "$dest" = --internal ]; then rm -f "$APP_HOME"; mv "$real" "$APP_HOME"
+    else mv "$real" "$target"; [ -L "$APP_HOME" ] && rm -f "$APP_HOME"; ln -s "$target" "$APP_HOME"; fi
+  else
+    need="$(kb_of "$real")"; free="$(free_kb "$parent")"
+    [ "$free" -gt $((need + 1048576)) ] || die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 1048576) / 1048576 + 1 ))" "$((free / 1048576))"
+    say "데이터 폴더 옮기기"
+    rm -rf "$tmp"
+    copy_progress "$real" "$tmp" "$need" || { rm -rf "$tmp"; die "복사하지 못했어요. 원래 자리는 그대로예요."; }
+    say "옮긴 내용 확인"
+    [ "$(tree_sig "$real")" = "$(tree_sig "$tmp")" ] || { rm -rf "$tmp"; die "복사한 내용이 원본과 달라서 그만뒀어요. 원래 자리는 그대로예요."; }
+    if [ "$dest" = --internal ]; then
+      rm -f "$APP_HOME"; mv "$tmp" "$APP_HOME"; old="$real"
+    else
+      mv "$tmp" "$target"
+      if [ -L "$APP_HOME" ]; then rm -f "$APP_HOME"; old="$real"; else mv "$APP_HOME" "$APP_HOME.old"; old="$APP_HOME.old"; fi
+      ln -s "$target" "$APP_HOME"
+    fi
+    say "예전 자리 비우기"
+    rm -rf "$old"
+  fi
+  progress 100 "데이터 옮기기"
+  echo "moved=$(home_real)"
+}
+
 # ---------- 런처 업데이트 ----------
 # 이 저장소의 GitHub 릴리스(태그 vX.Y.Z, 첨부 SilverPalaceLauncher.zip)에서 새 런처를 받아 바꿔요.
 #   check-update --app <런처 .app>               update=<새 버전|none|unknown>
@@ -746,6 +1198,7 @@ UPDATE_REPO="SELCORE/silver-palace-launcher"
 UPDATE_ASSET="SilverPalaceLauncher.zip"
 LAUNCHER_ID="io.github.selcore.silverpalace-launcher"
 UPDATE_DIR="$HOME/Library/Caches/$LAUNCHER_ID/update"
+PREV_DIR="$HOME/Library/Caches/$LAUNCHER_ID/previous"   # 업데이트 전 런처 (되돌리기용, 하나만)
 
 version_newer() { # <a> <b>: a가 b보다 새 버전이면 참
   local IFS=. i x y; local -a a b
@@ -788,11 +1241,14 @@ write_update_finisher() { # <작업 폴더>
   cat > "$1/finish.sh" <<'FINISH'
 #!/bin/bash
 # 런처가 꺼지길 기다렸다가 같은 폴더 안에서 이름만 바꿔 갈아 끼워요. 실패하면 원래 앱으로 되돌려요.
-dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5"
+#   kind=update: 받은 새 런처로 바꾸고, 지금 런처는 <prev>에 남겨 둬요 (되돌리기용)
+#   kind=back:   <prev>에 남겨 둔 이전 런처로 되돌려요 (지금 런처는 지워요)
+dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5" kind="${6:-update}" prev="${7:-}" from="${8:-}"
 parent="$(dirname "$app")"
-new="$dir/new/Silver Palace Launcher.app"
+if [ "$kind" = back ]; then new="$prev/Silver Palace Launcher.app"; else new="$dir/new/Silver Palace Launcher.app"; fi
 stage_new="$parent/.Silver Palace Launcher.update-new.app" stage_old="$parent/.Silver Palace Launcher.update-old.app"
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
+undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
 if [ -n "$pid" ]; then for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; fi
 rm -rf "$stage_new" "$stage_old" 2>/dev/null
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
@@ -800,38 +1256,45 @@ if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 elif ! mv "$new" "$stage_new" 2>/dev/null; then
   rm -rf "$stage_new"; result "fail 새 런처를 런처 폴더에 넣지 못했어요."
 elif ! mv "$app" "$stage_old" 2>/dev/null; then
-  rm -rf "$stage_new"; result "fail 지금 런처를 옮기지 못했어요."
+  undo_new; result "fail 지금 런처를 옮기지 못했어요."
 elif mv "$stage_new" "$app" 2>/dev/null; then
-  rm -rf "$stage_old" 2>/dev/null || mv "$stage_old" "$HOME/.Trash/Silver Palace Launcher (이전).app" 2>/dev/null
-  rm -rf "$dir/new"; result "ok $ver"
+  if [ "$kind" = update ] && [ -n "$prev" ] && rm -rf "$prev" && mkdir -p "$prev" && mv "$stage_old" "$prev/Silver Palace Launcher.app" 2>/dev/null; then :
+  else rm -rf "$stage_old" 2>/dev/null || mv "$stage_old" "$HOME/.Trash/Silver Palace Launcher (old).app" 2>/dev/null; fi
+  rm -rf "$dir/new"
+  if [ "$kind" = back ]; then result "back $ver $from"; else result "ok $ver"; fi
 else
-  mv "$stage_old" "$app"; rm -rf "$stage_new"; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
+  mv "$stage_old" "$app"; undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
 fi
 [ "$relaunch" = 1 ] && open "$app"
 exit 0
 FINISH
 }
-cmd_self_update() {
-  local app="" wait_pid="" cur info ver sha url got new zip
+update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확인해서 UA_APP, UA_PID에 둬요
+  UA_APP="" UA_PID=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --app) app="${2:-}"; shift 2 ;;
-      --wait-pid) wait_pid="${2:-}"; shift 2 ;;
-      *) die "모르는 옵션이에요: $1" ;;
+      --app) UA_APP="${2:-}"; shift 2 ;;
+      --wait-pid) UA_PID="${2:-}"; shift 2 ;;
+      *) die "모르는 옵션이에요: %s" "$1" ;;
     esac
   done
-  [ -n "$app" ] && [ -f "$app/Contents/Info.plist" ] || die "런처 앱 위치를 --app 으로 알려 주세요."
-  app="$(cd "$app" && pwd -P)"
-  [ -z "$wait_pid" ] || [[ "$wait_pid" =~ ^[0-9]+$ ]] || die "--wait-pid 는 숫자예요."
-  case "$app" in */AppTranslocation/*) die "런처를 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;; esac
-  case "$(dirname "$app")" in
+  [ -n "$UA_APP" ] && [ -f "$UA_APP/Contents/Info.plist" ] || die "런처 앱 위치를 --app 으로 알려 주세요."
+  UA_APP="$(cd "$UA_APP" && pwd -P)"
+  [ -z "$UA_PID" ] || [[ "$UA_PID" =~ ^[0-9]+$ ]] || die "--wait-pid 는 숫자예요."
+  case "$UA_APP" in */AppTranslocation/*) die "런처를 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;; esac
+  case "$(dirname "$UA_APP")" in
     /Applications|"$HOME/Applications") ;;
     *) die "런처가 응용 프로그램 폴더 밖에 있어서 업데이트할 수 없어요. 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;;
   esac
-  [ "$(plist_get "$app" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "$app 은 이 런처가 아니에요."
-  [ -w "$(dirname "$app")" ] && [ -w "$app" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
-  pgrep -f "$WINE_DIR/(lib/wine/../../)?bin/wineserver" >/dev/null 2>&1 && die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
-  cur="$(plist_get "$app" CFBundleShortVersionString)"
+  [ "$(plist_get "$UA_APP" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "%s 은 이 런처가 아니에요." "$UA_APP"
+  [ -w "$(dirname "$UA_APP")" ] && [ -w "$UA_APP" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
+  if wine_running; then die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."; fi
+  return 0
+}
+cmd_self_update() { # --app <앱> [--wait-pid <pid>]
+  local cur info ver sha url got new zip
+  update_args "$@"
+  cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
 
   say "새 런처 찾기"
   info="$(latest_release)" || die "GitHub에서 새 런처를 찾지 못했어요. 잠시 뒤에 다시 해 보세요."
@@ -840,9 +1303,9 @@ cmd_self_update() {
     [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] || die "GitHub 릴리스 정보가 예상과 달라요."
   version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
 
-  say "v$ver 받기 (지금 v$cur)"
+  say "v%s 받기 (지금 v%s)" "$ver" "$cur"
   rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"; zip="$UPDATE_DIR/$UPDATE_ASSET"
-  download "$url" "$zip" "새 런처 v$ver" || die "새 런처를 받지 못했어요."
+  download "$url" "$zip" "새 런처" || die "새 런처를 받지 못했어요."
   got="$(sha_of "$zip")"
   [ "$got" = "$sha" ] || die "받은 파일이 GitHub에 올라간 파일과 달라요 (sha256)."
 
@@ -852,23 +1315,53 @@ cmd_self_update() {
   new="$UPDATE_DIR/new/Silver Palace Launcher.app"
   [ -f "$new/Contents/Info.plist" ] || die "zip 안에 런처 앱이 없어요."
   [ "$(plist_get "$new" CFBundleIdentifier)" = "$LAUNCHER_ID" ] && [ "$(plist_get "$new" CFBundleShortVersionString)" = "$ver" ] ||
-    die "zip 안의 앱이 v$ver 런처가 아니에요."
+    die "zip 안의 앱이 v%s 런처가 아니에요." "$ver"
   codesign --verify --deep --strict "$new" 2>/dev/null || die "새 런처의 코드 서명이 깨져 있어요."
   xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
 
   write_update_finisher "$UPDATE_DIR"
-  if [ -n "$wait_pid" ]; then
-    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$app" "$ver" "$wait_pid" 1 >/dev/null 2>&1 &
+  if [ -n "$UA_PID" ]; then
+    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" 1 update "$PREV_DIR" >/dev/null 2>&1 &
     echo "런처를 껐다가 v$ver 으로 다시 열어요."
     echo "update-ready=$ver"
   else
-    /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$app" "$ver" "" 0
+    /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "" 0 update "$PREV_DIR"
+  fi
+}
+# 업데이트하기 전 런처는 $PREV_DIR에 하나만 남겨 둬요. 새 버전에 문제가 있으면 그걸로 되돌려요.
+prev_version() {
+  local pa="$PREV_DIR/Silver Palace Launcher.app"
+  [ -f "$pa/Contents/Info.plist" ] && [ "$(plist_get "$pa" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || return 1
+  plist_get "$pa" CFBundleShortVersionString
+}
+cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
+  local pv cur pa="$PREV_DIR/Silver Palace Launcher.app"
+  if [ "${1:-}" = --check ]; then echo "rollback=$(prev_version || echo none)"; return 0; fi
+  update_args "$@"
+  pv="$(prev_version)" || die "되돌릴 이전 런처가 없어요."
+  codesign --verify --deep --strict "$pa" 2>/dev/null || die "이전 런처의 코드 서명이 깨져 있어요."
+  cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
+  say "v%s로 되돌려요 (지금 v%s)" "$pv" "$cur"
+  rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"
+  write_update_finisher "$UPDATE_DIR"
+  if [ -n "$UA_PID" ]; then
+    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$pv" "$UA_PID" 1 back "$PREV_DIR" "$cur" >/dev/null 2>&1 &
+    echo "update-ready=$pv"
+  else
+    /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$pv" "" 0 back "$PREV_DIR" "$cur"
   fi
 }
 cmd_update_result() { local f="$UPDATE_DIR/result"; [ -f "$f" ] || return 0; echo "update_result=$(cat "$f")"; rm -f "$f"; }
 
 main() {
   local c="${1:-status}"; shift || true
+  # 데이터 폴더를 외장 디스크로 옮겨 두고 그 디스크를 뺐으면, 고칠 수 있는 명령 말고는 멈춰요
+  if home_missing; then
+    case "$c" in
+      status|home-info|uninstall|check-update|update-result|self-rollback|-h|--help|help) ;;
+      *) die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")" ;;
+    esac
+  fi
   runtime_migrate
   case "$c" in
     setup) cmd_setup ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
@@ -876,15 +1369,18 @@ main() {
     install|install-launcher) cmd_install_launcher "$@" ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
     wine-list) cmd_wine_list ;; wine-use) cmd_wine_use "$@" ;; wine-import) cmd_wine_import "$@" ;; wine-remove) cmd_wine_remove "$@" ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
-    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
+    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
+    self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
     ace-import) cmd_ace_import "$@" ;; ace) cmd_ace "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit ;;
     settings) cmd_settings ;; set) cmd_set "$@" ;; get) setting "${1:?}" ;;
+    play-watch) cmd_play_watch ;; playtime) cmd_playtime ;; report) cmd_report "$@" ;;
+    cleanup) cmd_cleanup "$@" ;; uninstall) cmd_uninstall "$@" ;; home-info) cmd_home_info ;; move-home) cmd_move_home "$@" ;;
     wine-terminal) cmd_wine_terminal ;; winecfg) need_prefix; w winecfg ;;
-    -h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
-    *) die "모르는 명령이에요: $c (./silverctl.sh help)" ;;
+    -h|--help|help) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0" ;;
+    *) die "모르는 명령이에요: %s (./silverctl.sh help)" "$c" ;;
   esac
 }
 main "$@"
