@@ -35,7 +35,7 @@
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Ocultar launcher";
 "실행기 보기" = "Mostrar launcher";
-"로그인이나 확인이 필요할 때 공식 실행기 창을 잠깐 띄워요" = "Mostra rapidamente a janela do launcher oficial quando é preciso fazer login ou confirmar algo";
+"확인이 필요할 때 공식 실행기 창을 잠깐 띄워요" = "Mostra rapidamente a janela do launcher oficial quando é preciso verificar ou confirmar algo";
 "실행기 끄기" = "Fechar launcher";
 "받는 중에 끄면 다음에 이어받아요" = "Se fechar durante o download, ele continua na próxima vez";
 "공식 실행기를 꺼요" = "Fecha o launcher oficial";
@@ -242,7 +242,7 @@
 "옮기기" = "Mover";
 "위치" = "Local";
 "이 Mac으로 되돌리기" = "Trazer de volta para este Mac";
-"이메일, 사용자 이름, 홈 폴더 경로, 로그인 값은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요." = "E-mails, seu nome de usuário, o caminho da sua pasta pessoal e valores de login foram ocultados. Leia tudo uma vez antes de publicar e descreva o que aconteceu abaixo de ‘What happened’, no topo. As issues são públicas no GitHub.";
+"이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요." = "E-mails, seu nome de usuário, o caminho da sua pasta pessoal e tokens de inicialização foram ocultados. Leia tudo uma vez antes de publicar e descreva o que aconteceu abaixo de ‘What happened’, no topo. As issues são públicas no GitHub.";
 "정리" = "Limpeza";
 "제거" = "Desinstalar";
 "제목" = "Título";

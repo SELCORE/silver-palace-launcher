@@ -575,7 +575,8 @@ cmd_probe() { # [폴더]
 cmd_play() { # [--official|--launcher|--direct|--safe]
   need_prefix
   local mode="${1:---auto}" exe args=() log
-  # 게임은 공식 실행기가 넘기는 로그인 값(-Key)이 있어야 서버에 들어가요. 실행기가 있으면 숨긴 실행기의
+  # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
+  # 스스로 꺼져요 (계정 로그인은 그다음 게임 안에서 해요). 그래서 실행기가 있으면 숨긴 실행기의
   # ‘게임 시작’ 단추를 실행기 스스로 누르게 해요 (그 값은 우리가 읽거나 넘기지 않아요).
   if { [ "$mode" = --auto ] || [ "$mode" = --official ]; } && [ -f "$(exe_of launcher)" ] && spwin_exe >/dev/null; then
     cmd_play_official; return
@@ -614,7 +615,10 @@ cmd_play_official() {
   game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
   engine_apply "$(setting engine)"
   if ace_ready || ace_on; then ace_apply "$(setting ace)"; fi
-  if ! launcher_up; then cmd_game_update >/dev/null; fi
+  # 게임시작은 늘 실행기 창을 숨긴 채로 해요. ‘실행기 보기’로 열어 둔 창도 숨기고, 이미 떠 있는 실행기에도 숨김 지기를 붙여요.
+  rm -f "$SHOW_FLAG"
+  if launcher_up; then spwin /hide >/dev/null 2>&1 || true; keeper_ensure
+  else cmd_game_update >/dev/null; fi
   say "공식 실행기로 게임을 켜요 (창은 숨긴 채로)"
   echo "기록: $log"
   {
@@ -714,9 +718,11 @@ cmd_launcher_quit() {
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
-  local start seen=0 done_n=0 st t0
+  local start seen=0 done_n=0 st t0 i
   start="$(date +%s)"; echo $$ > "$KEEPER_PID"
-  while launcher_up; do
+  for i in $(seq 20); do launcher_up && break; sleep 1; done   # 막 켠 실행기가 프로세스 목록에 뜰 때까지
+  # 실행기가 스스로 다시 켜지는 짧은 틈(자체 업데이트 같은)은 5초 더 기다려 봐요
+  while launcher_up || { sleep 5; launcher_up; }; do
     [ -f "$SHOW_FLAG" ] || spwin /hide >/dev/null 2>&1 || true
     st="$(cmd_download_status | awk -F= '$1=="state" {print $2}')"
     case "$st" in
@@ -724,8 +730,9 @@ cmd_launcher_keeper() {
       done)
         done_n=$((done_n + 1))
         t0=$(( $(date +%s) - start ))
-        # 받은 게 있으면 끝나고 30초 뒤에, 받을 게 없었으면 5분 동안 아무 일이 없을 때 꺼요 (창을 보고 있으면 그대로)
-        if [ ! -f "$SHOW_FLAG" ] && ! game_up && { { [ $seen = 1 ] && [ $done_n -ge 10 ]; } || { [ $seen = 0 ] && [ $t0 -ge 300 ]; }; }; then
+        # 받은 게 있으면 끝나고 30초 뒤에, 받을 게 없었으면 5분 동안 아무 일이 없을 때 꺼요
+        # (창을 보고 있거나, 게임시작을 눌러 게임이 뜨기를 기다리는 중이거나 게임 중이면 그대로)
+        if [ ! -f "$SHOW_FLAG" ] && ! game_up && ! watch_alive && { { [ $seen = 1 ] && [ $done_n -ge 10 ]; } || { [ $seen = 0 ] && [ $t0 -ge 300 ]; }; }; then
           if [ $seen = 1 ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받기 끝" > "$DL_RESULT"
           else echo "ok $(date +%Y-%m-%d\ %H:%M) 받을 업데이트 없음" > "$DL_RESULT"; fi
           pkill -f "$LAUNCHER_PAT" 2>/dev/null || true
@@ -734,7 +741,12 @@ cmd_launcher_keeper() {
     esac
     sleep 3
   done
-  rm -f "$KEEPER_PID"
+  # 실행기가 꺼지면(창의 X로 닫아도) ‘실행기 보기’ 상태도 지워요. 다음에 켤 때는 다시 숨긴 채로 시작해요.
+  rm -f "$KEEPER_PID" "$SHOW_FLAG"
+}
+keeper_ensure() { # 숨김 지기가 없으면 띄워요
+  { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; } && return 0
+  nohup /bin/bash "${BASH_SOURCE[0]}" launcher-keeper >/dev/null 2>&1 &
 }
 cmd_game_update() { # [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
   need_prefix
@@ -751,11 +763,9 @@ cmd_game_update() { # [--show]  공식 실행기를 창 없이 띄워 게임을 
     apply_settings
     (cd "$(dirname "$l")" && w "$l" >"$log" 2>&1 &)
   fi
-  if ! { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; }; then
-    nohup /bin/bash "${BASH_SOURCE[0]}" launcher-keeper >/dev/null 2>&1 &
-  fi
+  keeper_ensure
   echo "받기와 패치는 공식 실행기가 뒤에서 해요. 진행은 런처 화면에 보여요."
-  echo "로그인이나 확인이 필요하면 ‘실행기 보기’를 눌러요."
+  echo "실행기 화면을 확인하려면 ‘실행기 보기’를 눌러요."
 }
 
 cmd_status() {
@@ -979,7 +989,7 @@ cmd_playtime() { # 모두, 오늘, 최근 7일, 판 수, 마지막 판 (초)
 }
 
 # ---------- 문제 보고서 ----------
-# GitHub 이슈에 붙일 보고서를 영어로 만들어요. 개인 정보(이메일, 사용자 이름, 홈 폴더, -Key 같은 로그인 값, 긴 토큰)는 가려요.
+# GitHub 이슈에 붙일 보고서를 영어로 만들어요. 개인 정보(이메일, 사용자 이름, 홈 폴더, -Key 같은 실행 토큰, 긴 토큰)는 가려요.
 REDACT_SED='s/(-[Kk][Ee][Yy][=:])[^[:space:]"&;,]+/\1<hidden>/g
 s/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)[^[:space:]"]+/\1<hidden>/g
 s/(([Tt][Oo][Kk][Ee][Nn]|[Tt][Ii][Cc][Kk][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ii][Gg][Nn][Aa][Tt][Uu][Rr][Ee]|[Ss][Ee][Ss][Ss][Ii][Oo][Nn][A-Za-z_]*)"?[[:space:]]*[=:][[:space:]]*"?)[^[:space:]"&;,]+/\1<hidden>/g

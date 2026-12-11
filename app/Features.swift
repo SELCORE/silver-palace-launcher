@@ -285,7 +285,7 @@ struct ReportSheet: View {
                 Spacer()
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("이메일, 사용자 이름, 홈 폴더 경로, 로그인 값은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요.")
+            Text("이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("제목", text: $draft.title)

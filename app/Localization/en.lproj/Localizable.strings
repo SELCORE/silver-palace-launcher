@@ -35,7 +35,7 @@
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Hide Launcher";
 "실행기 보기" = "Show Launcher";
-"로그인이나 확인이 필요할 때 공식 실행기 창을 잠깐 띄워요" = "Briefly shows the official launcher window when it needs a login or confirmation";
+"확인이 필요할 때 공식 실행기 창을 잠깐 띄워요" = "Briefly shows the official launcher window when you need to check or confirm something";
 "실행기 끄기" = "Quit Launcher";
 "받는 중에 끄면 다음에 이어받아요" = "If you quit while downloading, it resumes next time";
 "공식 실행기를 꺼요" = "Quits the official launcher";
@@ -242,7 +242,7 @@
 "옮기기" = "Move";
 "위치" = "Location";
 "이 Mac으로 되돌리기" = "Move Back to This Mac";
-"이메일, 사용자 이름, 홈 폴더 경로, 로그인 값은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요." = "Email addresses, your user name, your home folder path and login values are hidden. Read the report once before posting, and describe what happened under ‘What happened’ at the top. Issues are public on GitHub.";
+"이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 올리기 전에 내용을 한 번 읽어 보고, 맨 위 ‘What happened’ 아래에 무슨 일이 있었는지 적어 주세요. 이슈는 GitHub에 공개돼요." = "Email addresses, your user name, your home folder path and launch tokens are hidden. Read the report once before posting, and describe what happened under ‘What happened’ at the top. Issues are public on GitHub.";
 "정리" = "Clean Up";
 "제거" = "Uninstall";
 "제목" = "Title";
