@@ -832,7 +832,7 @@ struct ContentView: View {
         case .setup: r.run(["setup"])
         case .install: r.install(r.installer.isEmpty ? nil : r.installer) { askExe = true }
         case .download: r.gameUpdate()
-        case .play: r.run(["play", "--direct"])
+        case .play: r.run(["play"])   // 숨긴 공식 실행기가 게임을 켜요 (로그인 값이 필요해서)
         default: break
         }
     }
