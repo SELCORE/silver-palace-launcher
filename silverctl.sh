@@ -13,7 +13,7 @@
 #   ./silverctl.sh probe [폴더]          게임 폴더를 검사해요: 엔진, DX11/DX12, 안티치트, 실행 파일
 #   ./silverctl.sh ace-import <꾸러미>   ACE 호환 모듈(runtime/build-ace.sh pack)을 가져와요
 #   ./silverctl.sh ace [on|off]          ACE 호환 모듈 보기 / 켜기 / 끄기 (실험, 기본 꺼짐)
-#   ./silverctl.sh play [--launcher|--direct|--safe]   게임을 켜요 (게임이 없으면 실행기, --safe: 이번만 ACE 모듈 없이)
+#   ./silverctl.sh play [--official|--launcher|--direct|--safe]   게임을 켜요 (기본: 숨긴 공식 실행기가 켜요, --safe: 이번만 ACE 모듈 없이)
 #   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
 #   ./silverctl.sh game-update [--show]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit
@@ -101,7 +101,11 @@ cmd_settings() { local k; for k in engine ace dx metal_hud retina left_cmd_ctrl 
 # ---------- Wine ----------
 wine_env() {
   local hud=0; [ "$(setting metal_hud)" = 1 ] && hud=1
+  # ROSETTA_ADVERTISE_AVX=1: Rosetta can run AVX/AVX2 but hides them (and OSXSAVE/XCR0) from CPUID by default.
+  # The game's network plugin uses libsodium AES-256-GCM, which needs AVX; without it the client refuses to
+  # connect ("AES-256-GCM is unavailable") and Start on the title screen does nothing.
   env WINEPREFIX="$PREFIX" WINEDEBUG="${WINEDEBUG:--all}" WINEMSYNC=1 WINEESYNC=1 \
+    ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}" \
     MTL_HUD_ENABLED="$hud" DXMT_LOG_PATH="$LOG_DIR" \
     DYLD_FALLBACK_LIBRARY_PATH="$WINE_DIR/lib:$WINE_DIR/lib/external:/usr/lib" \
     DYLD_FALLBACK_FRAMEWORK_PATH="$WINE_DIR/lib/external" "$@"
@@ -510,9 +514,14 @@ cmd_probe() { # [폴더]
   echo "probe verdict=$verdict dx11=$dx11 dx12=$dx12"
 }
 
-cmd_play() { # [--launcher|--direct]
+cmd_play() { # [--official|--launcher|--direct|--safe]
   need_prefix
   local mode="${1:---auto}" exe args=() log
+  # 게임은 공식 실행기가 넘기는 로그인 값(-Key)이 있어야 서버에 들어가요. 실행기가 있으면 숨긴 실행기의
+  # ‘게임 시작’ 단추를 실행기 스스로 누르게 해요 (그 값은 우리가 읽거나 넘기지 않아요).
+  if { [ "$mode" = --auto ] || [ "$mode" = --official ]; } && [ -f "$(exe_of launcher)" ] && spwin_exe >/dev/null; then
+    cmd_play_official; return
+  fi
   log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   engine_apply "$(setting engine)"
   if [ "$mode" = --safe ]; then ace_apply 0; mode=--auto; echo "안전 모드: 이번에는 ACE 모듈 없이 켜요 (설정은 그대로)."
@@ -534,6 +543,40 @@ cmd_play() { # [--launcher|--direct]
   echo "기록: $log"
   cd "$(dirname "$exe")"
   w "$exe" ${args[@]+"${args[@]}"} >"$log" 2>&1 &
+  echo "pid=$!"
+}
+
+# 공식 실행기 화면에서 ‘게임 시작’ 단추와 기기 사양 알림의 ‘확인’ 단추 자리 (창 크기에 대한 비율)
+START_AT=(0.866 0.80)
+DIALOG_OK_AT=(0.5 0.83)
+cmd_play_official() {
+  local i clicked=0 log
+  log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
+  game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
+  engine_apply "$(setting engine)"
+  if ace_ready || ace_on; then ace_apply "$(setting ace)"; fi
+  if ! launcher_up; then cmd_game_update >/dev/null; fi
+  say "공식 실행기로 게임을 켜요 (창은 숨긴 채로)"
+  echo "기록: $log"
+  {
+    # 실행기 본 창이 뜨고 준비될 때까지 기다렸다가 ‘게임 시작’을 눌러요
+    for i in $(seq 60); do
+      if spwin /list 2>/dev/null | grep -q 'SilverPlaceLauncher'; then
+        sleep 4
+        spwin /click "${START_AT[@]}" && { clicked=1; break; }
+      fi
+      sleep 2
+    done
+    [ $clicked = 1 ] || { echo "실행기 창을 찾지 못했어요"; exit 1; }
+    # 게임이 뜰 때까지, 중간에 뜨는 알림(기기 사양 알림 등)은 ‘확인’을 눌러 넘겨요
+    for i in $(seq 60); do
+      game_up && { echo "게임이 켜졌어요"; exit 0; }
+      spwin /dialog "${DIALOG_OK_AT[@]}" >/dev/null 2>&1 || true
+      [ $((i % 10)) = 0 ] && spwin /click "${START_AT[@]}"
+      sleep 3
+    done
+    echo "게임이 켜지지 않았어요. ‘실행기 보기’로 실행기 화면을 확인해 주세요."
+  } >"$log" 2>&1 &
   echo "pid=$!"
 }
 
@@ -622,7 +665,7 @@ cmd_launcher_keeper() {
         done_n=$((done_n + 1))
         t0=$(( $(date +%s) - start ))
         # 받은 게 있으면 끝나고 30초 뒤에, 받을 게 없었으면 5분 동안 아무 일이 없을 때 꺼요 (창을 보고 있으면 그대로)
-        if [ ! -f "$SHOW_FLAG" ] && { { [ $seen = 1 ] && [ $done_n -ge 10 ]; } || { [ $seen = 0 ] && [ $t0 -ge 300 ]; }; }; then
+        if [ ! -f "$SHOW_FLAG" ] && ! game_up && { { [ $seen = 1 ] && [ $done_n -ge 10 ]; } || { [ $seen = 0 ] && [ $t0 -ge 300 ]; }; }; then
           if [ $seen = 1 ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받기 끝" > "$DL_RESULT"
           else echo "ok $(date +%Y-%m-%d\ %H:%M) 받을 업데이트 없음" > "$DL_RESULT"; fi
           pkill -f "$LAUNCHER_PAT" 2>/dev/null || true
@@ -678,7 +721,7 @@ cmd_open_game() {
 cmd_wine_terminal() {
   need_prefix
   local rc; rc="$(mktemp)"
-  printf 'export WINEPREFIX=%q PATH=%q:$PATH DYLD_FALLBACK_LIBRARY_PATH=%q\ncd %q\necho "Wine 환경이 잡혔어요: wine, winecfg, regedit"\n' \
+  printf 'export ROSETTA_ADVERTISE_AVX=1 WINEPREFIX=%q PATH=%q:$PATH DYLD_FALLBACK_LIBRARY_PATH=%q\ncd %q\necho "Wine 환경이 잡혔어요: wine, winecfg, regedit"\n' \
     "$PREFIX" "$WINE_DIR/bin" "$WINE_DIR/lib:$WINE_DIR/lib/external:/usr/lib" "$DRIVE_C" > "$rc"
   osascript -e "tell application \"Terminal\" to do script \"source '$rc'\"" >/dev/null
 }
