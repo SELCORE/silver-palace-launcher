@@ -31,7 +31,8 @@
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
-#   fetch     CrossOver source + base patches + the Silver Palace patches above
+#   fetch     CrossOver source + base patches + the Silver Palace patches above; a new tree needs
+#             configure again before build (make would remake config.h without the base's Vulkan lines)
 #   patch     apply this script's own source edits again (tpshell retarget, hidden-window pacing);
 #             the Endfield patches go in at fetch (to change them, fetch again). After an edit-only
 #             change: patch, build, bundle, package (make rebuilds what changed)
