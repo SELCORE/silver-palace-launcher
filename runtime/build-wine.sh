@@ -17,13 +17,23 @@
 #                              ntoskrnl kernel functions, callbacks and server objects that the
 #                              ACE kernel component needs to load under Wine
 #   stage2-dwproton/misc/0011  NtDelayExecution relative waits on QPC (frame pacing)
-# Left out on purpose: misc/0008-0010 (wintrust and GetProcAddress spoofing). Nothing in this
-# build hides Wine from, disables or fools the anti-cheat; it only implements what it calls.
+#   stage2-dwproton/misc/0009-0010, retargeted to Silver Palace (silver_tpshell_retarget)
+#                              Endfield_FineWine's workaround for Tencent's protection shell
+#                              (tpshell): GetProcAddress gives an int3 stub instead of
+#                              KiUserApcDispatcher / KiUserCallbackDispatcher. On for
+#                              SilverPalaceClient.exe and SilverPalaceClient-Win64-Shipping.exe
+#                              only; WINE_SILVER_TPSHELL=0 turns it off. It hands the protection
+#                              shell a stand-in for two ntdll functions, so the anti-cheat may
+#                              treat it as tampering: turn it off first if the game is refused.
+# Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
-# Usage: runtime/build-wine.sh prepare|deps|fetch|configure|build|dxmt|bundle|package|all
+# Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
 #   fetch     CrossOver source + base patches + the Silver Palace patches above
+#   patch     apply the Silver Palace patches again to the fetched source (skips what is applied);
+#             after a patch-only change: patch, build, bundle, package (make rebuilds what changed)
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
+# The package also carries wine/.silver-wine (rev, ace=builtin, tpshell) for the launcher.
 # Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp1),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
@@ -53,6 +63,8 @@ stage1-macos/0012-*.patch
 stage2-dwproton/em-backports/*.patch
 stage2-dwproton/ace-core/*.patch
 stage2-dwproton/misc/0011-*.patch
+stage2-dwproton/misc/0009-*.patch
+stage2-dwproton/misc/0010-*.patch
 "
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
@@ -119,15 +131,63 @@ cmd_silver_patches() {
   say "Applying the Silver Palace patches"
   while IFS= read -r p; do
     n="${p#"$PATCHES"/x64/}"
+    case "$n" in   # once retargeted, these two no longer match their own text
+      stage2-dwproton/misc/0009-*|stage2-dwproton/misc/0010-*)
+        if grep -q silver_tpshell_wanted "$src/dlls/kernel32/module.c"; then echo "already $n"; continue; fi ;;
+    esac
     if (cd "$src" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then echo "already $n"; continue; fi
     (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
     echo "applied $n"
   done < <(silver_patch_list)
+  silver_tpshell_retarget "$src/dlls/kernel32/module.c"
+}
+
+# misc/0010 turns the tpshell workaround on for Endfield.exe only. Turn it on for Silver Palace's
+# client executables instead, unless WINE_SILVER_TPSHELL=0.
+silver_tpshell_retarget() { # <dlls/kernel32/module.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+if 'silver_tpshell_wanted' in s:
+    print('already silver tpshell retarget')
+    sys.exit(0)
+gate = '        ret = (!wcsicmp(name, L"Endfield.exe"));\n'
+anchor = 'static BOOL needs_int3_hack(void)\n'
+if s.count(gate) != 1 or s.count(anchor) != 1:
+    sys.exit('ERROR: dlls/kernel32/module.c: the tpshell gate of misc/0010 is not where expected')
+helper = '''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher): the tpshell workaround
+ * below is for its client executables, which ship Tencent ACE. WINE_SILVER_TPSHELL=0 turns it off. */
+static BOOL silver_tpshell_wanted( const WCHAR *name )
+{
+    WCHAR value[2];
+
+    if (wcsicmp( name, L"SilverPalaceClient-Win64-Shipping.exe" ) && wcsicmp( name, L"SilverPalaceClient.exe" ))
+        return FALSE;
+    if (GetEnvironmentVariableW( L"WINE_SILVER_TPSHELL", value, 2 ) == 1 && value[0] == '0')
+        return FALSE;
+    return TRUE;
+}
+
+'''
+s = s.replace(gate, '        ret = silver_tpshell_wanted( name );\n').replace(anchor, helper + anchor)
+open(path, 'w', encoding='utf-8').write(s)
+print('applied silver tpshell retarget')
+PY
+}
+
+# wine/.silver-wine: what the launcher reads to know what this runtime has.
+write_marker() {
+  local dist="$WORK/dist/wine" cx="${CX_VER:-26.3.0}" dx="${DXMT_VER:-v0.80}"
+  [ -x "$dist/bin/wine" ] || die "run build and bundle first"
+  printf '%s\n' "name=silver-wine-cx$cx-dxmt${dx#v}-$SILVER_REV" "rev=$SILVER_REV" "ace=builtin" \
+    "tpshell=on" "azur=$AZUR_REV" "endfield=$ENDFIELD_REV" > "$dist/.silver-wine"
 }
 
 base() { # run a step of the base script with this build's names
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
-  SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |")" \
+  SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
+    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, off with WINE_SILVER_TPSHELL=0")" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
@@ -135,7 +195,9 @@ step() {
   case "$1" in
     prepare) cmd_prepare ;;
     fetch) cmd_prepare; base fetch; cmd_silver_patches ;;
-    deps|configure|build|dxmt|bundle|package) cmd_prepare; base "$1" ;;
+    patch) cmd_prepare; cmd_silver_patches ;;
+    package) cmd_prepare; write_marker; base package ;;
+    deps|configure|build|dxmt|bundle) cmd_prepare; base "$1" ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
   esac
 }
