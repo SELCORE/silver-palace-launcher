@@ -75,7 +75,7 @@ sha="$(cut -d' ' -f1 "$t.sha256")"
 cat > "$tmp/notes.md" <<EOF
 Wine runtime for Silver Palace Launcher (macOS, Apple Silicon), built on a Mac with runtime/build-wine.sh from commit $(git rev-parse --short HEAD).
 
-Contents: CrossOver $cx source with the Azur runtime patches, DXMT $dxmt, the ACE kernel support patches built in (no separate ACE module), and Silver Palace engine defaults. The tpshell workaround is off unless WINE_SILVER_TPSHELL=1. Sources, patches and checksums are listed in wine/SOURCES.txt inside the tarball.
+Contents: CrossOver $cx source with the Azur runtime patches, DXMT $dxmt, the ACE kernel support patches built in (no separate ACE module), and Silver Palace engine defaults. A hidden, minimized or covered game window draws at most 60 frames a second (WINE_SILVER_HIDDEN_FPS sets the rate, 0 turns it off). The tpshell workaround is off unless WINE_SILVER_TPSHELL=1. Sources, patches and checksums are listed in wine/SOURCES.txt inside the tarball.
 
 sha256 of $name: \`$sha\`
 EOF
