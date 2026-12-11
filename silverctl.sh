@@ -85,15 +85,17 @@ sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
 
 # 받으면서 진행률을 찍어요: download <url> <저장할 곳> <설명>
+# curl -D로 남긴 응답 머리에서 마지막 2xx 응답의 Content-Length (넘겨받은 302 응답의 값은 치지 않아요). 모르면 0.
+hdr_length() { awk '/^HTTP\// {c = $2; v = 0} tolower($1) == "content-length:" {v = $2} END {gsub("\r", "", v); print (c ~ /^2/) ? v + 0 : 0}' "$1" 2>/dev/null || echo 0; }
 # 크기는 받는 요청의 응답 머리(-D)에서 읽어요. GitHub 파일 서버는 크기만 묻는 요청(HEAD)에 401로 답해서,
-# 따로 물으면 진행률이 0에서 안 움직였어요. 넘겨받은(302) 응답 말고 마지막 2xx 응답의 Content-Length만 써요.
+# 따로 물으면 진행률이 0에서 안 움직였어요.
 download() {
   local url="$1" out="$2" label="$3" hdr total=0 pid sz last=-1 pct rc=0
   hdr="$(mktemp "${TMPDIR:-/tmp}/silver-dl.XXXXXX")"
   curl -fsL --proto '=https' --proto-redir '=https' --retry 3 -A "Mozilla/5.0" -D "$hdr" -o "$out" "$url" & pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
-    [ "$total" -gt 0 ] || total="$(awk '/^HTTP\// {c = $2; v = 0} tolower($1) == "content-length:" {v = $2} END {gsub("\r", "", v); print (c ~ /^2/) ? v + 0 : 0}' "$hdr" 2>/dev/null || echo 0)"
+    [ "$total" -gt 0 ] || total="$(hdr_length "$hdr")"
     if [ "$total" -gt 0 ] && [ -f "$out" ]; then
       sz="$(stat -f%z "$out" 2>/dev/null || echo 0)"; pct=$((sz * 100 / total))
       [ "$pct" != "$last" ] && { progress "$pct" "%s (%s/%sMB)" "$label" "$((sz / 1048576))" "$((total / 1048576))"; last=$pct; }
@@ -423,7 +425,7 @@ cmd_get_installer() {
   hdr="$(mktemp "$INSTALLER_DIR/.head.XXXXXX")"
   final="$(curl -fsSIL --proto '=https' --proto-redir '=https' --max-redirs 5 --retry 2 -A "Mozilla/5.0" \
     -D "$hdr" -o /dev/null -w '%{url_effective}' "$INSTALLER_URL" 2>/dev/null)" || final=""
-  total="$(awk 'tolower($1)=="content-length:" {v=$2} END {gsub("\r","",v); print v+0}' "$hdr" 2>/dev/null || echo 0)"
+  total="$(hdr_length "$hdr")"
   rm -f "$hdr"
   [ -n "$final" ] || die "공식 설치 파일 주소에 연결하지 못했어요. 인터넷 연결을 확인해 주세요."
   host="${final#https://}"; host="${host%%/*}"
@@ -654,8 +656,17 @@ spwin_exe() {
   return 1
 }
 spwin() { local e; e="$(spwin_exe)" || return 2; w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
-launcher_up() { pgrep -f "$LAUNCHER_PAT" >/dev/null 2>&1; }
-game_up() { pgrep -f 'SilverPalaceClient(-Win64-Shipping)?\.exe' >/dev/null 2>&1; }
+GAME_PAT='SilverPalaceClient(-Win64-Shipping)?\.exe'
+# <패턴>(기본 LAUNCHER_PAT)에 맞는 공식 실행기 프로세스. 명령줄이 게임 패턴에도 맞는 프로세스(게임)는 빼요.
+launcher_pids() {
+  local p g
+  g=" $(pgrep -f "$GAME_PAT" 2>/dev/null | tr '\n' ' ' || true)"
+  for p in $(pgrep -f "${1:-$LAUNCHER_PAT}" 2>/dev/null || true); do
+    case "$g" in *" $p "*) ;; *) echo "$p" ;; esac
+  done
+}
+launcher_up() { [ -n "$(launcher_pids)" ]; }
+game_up() { pgrep -f "$GAME_PAT" >/dev/null 2>&1; }
 game_dir() { # 게임이 놓이는(놓일) 폴더
   local g l; g="$(exe_of game)"; l="$(exe_of launcher)"
   if [ -n "$g" ] && [ -f "$g" ]; then
@@ -702,8 +713,7 @@ cmd_download_status() {
     if [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
     changed=$now
   fi
-  # 앱과 숨김 지기가 쓰는 표본이에요. 게임 감시가 물어볼 때(DL_SAMPLE_KEEP=1)는 그대로 둬요.
-  [ -n "${DL_SAMPLE_KEEP:-}" ] || { mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"; }
+  mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"
   echo "state=$state"
   echo "bytes=$bytes"
   echo "gb=$(awk -v b="$bytes" 'BEGIN {printf "%.1f", b / 1073741824}')"
@@ -725,30 +735,19 @@ cmd_launcher_window() { # show|hide|list
   esac
 }
 # 공식 실행기가 게임을 받거나 풀고 있나요?
-launcher_downloading() {
-  case "$(cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}')" in downloading|installing|stalled) return 0 ;; esac
-  return 1
-}
-# 공식 실행기가 지금 실제로 받거나 푸는 중인지 (멈춘 지 2분 넘은 받기는 아니에요). 앱의 받기 표본은 건드리지 않아요.
-launcher_transferring() {
-  case "$(DL_SAMPLE_KEEP=1 cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}')" in downloading|installing) return 0 ;; esac
-  return 1
-}
+dl_state() { cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}'; }   # downloading installing stalled paused done none
+launcher_downloading() { case "$(dl_state)" in downloading|installing|stalled) return 0 ;; esac; return 1; }
 cmd_launcher_quit() {
   rm -f "$SHOW_FLAG"
   launcher_stop
   echo "공식 실행기를 껐어요."
 }
-# 공식 실행기(와 숨김 지기)만 꺼요. 게임 프로세스는 명령줄이 실행기 이름과 겹쳐도 건드리지 않아요.
+# 공식 실행기(와 숨김 지기)만 꺼요. 게임 프로세스는 명령줄이 실행기 이름과 겹쳐도 건드리지 않아요 (launcher_pids).
 launcher_stop() {
-  local p g
+  local p
   [ -f "$KEEPER_PID" ] && kill "$(cat "$KEEPER_PID")" 2>/dev/null || true
   rm -f "$KEEPER_PID"
-  g=" $(pgrep -f 'SilverPalaceClient(-Win64-Shipping)?\.exe' 2>/dev/null | tr '\n' ' ' || true)"
-  for p in $(pgrep -f "$LAUNCHER_PAT" 2>/dev/null || true); do
-    case "$g" in *" $p "*) continue ;; esac
-    kill "$p" 2>/dev/null || true
-  done
+  for p in $(launcher_pids); do kill "$p" 2>/dev/null || true; done
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
@@ -758,7 +757,7 @@ cmd_launcher_keeper() {
   # 실행기가 스스로 다시 켜지는 짧은 틈(자체 업데이트 같은)은 5초 더 기다려 봐요
   while launcher_up || { sleep 5; launcher_up; }; do
     [ -f "$SHOW_FLAG" ] || spwin /hide >/dev/null 2>&1 || true
-    st="$(cmd_download_status | awk -F= '$1=="state" {print $2}')"
+    st="$(dl_state)"
     case "$st" in
       downloading|installing|stalled) seen=1; done_n=0 ;;
       done)
@@ -785,14 +784,14 @@ keeper_ensure() { # 숨김 지기가 없으면 띄워요
 cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이)
   local a show=0 force=0
   for a in "$@"; do case "$a" in --show) show=1 ;; --force) force=1 ;; esac; done
-  need_prefix
-  [ -f "$(exe_of launcher)" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."
+  need_prefix; need_launcher
   [ $force = 1 ] || space_check
   game_update_start $show
 }
+need_launcher() { [ -f "$(exe_of launcher)" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."; }
 game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없이 공식 실행기를 띄워요 (게임시작과 다운로드 단추도 써요)
-  local l log; l="$(exe_of launcher)"
-  [ -n "$l" ] && [ -f "$l" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."
+  local l log
+  need_launcher; l="$(exe_of launcher)"
   log="$LOG_DIR/launcher-$(date +%Y%m%d-%H%M%S).log"
   if [ "$1" = 1 ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
   spwin_exe >/dev/null || warn "spwin.exe가 없어서 실행기 창을 숨기지 못해요 (build-app.sh에 mingw-w64가 필요해요)."
@@ -810,6 +809,7 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
 }
 
 cmd_status() {
+  local need
   echo "home=$APP_HOME"
   if home_missing; then   # 데이터 폴더를 옮겨 둔 디스크가 빠져 있어요
     echo "home_missing=1"; echo "home_real=$(readlink "$APP_HOME")"
@@ -822,7 +822,8 @@ cmd_status() {
   echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
   echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
   echo "runtime_latest=$RUNTIME_NAME"
-  echo "disk_need=$(space_need)"   # 남은 공간은 앱이 직접 재요 (같은 statfs 값)
+  need="$(space_need)"; echo "disk_need=$need"
+  echo "disk_free=$([ "$need" -gt 0 ] && free_bytes "$(game_dir)")"   # 더 받을 게 있을 때만 재요
   echo "runtime_update=$(runtime_outdated && echo 1 || echo 0)"
   echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
   echo "prefix=$([ -d "$DRIVE_C" ] && echo 있음 || echo 없음)"
@@ -957,7 +958,7 @@ hang_mark() { # <pid> <cpu> <게임 로그>
   echo "$(date +%s) $f" > "$HUNG_FLAG"
 }
 cmd_play_watch() {
-  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp up_at bg=0 want
+  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want
   mkdir -p "$PLAY_DIR"
   if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
   echo $$ > "$WATCH_PID"
@@ -967,7 +968,7 @@ cmd_play_watch() {
   now="$(date +%s)"
   [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
-  echo "$start $now" > "$PLAY_OPEN"; hb=$now; up_at=$now
+  echo "$start $now" > "$PLAY_OPEN"; hb=$now
   rm -f "$HUNG_FLAG"
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
   while game_up; do
@@ -976,12 +977,12 @@ cmd_play_watch() {
     if [ $((now - hb)) -ge 30 ]; then
       echo "$start $now" > "$PLAY_OPEN"; hb=$now
       # 게임이 30초 넘게 떠 있으면 숨긴 공식 실행기를 꺼요. 게임은 실행기 없이도 계속 돌고, 실행기는 쉬지 않고 코어
-      # 하나를 써요. 사용자가 ‘실행기 보기’로 연 창과 받거나 패치하는 중인 실행기는 두고(쉬는지는 숨김 지기가 받기가
-      # 끝난 실행기를 끌 때와 같은 기준이에요), 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요 (30초마다 다시 봐서 새로
-      # 뜬 실행기도 맞춰요).
+      # 하나를 써요. 사용자가 ‘실행기 보기’로 연 창과 지금 받거나 푸는 중인 실행기는 두고(멈춘 받기는 끝내요),
+      # 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요 (30초마다 다시 봐서 새로 뜬 실행기도 맞춰요).
       want=0
-      if [ $((now - up_at)) -ge 30 ] && [ ! -f "$SHOW_FLAG" ] && launcher_up; then
-        if [ "$(setting launcher_close)" = 1 ] && ! launcher_transferring; then launcher_stop
+      if [ ! -f "$SHOW_FLAG" ] && launcher_up; then
+        if [ "$(setting launcher_close)" = 1 ]; then
+          case "$(dl_state)" in downloading|installing) ;; *) launcher_stop ;; esac
         elif [ "$(setting launcher_bg)" = 1 ]; then want=1; fi
       fi
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
@@ -1016,13 +1017,9 @@ cmd_play_watch() {
 # Program Files의 Launcher.exe는 잠깐 뜨는 껍데기이고, 실제 실행기는 버전 폴더(예: 1.2.8.2345) 안의 SilverPalaceLauncherGlobal.exe예요.
 LAUNCHER_EXE_PAT='SilverPalaceLauncherGlobal\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
 launcher_bg() { # <1|0>
-  local p g flag=-B
+  local p flag=-B
   [ "$1" = 1 ] && flag=-b
-  g=" $(pgrep -f 'SilverPalaceClient(-Win64-Shipping)?\.exe' 2>/dev/null | tr '\n' ' ' || true)"
-  for p in $(pgrep -f "$LAUNCHER_EXE_PAT" 2>/dev/null || true); do
-    case "$g" in *" $p "*) continue ;; esac
-    taskpolicy "$flag" -p "$p" >/dev/null 2>&1 || true
-  done
+  for p in $(launcher_pids "$LAUNCHER_EXE_PAT"); do taskpolicy "$flag" -p "$p" >/dev/null 2>&1 || true; done
   return 0
 }
 midnight() { date -j -f '%Y%m%d%H%M%S' "$(date +%Y%m%d)000000" +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }
@@ -1196,13 +1193,12 @@ vol_name() {
     *) diskutil info "$m" 2>/dev/null | awk -F': +' '/Volume Name:/ {print $2; exit}' || true ;;
   esac
 }
-# <경로>가 있는 볼륨의 남은 공간 (바이트). 아직 없는 경로는 있는 윗 폴더로, 링크(외장 디스크로 옮긴 데이터 폴더)는
-# 따라가서 재요. 지워도 되는 스냅숏 같은 공간은 치지 않아요: Wine 안의 공식 실행기가 보는 값(statfs)과 같아야 해요.
+# <경로>가 있는 볼륨의 남은 공간 (바이트). 아직 없는 경로는 있는 윗 폴더로 재요 (외장 디스크로 옮긴 데이터 폴더의
+# 링크는 df가 따라가요). 지워도 되는 스냅숏 같은 공간은 치지 않아요: Wine 안의 공식 실행기가 보는 값(statfs)과 같아야 해요.
 # df는 장치 이름에 빈칸이 있어도 되게, 사용률(%) 칸 바로 앞 칸을 읽어요.
 free_bytes() { # <경로>
   local p="$1"
   while [ ! -d "$p" ] && [ "$p" != / ] && [ "$p" != . ]; do p="$(dirname "$p")"; done
-  p="$(cd "$p" 2>/dev/null && pwd -P || echo "$p")"
   df -Pk "$p" 2>/dev/null | awk 'NR == 2 { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+%$/) { print $(i - 1) * 1024; exit } }'
 }
 used_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $3 + 0}'; }

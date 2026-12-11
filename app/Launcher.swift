@@ -45,8 +45,6 @@ final class Runner: ObservableObject {
     @Published var progress: Double?       // 0...1, 모르면 nil
     @Published var lastError: String?
     @Published var status: [String: String] = [:]
-    /// 데이터 폴더가 있는 볼륨의 남은 공간 (바이트). 더 받을 게 있을 때만 상태를 읽으면서 재요 (applyStatus).
-    @Published var diskFree: Int64?
     @Published var settings: [String: String] = [:]
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
@@ -299,12 +297,6 @@ final class Runner: ObservableObject {
         let was = gameRunning, first = !statusLoaded
         status = s
         statusLoaded = true
-        // silverctl의 공간 검사(df, statfs)와 같은 값이에요. Wine 안의 공식 실행기도 이 값을 봐요.
-        if diskNeed > 0, let home = s["home"], !home.isEmpty,
-           let v = try? URL(fileURLWithPath: home).resolvingSymlinksInPath()
-               .resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
-            diskFree = Int64(v)
-        } else { diskFree = nil }
         if !first {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
@@ -461,8 +453,10 @@ final class Runner: ObservableObject {
             self.poll()
         }
     }
-    /// 게임을 처음 받는 데 더 필요한 공간 (바이트, silverctl status). 게임이 깔려 있거나 공식 실행기가 떠 있으면 0이에요.
+    /// 게임을 처음 받는 데 더 필요한 공간과 게임이 놓일 볼륨의 남은 공간 (바이트, silverctl status). 게임이 깔려 있거나
+    /// 공식 실행기가 떠 있으면 필요한 공간은 0이고, 남은 공간은 재지 않아요 (nil).
     var diskNeed: Int64 { Int64(status["disk_need"] ?? "") ?? 0 }
+    var diskFree: Int64? { Int64(status["disk_free"] ?? "") }
     func launcherWindow(_ show: Bool) {
         run(["launcher-window", show ? "show" : "hide"], quiet: true) { _, _ in self.poll() }
     }
