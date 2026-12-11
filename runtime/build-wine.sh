@@ -150,8 +150,6 @@ cmd_silver_patches() {
   [ -d "$src" ] || die "run fetch first"
   record="$src/.silver-endfield"
   want="$ENDFIELD_REV $(silver_patch_list | sed "s|^$PATCHES/x64/||" | tr '\n' ' ')"
-  # A tree patched before this record existed, on the maintainer's word that it has every patch.
-  if [ ! -f "$record" ] && [ "${SILVER_PATCHED_TREE:-}" = 1 ]; then echo "$want" > "$record"; fi
   say "Applying the Silver Palace patches"
   if [ -f "$record" ]; then
     [ "$(cat "$record")" = "$want" ] || die "this tree has other Endfield patches than the ones listed: run fetch"
@@ -160,7 +158,7 @@ cmd_silver_patches() {
     while IFS= read -r p; do
       n="${p#"$PATCHES"/x64/}"
       (cd "$src" && patch -p1 --dry-run -s -f < "$p" >/dev/null 2>&1) ||
-        die "$n does not fit $src. Run fetch for a new tree, or, if this tree already has every listed patch (an earlier build-wine.sh applied them), run patch once with SILVER_PATCHED_TREE=1"
+        die "$n does not fit $src (nothing of it applied): run fetch for a new tree"
       (cd "$src" && patch -p1 -s -f < "$p") || die "patch failed: $n"
       echo "applied $n"
     done < <(silver_patch_list)
