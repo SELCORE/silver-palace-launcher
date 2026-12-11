@@ -286,7 +286,7 @@ struct ReportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("문제 보고").font(Palace.title(18)).silverTitle()
+                Text("문제 보고").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -393,7 +393,7 @@ struct UpdateSheet: View {
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 8) {
                 if let v = version {
-                    Text("새 런처 v\(v)").font(Palace.title(28, weight: .bold)).silverTitle()
+                    Text("새 런처 v\(v)").font(.system(size: 26, weight: .bold)).silverTitle()
                     Text(verbatim: "v\(r.appVersion)  →  v\(v)")
                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Palace.gold)
@@ -462,7 +462,7 @@ struct UpdateSheet: View {
     @ViewBuilder func block(_ b: Block) -> some View {
         switch b {
         case .heading(let t):
-            Text(verbatim: t).font(Palace.title(16)).foregroundStyle(Palace.gold).padding(.top, 2)
+            Text(verbatim: t).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).padding(.top, 2)
         case .bullet(let t):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: "diamond.fill").font(.system(size: 7)).foregroundStyle(Palace.gold.opacity(0.85))

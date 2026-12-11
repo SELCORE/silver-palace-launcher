@@ -10,8 +10,6 @@ swiftc -O -parse-as-library -target arm64-apple-macos14.0 \
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
 # Translations: app/Localization/<code>.lproj (Localizable.strings for the UI; the app name stays English)
 for d in app/Localization/*.lproj; do [ -d "$d" ] && ditto "$d" "$APP/Contents/Resources/$(basename "$d")"; done
-# Title font: Nanum Myeongjo ExtraBold (SIL Open Font License, app/Fonts/NanumMyeongjo-OFL.txt), loaded via ATSApplicationFontsPath
-ditto app/Fonts "$APP/Contents/Resources/Fonts"
 # spwin.exe: Win32 helper run inside Wine that hides the official launcher window (needs mingw-w64: brew install mingw-w64)
 if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
   x86_64-w64-mingw32-gcc -O2 -Wall -municode -mconsole -s -o "$APP/Contents/Resources/spwin.exe" app/spwin.c
@@ -34,7 +32,6 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>ATSApplicationFontsPath</key><string>Fonts</string>
 </dict></plist>
 EOF
 codesign --force --deep -s - "$APP"

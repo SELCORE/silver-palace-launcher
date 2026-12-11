@@ -1,7 +1,6 @@
 // 실버 팰리스 런처 (맥용, 비공식): silverctl.sh를 감싸는 SwiftUI 창.
 // 화면은 아주르 프로밀리아 런처와 같은 배치예요: 위는 공식 사이트 첫 화면 영상, 아래는 색 막대(상태 카드, 제목, 큰 단추, 설정).
 import SwiftUI
-import CoreText
 import CryptoKit
 import AppKit
 import UniformTypeIdentifiers
@@ -590,29 +589,12 @@ enum Ink {
 /// 실버 팰리스 분위기의 장식: 금빛 선과 명조 제목
 enum Palace {
     static let gold = Color(red: 0.87, green: 0.77, blue: 0.56)
-    /// 제목 글꼴: 공식 배너처럼 굵은 명조. 앱에 넣은 나눔명조 ExtraBold(OFL, Resources/Fonts)로 한글과 라틴 글자를 그리고,
-    /// 일본어·중국어 글자는 각 언어의 명조로 이어서 그려요. 글꼴을 못 읽으면 시스템 명조로 그려요.
-    static func title(_ size: CGFloat, weight: NSFont.Weight = .semibold) -> Font {
-        let cascade = ["HiraMinProN-W6", "STSongti-SC-Bold", "STSongti-TC-Bold"].map { NSFontDescriptor(fontAttributes: [.name: $0]) }
-        if let nanum = NSFont(name: "NanumMyeongjoExtraBold", size: size) {
-            let font = NSFont(descriptor: nanum.fontDescriptor.addingAttributes([.cascadeList: cascade]), size: size) ?? nanum
-            return Font(font as CTFont)
-        }
-        let base = NSFont.systemFont(ofSize: size, weight: weight)
-        guard let serif = base.fontDescriptor.withDesign(.serif) else { return .system(size: size, weight: .semibold, design: .serif) }
-        let font = NSFont(descriptor: serif.addingAttributes([.cascadeList: cascade]), size: size) ?? base
-        return Font(font as CTFont)
-    }
 }
 
-/// 공식 배너 글자처럼: 위는 흰빛, 아래로 갈수록 푸른 은빛, 짙은 남색 테두리와 은은한 빛
+/// 제목 글자: 흰 글씨에 옅은 그림자 (그림 위에서도 읽히게)
 struct SilverTitle: ViewModifier {
     func body(content: Content) -> some View {
-        content
-            .foregroundStyle(LinearGradient(colors: [.white, Color(red: 0.88, green: 0.89, blue: 0.97), Color(red: 0.68, green: 0.70, blue: 0.86)],
-                                            startPoint: .top, endPoint: .bottom))
-            .shadow(color: Color(red: 0.09, green: 0.07, blue: 0.24).opacity(0.95), radius: 1.2, y: 1)
-            .shadow(color: Color(red: 0.72, green: 0.76, blue: 1.0).opacity(0.45), radius: 7)
+        content.foregroundStyle(.white).shadow(color: .black.opacity(0.45), radius: 3, y: 1)
     }
 }
 extension View { func silverTitle() -> some View { modifier(SilverTitle()) } }
@@ -1075,7 +1057,6 @@ struct ContentView: View {
         HStack(spacing: 10) { content() }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(Ink.well.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palace.gold.opacity(0.3)))
             .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
@@ -1084,10 +1065,14 @@ struct ContentView: View {
         HStack(spacing: 20) {
             statusCard
             VStack(alignment: .leading, spacing: 5) {
-                Text("실버 팰리스").font(Palace.title(27, weight: .bold)).silverTitle()
+                Text("실버 팰리스").font(.system(size: 28, weight: .bold)).silverTitle()
                 Text(verbatim: subtitle)
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1).truncationMode(.middle)
+                if !r.game.isEmpty {
+                    Label { Text("오늘 \(Fmt.duration(r.playedToday)) · 모두 \(Fmt.duration(r.playedTotal))") } icon: { Image(systemName: "clock") }
+                        .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.72))
+                }
                 // 영어·독일어처럼 글자가 길면 한 줄에 다 안 들어가요: 그때는 두 줄로 나눠서 막대가 창보다 넓어지지 않게 해요
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { launcherLinks; otherLinks }.fixedSize()
@@ -1096,25 +1081,25 @@ struct ContentView: View {
                         HStack(spacing: 12) { otherLinks }.fixedSize()
                     }
                 }
-                .buttonStyle(.link).font(.system(size: 12)).tint(.white.opacity(0.85))
+                .buttonStyle(.link).font(.system(size: 12.5, weight: .medium)).tint(.white.opacity(0.92))
                 .lineLimit(1)
             }
-            .shadow(color: .black.opacity(0.7), radius: 3, y: 1)   // 아래 그러데이션이 옅어져서 글자에 그림자를 받쳐요
+            .shadow(color: .black.opacity(0.5), radius: 3, y: 1)   // 아래 그러데이션이 옅어져서 글자에 그림자를 받쳐요
             Spacer(minLength: 0)
             HStack(spacing: 8) {
-                BigButton(title: primaryTitle, enabled: primaryEnabled, action: primaryAction)
+                BigButton(title: primaryTitle, enabled: primaryEnabled, width: 208, fontSize: 21, action: primaryAction)
                 Button { openSettings() } label: {
-                    // 글자 대신 톱니 그림: "Settings"처럼 긴 말이 58pt 단추 안에서 꺾이지 않게
-                    Image(systemName: "gearshape.fill").font(.system(size: 20, weight: .semibold))
-                        .frame(width: 58, height: 58)
-                        .background(.white.opacity(showSettings ? 0.24 : 0.12), in: RoundedRectangle(cornerRadius: 5))
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palace.gold.opacity(0.35)))
+                    // 긴 말("Einstellungen" 등)은 한 줄 안에서 작아져요
+                    Text("설정").font(.system(size: 16, weight: .bold))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 6)
+                        .frame(width: 72, height: 58)
+                        .background(.white.opacity(showSettings ? 0.26 : 0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain).focusable(false)
                 .foregroundStyle(.white.opacity(0.85))
                 .keyboardShortcut(",", modifiers: .command)
                 .help("설정 (⌘,)")
-                .accessibilityLabel(Text("설정"))
             }
         }
         .padding(.horizontal, 22)
@@ -1159,7 +1144,7 @@ struct ContentView: View {
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                 Spacer(minLength: 0)
             } else {
-                Text("준비 상태").font(Palace.title(14)).foregroundStyle(Palace.gold).padding(.bottom, 1)
+                Text("준비 상태").font(.system(size: 14, weight: .bold)).padding(.bottom, 1)
                 row(r.wineReady ? .ready : .next, "Wine", r.wineReady ? short(r.status["runtime"] ?? "") : String(localized: "준비 전"))
                 row(r.gptkOK ? .ready : .warn, "D3DMetal",
                     r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음 · DXMT(DX11)로 켜요"))
@@ -1177,8 +1162,8 @@ struct ContentView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(width: 330, height: 106, alignment: .topLeading)
-        .background(Ink.well.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palace.gold.opacity(0.3)))
+        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.06)))
     }
     var downloadTitle: String {
         switch r.dlState {
@@ -1265,19 +1250,20 @@ struct ContentView: View {
 
     // MARK: 설정 패널 (오른쪽에서 밀려 나와요)
     @ViewBuilder var settingsOverlay: some View {
-        ZStack(alignment: .trailing) {
+        // 공식 실행기의 게임 설정 창처럼 그림 위 가운데에 뜨는 창
+        ZStack {
             if showSettings {
-                Color.black.opacity(0.45)
+                Color.black.opacity(0.5)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { closeSettings() }
                     .transition(.opacity)
                 SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings)
-                    .transition(.move(edge: .trailing))
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(1)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     func openSettings() { withAnimation(.easeOut(duration: 0.22)) { showSettings = true } }
     func closeSettings() { withAnimation(.easeIn(duration: 0.18)) { showSettings = false } }
@@ -1301,14 +1287,13 @@ struct BigButton: View {
         Button(action: action) {
             Text(title).font(.system(size: fontSize, weight: .bold))
                 .frame(width: width, height: height)
-                .foregroundStyle(enabled ? Color(red: 0.16, green: 0.13, blue: 0.2) : .white.opacity(0.7))
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.7))
                 .background(
                     LinearGradient(colors: enabled
-                                   ? [Color(red: 0.98, green: 0.95, blue: hover ? 0.88 : 0.85), Color(red: 0.86, green: 0.79, blue: hover ? 0.66 : 0.62)]
+                                   ? [Color(red: 0.60, green: 0.58, blue: hover ? 1.0 : 0.96), Color(red: 0.42, green: 0.39, blue: hover ? 0.86 : 0.80)]
                                    : [Color.white.opacity(0.22), Color.white.opacity(0.14)],
                                    startPoint: .top, endPoint: .bottom),
-                    in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color(red: 0.55, green: 0.45, blue: 0.28).opacity(enabled ? 0.45 : 0), lineWidth: 1).padding(3))
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .shadow(color: .black.opacity(enabled ? 0.3 : 0), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
@@ -1327,7 +1312,7 @@ struct LogSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("기록").font(Palace.title(18)).silverTitle()
+                Text("기록").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button("로그 폴더") { r.run(["logs"], quiet: true) }
                 Button("지우기") { r.log = "" }.disabled(r.log.isEmpty)
@@ -1365,49 +1350,72 @@ struct SettingsPanel: View {
     @State var tab = 0
     @State var extraArgs = ""
     @State var askRollback = false
-    static let width: CGFloat = 480
 
+    /// 공식 실행기의 게임 설정 창 모양: 위에 톱니와 제목, 왼쪽에 항목 목록, 오른쪽에 둥근 카드들(그룹 폼)
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("설정").font(Palace.title(22)).silverTitle()
+            HStack(spacing: 8) {
+                Image(systemName: "gearshape.fill").font(.system(size: 14))
+                Text("설정").font(.system(size: 15, weight: .bold))
                 Spacer()
                 if r.busy {
                     ProgressView().controlSize(.small)
                     Text(verbatim: r.stage.isEmpty ? String(localized: "작업 중") : r.stage)
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Button { close() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26) }
+                Button { close() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .light)).frame(width: 26, height: 26) }
                     .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("닫기")
             }
-            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
-            Ornament().padding(.horizontal, 20).padding(.bottom, 10)
-            Picker("", selection: $tab) {
-                Text("게임").tag(0); Text("Wine").tag(1); Text("그래픽").tag(2); Text("런처").tag(3); Text("고급").tag(4)
-            }
-            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.bottom, 4)
-            Group {
-                switch tab {
-                case 0: gameTab
-                case 1: wineTab
-                case 2: graphicsTab
-                case 3: launcherTab
-                default: advancedTab
+            .padding(.leading, 18).padding(.trailing, 12).frame(height: 46)
+            HStack(alignment: .top, spacing: 0) {
+                VStack(spacing: 4) {
+                    sideItem(0, "게임", "gamecontroller.fill")
+                    sideItem(1, "Wine", "wineglass.fill")
+                    sideItem(2, "그래픽", "sparkles")
+                    sideItem(3, "런처", "macwindow")
+                    sideItem(4, "고급", "slider.horizontal.3")
+                    Spacer(minLength: 0)
                 }
+                .frame(width: 150)
+                .padding(.leading, 12).padding(.bottom, 12)
+                Group {
+                    switch tab {
+                    case 0: gameTab
+                    case 1: wineTab
+                    case 2: graphicsTab
+                    case 3: launcherTab
+                    default: advancedTab
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
         }
-        .frame(width: Self.width)
-        .frame(maxHeight: .infinity)
-        // 첫 화면이 글자를 흰색으로 정해 두기 때문에, 패널에서는 시스템 글자색으로 되돌리고 어두운 모양으로 맞춰요.
-        // (밝은 모양으로 두면 흰 글자가 밝은 바탕 위에 얹혀 안 보였어요.)
+        .frame(width: 780, height: 440)
+        // 첫 화면이 글자를 흰색으로 정해 두기 때문에, 설정 창에서는 시스템 글자색으로 되돌리고 어두운 모양으로 맞춰요.
         .foregroundStyle(Color(nsColor: .labelColor))
         .environment(\.colorScheme, .dark)
         .scrollContentBackground(.hidden)
-        .background(LinearGradient(colors: [Ink.panel, Ink.ground], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        .overlay(alignment: .leading) { Rectangle().fill(Palace.gold.opacity(0.25)).frame(width: 1).ignoresSafeArea() }
-        .shadow(color: .black.opacity(0.4), radius: 16, x: -4)
+        .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .shadow(color: .black.opacity(0.5), radius: 24, y: 8)
         .onAppear { extraArgs = r.settings["extra_args"] ?? "" }
+    }
+
+    /// 왼쪽 항목: 고른 것은 밝은 회색 둥근 판
+    func sideItem(_ id: Int, _ title: LocalizedStringKey, _ icon: String) -> some View {
+        Button { tab = id } label: {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 12)).frame(width: 16)
+                Text(title).font(.system(size: 13, weight: tab == id ? .semibold : .regular))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(tab == id ? Color.white : Color.white.opacity(0.55))
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(tab == id ? Color.white.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false)
     }
 
     // 게임
