@@ -332,8 +332,9 @@ final class Runner: ObservableObject {
 
     // MARK: 공식 실행기 미리 켜 두기
     private var windowOpen = false
-    /// The user looked at the official launcher (they may close it with its own button), quit it, or stopped Wine:
-    /// no pre-start until the window opens again, so it doesn't come back behind their back.
+    /// The user is looking at the official launcher (they may close it with its own button), quit it, or stopped
+    /// Wine: no pre-start, so it doesn't come back behind their back. Hiding it again, Game Start or reopening the
+    /// window lifts this.
     private var warmBlocked = false
     private var warmTried = Date.distantPast
     /// While the window is open, keeps the hidden official launcher pre-started so Game Start only has to press its
@@ -370,6 +371,7 @@ final class Runner: ObservableObject {
     /// 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서). silverctl이 게임 창이 뜰 때까지
     /// 단계를 보내서 카드에 진행이 보여요. 실행기가 게임 대신 업데이트를 받기 시작하면 알려요.
     func play() {
+        warmBlocked = false
         run(["play"]) { out, _ in
             if Runner.parse(out)["play_result"] == "download" {
                 self.showNotice(String(localized: "업데이트를 받는 중이에요. 다 받으면 게임시작을 다시 눌러 주세요."))
@@ -506,7 +508,7 @@ final class Runner: ObservableObject {
     var diskNeed: Int64 { Int64(status["disk_need"] ?? "") ?? 0 }
     var diskFree: Int64? { Int64(status["disk_free"] ?? "") }
     func launcherWindow(_ show: Bool) {
-        if show { warmBlocked = true }
+        warmBlocked = show
         run(["launcher-window", show ? "show" : "hide"], quiet: true) { _, _ in self.poll() }
     }
     func launcherQuit() { warmBlocked = true; run(["launcher-quit"], quiet: true) { _, _ in self.poll(); self.refresh() } }

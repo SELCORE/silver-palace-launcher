@@ -640,7 +640,7 @@ cmd_play_official() {
     case "$line" in
       event=window*) tw="$ms"; progress 40 "게임 시작을 누르는 중" ;;
       event=click*) [ -n "$tc" ] || tc="$ms"; clicks=$((clicks + 1)) ;;
-      event=dialog*) if [[ "$line" == *" n=1" ]]; then dialogs=$((dialogs + 1)); fi ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
+      event=dialog*\ n=1) dialogs=$((dialogs + 1)) ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
       event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
       event=gamewin*) tgw="$ms"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$t0")" ;;
       result=*) res="${line#result=}" ;;
@@ -689,7 +689,8 @@ spwin_exe() {
   done
   return 1
 }
-spwin() { local e; e="$(spwin_exe)" || return 2; w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+# ‘실행기 보기’ 표시 파일 경로도 넘겨요: 사용자가 실행기를 보는 중이면 spwin이 숨기지 않아요 (확인과 숨기기 사이에 누른 경우도)
+spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 GAME_PAT='SilverPalaceClient(-Win64-Shipping)?\.exe'
 # <패턴>(기본 LAUNCHER_PAT)에 맞는 공식 실행기 프로세스. 명령줄이 게임 패턴에도 맞는 프로세스(게임)는 빼요.
 launcher_pids() {
@@ -790,17 +791,29 @@ launcher_stop() {
 launcher_signal() { local p s; for p in $(launcher_pids); do for s in "$@"; do kill -"$s" "$p" 2>/dev/null || true; done; done; }
 # 멈춰 둔 실행기는 끄라는 신호를 받은 다음 깨워야 꺼져요
 launcher_kill() { launcher_signal TERM CONT; rm -f "$PAUSED_FLAG"; }
-# 멈춘 다음에 다시 봐요: 그사이 게임시작이나 ‘실행기 보기’가 실행기를 깨웠으면 멈춘 걸 풀어요 (깨운 뒤에 멈춰 두지 않게)
-launcher_pause() { launcher_pids > "$PAUSED_FLAG"; launcher_signal STOP; if [ -f "$SHOW_FLAG" ] || play_starting; then launcher_resume; fi; }
-# 멈춰 둔 실행기 프로세스가 아직 있나요 (표시 파일에 적어 둔 pid로, 프로세스 목록을 찾지 않고 봐요)
-paused_alive() { local p; { while read -r p; do kill -0 "$p" 2>/dev/null && return 0; done < "$PAUSED_FLAG"; } 2>/dev/null; return 1; }
+# 적어 둔 pid만 멈춰요. 멈춘 다음에 다시 봐요: 그사이 게임시작이나 ‘실행기 보기’가 실행기를 깨웠으면 멈춘 걸 풀어요
+# (깨운 뒤에 멈춰 두지 않게)
+launcher_pause() {
+  local p
+  launcher_pids > "$PAUSED_FLAG"
+  while read -r p; do kill -STOP "$p" 2>/dev/null || true; done < "$PAUSED_FLAG"
+  if launcher_wanted; then launcher_resume; fi
+}
 launcher_resume() { rm -f "$PAUSED_FLAG"; launcher_signal CONT; }
-pid_file_alive() { local p=""; { read -r p < "$1"; } 2>/dev/null || true; [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; }
+# <파일>에 한 줄에 하나씩 적힌 pid 가운데 살아 있는 게 있나요
+pid_file_alive() {
+  local p
+  [ -f "$1" ] || return 1
+  while read -r p || [ -n "$p" ]; do [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null && return 0; done < "$1" 2>/dev/null
+  return 1
+}
+paused_alive() { pid_file_alive "$PAUSED_FLAG"; }        # 멈춰 둔 실행기 프로세스가 아직 있어요 (프로세스 목록을 찾지 않고 봐요)
 warm_active() { pid_file_alive "$WARM_FLAG"; }            # 미리 켜 둔 실행기의 런처 앱이 아직 열려 있어요
 play_starting() { pid_file_alive "$PLAY_STARTING"; }      # 게임시작이 이 실행기로 게임을 켜는 중이에요
-# 실행기를 지금 쓰고 있어요: 창을 열어 뒀거나, 게임 중이거나, 게임시작이 게임을 켜는 중이거나, 받거나 푸는 중이에요.
-# 이때는 미리 켜 둔 실행기여도 끄지 않아요.
-launcher_in_use() { [ -f "$SHOW_FLAG" ] || game_up || watch_alive || play_starting || launcher_downloading; }
+# 사용자나 게임이 실행기를 쓰고 있어요: 창을 열어 뒀거나, 게임 중이거나, 게임시작이 게임을 켜는 중이에요. 이때는 멈추지 않아요.
+launcher_wanted() { [ -f "$SHOW_FLAG" ] || game_up || watch_alive || play_starting; }
+# 거기에 받거나 푸는 중이어도 쓰는 중이에요. 이때는 미리 켜 둔 실행기여도 끄지 않아요.
+launcher_in_use() { launcher_wanted || launcher_downloading; }
 # 게임시작을 빨리 하려고 공식 실행기를 숨긴 채 미리 켜 둬요. 숨김 지기가 업데이트 확인이 끝날 즈음 멈춰 두고,
 # 그 앱(pid)이 꺼지면 실행기도 꺼요. 게임이 깔려 있을 때만 해요.
 cmd_launcher_warm() { # [<앱 pid>]
@@ -850,12 +863,11 @@ cmd_launcher_keeper() {
     # 멈춰 둔 실행기는 깨우거나 끄는 쪽이 표시를 지워요. 그동안은 프로세스 목록을 찾지 않고 런처 앱과 멈춘 pid만 봐요.
     # 앱이 꺼지면 깨워서 꺼요. 실행기가 다른 이유로 꺼졌으면 바깥 고리가 알아채고 끝나요.
     if [ -f "$PAUSED_FLAG" ]; then
-      while [ -f "$PAUSED_FLAG" ] && paused_alive && { warm_active || play_starting; }; do sleep 3; done
-      if [ -f "$PAUSED_FLAG" ]; then
-        if paused_alive; then launcher_kill; break; fi
-        rm -f "$PAUSED_FLAG"
-      fi
-      continue
+      while [ -f "$PAUSED_FLAG" ] && paused_alive; do
+        warm_active || play_starting || { launcher_kill; break 2; }
+        sleep 3
+      done
+      rm -f "$PAUSED_FLAG"; continue
     fi
     # 게임시작이 실행기를 쓰는 동안에는 spwin /start가 창을 숨기고, 끄거나 멈추지도 않아요
     if play_starting; then sleep 3; continue; fi
@@ -865,7 +877,7 @@ cmd_launcher_keeper() {
       done)
         done_n=$((done_n + 1))
         # 창을 보고 있거나 게임 중이면 그대로 둬요
-        if [ -f "$SHOW_FLAG" ] || game_up || watch_alive; then :
+        if launcher_wanted; then :
         elif warm_active; then
           # 런처 앱이 열려 있는 동안 미리 켜 둔 실행기: 업데이트 확인(받은 게 있으면 받기)이 끝날 즈음 멈춰서 CPU를 쓰지 않게 해요
           if keeper_settled "$WARM_SETTLE"; then launcher_pause; fi
