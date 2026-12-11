@@ -92,7 +92,13 @@ jobs:
         run: |
           runtime/build-wine.sh package
           tar -xJOf wine-work/out/silver-wine-*.tar.xz wine/SOURCES.txt
-          tar -tJf wine-work/out/silver-wine-*.tar.xz | grep -E '^wine/(bin/wine|bin/wineserver|lib/wine/x86_64-windows/ntoskrnl.exe|lib/wine/x86_64-windows/lsass.exe|lib/wine/x86_64-unix/winemetal.so)$'
+          tar -tJf wine-work/out/silver-wine-*.tar.xz > "$RUNNER_TEMP/files.txt"
+          for f in bin/wine bin/wineserver lib/wine/x86_64-windows/ntoskrnl.exe lib/wine/x86_64-windows/lsass.exe \
+                   lib/wine/x86_64-windows/kernel32.dll lib/wine/x86_64-unix/winemetal.so \
+                   share/wine/azur-engine.env .silver-wine; do
+            grep -qx "wine/$f" "$RUNNER_TEMP/files.txt" || { echo "missing in package: wine/$f"; exit 1; }
+          done
+          tar -xJOf wine-work/out/silver-wine-*.tar.xz wine/.silver-wine wine/share/wine/azur-engine.env
 
       - name: Upload logs on failure
         if: failure()
