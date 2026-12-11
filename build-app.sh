@@ -2,7 +2,7 @@
 # 실버 팰리스 런처 .app을 만들어요: ./build-app.sh  →  build/Silver Palace Launcher.app
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 APP="build/Silver Palace Launcher.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -parse-as-library -target arm64-apple-macos14.0 \

@@ -23,10 +23,11 @@ Unofficial, experimental, honest about what works: it inspects the game and tell
 
 ## Brand Commitments
 - Same author as 아주르 프로밀리아 런처: shared voice (polite 해요체 Korean, plain words), not the same layout.
-- Must not imitate the game's official launcher or use Elementa/Silver Palace logos, key art, or branding. Unofficial status stays visible.
+- Layout follows the same author's 아주르 프로밀리아 런처 (owner's decision, 2026-12): official-site hero video on top, key-color bar below with status card, title, big start button and 설정; settings slide in from the right.
+- The hero video is downloaded at runtime from the official site (silverpalace.elementagames.com/media/home_kv.mp4) and stored only on the user's Mac; it is never committed or shipped in releases. No official logo is drawn over it. Unofficial status stays visible.
 
 ## Evidence on Hand
-No game art, logos, screenshots or performance numbers. Do not fabricate FPS, compatibility claims, or news.
+No bundled game art, logos, screenshots or performance numbers. Do not fabricate FPS, compatibility claims, or news.
 
 ## Product Principles
 1. State before action: what is ready and what is missing is always visible.
