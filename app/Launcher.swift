@@ -1471,6 +1471,9 @@ struct SettingsPanel: View {
             Section {
                 if aceBuiltin {
                     Toggle("tpshell 호환 처리 (실버 와인)", isOn: r.toggle("tpshell"))
+                    Text("켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요.")
+                        .font(.caption).foregroundStyle(Ink.waiting)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요.").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Toggle(isOn: Binding(get: { r.aceState.hasPrefix("켜짐") }, set: { v in r.run(["ace", v ? "on" : "off"]) })) {
