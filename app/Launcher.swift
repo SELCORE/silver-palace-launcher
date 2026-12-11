@@ -882,8 +882,11 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     static let width: CGFloat = 960
-    /// 내용(위 그림 자리 + 아래 막대)이 공식 그림과 같은 16:9(960x540)가 되게 맞춘 높이예요. 그래야 그림이 위아래로 잘리지 않아요.
-    static let heroHeight: CGFloat = 540 - 150
+    /// 창 전체(제목 막대 28pt + 내용)가 그림(960x540)보다 artTop만큼만 길게 맞춘 높이예요. 그림이 창 위아래 끝까지 닿아요.
+    static let heroHeight: CGFloat = artTop + 540 - 28 - 150
+    /// 그림을 창 맨 위에서 이만큼 내려 그려요: 그림 왼쪽 위의 로고가 창 버튼(빨강·노랑·초록) 아래로 비켜나요.
+    /// 그 틈은 그림 윗부분을 거울처럼 비춰 채워서 띠가 보이지 않아요.
+    static let artTop: CGFloat = 8
     static let barHeight: CGFloat = 150
 
     enum Primary { case loading, missing, busy, setup, install, download, downloading, play, running }
@@ -956,27 +959,27 @@ struct ContentView: View {
                         .frame(width: w, height: h)
                         .clipped()
                 } else if let bg = official.background {
-                    // 공식 실행기 배경을 창 너비에 맞춰 통째로 그려요 (위아래를 자르지 않아요). 내용 자리가 그림과 같은 16:9라
-                    // 아래에 맞추면 제목 막대 아래에 딱 들어가고, 로고가 창 버튼에 걸리지 않아요.
-                    // 제목 막대 자리는 검은 띠 대신 같은 그림을 흐리게 깔아 이어져 보이게 해요.
+                    // 공식 실행기 배경을 창 너비에 맞춰 창 위아래 끝까지 그려요 (제목 막대 자리도 그림이에요, 띠 없음).
                     let ih = bg.size.width > 0 ? w * bg.size.height / bg.size.width : h
-                    ZStack(alignment: .bottom) {
-                        Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
-                            .frame(width: w, height: h)
-                            .blur(radius: 24, opaque: true)
+                    ZStack(alignment: .top) {
                         Image(nsImage: bg).resizable()
                             .frame(width: w, height: ih)
+                            .scaleEffect(x: 1, y: -1)
+                            .offset(y: Self.artTop - ih)   // 맨 위 artTop만큼은 그림 윗부분을 비춘 것
+                        Image(nsImage: bg).resizable()
+                            .frame(width: w, height: ih)
+                            .offset(y: Self.artTop)
                     }
-                    .frame(width: w, height: h)
+                    .frame(width: w, height: h, alignment: .top)
                     .clipped()
                 } else {
                     Backdrop().frame(width: w, height: h)
                 }
                 // 위는 창 버튼과 글자가 잘 보이게, 아래 막대 자리는 글자가 잘 읽히게 어둡게 (그림은 비쳐 보여요)
-                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.14))
-                LinearGradient(stops: [.init(color: .clear, location: 0.6),
-                                       .init(color: Color.key.opacity(0.4), location: 0.8),
-                                       .init(color: Color.key.opacity(0.75), location: 1)],
+                LinearGradient(colors: [.black.opacity(0.3), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.08))
+                LinearGradient(stops: [.init(color: .clear, location: 0.62),
+                                       .init(color: Color.key.opacity(0.3), location: 0.82),
+                                       .init(color: Color.key.opacity(0.5), location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
             .frame(width: w, height: h)
@@ -1088,6 +1091,7 @@ struct ContentView: View {
                 .buttonStyle(.link).font(.system(size: 12)).tint(.white.opacity(0.85))
                 .lineLimit(1).fixedSize()   // 링크가 두 줄로 꺾이지 않게
             }
+            .shadow(color: .black.opacity(0.7), radius: 3, y: 1)   // 아래 그러데이션이 옅어져서 글자에 그림자를 받쳐요
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 BigButton(title: primaryTitle, enabled: primaryEnabled, action: primaryAction)
