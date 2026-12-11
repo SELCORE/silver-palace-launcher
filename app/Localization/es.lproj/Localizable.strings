@@ -49,10 +49,7 @@
 "자세한 진행은 ‘기록’에서 볼 수 있어요" = "Consulta los detalles en «Registro»";
 "준비 상태" = "Estado de preparación";
 "버전 %@" = "Versión %@";
-"없음 · DXMT(DX11)로 켜요" = "Ninguno · se usa DXMT (DX11)";
 "게임" = "Juego";
-"설치 전" = "Sin instalar";
-"아직 안 받았어요" = "Aún no descargado";
 "검사" = "Análisis";
 "게임 파일을 푸는 중" = "Descomprimiendo archivos del juego";
 "받기가 멈췄어요" = "La descarga se detuvo";
@@ -60,13 +57,9 @@
 "%@GB에서 2분 넘게 그대로예요. ‘실행기 보기’로 공식 실행기를 확인해 주세요." = "Lleva más de 2 minutos en %@ GB. Usa «Mostrar lanzador» para revisar el lanzador oficial.";
 "받은 %@개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 %@GB" = "Moviendo %1$@ partes descargadas a la carpeta del juego · quedan %2$@ GB";
 "%@GB 받음 · %@MB/s · 조각 %@개 · 공식 실행기가 뒤에서 받아요" = "%1$@ GB descargados · %2$@ MB/s · %3$@ partes · el lanzador oficial descarga en segundo plano";
-"막는 요소 없음" = "Nada lo bloquea";
-"EAC/BattlEye 있음" = "EAC/BattlEye detectado";
 "커널 안티치트" = "Antitrampas de kernel";
-"아직 안 했어요" = "Aún no se hizo";
 "확인하는 중…" = "Comprobando…";
 "작업 중이에요" = "En curso";
-"처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "Primera ejecución: hace falta prepararlo (runtime de Wine de unos 295 MB, entorno de Windows)";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "El lanzador oficial descarga en segundo plano, sin ventana (unos 42 GB). El progreso se muestra aquí.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "El juego se descarga con el lanzador oficial · Lanzador v%@";
 "탐정 어드벤처 ARPG · 런처 v%@" = "ARPG de aventuras detectivescas · Lanzador v%@";
@@ -337,7 +330,6 @@
 "예전 Wine과 받아 둔 Wine 압축 파일" = "Versiones antiguas de Wine y archivos comprimidos de Wine descargados";
 "Wine을 새 실버 와인으로 바꿨어요: %@" = "Wine se reemplazó por el nuevo Silver Wine: %@";
 "새 Wine을 받지 못했어요. 설정 > Wine에서 다시 해 볼 수 있어요." = "No se pudo obtener el nuevo Wine. Puedes volver a intentarlo en Configuración > Wine.";
-"ACE 있음 (실버 와인 필요)" = "ACE detectado (requiere Silver Wine)";
 "텐센트 ACE가 있어요. ACE 패치가 든 실버 와인이 필요해요" = "Hay Tencent ACE. Hace falta Silver Wine, que incluye los parches de ACE";
 "새 실버 와인이 있어요: %@" = "Hay un nuevo Silver Wine: %@";
 "지금 바꾸기" = "Reemplazar ahora";
@@ -394,3 +386,14 @@
 "언제 생겼나요?" = "¿Cuándo pasó?";
 "자동으로 넣는 진단 정보" = "Información de diagnóstico añadida automáticamente";
 "이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 칸을 채우고 ‘GitHub에 이슈 열기’를 누르면 같은 양식으로 채운 이슈 페이지가 열려요. 이슈는 GitHub에 공개돼요." = "Se ocultan las direcciones de correo, el nombre de usuario, la ruta de la carpeta de inicio y los tokens de inicio. Rellena los campos y pulsa «Abrir un issue en GitHub» para abrir una página de issue rellenada con el mismo formulario. Los issues son públicos en GitHub.";
+"그래픽 설정 열기" = "Abrir ajustes de gráficos";
+"다시 시도" = "Reintentar";
+"실행 환경" = "Entorno";
+"준비됨" = "Listo";
+"기본 모드 · 설정 > 그래픽" = "Modo básico · Ajustes > Gráficos";
+"설치됨" = "Instalado";
+"시작하기" = "Primeros pasos";
+"실행 환경 받기 · 약 295MB" = "Descarga el entorno · unos 295 MB";
+"설치 창에서 약관에 동의해 주세요" = "Acepta los términos en la ventana del instalador";
+"공식 실행기가 뒤에서 받아요" = "El lanzador oficial lo descarga en segundo plano";
+"처음 한 번 실행 환경을 준비해요 (약 295MB)" = "Prepara el entorno una sola vez (unos 295 MB)";

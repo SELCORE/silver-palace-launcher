@@ -49,10 +49,7 @@
 "자세한 진행은 ‘기록’에서 볼 수 있어요" = "See ‘Log’ for details";
 "준비 상태" = "Setup Status";
 "버전 %@" = "Version %@";
-"없음 · DXMT(DX11)로 켜요" = "None · runs with DXMT (DX11)";
 "게임" = "Game";
-"설치 전" = "Not installed";
-"아직 안 받았어요" = "Not downloaded yet";
 "검사" = "Check";
 "게임 파일을 푸는 중" = "Unpacking game files";
 "받기가 멈췄어요" = "Download stalled";
@@ -60,13 +57,9 @@
 "%@GB에서 2분 넘게 그대로예요. ‘실행기 보기’로 공식 실행기를 확인해 주세요." = "Stuck at %@ GB for over 2 minutes. Use ‘Show Launcher’ to check the official launcher.";
 "받은 %@개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 %@GB" = "Moving %1$@ downloaded parts into the game folder · %2$@ GB of parts left";
 "%@GB 받음 · %@MB/s · 조각 %@개 · 공식 실행기가 뒤에서 받아요" = "%1$@ GB downloaded · %2$@ MB/s · %3$@ parts · the official launcher downloads in the background";
-"막는 요소 없음" = "Nothing blocking";
-"EAC/BattlEye 있음" = "EAC/BattlEye found";
 "커널 안티치트" = "Kernel anti-cheat";
-"아직 안 했어요" = "Not done yet";
 "확인하는 중…" = "Checking…";
 "작업 중이에요" = "Working on it";
-"처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "First run: setup is needed (Wine runtime about 295 MB, Windows environment)";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "The official launcher downloads in the background without a window (about 42 GB). Progress shows here.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "The game is downloaded by the official launcher · Launcher v%@";
 "탐정 어드벤처 ARPG · 런처 v%@" = "Detective adventure ARPG · Launcher v%@";
@@ -337,7 +330,6 @@
 "예전 Wine과 받아 둔 Wine 압축 파일" = "Old Wine versions and downloaded Wine archives";
 "Wine을 새 실버 와인으로 바꿨어요: %@" = "Wine was replaced with the new Silver Wine: %@";
 "새 Wine을 받지 못했어요. 설정 > Wine에서 다시 해 볼 수 있어요." = "Couldn't get the new Wine. You can try again in Settings > Wine.";
-"ACE 있음 (실버 와인 필요)" = "ACE found (needs Silver Wine)";
 "텐센트 ACE가 있어요. ACE 패치가 든 실버 와인이 필요해요" = "Tencent ACE is present. It needs Silver Wine, which has the ACE patches";
 "새 실버 와인이 있어요: %@" = "A new Silver Wine is available: %@";
 "지금 바꾸기" = "Replace Now";
@@ -394,3 +386,14 @@
 "언제 생겼나요?" = "When did it happen?";
 "자동으로 넣는 진단 정보" = "Diagnostic info added automatically";
 "이메일, 사용자 이름, 홈 폴더 경로, 실행 토큰은 가렸어요. 칸을 채우고 ‘GitHub에 이슈 열기’를 누르면 같은 양식으로 채운 이슈 페이지가 열려요. 이슈는 GitHub에 공개돼요." = "Email addresses, user name, home folder path and launch tokens are hidden. Fill in the fields and press ‘Open an Issue on GitHub’ to open an issue page filled in with the same form. Issues are public on GitHub.";
+"그래픽 설정 열기" = "Open Graphics Settings";
+"다시 시도" = "Try Again";
+"실행 환경" = "Runtime";
+"준비됨" = "Ready";
+"기본 모드 · 설정 > 그래픽" = "Basic mode · Settings > Graphics";
+"설치됨" = "Installed";
+"시작하기" = "Getting started";
+"실행 환경 받기 · 약 295MB" = "Downloads the runtime · about 295MB";
+"설치 창에서 약관에 동의해 주세요" = "Accept the terms in the installer window";
+"공식 실행기가 뒤에서 받아요" = "The official launcher downloads it in the background";
+"처음 한 번 실행 환경을 준비해요 (약 295MB)" = "Sets up the runtime once (about 295MB)";

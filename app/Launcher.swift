@@ -44,12 +44,15 @@ final class Runner: ObservableObject {
     @Published var stageDetail = ""        // progress 줄의 설명
     @Published var progress: Double?       // 0...1, 모르면 nil
     @Published var lastError: String?
+    var lastErrorKey: String?              // 오류 문장의 틀(번역 전 한국어): 해결 단추를 고르는 데 써요
+    var lastArgs: [String] = []            // 마지막으로 보이게 돌린 명령: ‘다시 시도’가 다시 돌려요
+    @Published var settingsTabRequest: Int?   // 이 칸으로 설정 창을 열어 달라는 요청 (알림·오류 단추에서)
     @Published var status: [String: String] = [:]
     @Published var settings: [String: String] = [:]
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
     @Published var notice: String?         // 알림 창에 띄울 한 줄
-    @Published var noticeAction: (title: String, run: () -> Void)?
+    @Published var noticeActions: [(title: String, run: () -> Void)] = []
     /// 공식 실행기가 뒤에서 받는 상태 (download-status)
     @Published var dl: [String: String] = [:]
     @Published var playtime: [String: String] = [:]
@@ -162,7 +165,7 @@ final class Runner: ObservableObject {
 
     func run(_ args: [String], quiet: Bool = false, then: ((String, Bool) -> Void)? = nil) {
         if !quiet {
-            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil
+            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastArgs = args
             log += "\n$ silverctl \(args.joined(separator: " "))\n"
         }
         let p = Process()
@@ -220,8 +223,10 @@ final class Runner: ObservableObject {
                 stage = L10n.message(String(l.dropFirst(4))); stageDetail = ""; progress = nil
                 shown = "==> " + stage
             } else if l.hasPrefix("오류: ") {
-                let m = L10n.message(String(l.dropFirst(4)))
+                let raw = String(l.dropFirst(4))
+                let m = L10n.message(raw)
                 lastError = m
+                lastErrorKey = raw.hasPrefix("@") ? String(raw.dropFirst().prefix { $0 != "\u{1F}" }) : raw
                 shown = String(localized: "오류: \(m)")
             } else if l.hasPrefix("주의: ") {
                 shown = String(localized: "주의: \(L10n.message(String(l.dropFirst(4))))")
@@ -429,7 +434,12 @@ final class Runner: ObservableObject {
     }
 
     func showNotice(_ text: String, action: String? = nil, perform: (() -> Void)? = nil) {
-        if let action, let perform { noticeAction = (action, perform) } else { noticeAction = nil }
+        var actions: [(title: String, run: () -> Void)] = []
+        if let action, let perform { actions = [(action, perform)] }
+        showNotice(text, actions: actions)
+    }
+    func showNotice(_ text: String, actions: [(title: String, run: () -> Void)]) {
+        noticeActions = actions
         notice = text
     }
 
@@ -492,7 +502,8 @@ final class Runner: ObservableObject {
             let n = (Runner.parse(out)["space_short"] ?? "").split(separator: "|").map(String.init)
             guard n.count == 3 else { return }
             self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요."),
-                            action: String(localized: "그래도 받기")) { self.runDownload(args + ["--force"], then: then) }
+                            actions: [(String(localized: "다른 디스크로 옮기기…"), { self.settingsTabRequest = 4 }),
+                                      (String(localized: "그래도 받기"), { self.runDownload(args + ["--force"], then: then) })])
         }
     }
     /// 공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
@@ -610,6 +621,20 @@ struct Ornament: View {
                 .frame(height: 1)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// silverctl 오류 틀(번역 전 한국어 문장)의 한 조각으로 고르는 해결 방법
+enum ErrorFix {
+    case stop, showLauncher, log, moveDisk, graphics, retry
+    init?(key k: String) {
+        if k.contains("끈 뒤에") { self = .stop }                                        // l10n: ignore
+        else if k.contains("‘실행기 보기’") { self = .showLauncher }                      // l10n: ignore
+        else if k.contains("‘기록’") { self = .log }                                     // l10n: ignore
+        else if k.hasPrefix("공간이 모자라요") { self = .moveDisk }                        // l10n: ignore
+        else if k.hasPrefix("GPTK") || k.hasPrefix("D3DMetal이 없어요") { self = .graphics } // l10n: ignore
+        else if k.contains("인터넷") || k.contains("받지 못했어요") { self = .retry }         // l10n: ignore
+        else { return nil }
     }
 }
 
@@ -873,6 +898,7 @@ struct ContentView: View {
     @StateObject var art = SiteArt()
     @State var showSettings = false
     @State var showLog = false
+    @State var settingsTab = 0      // 설정 창을 열 때 처음 보여 줄 칸
     @State var askExe = false
     @StateObject var official = OfficialArt()
     /// 배경으로 공식 사이트 영상을 틀지 (기본은 공식 실행기 그림)
@@ -918,20 +944,31 @@ struct ContentView: View {
             switch ProcessInfo.processInfo.environment["SILVER_PREVIEW"] {
             case "update": r.newVersion = r.newVersion ?? "9.9.9"; r.showUpdate = true
             case "settings": showSettings = true
+            case "error":   // 오류 띠와 해결 단추 확인용
+                r.lastErrorKey = "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
+                r.lastError = L10n.lookup(r.lastErrorKey!)
             default: break
             }
         }
         .onDisappear { r.windowClosed() }
         .task { await official.load() }
         .task(id: motionBackground) { if motionBackground { await art.load() } }
-        .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil; r.noticeAction = nil } })) {
-            if let a = r.noticeAction {
-                Button(a.title) { let go = a.run; r.notice = nil; r.noticeAction = nil; go() }
-                Button("닫기", role: .cancel) { r.notice = nil; r.noticeAction = nil }
-            } else {
+        .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil; r.noticeActions = [] } })) {
+            if r.noticeActions.isEmpty {
                 Button("확인") { r.notice = nil }
+            } else {
+                ForEach(r.noticeActions.indices, id: \.self) { i in
+                    let a = r.noticeActions[i]
+                    Button(a.title) { r.notice = nil; r.noticeActions = []; a.run() }
+                }
+                Button("닫기", role: .cancel) { r.notice = nil; r.noticeActions = [] }
             }
         } message: { Text(r.notice ?? "") }
+        .onChange(of: r.settingsTabRequest) { _, t in
+            guard let t else { return }
+            r.settingsTabRequest = nil
+            openSettings(tab: t)
+        }
         .sheet(isPresented: $showLog) { LogSheet(r: r) }
         .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r, art: official.background) }
         .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
@@ -1043,14 +1080,40 @@ struct ContentView: View {
                 }
             }
             if let e = r.lastError, !r.busy {
-                Label(e, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12)).lineLimit(2)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-                    .padding(.horizontal, 16).padding(.bottom, 8)
+                // 무슨 일인지(오류 문장) + 할 일 하나(해결 단추) + 문제 보고
+                HStack(spacing: 10) {
+                    Label(e, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).lineLimit(2)
+                    if let fix = errorFix {
+                        Button(fix.title, action: fix.run).buttonStyle(.borderedProminent).tint(.white.opacity(0.25))
+                    }
+                    Button("문제 보고…") { r.makeReport() }.buttonStyle(.link).tint(.white.opacity(0.85))
+                    Button { r.lastError = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7)).help("닫기")
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
         .frame(width: Self.width, height: Self.heroHeight)
+    }
+
+    /// 오류 틀(번역 전 한국어 문장)에 맞는 해결 단추 하나
+    var errorFix: (title: LocalizedStringKey, run: () -> Void)? {
+        guard let fix = r.lastErrorKey.flatMap({ ErrorFix(key: $0) }) else { return nil }
+        switch fix {
+        case .stop: return ("종료", { r.stopWine() })
+        case .showLauncher: return ("실행기 보기", { r.launcherWindow(true) })
+        case .log: return ("기록", { showLog = true })
+        case .moveDisk: return ("다른 디스크로 옮기기…", { openSettings(tab: 4) })
+        case .graphics: return ("그래픽 설정 열기", { openSettings(tab: 2) })
+        case .retry:
+            let args = r.lastArgs
+            if args.isEmpty { return nil }
+            return ("다시 시도", { r.run(args) })
+        }
     }
 
     func banner<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -1143,21 +1206,18 @@ struct ContentView: View {
                 Text(verbatim: r.stageDetail.isEmpty ? String(localized: "자세한 진행은 ‘기록’에서 볼 수 있어요") : r.stageDetail)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                 Spacer(minLength: 0)
+            } else if r.game.isEmpty {
+                firstRunSteps
             } else {
+                // 메인 화면에는 쉬운 말만: 자세한 이름(Wine 판, D3DMetal 판, 게임 경로)은 마우스를 올리면 보여요
                 Text("준비 상태").font(.system(size: 14, weight: .bold)).padding(.bottom, 1)
-                row(r.wineReady ? .ready : .next, "Wine", r.wineReady ? short(r.status["runtime"] ?? "") : String(localized: "준비 전"))
-                row(r.gptkOK ? .ready : .warn, "D3DMetal",
-                    r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음 · DXMT(DX11)로 켜요"))
-                row(r.game.isEmpty ? (r.wineReady ? .next : .later) : .ready, "게임",
-                    r.game.isEmpty ? (r.launcher.isEmpty ? String(localized: "설치 전") : String(localized: "아직 안 받았어요")) : short(r.game))
-                if !r.game.isEmpty {
-                    row(r.gameRunning ? .ready : .later, "플레이",
-                        String(localized: "오늘 \(Fmt.duration(r.playedToday)) · 모두 \(Fmt.duration(r.playedTotal))"))
-                } else if r.diskNeed > 0, let free = r.diskFree, r.verdict == nil || free < r.diskNeed {   // 모자라면 늘 보여요
-                    row(free >= r.diskNeed ? .ready : .warn, "저장 공간", String(localized: "남은 \(Fmt.bytes(free)) · 필요 \(Fmt.bytes(r.diskNeed))"))
-                } else {
-                    row(verdictLamp, "검사", verdictShort)
-                }
+                row(r.wineReady ? .ready : .next, "실행 환경", r.wineReady ? String(localized: "준비됨") : String(localized: "준비 전"),
+                    help: r.status["runtime"])
+                row(r.gptkOK ? .ready : .warn, "그래픽", r.gptkOK ? String(localized: "준비됨") : String(localized: "기본 모드 · 설정 > 그래픽"),
+                    help: r.gptkOK ? "D3DMetal \(r.status["d3dmetal"] ?? "")" : "DXMT (DX11)")
+                row(.ready, "게임", String(localized: "설치됨"), help: r.game)
+                row(r.gameRunning ? .ready : .later, "플레이",
+                    String(localized: "오늘 \(Fmt.duration(r.playedToday)) · 모두 \(Fmt.duration(r.playedTotal))"))
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -1180,37 +1240,51 @@ struct ContentView: View {
         default: return String(localized: "\(gb)GB 받음 · \(rate)MB/s · 조각 \(parts)개 · 공식 실행기가 뒤에서 받아요")
         }
     }
-    func row(_ s: LampState, _ t: LocalizedStringKey, _ d: String) -> some View {
+    func row(_ s: LampState, _ t: LocalizedStringKey, _ d: String, help: String? = nil) -> some View {
         HStack(spacing: 8) {
             Circle().fill(s.color.opacity(s == .later ? 0.4 : 1)).frame(width: 7, height: 7)
-            Text(t).font(.system(size: 12, weight: .semibold)).frame(width: 62, alignment: .leading)
+            Text(t).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(width: 70, alignment: .leading)
             Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).truncationMode(.middle)
         }
-    }
-    var verdictLamp: LampState {
-        switch r.verdict {
-        case "ok": .ready
-        case "ace", "maybe": .warn
-        case "blocked": .bad
-        default: .later
-        }
-    }
-    var verdictShort: String {
-        switch r.verdict {
-        case "ok": String(localized: "막는 요소 없음")
-        case "ace": String(localized: "ACE 있음 (실버 와인 필요)")
-        case "maybe": String(localized: "EAC/BattlEye 있음")
-        case "blocked": String(localized: "커널 안티치트")
-        default: String(localized: "아직 안 했어요")
-        }
+        .help(help ?? "")
     }
 
+    /// 게임이 아직 없을 때: 준비 → 공식 실행기 설치 → 게임 받기 세 단계와 지금 할 차례
+    @ViewBuilder var firstRunSteps: some View {
+        let done = [r.wineReady, !r.launcher.isEmpty, false]
+        let current = done.firstIndex(of: false) ?? 2
+        let lowSpace = r.diskNeed > 0 && (r.diskFree.map { $0 < r.diskNeed } ?? false)
+        let lamp = { (i: Int) -> LampState in done[i] ? .ready : (i == current ? (i == 2 && lowSpace ? .warn : .next) : .later) }
+        HStack {
+            Text("시작하기").font(.system(size: 14, weight: .bold))
+            Spacer()
+            Text(verbatim: "\(current + 1)/3").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+        }
+        .padding(.bottom, 1)
+        step(lamp(0), "준비 시작", done[0] ? String(localized: "준비됨") : String(localized: "실행 환경 받기 · 약 295MB"))
+        step(lamp(1), "공식 실행기", done[1] ? String(localized: "설치됨") : String(localized: "설치 창에서 약관에 동의해 주세요"))
+        if r.diskNeed > 0, let free = r.diskFree {
+            step(lamp(2), "게임 받기", String(localized: "남은 \(Fmt.bytes(free)) · 필요 \(Fmt.bytes(r.diskNeed))"))
+        } else {
+            step(lamp(2), "게임 받기", String(localized: "공식 실행기가 뒤에서 받아요"))
+        }
+    }
+    /// 단계 한 줄: 이름이 긴 언어도 이름은 다 보이고, 설명이 남은 자리에서 잘려요
+    func step(_ s: LampState, _ t: LocalizedStringKey, _ d: String) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(s.color.opacity(s == .later ? 0.4 : 1)).frame(width: 7, height: 7)
+            Text(t).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
+                .foregroundStyle(Color.white.opacity(s == .later ? 0.55 : 1))
+            Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
+        }
+    }
     var subtitle: String {
         switch primary {
         case .loading: return String(localized: "확인하는 중…")
         case .missing: return String(localized: "데이터 폴더가 있는 디스크를 연결해 주세요: \(r.status["home_real"] ?? "")")
         case .busy: return r.stage.isEmpty ? String(localized: "작업 중이에요") : r.stage
-        case .setup: return String(localized: "처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)")
+        case .setup: return String(localized: "처음 한 번 실행 환경을 준비해요 (약 295MB)")
         case .install: return r.installer.isEmpty
             ? String(localized: "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요")
             : String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer)
@@ -1258,14 +1332,14 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { closeSettings() }
                     .transition(.opacity)
-                SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings)
+                SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings, tab: settingsTab)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    func openSettings() { withAnimation(.easeOut(duration: 0.22)) { showSettings = true } }
+    func openSettings(tab: Int = 0) { settingsTab = tab; withAnimation(.easeOut(duration: 0.22)) { showSettings = true } }
     func closeSettings() { withAnimation(.easeIn(duration: 0.18)) { showSettings = false } }
 }
 
