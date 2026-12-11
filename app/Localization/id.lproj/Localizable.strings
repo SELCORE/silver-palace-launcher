@@ -66,7 +66,7 @@
 "아직 안 했어요" = "Belum dilakukan";
 "확인하는 중…" = "Memeriksa…";
 "작업 중이에요" = "Sedang diproses";
-"처음 실행이라 준비가 필요해요 (Wine 런타임 약 296MB, Windows 환경)" = "Pertama kali dijalankan, perlu persiapan (runtime Wine sekitar 296 MB, lingkungan Windows)";
+"처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "Pertama kali dijalankan, perlu persiapan (runtime Wine sekitar 295 MB, lingkungan Windows)";
 "다운로드 폴더의 설치 파일: %@" = "File instalasi di Unduhan: %@";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Launcher resmi mengunduh di latar belakang tanpa jendela (sekitar 42 GB). Progresnya tampil di sini.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "Game diunduh oleh launcher resmi · Launcher v%@";
@@ -259,7 +259,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "Tidak dapat membuat lingkungan Windows. Log: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Menyesuaikan lingkungan Windows dengan Wine baru";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "Lingkungan Windows tidak ada. Jalankan dulu ./silverctl.sh setup";
-"Wine 런타임 받기 (약 296MB)" = "Mengunduh runtime Wine (sekitar 296 MB)";
+"Wine 런타임 받기 (약 295MB)" = "Mengunduh runtime Wine (sekitar 295 MB)";
 "Wine 런타임 풀기" = "Mengekstrak runtime Wine";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "Wine tidak ada. Jalankan dulu ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx harus auto, 11, atau 12";

@@ -66,7 +66,7 @@
 "아직 안 했어요" = "Aún no se hizo";
 "확인하는 중…" = "Comprobando…";
 "작업 중이에요" = "En curso";
-"처음 실행이라 준비가 필요해요 (Wine 런타임 약 296MB, Windows 환경)" = "Primera ejecución: hace falta prepararlo (runtime de Wine de unos 296 MB, entorno de Windows)";
+"처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "Primera ejecución: hace falta prepararlo (runtime de Wine de unos 295 MB, entorno de Windows)";
 "다운로드 폴더의 설치 파일: %@" = "Instalador en Descargas: %@";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "El lanzador oficial descarga en segundo plano, sin ventana (unos 42 GB). El progreso se muestra aquí.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "El juego se descarga con el lanzador oficial · Lanzador v%@";
@@ -259,7 +259,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "No se pudo crear el entorno de Windows. Registro: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Adaptando el entorno de Windows al nuevo Wine";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "No hay entorno de Windows. Primero ejecuta ./silverctl.sh setup";
-"Wine 런타임 받기 (약 296MB)" = "Descargando el runtime de Wine (unos 296 MB)";
+"Wine 런타임 받기 (약 295MB)" = "Descargando el runtime de Wine (unos 295 MB)";
 "Wine 런타임 풀기" = "Descomprimiendo el runtime de Wine";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "Wine no está instalado. Primero ejecuta ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx debe ser auto, 11 o 12";

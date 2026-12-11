@@ -52,7 +52,7 @@ GFX_BK="$WINE_DIR/.silver/dxmt-backup"
 RUNTIME_TAG="wine-sp2"
 RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp2"
 RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
-RUNTIME_SHA256="TODO-sp2-sha256"
+RUNTIME_SHA256="df38202c618cb1fc70beb4c7d88022806118bac2e3ca3a3a638d47418a0612b4"
 # MetalFX: D3DMetal이 게임에 DLSS를 내놓고 Apple의 MetalFX 업스케일러로 돌려요 (D3DM_ENABLE_METALFX=1). 기본값은 여기 하나예요.
 METALFX_DEFAULT=1
 # 공식 PC 설치 파일: 공식 사이트(silverpalace.elementagames.com)의 PC 다운로드 단추와 같은 공개 주소예요. 늘 최신 설치
@@ -196,7 +196,7 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
     echo "받아 둔 런타임을 써요."; cp -c "$cached" "$tmp/rt.tar.xz" 2>/dev/null || cp "$cached" "$tmp/rt.tar.xz"
   else
     runtime_sha_ready || { rm -rf "$tmp"; die "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요."; }
-    say "Wine 런타임 받기 (약 296MB)"
+    say "Wine 런타임 받기 (약 295MB)"
     download "$RUNTIME_URL" "$tmp/rt.tar.xz" "Wine 런타임" || { rm -rf "$tmp"; die "런타임을 받지 못했어요."; }
     [ "$(sha_of "$tmp/rt.tar.xz")" = "$RUNTIME_SHA256" ] || { rm -rf "$tmp"; die "런타임 체크섬이 맞지 않아요."; }
     cp "$tmp/rt.tar.xz" "$cached"

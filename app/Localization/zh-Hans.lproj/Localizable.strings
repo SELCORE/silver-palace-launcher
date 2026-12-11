@@ -66,7 +66,7 @@
 "아직 안 했어요" = "尚未检查";
 "확인하는 중…" = "正在检查…";
 "작업 중이에요" = "正在处理";
-"처음 실행이라 준비가 필요해요 (Wine 런타임 약 296MB, Windows 환경)" = "首次运行需要准备（Wine 运行环境约 296 MB、Windows 环境）";
+"처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "首次运行需要准备（Wine 运行环境约 295 MB、Windows 环境）";
 "다운로드 폴더의 설치 파일: %@" = "“下载”文件夹中的安装程序：%@";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "官方启动器会在后台无窗口下载（约 42 GB）。进度显示在这里。";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "游戏由官方启动器下载 · 启动器 v%@";
@@ -259,7 +259,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "无法创建 Windows 环境。日志：%@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "正在让 Windows 环境适配新的 Wine";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "没有 Windows 环境。请先运行 ./silverctl.sh setup";
-"Wine 런타임 받기 (약 296MB)" = "正在下载 Wine 运行环境（约 296 MB）";
+"Wine 런타임 받기 (약 295MB)" = "正在下载 Wine 运行环境（约 295 MB）";
 "Wine 런타임 풀기" = "正在解压 Wine 运行环境";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "没有 Wine。请先运行 ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx 只能是 auto、11 或 12";

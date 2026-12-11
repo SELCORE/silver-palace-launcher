@@ -33,7 +33,7 @@ Simplified and Traditional Chinese, Thai, French, German, Spanish, Russian, Port
 Mac's language, or English. You can change it later in Settings > Launcher.
 
 The big button walks you through the steps:
-1. **Set Up**: downloads the Silver Wine runtime (about 296 MB) and creates the Windows environment.
+1. **Set Up**: downloads the Silver Wine runtime (about 295 MB) and creates the Windows environment.
 2. **Download**: downloads the PC installer from the [official website](https://silverpalace.elementagames.com), runs it
    in Wine to install the official launcher, and goes straight on to step 3. If an installer is already in your Downloads
    folder, it uses that one, and the button reads **Install Game**. Follow the installer's window and accept its terms
