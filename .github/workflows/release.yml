@@ -1,0 +1,22 @@
+name: release
+# vX.Y.Z 태그를 올리면 그 버전으로 앱을 빌드해서 GitHub 릴리스에 SilverPalaceLauncher.zip으로 올려요.
+# 런처의 업데이트 기능(silverctl.sh self-update)이 이 zip을 받아요.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 앱 빌드
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}" ./build-app.sh
+          codesign --verify --deep --strict "build/Silver Palace Launcher.app"
+          cd build && ditto -c -k --norsrc --noextattr --keepParent "Silver Palace Launcher.app" SilverPalaceLauncher.zip
+      - name: 릴리스 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/SilverPalaceLauncher.zip --title "실버 팰리스 런처 $GITHUB_REF_NAME" --generate-notes

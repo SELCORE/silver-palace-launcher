@@ -14,6 +14,7 @@
 #   ./silverctl.sh ace-import <꾸러미>   ACE 호환 모듈(runtime/build-ace.sh pack)을 가져와요
 #   ./silverctl.sh ace [on|off]          ACE 호환 모듈 보기 / 켜기 / 끄기 (실험, 기본 꺼짐)
 #   ./silverctl.sh play [--launcher|--direct|--safe]   실행기 또는 게임을 켜요 (--safe: 이번만 ACE 모듈 없이)
+#   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
 #   ./silverctl.sh stop | status | logs | settings | set <이름> <값> | wine-terminal | winecfg | open-c | open-game
 #
 # 앱이 읽는 출력: 'key=value' 상태 줄, '==> 단계' 줄, 'progress=<0~100> <설명>' 진행률 줄
@@ -568,6 +569,137 @@ cmd_setup() {
   echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 }
 
+# ---------- 런처 업데이트 ----------
+# 이 저장소의 GitHub 릴리스(태그 vX.Y.Z, 첨부 SilverPalaceLauncher.zip)에서 새 런처를 받아 바꿔요.
+#   check-update --app <런처 .app>               update=<새 버전|none|unknown>
+#   self-update --app <런처 .app> [--wait-pid <pid>]
+# zip은 GitHub가 계산한 sha256(digest)으로 확인하고, 번들 ID·버전·코드 서명을 본 뒤에 바꿔요.
+# --wait-pid가 있으면 런처가 꺼질 때까지 기다렸다가 바꾸고 다시 열어요. 결과는 update-result로 읽어요.
+UPDATE_REPO="SELCORE/silver-palace-launcher"
+UPDATE_ASSET="SilverPalaceLauncher.zip"
+LAUNCHER_ID="io.github.selcore.silverpalace-launcher"
+UPDATE_DIR="$HOME/Library/Caches/$LAUNCHER_ID/update"
+
+version_newer() { # <a> <b>: a가 b보다 새 버전이면 참
+  local IFS=. i x y; local -a a b
+  read -ra a <<< "$1"; read -ra b <<< "$2"
+  for i in 0 1 2 3; do
+    x="${a[i]:-0}"; y="${b[i]:-0}"; x="${x%%[!0-9]*}"; y="${y%%[!0-9]*}"
+    [ "$((10#${x:-0}))" -gt "$((10#${y:-0}))" ] && return 0
+    [ "$((10#${x:-0}))" -lt "$((10#${y:-0}))" ] && return 1
+  done
+  return 1
+}
+plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
+latest_release() { # → "<버전> <sha256> <주소>"
+  local j tag i=0 n d="" u=""
+  j="$(mktemp)"
+  curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 -A "Mozilla/5.0" -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/$UPDATE_REPO/releases/latest" -o "$j" || { rm -f "$j"; return 1; }
+  tag="$(plutil -extract tag_name raw -o - "$j" 2>/dev/null)" || { rm -f "$j"; return 1; }
+  while n="$(plutil -extract "assets.$i.name" raw -o - "$j" 2>/dev/null)"; do
+    if [ "$n" = "$UPDATE_ASSET" ]; then
+      d="$(plutil -extract "assets.$i.digest" raw -o - "$j" 2>/dev/null || true)"
+      u="$(plutil -extract "assets.$i.browser_download_url" raw -o - "$j" 2>/dev/null || true)"; break
+    fi
+    i=$((i + 1))
+  done
+  rm -f "$j"
+  [ -n "$u" ] && [[ "$d" == sha256:* ]] || return 1
+  echo "${tag#v} ${d#sha256:} $u"
+}
+cmd_check_update() { # [--app <앱>]
+  local app="" cur info ver sha url
+  [ "${1:-}" = --app ] && app="${2:-}"
+  cur=""; [ -n "$app" ] && cur="$(plist_get "$app" CFBundleShortVersionString)"
+  echo "current=${cur:-?}"
+  info="$(latest_release)" || { echo "update=unknown"; return 0; }
+  read -r ver sha url <<< "$info"
+  if version_newer "$ver" "${cur:-0}"; then echo "update=$ver"; else echo "update=none"; fi
+}
+write_update_finisher() { # <작업 폴더>
+  cat > "$1/finish.sh" <<'FINISH'
+#!/bin/bash
+# 런처가 꺼지길 기다렸다가 같은 폴더 안에서 이름만 바꿔 갈아 끼워요. 실패하면 원래 앱으로 되돌려요.
+dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5"
+parent="$(dirname "$app")"
+new="$dir/new/Silver Palace Launcher.app"
+stage_new="$parent/.Silver Palace Launcher.update-new.app" stage_old="$parent/.Silver Palace Launcher.update-old.app"
+result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
+if [ -n "$pid" ]; then for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; fi
+rm -rf "$stage_new" "$stage_old" 2>/dev/null
+if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+  result "fail 런처가 꺼지지 않아서 업데이트를 그만뒀어요."; relaunch=0
+elif ! mv "$new" "$stage_new" 2>/dev/null; then
+  rm -rf "$stage_new"; result "fail 새 런처를 런처 폴더에 넣지 못했어요."
+elif ! mv "$app" "$stage_old" 2>/dev/null; then
+  rm -rf "$stage_new"; result "fail 지금 런처를 옮기지 못했어요."
+elif mv "$stage_new" "$app" 2>/dev/null; then
+  rm -rf "$stage_old" 2>/dev/null || mv "$stage_old" "$HOME/.Trash/Silver Palace Launcher (이전).app" 2>/dev/null
+  rm -rf "$dir/new"; result "ok $ver"
+else
+  mv "$stage_old" "$app"; rm -rf "$stage_new"; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
+fi
+[ "$relaunch" = 1 ] && open "$app"
+exit 0
+FINISH
+}
+cmd_self_update() {
+  local app="" wait_pid="" cur info ver sha url got new zip
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --app) app="${2:-}"; shift 2 ;;
+      --wait-pid) wait_pid="${2:-}"; shift 2 ;;
+      *) die "모르는 옵션이에요: $1" ;;
+    esac
+  done
+  [ -n "$app" ] && [ -f "$app/Contents/Info.plist" ] || die "런처 앱 위치를 --app 으로 알려 주세요."
+  app="$(cd "$app" && pwd -P)"
+  [ -z "$wait_pid" ] || [[ "$wait_pid" =~ ^[0-9]+$ ]] || die "--wait-pid 는 숫자예요."
+  case "$app" in */AppTranslocation/*) die "런처를 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;; esac
+  case "$(dirname "$app")" in
+    /Applications|"$HOME/Applications") ;;
+    *) die "런처가 응용 프로그램 폴더 밖에 있어서 업데이트할 수 없어요. 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;;
+  esac
+  [ "$(plist_get "$app" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "$app 은 이 런처가 아니에요."
+  [ -w "$(dirname "$app")" ] && [ -w "$app" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
+  pgrep -f "$WINE_DIR/bin/wineserver" >/dev/null 2>&1 && die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
+  cur="$(plist_get "$app" CFBundleShortVersionString)"
+
+  say "새 런처 찾기"
+  info="$(latest_release)" || die "GitHub에서 새 런처를 찾지 못했어요. 잠시 뒤에 다시 해 보세요."
+  read -r ver sha url <<< "$info"
+  [[ "$ver" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] &&
+    [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] || die "GitHub 릴리스 정보가 예상과 달라요."
+  version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
+
+  say "v$ver 받기 (지금 v$cur)"
+  rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"; zip="$UPDATE_DIR/$UPDATE_ASSET"
+  download "$url" "$zip" "새 런처 v$ver" || die "새 런처를 받지 못했어요."
+  got="$(sha_of "$zip")"
+  [ "$got" = "$sha" ] || die "받은 파일이 GitHub에 올라간 파일과 달라요 (sha256)."
+
+  say "새 런처 검사"
+  ditto -x -k "$zip" "$UPDATE_DIR/new" || die "zip을 풀지 못했어요."
+  rm -f "$zip"
+  new="$UPDATE_DIR/new/Silver Palace Launcher.app"
+  [ -f "$new/Contents/Info.plist" ] || die "zip 안에 런처 앱이 없어요."
+  [ "$(plist_get "$new" CFBundleIdentifier)" = "$LAUNCHER_ID" ] && [ "$(plist_get "$new" CFBundleShortVersionString)" = "$ver" ] ||
+    die "zip 안의 앱이 v$ver 런처가 아니에요."
+  codesign --verify --deep --strict "$new" 2>/dev/null || die "새 런처의 코드 서명이 깨져 있어요."
+  xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
+
+  write_update_finisher "$UPDATE_DIR"
+  if [ -n "$wait_pid" ]; then
+    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$app" "$ver" "$wait_pid" 1 >/dev/null 2>&1 &
+    echo "런처를 껐다가 v$ver 으로 다시 열어요."
+    echo "update-ready=$ver"
+  else
+    /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$app" "$ver" "" 0
+  fi
+}
+cmd_update_result() { local f="$UPDATE_DIR/result"; [ -f "$f" ] || return 0; echo "update_result=$(cat "$f")"; rm -f "$f"; }
+
 main() {
   local c="${1:-status}"; shift || true
   runtime_migrate
@@ -576,12 +708,13 @@ main() {
     gptk-import) cmd_gptk_import "$@" ;; engine) cmd_engine "$@" ;;
     install|install-launcher) cmd_install_launcher "$@" ;; set-exe) cmd_set_exe "$@" ;; installer-find) installer_find ;;
     wine-list) cmd_wine_list ;; wine-use) cmd_wine_use "$@" ;; wine-import) cmd_wine_import "$@" ;; wine-remove) cmd_wine_remove "$@" ;;
-    open-c) cmd_open_c ;; open-game) cmd_open_game ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
+    open-c) cmd_open_c ;; open-game) cmd_open_game ;;
+    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
     ace-import) cmd_ace_import "$@" ;; ace) cmd_ace "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; status) cmd_status ;; logs) cmd_logs ;;
     settings) cmd_settings ;; set) cmd_set "$@" ;; get) setting "${1:?}" ;;
     wine-terminal) cmd_wine_terminal ;; winecfg) need_prefix; w winecfg ;;
-    -h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "모르는 명령이에요: $c (./silverctl.sh help)" ;;
   esac
 }
