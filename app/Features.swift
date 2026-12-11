@@ -219,6 +219,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { Runner.shared.start() }
     }
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { Runner.shared.coolLauncherNow() }
+    }
     /// With the menu bar icon on, closing the window keeps the launcher running there.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !(UserDefaults.standard.object(forKey: "menuBarIcon") as? Bool ?? true)

@@ -1,6 +1,6 @@
 /* spwin.exe: 실버 팰리스 공식 실행기 창을 숨기거나 다시 보여줘요. silverctl.sh가 Wine 안에서 불러요.
  *
- * 공식 실행기(SilverPalaceLauncherGlobal.exe)는 게임 받기와 패치에만 뒤에서 쓰고, 화면은 맥 런처만 보이게 해요.
+ * 공식 실행기(SilverPalaceLauncherGlobal.exe)는 게임 받기와 패치, 게임시작에만 뒤에서 쓰고, 화면은 맥 런처만 보이게 해요.
  *
  *   spwin.exe /hide   실행기의 보이는 창을 모두 숨겨요 (숨긴 창이 없으면 종료 코드 1)
  *   spwin.exe /show   숨긴 실행기 창을 다시 보여주고 앞으로 가져와요 (화면 확인용)
@@ -13,12 +13,31 @@
  *   spwin.exe /dialog <x> <y>
  *                     본 창이 아닌 작은 알림 창(예: 기기 사양 알림)이 있으면 그 창의 그 자리를 눌러요.
  *                     알림 창이 없으면 clicked=none, 종료 코드 1.
+ *   spwin.exe /wait <초>
+ *                     실행기 본 창이 뜰 때까지 기다렸다가 곧바로 숨겨요 (런처를 열 때 실행기를 미리 켜 둘 때).
+ *                     출력: event=window ms=… 다음 result=ok, 제한 시간이 지나면 result=nowindow (종료 코드 1)
+ *   spwin.exe /start <x> <y> <dx> <dy> <초> [<받는 폴더>]
+ *                     게임시작을 프로세스 하나 안에서 0.1초마다 살피며 해요. 실행기 본 창이 보이면 곧바로 숨기고 (x, y)를
+ *                     눌러요. 게임 프로세스가 뜰 때까지 간격을 두고 다시 누르고, 알림 창이 뜨면 곧바로 (dx, dy)를 눌러
+ *                     닫아요. 받는 폴더(Z:\로 시작하는 Windows 경로)가 있거나 생기면 실행기가 업데이트를 받는 중이라 누르지
+ *                     않아요 (다시 누르면 받기가 멈출 수 있어요). 게임 창이 보이면 끝나요.
+ *                     단계마다 한 줄을 곧바로 내보내요 (ms는 1970년부터의 밀리초):
+ *                       event=window ms=…            실행기 본 창이 있어요
+ *                       event=click ms=… n=…         게임 시작을 n번째로 눌렀어요
+ *                       event=dialog ms=…            알림 창의 확인을 눌렀어요
+ *                       event=game ms=… n=…          게임 프로세스가 떴어요 (n: 게임 프로세스 수)
+ *                       event=gamewin ms=… size=…    게임 창이 보여요 (WxH)
+ *                     마지막 줄: result=ok (종료 코드 0), nowindow 또는 nogame (1), nogamewin (3), download (4),
+ *                     gameexit (5: 게임 창이 뜨기 전에 게임이 꺼졌어요).
+ *                     처음 누르기까지 기다리는 시간과 다시 누르는 간격, 횟수는 환경 값 SPWIN_FIRST_MS(1500),
+ *                     SPWIN_EVERY_MS(2500), SPWIN_MAX_CLICKS(6)로 바꿀 수 있어요 (창이 처음부터 있으면 곧바로 눌러요).
  *
  * 빌드: x86_64-w64-mingw32-gcc -O2 -municode -mconsole -o spwin.exe spwin.c
  */
 #include <windows.h>
 #include <tlhelp32.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wchar.h>
 
 enum { LIST, HIDE, SHOW, PICK };
@@ -26,15 +45,16 @@ static int mode = LIST, count;
 static HWND best, small; static LONG best_area, small_area;
 
 static const wchar_t *targets[] = { L"SilverPalaceLauncherGlobal.exe", L"Launcher.exe", NULL };
+static const wchar_t *games[] = { L"SilverPalaceClient-Win64-Shipping.exe", L"SilverPalaceClient.exe", NULL };
 
-static BOOL is_target_name(const wchar_t *name)
+static BOOL name_in(const wchar_t *name, const wchar_t **names)
 {
-    for (int i = 0; targets[i]; i++)
-        if (!_wcsicmp(name, targets[i])) return TRUE;
+    for (int i = 0; names[i]; i++)
+        if (!_wcsicmp(name, names[i])) return TRUE;
     return FALSE;
 }
 
-static BOOL is_target(DWORD pid)
+static BOOL pid_in(DWORD pid, const wchar_t **names)
 {
     HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     wchar_t path[MAX_PATH];
@@ -45,7 +65,7 @@ static BOOL is_target(DWORD pid)
     if (QueryFullProcessImageNameW(p, 0, path, &n))
     {
         const wchar_t *base = wcsrchr(path, L'\\');
-        ok = is_target_name(base ? base + 1 : path);
+        ok = name_in(base ? base + 1 : path, names);
     }
     CloseHandle(p);
     return ok;
@@ -58,7 +78,7 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
     BOOL visible = IsWindowVisible(hwnd);
 
     GetWindowThreadProcessId(hwnd, &pid);
-    if (!is_target(pid)) return TRUE;
+    if (!pid_in(pid, targets)) return TRUE;
     /* 딸린 창(툴팁, 메뉴, 알림 창)은 주인 창을 따라가요. 숨기기·보이기는 맨 위 창만 다루고,
        누르기(/dialog)에는 보이는 딸린 창도 넣어요 (기기 사양 알림 같은 창이 딸린 창이에요). */
     if (GetWindow(hwnd, GW_OWNER) || GetParent(hwnd))
@@ -104,7 +124,13 @@ static BOOL CALLBACK each_window(HWND hwnd, LPARAM unused)
     return TRUE;
 }
 
-static int count_procs(void)
+static void enum_as(int m)
+{
+    mode = m; count = 0; best = small = NULL; best_area = small_area = 0;
+    EnumWindows(each_window, 0);
+}
+
+static int count_procs(const wchar_t **names)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     PROCESSENTRY32W pe = { sizeof(pe) };
@@ -112,35 +138,153 @@ static int count_procs(void)
 
     if (snap == INVALID_HANDLE_VALUE) return 0;
     if (Process32FirstW(snap, &pe))
-        do { if (is_target_name(pe.szExeFile)) n++; } while (Process32NextW(snap, &pe));
+        do { if (name_in(pe.szExeFile, names)) n++; } while (Process32NextW(snap, &pe));
     CloseHandle(snap);
     return n;
 }
 
-static int click(double fx, double fy, BOOL dialog)
+static void press(HWND w, double fx, double fy, BOOL quiet)
 {
     RECT r; LPARAM at; int x, y;
 
-    mode = PICK; EnumWindows(each_window, 0);
-    if (dialog) best = (small && small_area < best_area) ? small : NULL;
-    if (!best) { wprintf(L"clicked=none\n"); return 1; }
-    GetClientRect(best, &r);
+    GetClientRect(w, &r);
     x = (int)(fx * (r.right - r.left)); y = (int)(fy * (r.bottom - r.top));
     at = MAKELPARAM(x, y);
-    PostMessageW(best, WM_MOUSEMOVE, 0, at);
+    PostMessageW(w, WM_MOUSEMOVE, 0, at);
     Sleep(80);
-    PostMessageW(best, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    PostMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, at);
     Sleep(80);
-    PostMessageW(best, WM_LBUTTONUP, 0, at);
-    wprintf(L"clicked=%d,%d size=%ldx%ld\n", x, y, r.right - r.left, r.bottom - r.top);
+    PostMessageW(w, WM_LBUTTONUP, 0, at);
+    if (!quiet) wprintf(L"clicked=%d,%d size=%ldx%ld\n", x, y, r.right - r.left, r.bottom - r.top);
+}
+
+static int click(double fx, double fy, BOOL dialog)
+{
+    enum_as(PICK);
+    if (dialog) best = (small && small_area < best_area) ? small : NULL;
+    if (!best) { wprintf(L"clicked=none\n"); return 1; }
+    press(best, fx, fy, FALSE);
     return 0;
+}
+
+/* ---------- 게임시작 (/start, /wait) ---------- */
+
+static ULONGLONG unix_ms(void)
+{
+    FILETIME ft; ULARGE_INTEGER u;
+    GetSystemTimeAsFileTime(&ft);
+    u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+    return (u.QuadPart - 116444736000000000ULL) / 10000;
+}
+
+static void event(const wchar_t *what, const wchar_t *extra)
+{
+    wprintf(L"event=%ls ms=%I64u%ls%ls\n", what, unix_ms(), extra ? L" " : L"", extra ? extra : L"");
+    fflush(stdout);
+}
+
+static int result(const wchar_t *what, int code)
+{
+    wprintf(L"result=%ls\n", what);
+    fflush(stdout);
+    return code;
+}
+
+static int env_int(const wchar_t *name, int def)
+{
+    const wchar_t *v = _wgetenv(name);
+    return v && *v ? _wtoi(v) : def;
+}
+
+static HWND game_win; static LONG game_w, game_h;
+
+static BOOL CALLBACK each_game_window(HWND hwnd, LPARAM unused)
+{
+    DWORD pid = 0; RECT r;
+
+    if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) || GetParent(hwnd)) return TRUE;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid_in(pid, games)) return TRUE;
+    GetClientRect(hwnd, &r);
+    /* 게임 본 창만 셀게요 (작은 시작 그림 창은 빼요) */
+    if (r.right - r.left < 800 || r.bottom - r.top < 450) return TRUE;
+    game_win = hwnd; game_w = r.right - r.left; game_h = r.bottom - r.top;
+    return FALSE;
+}
+
+static int wait_window(int seconds)
+{
+    ULONGLONG end = GetTickCount64() + (ULONGLONG)seconds * 1000;
+
+    while (GetTickCount64() < end)
+    {
+        enum_as(PICK);
+        if (best) { enum_as(HIDE); event(L"window", NULL); return result(L"ok", 0); }
+        Sleep(100);
+    }
+    return result(L"nowindow", 1);
+}
+
+static int start(double sx, double sy, double dx, double dy, int seconds, const wchar_t *dl_dir)
+{
+    ULONGLONG t0 = GetTickCount64(), end = t0 + (ULONGLONG)seconds * 1000, seen = 0, last = 0, gone = 0, now;
+    int first = env_int(L"SPWIN_FIRST_MS", 1500), every = env_int(L"SPWIN_EVERY_MS", 2500);
+    int max_clicks = env_int(L"SPWIN_MAX_CLICKS", 6), clicks = 0, dialogs = 0, n;
+    wchar_t buf[64];
+
+    for (;;)
+    {
+        now = GetTickCount64();
+        if ((n = count_procs(games)) > 0) { swprintf(buf, 64, L"n=%d", n); event(L"game", buf); break; }
+        if (dl_dir && GetFileAttributesW(dl_dir) != INVALID_FILE_ATTRIBUTES) { event(L"download", NULL); return result(L"download", 4); }
+        if (now > end) return result(seen ? L"nogame" : L"nowindow", 1);
+        enum_as(PICK);
+        if (best && !seen)
+        {
+            /* 처음부터 떠 있던 실행기(미리 켜 둔 것)는 준비가 끝났으니 바로 눌러요 */
+            seen = now;
+            if (now - t0 < 300) first = 0;
+            event(L"window", NULL);
+        }
+        if (best)
+        {
+            HWND main = best, note = (small && small_area < best_area && IsWindowVisible(small)) ? small : NULL;
+            enum_as(HIDE);   /* 실행기가 창을 다시 띄워도 곧바로 숨겨요 */
+            if (note && clicks > 0 && dialogs < 10)
+            {
+                press(note, dx, dy, TRUE); dialogs++; last = now;
+                event(L"dialog", NULL);
+            }
+            else if (clicks < max_clicks && now - seen >= (ULONGLONG)first && (clicks == 0 || now - last >= (ULONGLONG)every))
+            {
+                press(main, sx, sy, TRUE); clicks++; last = now;
+                swprintf(buf, 64, L"n=%d", clicks); event(L"click", buf);
+            }
+        }
+        Sleep(100);
+    }
+    /* 게임 창이 보일 때까지 (게임이 꺼지면 바로 알려요) */
+    end = GetTickCount64() + 90000;
+    for (;;)
+    {
+        now = GetTickCount64();
+        game_win = NULL; EnumWindows(each_game_window, 0);
+        if (game_win) { swprintf(buf, 64, L"size=%ldx%ld", game_w, game_h); event(L"gamewin", buf); return result(L"ok", 0); }
+        if (count_procs(games) == 0) { if (!gone) gone = now; else if (now - gone >= 3000) return result(L"gameexit", 5); }
+        else gone = 0;
+        if (now > end) return result(L"nogamewin", 3);
+        Sleep(100);
+    }
 }
 
 int wmain(int argc, wchar_t **argv)
 {
+    if (argc > 6 && !_wcsicmp(argv[1], L"/start"))
+        return start(_wtof(argv[2]), _wtof(argv[3]), _wtof(argv[4]), _wtof(argv[5]), _wtoi(argv[6]), argc > 7 ? argv[7] : NULL);
+    if (argc > 2 && !_wcsicmp(argv[1], L"/wait")) return wait_window(_wtoi(argv[2]));
     if (argc > 3 && !_wcsicmp(argv[1], L"/click")) return click(_wtof(argv[2]), _wtof(argv[3]), FALSE);
     if (argc > 3 && !_wcsicmp(argv[1], L"/dialog")) return click(_wtof(argv[2]), _wtof(argv[3]), TRUE);
-    if (argc > 1 && !_wcsicmp(argv[1], L"/count")) { wprintf(L"procs=%d\n", count_procs()); return 0; }
+    if (argc > 1 && !_wcsicmp(argv[1], L"/count")) { wprintf(L"procs=%d\n", count_procs(targets)); return 0; }
     if (argc > 1 && !_wcsicmp(argv[1], L"/hide")) mode = HIDE;
     else if (argc > 1 && !_wcsicmp(argv[1], L"/show")) mode = SHOW;
     EnumWindows(each_window, 0);

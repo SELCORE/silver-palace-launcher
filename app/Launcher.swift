@@ -264,6 +264,10 @@ final class Runner: ObservableObject {
     var homeMissing: Bool { status["home_missing"] == "1" }
     var launcherRunning: Bool { (dl["launcher"] ?? (status["launcher_running"] == "1" ? "running" : "off")) == "running" }
     var launcherShown: Bool { dl["window"] == "shown" }
+    /// The official launcher was pre-started for a quick Game Start (setting launcher_warm) and, once its update check
+    /// was done, paused so it uses no CPU.
+    var launcherWarm: Bool { launcherRunning && status["launcher_warm"] == "1" }
+    var launcherPaused: Bool { launcherRunning && status["launcher_paused"] == "1" }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled"].contains(dlState) }
     var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy }
@@ -273,6 +277,7 @@ final class Runner: ObservableObject {
     /// 메뉴 막대 맨 위 한 줄
     var menuStatusLine: String {
         let state = gameRunning ? String(localized: "게임 실행 중")
+            : launcherPaused ? String(localized: "게임시작 준비됨")
             : launcherRunning ? String(localized: "공식 실행기 (뒤에서)")
             : running ? String(localized: "Wine 실행 중") : String(localized: "대기 중")
         return String(localized: "\(state) · 오늘 \(Fmt.duration(playedToday)) 플레이")
@@ -314,10 +319,43 @@ final class Runner: ObservableObject {
         }
         // A new Silver Wine replaces the old one in place, but only while nothing runs: no task, game, official
         // launcher or other Wine process. Tried once per app launch; Settings > Wine can retry.
-        if runtimeUpdate && !runtimeUpdateTried && !busy && !running && !gameRunning && !launcherRunning && !downloading {
+        if runtimeUpdate && !runtimeUpdateTried && !busy && !gameRunning && (!running || launcherWarm) && !downloading {
             runtimeUpdateTried = true
             updateRuntime()
         }
+        if first { warmLauncher() }
+        tryWarm()
+    }
+
+    // MARK: 공식 실행기 미리 켜 두기
+    private var windowOpen = false
+    private var warmPending = false
+    /// Asks for the hidden official launcher to be pre-started, so Game Start only has to press its Start button
+    /// (setting launcher_warm, checked by silverctl). It waits until nothing else runs; silverctl pauses the launcher
+    /// once its update check is done and quits it when this app or its window closes.
+    func warmLauncher() { warmPending = true; tryWarm() }
+    private func tryWarm() {
+        guard warmPending, windowOpen, loaded else { return }
+        if gameRunning || launcherRunning { warmPending = false; return }   // already running, nothing to do
+        guard wineReady, !game.isEmpty, !downloading, !busy, !(runtimeUpdate && !runtimeUpdateTried) else { return }
+        warmPending = false
+        run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
+    }
+    func windowOpened() { windowOpen = true; if statusLoaded { warmLauncher() } }
+    /// Closing the launcher window (or the app) without a game quits a pre-started official launcher too.
+    func windowClosed() {
+        windowOpen = false; warmPending = false
+        run(["launcher-quit", "--warm"], quiet: true) { _, _ in self.poll() }
+    }
+    /// On quit, synchronously (at most 2 s): the same as closing the window.
+    func coolLauncherNow() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = [script, "launcher-quit", "--warm"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return }
+        let end = Date().addingTimeInterval(2)
+        while p.isRunning && Date() < end { usleep(50_000) }
     }
 
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
@@ -326,11 +364,20 @@ final class Runner: ObservableObject {
         run(["install-runtime"]) { _, ok in
             self.showNotice(ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
                                : String(localized: "새 Wine을 받지 못했어요. 설정 > Wine에서 다시 해 볼 수 있어요."))
+            self.warmLauncher()
         }
     }
 
     // MARK: 게임 전후
-    func play() { run(["play"]) }   // 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서)
+    /// 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서). silverctl이 게임 창이 뜰 때까지
+    /// 단계를 보내서 카드에 진행이 보여요. 실행기가 게임 대신 업데이트를 받기 시작하면 알려요.
+    func play() {
+        run(["play"]) { out, _ in
+            if Runner.parse(out)["play_result"] == "download" {
+                self.showNotice(String(localized: "업데이트를 받는 중이에요. 다 받으면 게임시작을 다시 눌러 주세요."))
+            }
+        }
+    }
 
     private func gameStarted() { bringGameForward(tries: 45) }
     /// The hidden official launcher starts the game, so macOS may open the game window behind other windows, where
@@ -338,11 +385,13 @@ final class Runner: ObservableObject {
     /// to the game once the game window is on screen (checks every second, about 45 s), and only then moves its own
     /// window to the Dock (setting "afterGame"). Minimizing first could pass the focus to the next app, such as a
     /// browser, and the game would open behind it. It never takes the focus from another app the user switched to;
-    /// then it only moves its window out of the way.
+    /// then it only moves its window out of the way. A game window on another Space (full screen) is not "on screen",
+    /// so after three tries it activates the game process itself.
     private func bringGameForward(tries: Int) {
         guard gameRunning else { return }
         guard tries > 0, NSApp.isActive else { moveWindowAsideForGame(); return }
-        if let pid = Screenshot.gameWindowAndOwner()?.pid, let game = NSRunningApplication(processIdentifier: pid) {
+        if let pid = Screenshot.gameWindowAndOwner()?.pid ?? (tries <= 42 ? Screenshot.gamePIDs().first : nil),
+           let game = NSRunningApplication(processIdentifier: pid) {
             NSApp.yieldActivation(to: game)
             _ = game.activate(from: NSRunningApplication.current, options: [])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -362,7 +411,7 @@ final class Runner: ObservableObject {
     private func gameEnded() {
         switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
         case "quit": NSApp.terminate(nil)
-        case "restore": showMainWindow()
+        case "restore": showMainWindow(); warmLauncher()
         default: break
         }
     }
@@ -508,11 +557,11 @@ final class Runner: ObservableObject {
     }
     func binding(_ k: String) -> Binding<String> {
         Binding(get: { self.settings[k] ?? "" },
-                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) })
+                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) { _, _ in self.warmLauncher() } })
     }
     func toggle(_ k: String) -> Binding<Bool> {
         Binding(get: { self.settings[k] == "1" },
-                set: { v in self.settings[k] = v ? "1" : "0"; self.run(["set", k, v ? "1" : "0"], quiet: true) })
+                set: { v in self.settings[k] = v ? "1" : "0"; self.run(["set", k, v ? "1" : "0"], quiet: true) { _, _ in self.warmLauncher() } })
     }
 }
 
@@ -828,7 +877,8 @@ struct ContentView: View {
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .background(WindowAccessor { w in if let w { r.window = w } })
-        .onAppear { r.openMainWindow = { openWindow(id: "main") }; r.start() }
+        .onAppear { r.openMainWindow = { openWindow(id: "main") }; r.start(); r.windowOpened() }
+        .onDisappear { r.windowClosed() }
         .task { await official.load() }
         .task(id: motionBackground) { if motionBackground { await art.load() } }
         .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil; r.noticeAction = nil } })) {
@@ -887,6 +937,7 @@ struct ContentView: View {
 
     var stateText: String {
         if r.gameRunning { return String(localized: "게임 실행 중") }
+        if r.launcherPaused { return String(localized: "게임시작 준비됨") }
         if r.launcherRunning { return r.launcherShown ? String(localized: "공식 실행기 열림") : String(localized: "공식 실행기 (뒤에서)") }
         if r.running { return String(localized: "Wine 실행 중") }
         return r.wineReady ? String(localized: "대기 중") : String(localized: "준비 전")
@@ -1428,13 +1479,15 @@ struct SettingsPanel: View {
                     Text("그대로 두기").tag("none")
                 }
                 Toggle("런처를 열면 바로 게임시작", isOn: $autoPlay)
-                Toggle("게임이 켜지면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
+                Toggle("런처를 열면 공식 실행기 미리 켜 두기", isOn: r.toggle("launcher_warm"))
+                Toggle("게임 창이 뜨면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
             } header: {
                 Text("게임할 때")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("게임이 켜지면 런처 창은 Dock으로 내려가요 (‘그대로 두기’를 고르면 그대로 있어요).")
-                    Text("켜 두면 게임이 켜지고 30초 뒤에 공식 실행기를 꺼요. 꺼 두면 실행기가 게임하는 동안 CPU 코어 하나를 계속 써요.")
+                    Text("미리 켜 두면 게임시작이 빨라져요. 공식 실행기는 창 없이 켜져 업데이트를 확인한 뒤 멈춰 있어서 CPU를 쓰지 않고, 런처를 닫으면 같이 꺼져요.")
+                    Text("공식 실행기를 끄지 않으면 게임하는 동안 CPU 코어 하나를 계속 써요.")
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
