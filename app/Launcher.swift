@@ -590,16 +590,32 @@ enum Ink {
 /// 실버 팰리스 분위기의 장식: 금빛 선과 명조 제목
 enum Palace {
     static let gold = Color(red: 0.87, green: 0.77, blue: 0.56)
-    /// 제목 글꼴: 라틴 글자는 시스템 명조(New York), 한중일 글자는 각 언어의 명조로 이어서 그려요.
+    /// 제목 글꼴: 공식 배너처럼 굵은 명조. 앱에 넣은 나눔명조 ExtraBold(OFL, Resources/Fonts)로 한글과 라틴 글자를 그리고,
+    /// 일본어·중국어 글자는 각 언어의 명조로 이어서 그려요. 글꼴을 못 읽으면 시스템 명조로 그려요.
     static func title(_ size: CGFloat, weight: NSFont.Weight = .semibold) -> Font {
+        let cascade = ["HiraMinProN-W6", "STSongti-SC-Bold", "STSongti-TC-Bold"].map { NSFontDescriptor(fontAttributes: [.name: $0]) }
+        if let nanum = NSFont(name: "NanumMyeongjoExtraBold", size: size) {
+            let font = NSFont(descriptor: nanum.fontDescriptor.addingAttributes([.cascadeList: cascade]), size: size) ?? nanum
+            return Font(font as CTFont)
+        }
         let base = NSFont.systemFont(ofSize: size, weight: weight)
         guard let serif = base.fontDescriptor.withDesign(.serif) else { return .system(size: size, weight: .semibold, design: .serif) }
-        let cascade = ["AppleMyungjo", "HiraMinProN-W6", "STSongti-SC-Bold", "STSongti-TC-Bold"]
-            .map { NSFontDescriptor(fontAttributes: [.name: $0]) }
         let font = NSFont(descriptor: serif.addingAttributes([.cascadeList: cascade]), size: size) ?? base
         return Font(font as CTFont)
     }
 }
+
+/// 공식 배너 글자처럼: 위는 흰빛, 아래로 갈수록 푸른 은빛, 짙은 남색 테두리와 은은한 빛
+struct SilverTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(LinearGradient(colors: [.white, Color(red: 0.88, green: 0.89, blue: 0.97), Color(red: 0.68, green: 0.70, blue: 0.86)],
+                                            startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color(red: 0.09, green: 0.07, blue: 0.24).opacity(0.95), radius: 1.2, y: 1)
+            .shadow(color: Color(red: 0.72, green: 0.76, blue: 1.0).opacity(0.45), radius: 7)
+    }
+}
+extension View { func silverTitle() -> some View { modifier(SilverTitle()) } }
 
 /// 가운데 마름모가 있는 금빛 가는 선
 struct Ornament: View {
@@ -887,7 +903,7 @@ struct ContentView: View {
     /// 그림을 창 맨 위에서 이만큼 내려 그려요: 그림 왼쪽 위의 로고가 창 버튼(빨강·노랑·초록) 아래로 비켜나요.
     /// 그 틈은 그림 윗부분을 거울처럼 비춰 채워서 띠가 보이지 않아요.
     static let artTop: CGFloat = 8
-    static let barHeight: CGFloat = 150
+    static let barHeight: CGFloat = 124   // 아래 막대 (빈 줄 없이 낮게; 그만큼 그림 아래쪽 빈 부분이 잘려요)
 
     enum Primary { case loading, missing, busy, setup, install, download, downloading, play, running }
     var primary: Primary {
@@ -1067,9 +1083,8 @@ struct ContentView: View {
     var bottomBar: some View {
         HStack(spacing: 20) {
             statusCard
-            VStack(alignment: .leading, spacing: 7) {
-                Text("실버 팰리스").font(Palace.title(26, weight: .bold))
-                    .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("실버 팰리스").font(Palace.title(27, weight: .bold)).silverTitle()
                 Text(verbatim: subtitle)
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
@@ -1127,7 +1142,7 @@ struct ContentView: View {
 
     /// 왼쪽 카드: 평소에는 준비 상태 네 줄, 작업 중에는 단계와 진행 막대
     var statusCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if !r.busy && r.downloading {
                 Text(verbatim: downloadTitle).font(.system(size: 13, weight: .bold)).lineLimit(1)
                 ProgressView().progressViewStyle(.linear).tint(.white)
@@ -1160,8 +1175,8 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(width: 330, height: 116, alignment: .topLeading)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(width: 330, height: 106, alignment: .topLeading)
         .background(Ink.well.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palace.gold.opacity(0.3)))
     }
@@ -1312,7 +1327,7 @@ struct LogSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("기록").font(Palace.title(17))
+                Text("기록").font(Palace.title(18)).silverTitle()
                 Spacer()
                 Button("로그 폴더") { r.run(["logs"], quiet: true) }
                 Button("지우기") { r.log = "" }.disabled(r.log.isEmpty)
@@ -1355,7 +1370,7 @@ struct SettingsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("설정").font(Palace.title(21))
+                Text("설정").font(Palace.title(22)).silverTitle()
                 Spacer()
                 if r.busy {
                     ProgressView().controlSize(.small)

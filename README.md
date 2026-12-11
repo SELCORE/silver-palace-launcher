@@ -178,3 +178,8 @@ callbacks and server objects that ACE's kernel component needs, and NtDelayExecu
 `.silver-wine` marker says `ace=builtin`, so they are always on; Settings > Advanced only has the tpshell switch (see
 `set tpshell` above). No patch files are stored here: `runtime/build-wine.sh` downloads them at pinned commits, and its
 header lists each one.
+
+## Fonts
+
+Titles use [Nanum Myeongjo](https://github.com/google/fonts/tree/main/ofl/nanummyeongjo) ExtraBold by NAVER, bundled in
+`app/Fonts` under the SIL Open Font License 1.1 (`app/Fonts/NanumMyeongjo-OFL.txt`).
