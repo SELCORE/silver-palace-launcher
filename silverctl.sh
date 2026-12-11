@@ -88,8 +88,8 @@ progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; 
 # 크기는 받는 요청의 응답 머리(-D)에서 읽어요. GitHub 파일 서버는 크기만 묻는 요청(HEAD)에 401로 답해서,
 # 따로 물으면 진행률이 0에서 안 움직였어요. 넘겨받은(302) 응답 말고 마지막 2xx 응답의 Content-Length만 써요.
 download() {
-  local url="$1" out="$2" label="$3" hdr="$2.headers" total=0 pid sz last=-1 pct rc=0
-  rm -f "$hdr"
+  local url="$1" out="$2" label="$3" hdr total=0 pid sz last=-1 pct rc=0
+  hdr="$(mktemp "${TMPDIR:-/tmp}/silver-dl.XXXXXX")"
   curl -fsL --proto '=https' --proto-redir '=https' --retry 3 -A "Mozilla/5.0" -D "$hdr" -o "$out" "$url" & pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
@@ -702,7 +702,8 @@ cmd_download_status() {
     if [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
     changed=$now
   fi
-  mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"
+  # 앱과 숨김 지기가 쓰는 표본이에요. 게임 감시가 물어볼 때(DL_SAMPLE_KEEP=1)는 그대로 둬요.
+  [ -n "${DL_SAMPLE_KEEP:-}" ] || { mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"; }
   echo "state=$state"
   echo "bytes=$bytes"
   echo "gb=$(awk -v b="$bytes" 'BEGIN {printf "%.1f", b / 1073741824}')"
@@ -726,6 +727,11 @@ cmd_launcher_window() { # show|hide|list
 # 공식 실행기가 게임을 받거나 풀고 있나요?
 launcher_downloading() {
   case "$(cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}')" in downloading|installing|stalled) return 0 ;; esac
+  return 1
+}
+# 공식 실행기가 지금 실제로 받거나 푸는 중인지 (멈춘 지 2분 넘은 받기는 아니에요). 앱의 받기 표본은 건드리지 않아요.
+launcher_transferring() {
+  case "$(DL_SAMPLE_KEEP=1 cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}')" in downloading|installing) return 0 ;; esac
   return 1
 }
 cmd_launcher_quit() {
@@ -816,7 +822,7 @@ cmd_status() {
   echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
   echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
   echo "runtime_latest=$RUNTIME_NAME"
-  echo "disk_need=$(space_need)"   # 남은 공간은 앱이 직접 재요 (osascript를 6초마다 띄우지 않게)
+  echo "disk_need=$(space_need)"   # 남은 공간은 앱이 직접 재요 (같은 statfs 값)
   echo "runtime_update=$(runtime_outdated && echo 1 || echo 0)"
   echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
   echo "prefix=$([ -d "$DRIVE_C" ] && echo 있음 || echo 없음)"
@@ -970,11 +976,12 @@ cmd_play_watch() {
     if [ $((now - hb)) -ge 30 ]; then
       echo "$start $now" > "$PLAY_OPEN"; hb=$now
       # 게임이 30초 넘게 떠 있으면 숨긴 공식 실행기를 꺼요. 게임은 실행기 없이도 계속 돌고, 실행기는 쉬지 않고 코어
-      # 하나를 써요. 사용자가 ‘실행기 보기’로 연 창과 받거나 패치하는 중인 실행기는 두고, 끄지 않는 설정이면
-      # 백그라운드 우선순위로 낮춰요 (30초마다 다시 봐서 새로 뜬 실행기도 맞춰요).
+      # 하나를 써요. 사용자가 ‘실행기 보기’로 연 창과 받거나 패치하는 중인 실행기는 두고(쉬는지는 숨김 지기가 받기가
+      # 끝난 실행기를 끌 때와 같은 기준이에요), 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요 (30초마다 다시 봐서 새로
+      # 뜬 실행기도 맞춰요).
       want=0
       if [ $((now - up_at)) -ge 30 ] && [ ! -f "$SHOW_FLAG" ] && launcher_up; then
-        if [ "$(setting launcher_close)" = 1 ] && ! launcher_downloading; then launcher_stop
+        if [ "$(setting launcher_close)" = 1 ] && ! launcher_transferring; then launcher_stop
         elif [ "$(setting launcher_bg)" = 1 ]; then want=1; fi
       fi
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
@@ -1189,21 +1196,13 @@ vol_name() {
     *) diskutil info "$m" 2>/dev/null | awk -F': +' '/Volume Name:/ {print $2; exit}' || true ;;
   esac
 }
-# <경로>가 있는 볼륨에서 쓸 수 있는 공간 (바이트). 아직 없는 경로는 있는 윗 폴더로, 링크(외장 디스크로 옮긴 데이터 폴더)는
-# 따라가서 재요. Finder처럼 macOS가 필요할 때 비우는 공간(지워도 되는 스냅숏, iCloud 캐시 등)도 쳐요. 그 값을 못 읽으면
-# df로 대신해요: 장치 이름에 빈칸이 있어도 되게, 사용률(%) 칸 바로 앞 칸을 읽어요.
-FREE_JS='function run(a) {
-  ObjC.import("Foundation");
-  const k = "NSURLVolumeAvailableCapacityForImportantUsageKey";
-  const v = $.NSURL.fileURLWithPath(a[0]).resourceValuesForKeysError($([k]), null).objectForKey(k);
-  return v.isNil() ? "" : String(v.longLongValue);
-}'
+# <경로>가 있는 볼륨의 남은 공간 (바이트). 아직 없는 경로는 있는 윗 폴더로, 링크(외장 디스크로 옮긴 데이터 폴더)는
+# 따라가서 재요. 지워도 되는 스냅숏 같은 공간은 치지 않아요: Wine 안의 공식 실행기가 보는 값(statfs)과 같아야 해요.
+# df는 장치 이름에 빈칸이 있어도 되게, 사용률(%) 칸 바로 앞 칸을 읽어요.
 free_bytes() { # <경로>
-  local p="$1" v
+  local p="$1"
   while [ ! -d "$p" ] && [ "$p" != / ] && [ "$p" != . ]; do p="$(dirname "$p")"; done
   p="$(cd "$p" 2>/dev/null && pwd -P || echo "$p")"
-  v="$(osascript -l JavaScript -e "$FREE_JS" "$p" 2>/dev/null || true)"
-  if [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -gt 0 ]; then echo "$v"; return 0; fi
   df -Pk "$p" 2>/dev/null | awk 'NR == 2 { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+%$/) { print $(i - 1) * 1024; exit } }'
 }
 used_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $3 + 0}'; }

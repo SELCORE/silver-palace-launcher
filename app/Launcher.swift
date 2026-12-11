@@ -45,7 +45,7 @@ final class Runner: ObservableObject {
     @Published var progress: Double?       // 0...1, 모르면 nil
     @Published var lastError: String?
     @Published var status: [String: String] = [:]
-    /// 데이터 폴더가 있는 볼륨에서 쓸 수 있는 공간 (바이트). 더 받을 게 있을 때만 상태를 읽으면서 재요 (applyStatus).
+    /// 데이터 폴더가 있는 볼륨의 남은 공간 (바이트). 더 받을 게 있을 때만 상태를 읽으면서 재요 (applyStatus).
     @Published var diskFree: Int64?
     @Published var settings: [String: String] = [:]
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
@@ -299,10 +299,11 @@ final class Runner: ObservableObject {
         let was = gameRunning, first = !statusLoaded
         status = s
         statusLoaded = true
-        // silverctl의 공간 검사와 같은 값이에요: macOS가 필요할 때 비우는 공간(지워도 되는 스냅숏 등)도 쳐요
-        if diskNeed > 0, let home = s["home"], !home.isEmpty {
-            diskFree = try? URL(fileURLWithPath: home).resolvingSymlinksInPath()
-                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        // silverctl의 공간 검사(df, statfs)와 같은 값이에요. Wine 안의 공식 실행기도 이 값을 봐요.
+        if diskNeed > 0, let home = s["home"], !home.isEmpty,
+           let v = try? URL(fileURLWithPath: home).resolvingSymlinksInPath()
+               .resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
+            diskFree = Int64(v)
         } else { diskFree = nil }
         if !first {
             if !was && gameRunning { gameStarted() }
@@ -1039,7 +1040,7 @@ struct ContentView: View {
                 if !r.game.isEmpty {
                     row(r.gameRunning ? .ready : .later, "플레이",
                         String(localized: "오늘 \(Fmt.duration(r.playedToday)) · 모두 \(Fmt.duration(r.playedTotal))"))
-                } else if r.verdict == nil, r.diskNeed > 0, let free = r.diskFree {   // 검사 결과가 없을 때만 공간을 보여요
+                } else if r.diskNeed > 0, let free = r.diskFree, r.verdict == nil || free < r.diskNeed {   // 모자라면 늘 보여요
                     row(free >= r.diskNeed ? .ready : .warn, "저장 공간", String(localized: "남은 \(Fmt.bytes(free)) · 필요 \(Fmt.bytes(r.diskNeed))"))
                 } else {
                     row(verdictLamp, "검사", verdictShort)
