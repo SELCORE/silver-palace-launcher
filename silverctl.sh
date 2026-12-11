@@ -437,10 +437,12 @@ cmd_link_game() { # <게임 폴더>
 find_exes() {
   local game launcher
   game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
+  # 공식 실행기가 게임 경로로 찾는 본편 실행 파일 (UE Shipping exe를 띄우는 껍데기일 수 있어요)
+  [ -n "$game" ] || game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient.exe' -not -path '*/windows/*' 2>/dev/null | head -1)"
   # 공식 실행기: 이름이 딱 Launcher.exe인 것을 먼저, 없으면 비슷한 이름. 감시/업데이트/크래시 도우미는 빼요.
   launcher="$(find "$DRIVE_C" -maxdepth 6 -type f \( -iname '*launcher*.exe' -o -iname 'silver*palace*.exe' -o -iname 'elementa*.exe' \) \
      -not -path '*/windows/*' -not -iname '*uninst*' -not -iname '*crash*' -not -iname '*monitor*' -not -iname '*update*' \
-     -not -iname '*helper*' -not -iname '*-Win64-Shipping.exe' 2>/dev/null \
+     -not -iname '*helper*' -not -iname '*client*' -not -iname '*-Win64-Shipping.exe' 2>/dev/null \
      | awk '{ n=tolower($0); sub(/.*\//, "", n); print (n=="launcher.exe" ? 0 : 1) "\t" $0 }' | sort -s -n -k1,1 | head -1 | cut -f2-)"
   if [ -z "$game$launcher" ] && grep -q '^manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
     echo "직접 정한 실행 파일을 그대로 둬요."; return 0
@@ -463,6 +465,7 @@ cmd_probe() { # [폴더]
   local exe s dx11=0 dx12=0 sm6=0 verdict=ok ac=""
   say "게임 폴더 검사: $dir"
   exe="$(find "$dir" -type f -iname '*-Win64-Shipping.exe' 2>/dev/null | head -1)"
+  [ -n "$exe" ] || exe="$(find "$dir" -type f -iname 'SilverPalaceClient.exe' 2>/dev/null | head -1)"
   if [ -n "$exe" ]; then
     echo "엔진: Unreal Engine ($(basename "$exe"), $(du -h "$exe" | cut -f1))"
     s="$(mktemp)"; strings -a -n 6 "$exe" 2>/dev/null > "$s"; LC_ALL=C strings -a -el -n 6 "$exe" 2>/dev/null >> "$s" || true
