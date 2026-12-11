@@ -74,9 +74,9 @@ While you play, a few more things happen on their own:
   updates, so Play only wakes it and presses its Start button, and the main screen shows each step (Settings > Launcher >
   **Pre-start the official launcher when this launcher opens**, on by default). Closing the window or quitting the app
   quits it.
-- The official launcher keeps one CPU core busy even after the game is up. The game keeps running without it once the game
-  window is up, but quitting it earlier made the game quit too, so the launcher quits it 5 seconds after the game window
-  appears (Settings > Launcher > **Quit the official launcher once the game window is up**, on by default). A window you
+- The official launcher keeps one CPU core busy even after the game is up. The game keeps running without it once it has
+  started, but quitting it earlier made the game quit too, so the launcher quits it once the game window is up and the
+  game has run for 2 minutes (Settings > Launcher > **Quit the official launcher once the game window is up**, on by default). A window you
   opened with **Show Launcher** and a launcher that is downloading are left alone. With the setting off, the launcher is
   moved to macOS background priority (`taskpolicy -b`) instead, and back when the game ends or when you open its window
   (`./silverctl.sh set launcher_bg 0` turns that off too).

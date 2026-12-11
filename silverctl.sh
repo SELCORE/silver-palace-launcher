@@ -679,6 +679,9 @@ WARM_FLAG="$APP_HOME/.launcher-warm"         # 런처 앱이 열려 있는 동�
 PAUSED_FLAG="$APP_HOME/.launcher-paused"     # 미리 켜 둔 실행기를 멈춰 뒀어요 (SIGSTOP, CPU를 쓰지 않아요)
 WARM_SETTLE=15          # 미리 켠 실행기가 뜨고 이만큼(초) 지나 업데이트 확인이 끝났을 즈음 멈춰요
 LAUNCHER_CLOSE_DELAY=5  # 게임 창이 뜨고 이만큼(초) 뒤에 숨긴 공식 실행기를 꺼요 (launcher_close=1)
+# 그리고 게임이 이만큼(초) 넘게 돈 뒤에만 꺼요. 게임 창이 다른 데스크톱(Space)에 열려 화면에 안 보이면 게임 창이 뜬 뒤에
+# 실행기를 꺼도 게임이 30초쯤 뒤에 스스로 꺼졌어요 (맥 2026-12-12, 2번).
+LAUNCHER_CLOSE_MIN_UP=120
 DL_SAMPLE="$CACHE_DIR/download-sample"
 DL_RESULT="$CACHE_DIR/game-update.result"
 LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
@@ -835,13 +838,21 @@ cmd_launcher_warm() { # [<앱 pid>]
 launcher_after_game() { # [win]  win: 게임 창이 뜬 걸 이미 봤어요
   { [ ! -f "$SHOW_FLAG" ] && launcher_up; } || { echo 0; return 0; }
   if [ "$(setting launcher_close)" = 1 ]; then
-    case "$(dl_state)" in downloading|installing) ;; *) if [ "${1:-}" = win ] || spwin /gamewin >/dev/null; then launcher_stop; fi ;; esac
+    case "$(dl_state)" in
+      downloading|installing) ;;
+      *) if [ "$(game_age)" -ge "$LAUNCHER_CLOSE_MIN_UP" ] && { [ "${1:-}" = win ] || spwin /gamewin >/dev/null; }; then launcher_stop; fi ;;
+    esac
     echo 0
   else
     setting launcher_bg
   fi
 }
-cmd_launcher_close_soon() { sleep "$LAUNCHER_CLOSE_DELAY"; if game_up; then launcher_after_game win >/dev/null; fi; return 0; }
+cmd_launcher_close_soon() {
+  sleep "$LAUNCHER_CLOSE_DELAY"
+  while game_up && [ "$(game_age)" -lt "$LAUNCHER_CLOSE_MIN_UP" ]; do sleep 5; done
+  if game_up; then launcher_after_game win >/dev/null; fi
+  return 0
+}
 # 떠 있는 건 미리 켜 둔 실행기뿐이라 꺼도 되나요?
 warm_releasable() { [ -f "$WARM_FLAG" ] && ! launcher_in_use; }
 # Wine을 바꾸거나 데이터를 옮기거나 지우기 전에: 미리 켜 둔 실행기만 떠 있으면 꺼서 비우고, Wine이 비었는지 알려줘요
@@ -1064,6 +1075,12 @@ game_pid() { # 게임 창을 가진 프로세스 (Shipping exe, 없으면 맨 �
   p="$(pgrep -f 'SilverPalaceClient-Win64-Shipping\.exe' 2>/dev/null | head -1 || true)"
   [ -n "$p" ] || p="$(pgrep -f 'SilverPalaceClient\.exe' 2>/dev/null | head -1 || true)"
   echo "$p"
+}
+# 게임 프로세스가 뜬 지 몇 초 됐나요 (없으면 0). ps의 etime은 [[일-]시:]분:초예요.
+game_age() {
+  local p; p="$(game_pid)"
+  [ -n "$p" ] || { echo 0; return 0; }
+  ps -o etime= -p "$p" 2>/dev/null | awk -F'[-:]' '{ n = NF; s = $n + 60 * $(n-1); if (n > 2) s += 3600 * $(n-2); if (n > 3) s += 86400 * $(n-3); print s + 0; f = 1 } END { if (!f) print 0 }'
 }
 front_pid() { lsappinfo info -only pid "$(lsappinfo front 2>/dev/null)" 2>/dev/null | awk -F= '{gsub(/[^0-9]/, "", $2); print $2; exit}' || true; }
 game_log() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것
