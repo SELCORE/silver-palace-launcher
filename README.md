@@ -119,8 +119,9 @@ ACE module is installed stay inside each runtime folder (`.silver/`), so switchi
 
 Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`,
 `set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_bg 0|1`,
-`set tpshell 0|1` (Silver Wine only; the value is always passed to Wine as `WINE_SILVER_TPSHELL`, because Silver Wine
-builds disagree on what an unset value means)
+`set tpshell 0|1` (Silver Wine only, on by default. When on, Wine gives Tencent's protection shell stand-ins for two
+ntdll functions; ACE may treat that as tampering, so the account could be banned. The value is always passed to Wine as
+`WINE_SILVER_TPSHELL`, because Silver Wine builds disagree on what an unset value means.)
 
 ## ACE compatibility module (experimental, off by default)
 

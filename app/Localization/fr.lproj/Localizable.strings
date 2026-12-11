@@ -373,3 +373,4 @@
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" = "Runtime par défaut (CrossOver 26.3 + DXMT 0.80)";
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)" = "Runtime par défaut (CrossOver 26.3 + DXMT 0.80, environ 296 Mo)";
 "들여온 Wine" = "Wine importé";
+"켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요." = "Activé, le shell de protection de Tencent reçoit des remplaçants pour deux fonctions de ntdll. ACE peut y voir une manipulation, et votre compte pourrait être banni.";
