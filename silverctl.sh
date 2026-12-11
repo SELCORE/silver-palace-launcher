@@ -29,6 +29,7 @@
 #
 # 설정: engine(d3dmetal/dxmt) ace(0/1, 실험) dx(auto/11/12) metal_hud(0/1) retina(0/1) left_cmd_ctrl(0/1) extra_args(게임에 넘길 인자)
 #       game_hangul(0/1, 게임 안 한글 입력) game_mode_force(0/1, Xcode 필요) auto_quit(0/1, 멈춘 게임 자동 종료) tpshell(0/1, 실버 와인)
+#       launcher_bg(0/1, 게임하는 동안 숨긴 공식 실행기를 백그라운드 우선순위로)
 set -euo pipefail
 
 APP_HOME="${SILVER_HOME:-$HOME/Library/Application Support/Silver Palace Launcher}"
@@ -93,7 +94,7 @@ download() {
 setting_default() {
   case "$1" in
     engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|ace|game_mode_force|auto_quit) echo 0 ;;
-    left_cmd_ctrl|game_hangul|tpshell) echo 1 ;; extra_args) echo "" ;; *) echo "" ;;
+    left_cmd_ctrl|game_hangul|tpshell|launcher_bg) echo 1 ;; extra_args) echo "" ;; *) echo "" ;;
   esac
 }
 setting() { # <이름>
@@ -106,7 +107,7 @@ cmd_set() { # <이름> <값>
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) die "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) die "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|ace|game_hangul|game_mode_force|auto_quit|tpshell)
+    metal_hud|retina|left_cmd_ctrl|ace|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg)
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
     *) die "모르는 설정이에요: %s" "$k" ;;
@@ -122,7 +123,7 @@ cmd_set() { # <이름> <값>
 }
 cmd_settings() {
   local k
-  for k in engine ace dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell; do
+  for k in engine ace dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -132,8 +133,9 @@ cmd_settings() {
 # ---------- Wine ----------
 wine_env() {
   local hud=0 extra=(); [ "$(setting metal_hud)" = 1 ] && hud=1
-  # 실버 와인의 tpshell 우회(텐센트 보호 모듈): 기본은 켜짐, 설정 tpshell=0이면 꺼요 (다른 런타임은 이 값을 무시해요)
-  [ "$(setting tpshell)" = 0 ] && extra+=(WINE_SILVER_TPSHELL=0)
+  # 실버 와인의 tpshell 우회(텐센트 보호 모듈): 설정 값을 늘 그대로 넘겨요 (1 켬, 0 끔). 값이 없을 때 sp1은 켜고
+  # sp2부터는 꺼서, 꼭 적어 보내야 어느 판에서나 똑같이 움직여요. 다른 런타임은 이 값을 무시해요.
+  if [ "$(setting tpshell)" = 1 ]; then extra+=(WINE_SILVER_TPSHELL=1); else extra+=(WINE_SILVER_TPSHELL=0); fi
   # ROSETTA_ADVERTISE_AVX=1: Rosetta can run AVX/AVX2 but hides them (and OSXSAVE/XCR0) from CPUID by default.
   # The game's network plugin uses libsodium AES-256-GCM, which needs AVX; without it the client refuses to
   # connect ("AES-256-GCM is unavailable") and Start on the title screen does nothing.
@@ -898,7 +900,7 @@ hang_mark() { # <pid> <cpu> <게임 로그>
   echo "$(date +%s) $f" > "$HUNG_FLAG"
 }
 cmd_play_watch() {
-  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp
+  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp up_at bg=0 want
   mkdir -p "$PLAY_DIR"
   if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
   echo $$ > "$WATCH_PID"
@@ -908,13 +910,19 @@ cmd_play_watch() {
   now="$(date +%s)"
   [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
-  echo "$start $now" > "$PLAY_OPEN"; hb=$now
+  echo "$start $now" > "$PLAY_OPEN"; hb=$now; up_at=$now
   rm -f "$HUNG_FLAG"
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
   while game_up; do
     sleep 3
     now="$(date +%s)"
-    if [ $((now - hb)) -ge 30 ]; then echo "$start $now" > "$PLAY_OPEN"; hb=$now; fi
+    if [ $((now - hb)) -ge 30 ]; then
+      echo "$start $now" > "$PLAY_OPEN"; hb=$now
+      # 게임이 30초 넘게 떠 있으면 숨긴 공식 실행기를 낮춰요 (30초마다 다시 맞춰서 새로 뜬 실행기도 낮춰요)
+      want=0
+      if [ $((now - up_at)) -ge 30 ] && [ "$(setting launcher_bg)" = 1 ] && [ ! -f "$SHOW_FLAG" ]; then want=1; fi
+      if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
+    fi
     pid="$(game_pid)"; [ -n "$pid" ] || continue
     cpu="$(ps -o %cpu= -p "$pid" 2>/dev/null | tr -d ' ' || true)"; cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
     quiet=1; lg="$(game_log)"
@@ -935,8 +943,23 @@ cmd_play_watch() {
   done
   echo "$start $(date +%s)" > "$PLAY_OPEN"; play_session_close
   rm -f "$HUNG_FLAG"
+  if [ $bg = 1 ]; then launcher_bg 0; fi
   game_mode_force_end
   rm -f "$WATCH_PID"
+}
+# 숨긴 공식 실행기(Launcher.exe)는 게임이 켜진 뒤에도 Qt 스레드 하나가 쉬지 않고 시간을 물어봐서 코어 하나의 절반쯤을
+# 계속 써요 (게임하는 동안 전체 CPU의 4분의 1쯤). 게임하는 동안은 macOS 백그라운드 우선순위(taskpolicy -b)로 내려 두고,
+# 게임이 꺼지거나 사용자가 실행기 창을 열면 되돌려요. 멈추지는 않아서 실행기는 계속 돌아요. 게임 프로세스는 건드리지 않아요.
+LAUNCHER_EXE_PAT='SilverPalaceLauncherGlobal.Launcher\.exe'
+launcher_bg() { # <1|0>
+  local p g flag=-B
+  [ "$1" = 1 ] && flag=-b
+  g=" $(pgrep -f 'SilverPalaceClient(-Win64-Shipping)?\.exe' 2>/dev/null | tr '\n' ' ' || true)"
+  for p in $(pgrep -f "$LAUNCHER_EXE_PAT" 2>/dev/null || true); do
+    case "$g" in *" $p "*) continue ;; esac
+    taskpolicy "$flag" -p "$p" >/dev/null 2>&1 || true
+  done
+  return 0
 }
 midnight() { date -j -f '%Y%m%d%H%M%S' "$(date +%Y%m%d)000000" +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }
 cmd_playtime() { # 모두, 오늘, 최근 7일, 판 수, 마지막 판 (초)
