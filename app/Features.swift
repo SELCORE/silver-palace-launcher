@@ -79,7 +79,7 @@ final class HotKeys {
         register(1, UInt32(kVK_ANSI_9), UInt32(cmdKey | shiftKey)) { Screenshot.take() }
         register(2, UInt32(kVK_ANSI_G), UInt32(cmdKey | optionKey | controlKey)) {
             let r = Runner.shared
-            if r.running { r.run(["stop"]) } else { NSSound.beep() }
+            if r.running { r.stopWine() } else { NSSound.beep() }
         }
     }
 
@@ -141,27 +141,29 @@ enum Screenshot {
         return []
     }
 
-    /// The biggest normal-layer window the game owns on screen, and the process that owns it. With anySpace, also
-    /// windows on other Spaces (a full-screen game has its own), then only ones of at least 640x360.
+    /// The biggest normal-layer window the game owns on screen, and the process that owns it. With anySpace, a game
+    /// window of at least 640x360 on another Space (a full-screen game has its own) also counts when none is on screen.
     /// Window owners and bounds need no Screen Recording permission (only window titles do).
     static func gameWindowAndOwner(anySpace: Bool = false) -> (window: CGWindowID, pid: pid_t)? {
         let pids = Set(gamePIDs())
-        let opts: CGWindowListOption = anySpace ? [.optionAll, .excludeDesktopElements] : [.optionOnScreenOnly, .excludeDesktopElements]
         guard !pids.isEmpty,
-              let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]]
+              let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return nil }
-        var best: (CGWindowID, pid_t, CGFloat)?
+        var onScreen: (CGWindowID, pid_t, CGFloat)?, elsewhere: (CGWindowID, pid_t, CGFloat)?
         for w in list {
             guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pids.contains(pid),
                   ((w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0,
                   let num = (w[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   let bd = w[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bd as CFDictionary),
-                  !anySpace || (rect.width >= 640 && rect.height >= 360) else { continue }
+                  let rect = CGRect(dictionaryRepresentation: bd as CFDictionary) else { continue }
             let area = rect.width * rect.height
-            if area > (best?.2 ?? 0) { best = (num, pid, area) }
+            if (w[kCGWindowIsOnscreen as String] as? Bool) == true {
+                if area > (onScreen?.2 ?? 0) { onScreen = (num, pid, area) }
+            } else if anySpace, rect.width >= 640, rect.height >= 360, area > (elsewhere?.2 ?? 0) {
+                elsewhere = (num, pid, area)
+            }
         }
-        return best.map { ($0.0, $0.1) }
+        return (onScreen ?? elsewhere).map { ($0.0, $0.1) }
     }
     static func gameWindow() -> CGWindowID? { gameWindowAndOwner()?.window }
 
@@ -222,9 +224,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { Runner.shared.start() }
     }
-    func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { Runner.shared.coolLauncherNow() }
-    }
     /// With the menu bar icon on, closing the window keeps the launcher running there.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !(UserDefaults.standard.object(forKey: "menuBarIcon") as? Bool ?? true)
@@ -252,7 +251,7 @@ struct MenuBarContent: View {
             .disabled(!r.gameRunning)
         Button("스크린샷 폴더 열기") { Screenshot.openFolder() }
         Divider()
-        Button("게임 강제 종료") { r.run(["stop"]) }
+        Button("게임 강제 종료") { r.stopWine() }
             .keyboardShortcut("g", modifiers: [.command, .option, .control])
             .disabled(!r.running)
         Button("문제 보고…") { open(); r.makeReport() }
@@ -378,7 +377,7 @@ struct UpdateSheet: View {
                 Button("나중에") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("업데이트") { dismiss(); r.startUpdate() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(r.busy || r.wineBusy)
+                    .disabled(r.maintenanceBlocked)
                     .help(r.wineBusy ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
             }
         }
@@ -449,7 +448,7 @@ struct StorageSections: View {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.homeInfo["home_real"] ?? r.status["home"] ?? "")])
                 }
             }
-            .disabled(r.busy || r.wineBusy)
+            .disabled(r.maintenanceBlocked)
         } header: {
             Text("데이터 폴더")
         } footer: {
@@ -479,7 +478,7 @@ struct StorageSections: View {
             Button("고른 항목 지우기") {
                 r.cleanup(Array(selected)); selected = []
             }
-            .disabled(selected.isEmpty || r.busy || r.wineBusy)
+            .disabled(selected.isEmpty || r.maintenanceBlocked)
         } header: {
             Text("정리")
         } footer: {
@@ -489,7 +488,7 @@ struct StorageSections: View {
 
         Section {
             Button("런처 제거…", role: .destructive) { askUninstall = true }
-                .disabled(r.busy || r.wineBusy)
+                .disabled(r.maintenanceBlocked)
                 .confirmationDialog("런처를 제거할까요?", isPresented: $askUninstall) {
                     Button("게임은 남기고 제거") { r.uninstall(keepGame: true) }
                     Button("게임까지 모두 제거", role: .destructive) { r.uninstall(keepGame: false) }

@@ -143,17 +143,14 @@ cmd_set() { # <이름> <값>
   # MetalFX, tpshell, Metal HUD와 엔진(MetalFX 값이 엔진에 따라요)은 게임이 공식 실행기에게서 물려받는 환경 값이라,
   # 실행기가 새로 켜져야 바뀌어요. 숨어서 쉬거나 미리 켜 둔 실행기는 바로 꺼요 (앱이 다시 미리 켜요). 게임 중, 게임을 켜는 중,
   # 받는 중이거나 창을 열어 둔 실행기는 표시만 해 두고 다음 게임시작 때 새로 켜요.
-  case "$k" in launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;; esac
-  if [ "$k" = metalfx ] || [ "$k" = tpshell ] || [ "$k" = metal_hud ] || [ "$k" = engine ]; then
-    rm -f "$LAUNCHER_STALE"
-    if launcher_up; then
-      if ! game_up && ! watch_alive && ! launcher_downloading && [ ! -f "$SHOW_FLAG" ]; then
-        cmd_launcher_quit >/dev/null 2>&1 || true
-      else
-        touch "$LAUNCHER_STALE"
-      fi
-    fi
-  fi
+  case "$k" in
+    launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;;
+    metalfx|tpshell|metal_hud|engine)
+      rm -f "$LAUNCHER_STALE"
+      if launcher_up; then
+        if launcher_in_use; then touch "$LAUNCHER_STALE"; else cmd_launcher_quit >/dev/null 2>&1 || true; fi
+      fi ;;
+  esac
   echo "$k=$v"
 }
 cmd_settings() {
@@ -199,7 +196,7 @@ check_mac() {
 cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
   local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz"
   if [ "${1:-}" = --from ]; then from="${2:-}"; [ -f "$from" ] || die "런타임 파일이 없어요: %s" "$from"; fi
-  warm_release; wine_running && die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
+  wine_idle || die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
   mkdir -p "$APP_HOME" "$CACHE_DIR"
   # 새 런타임은 데이터 폴더 안에서 풀어요. 데이터 폴더를 외장 디스크로 옮겼어도 마지막에 한 번에 바꿔 끼울 수 있어요.
   rm -rf "$APP_HOME"/.runtime-new.*
@@ -625,9 +622,9 @@ cmd_play_official() {
   launcher_up || rm -f "$LAUNCHER_STALE"
   # 게임시작은 늘 실행기 창을 숨긴 채로 해요. ‘실행기 보기’로 열어 둔 창도 숨겨요. 미리 켜 둔 실행기는 이제 게임을 켜는 데 써요.
   rm -f "$SHOW_FLAG" "$WARM_FLAG"
-  apply_settings   # 레지스트리 설정은 게임이 켜질 때 읽어요 (미리 켜 둔 실행기여도 지금 맞춰요)
   if launcher_up; then
     if [ -f "$PAUSED_FLAG" ]; then from=paused; else from=warm; fi
+    apply_settings   # 레지스트리 설정은 게임이 켜질 때 읽어요 (미리 켜 둔 실행기여도 지금 맞춰요)
     launcher_resume; keeper_ensure
     progress 30 "미리 켜 둔 공식 실행기로 바로 시작해요"
   else
@@ -774,9 +771,7 @@ launcher_downloading() { case "$(dl_state)" in downloading|installing|stalled) r
 cmd_launcher_quit() { # [--warm]  --warm: 미리 켜 둔 실행기만 꺼요 (런처 앱을 닫을 때). 게임 중, 받는 중, 창을 연 실행기는 둬요
   if [ "${1:-}" = --warm ]; then
     [ -f "$WARM_FLAG" ] || { echo "warm=none"; return 0; }
-    if game_up || watch_alive || play_starting || launcher_downloading || [ -f "$SHOW_FLAG" ]; then
-      rm -f "$WARM_FLAG"; launcher_resume; echo "warm=kept"; return 0
-    fi
+    if launcher_in_use; then rm -f "$WARM_FLAG"; launcher_resume; echo "warm=kept"; return 0; fi
     launcher_stop; echo "warm=quit"; return 0
   fi
   rm -f "$SHOW_FLAG"
@@ -789,13 +784,17 @@ launcher_stop() {
   rm -f "$KEEPER_PID" "$WARM_FLAG"
   launcher_kill
 }
+launcher_signal() { local p s; for p in $(launcher_pids); do for s in "$@"; do kill -"$s" "$p" 2>/dev/null || true; done; done; }
 # 멈춰 둔 실행기는 끄라는 신호를 받은 다음 깨워야 꺼져요
-launcher_kill() { local p; for p in $(launcher_pids); do kill "$p" 2>/dev/null || true; kill -CONT "$p" 2>/dev/null || true; done; rm -f "$PAUSED_FLAG"; }
-launcher_pause() { local p; touch "$PAUSED_FLAG"; for p in $(launcher_pids); do kill -STOP "$p" 2>/dev/null || true; done; }
-launcher_resume() { local p; rm -f "$PAUSED_FLAG"; for p in $(launcher_pids); do kill -CONT "$p" 2>/dev/null || true; done; }
-pid_file_alive() { local p; p="$(cat "$1" 2>/dev/null || true)"; [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; }
+launcher_kill() { launcher_signal TERM CONT; rm -f "$PAUSED_FLAG"; }
+launcher_pause() { touch "$PAUSED_FLAG"; launcher_signal STOP; }
+launcher_resume() { rm -f "$PAUSED_FLAG"; launcher_signal CONT; }
+pid_file_alive() { local p=""; { read -r p < "$1"; } 2>/dev/null || true; [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; }
 warm_active() { pid_file_alive "$WARM_FLAG"; }            # 미리 켜 둔 실행기의 런처 앱이 아직 열려 있어요
 play_starting() { pid_file_alive "$PLAY_STARTING"; }      # 게임시작이 이 실행기로 게임을 켜는 중이에요
+# 실행기를 지금 쓰고 있어요: 창을 열어 뒀거나, 게임 중이거나, 게임시작이 게임을 켜는 중이거나, 받거나 푸는 중이에요.
+# 이때는 미리 켜 둔 실행기여도 끄지 않아요.
+launcher_in_use() { [ -f "$SHOW_FLAG" ] || game_up || watch_alive || play_starting || launcher_downloading; }
 # 게임시작을 빨리 하려고 공식 실행기를 숨긴 채 미리 켜 둬요. 숨김 지기가 업데이트 확인이 끝날 즈음 멈춰 두고,
 # 그 앱(pid)이 꺼지면 실행기도 꺼요. 게임이 깔려 있을 때만 해요.
 cmd_launcher_warm() { # [<앱 pid>]
@@ -814,55 +813,59 @@ cmd_launcher_warm() { # [<앱 pid>]
 # 게임이 떠 있는 동안 숨긴 공식 실행기를 어떻게 할지 정해요. 끄는 설정이면 게임 창이 뜬 뒤에 꺼요 (창을 열어 뒀거나 받거나
 # 푸는 중이면 둬요). 게임 창이 뜨기 전에 끄면 게임이 스스로 꺼지거나 창이 뜨지 않아요 (맥에서 재 봤어요).
 # 끄지 않는 설정이면 백그라운드 우선순위로 내릴지(1) 알려줘요.
-launcher_after_game() {
+launcher_after_game() { # [win]  win: 게임 창이 뜬 걸 이미 봤어요
   { [ ! -f "$SHOW_FLAG" ] && launcher_up; } || { echo 0; return 0; }
   if [ "$(setting launcher_close)" = 1 ]; then
-    case "$(dl_state)" in downloading|installing) ;; *) if spwin /gamewin >/dev/null; then launcher_stop; fi ;; esac
+    case "$(dl_state)" in downloading|installing) ;; *) if [ "${1:-}" = win ] || spwin /gamewin >/dev/null; then launcher_stop; fi ;; esac
     echo 0
   else
     setting launcher_bg
   fi
 }
-cmd_launcher_close_soon() { sleep "$LAUNCHER_CLOSE_DELAY"; if game_up && [ "$(setting launcher_close)" = 1 ]; then launcher_after_game >/dev/null; fi; return 0; }
-# 미리 켜 둔 실행기만 떠 있으면 꺼서 Wine을 비워요 (Wine을 바꾸거나 데이터를 옮기거나 지우기 전에)
-warm_release() {
+cmd_launcher_close_soon() { sleep "$LAUNCHER_CLOSE_DELAY"; if game_up; then launcher_after_game win >/dev/null; fi; return 0; }
+# 떠 있는 건 미리 켜 둔 실행기뿐이라 꺼도 되나요?
+warm_releasable() { [ -f "$WARM_FLAG" ] && ! launcher_in_use; }
+# Wine을 바꾸거나 데이터를 옮기거나 지우기 전에: 미리 켜 둔 실행기만 떠 있으면 꺼서 비우고, Wine이 비었는지 알려줘요
+wine_idle() {
   local i
-  [ -f "$WARM_FLAG" ] || return 0
-  if game_up || watch_alive || play_starting || launcher_downloading || [ -f "$SHOW_FLAG" ]; then return 0; fi
-  launcher_stop
-  for i in $(seq 30); do wine_running || return 0; sleep 0.5; done
-  return 0
+  if warm_releasable; then
+    launcher_stop
+    for i in $(seq 30); do wine_running || break; sleep 0.5; done
+  fi
+  ! wine_running
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
-  local start seen=0 done_n=0 st t0 i
+  local start seen=0 done_n=0 i
   start="$(date +%s)"; echo $$ > "$KEEPER_PID"
   for i in $(seq 20); do launcher_up && break; sleep 1; done   # 막 켠 실행기가 프로세스 목록에 뜰 때까지
   # 실행기가 스스로 다시 켜지는 짧은 틈(자체 업데이트 같은)은 5초 더 기다려 봐요
   while launcher_up || { sleep 5; launcher_up; }; do
-    # 멈춰 둔 실행기는 창도 받기도 그대로예요. 런처 앱이 꺼졌으면 깨워서 끄고, 아니면 그대로 둬요.
+    # 멈춰 둔 실행기는 스스로 꺼지지 않고, 깨우거나 끄는 쪽이 표시를 지워요. 그동안은 프로세스를 찾지 않고 런처 앱만
+    # 봐요. 앱이 꺼지면 깨워서 꺼요.
     if [ -f "$PAUSED_FLAG" ]; then
-      if warm_active || play_starting; then sleep 3; continue; fi
-      rm -f "$WARM_FLAG"; launcher_kill; break
+      while [ -f "$PAUSED_FLAG" ] && { warm_active || play_starting; }; do sleep 3; done
+      if [ -f "$PAUSED_FLAG" ]; then launcher_kill; break; fi
+      continue
     fi
+    # 게임시작이 실행기를 쓰는 동안에는 spwin /start가 창을 숨기고, 끄거나 멈추지도 않아요
+    if play_starting; then sleep 3; continue; fi
     [ -f "$SHOW_FLAG" ] || spwin /hide >/dev/null 2>&1 || true
-    st="$(dl_state)"
-    case "$st" in
+    case "$(dl_state)" in
       downloading|installing|stalled) seen=1; done_n=0 ;;
       done)
         done_n=$((done_n + 1))
-        t0=$(( $(date +%s) - start ))
-        # 창을 보고 있거나, 게임시작을 눌러 게임이 뜨기를 기다리는 중이거나 게임 중이면 그대로 둬요
-        if [ -f "$SHOW_FLAG" ] || game_up || watch_alive || play_starting; then :
+        # 창을 보고 있거나 게임 중이면 그대로 둬요
+        if [ -f "$SHOW_FLAG" ] || game_up || watch_alive; then :
         elif warm_active; then
           # 런처 앱이 열려 있는 동안 미리 켜 둔 실행기: 업데이트 확인(받은 게 있으면 받기)이 끝날 즈음 멈춰서 CPU를 쓰지 않게 해요
-          if { [ $seen = 0 ] && [ $t0 -ge $WARM_SETTLE ]; } || { [ $seen = 1 ] && [ $done_n -ge 10 ]; }; then launcher_pause; fi
+          if keeper_settled "$WARM_SETTLE"; then launcher_pause; fi
         # 받은 게 있으면 끝나고 30초 뒤에, 받을 게 없었으면 5분 동안 아무 일이 없을 때 꺼요 (앱이 꺼진 뒤 남은, 미리 켜 둔
-        # 실행기는 바로 꺼요)
-        elif [ -f "$WARM_FLAG" ] || { [ $seen = 1 ] && [ $done_n -ge 10 ]; } || { [ $seen = 0 ] && [ $t0 -ge 300 ]; }; then
+        # 실행기는 받은 게 없으면 바로 꺼요)
+        elif { [ -f "$WARM_FLAG" ] && [ $seen = 0 ]; } || keeper_settled 300; then
           if [ $seen = 1 ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받기 끝" > "$DL_RESULT"
           elif [ ! -f "$WARM_FLAG" ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받을 업데이트 없음" > "$DL_RESULT"; fi
-          rm -f "$WARM_FLAG"; launcher_kill
+          launcher_kill
           break
         fi ;;
     esac
@@ -871,8 +874,11 @@ cmd_launcher_keeper() {
   # 실행기가 꺼지면(창의 X로 닫아도) ‘실행기 보기’와 미리 켜 둔 상태도 지워요. 다음에 켤 때는 다시 숨긴 채로 시작해요.
   rm -f "$KEEPER_PID" "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG"
 }
+# 숨김 지기가 보는 실행기가 할 일을 마쳤나요: 받은 게 있으면 끝나고 30초(10번) 지났을 때, 없었으면 켜고 <초>가 지났을 때
+# (cmd_launcher_keeper의 seen, done_n, start를 읽어요)
+keeper_settled() { if [ "$seen" = 1 ]; then [ "$done_n" -ge 10 ]; else [ $(( $(date +%s) - start )) -ge "$1" ]; fi; }
 keeper_ensure() { # 숨김 지기가 없으면 띄워요
-  { [ -f "$KEEPER_PID" ] && kill -0 "$(cat "$KEEPER_PID")" 2>/dev/null; } && return 0
+  pid_file_alive "$KEEPER_PID" && return 0
   nohup /bin/bash "${BASH_SOURCE[0]}" launcher-keeper >/dev/null 2>&1 &
 }
 cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이)
@@ -898,8 +904,9 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
     say "공식 실행기를 뒤에서 켜요"
     apply_settings
     (cd "$(dirname "$l")" && w "$l" >"$log" 2>&1 &)
-    # 창 없이 켤 때는 본 창이 뜨는 순간 숨겨요 (숨김 지기는 3초마다 봐서 그 사이에 창이 잠깐 보여요)
-    [ "$1" = 1 ] || (spwin /wait 60 >/dev/null 2>&1 &)
+    # 창 없이 켤 때는 본 창이 뜨는 순간 숨겨요 (숨김 지기는 3초마다 봐서 그 사이에 창이 잠깐 보여요). 게임시작은
+    # spwin /start가 직접 숨겨요.
+    [ "$1" = 1 ] || play_starting || (spwin /wait 60 >/dev/null 2>&1 &)
   fi
   keeper_ensure
   echo "받기와 패치는 공식 실행기가 뒤에서 해요. 진행은 런처 화면에 보여요."
@@ -929,9 +936,13 @@ cmd_status() {
   echo "installer=$(installer_find)"
   echo "game_running=$(game_up && echo 1 || echo 0)"
   echo "launcher_running=$(launcher_up && echo 1 || echo 0)"
-  echo "launcher_warm=$([ -f "$WARM_FLAG" ] && echo 1 || echo 0)"
   echo "launcher_paused=$([ -f "$PAUSED_FLAG" ] && echo 1 || echo 0)"
-  echo "running=$(wine_running && echo 1 || echo 0)"
+  # running: Wine이 떠 있어요. wine_busy: Wine을 바꾸거나 정리하려면 기다려야 해요 (미리 켜 둔 실행기만 떠 있으면 아니에요)
+  if wine_running; then
+    echo "running=1"; echo "wine_busy=$(warm_releasable && echo 0 || echo 1)"
+  else
+    echo "running=0"; echo "wine_busy=0"
+  fi
   echo "home_moved=$([ -L "$APP_HOME" ] && echo 1 || echo 0)"
   echo "play_open=$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null || true)"
   echo "game_hung=$([ -f "$HUNG_FLAG" ] && echo 1 || echo 0)"
@@ -1007,7 +1018,7 @@ game_mode_force_end() {
   rm -f "$GM_FORCED"
 }
 
-watch_alive() { [ -f "$WATCH_PID" ] && kill -0 "$(cat "$WATCH_PID" 2>/dev/null)" 2>/dev/null; }
+watch_alive() { pid_file_alive "$WATCH_PID"; }
 watch_start() {
   watch_alive && return 0
   mkdir -p "$PLAY_DIR"
@@ -1225,7 +1236,7 @@ cmd_cleanup() { # [--apply <항목,항목>]   항목: logs runtime temp crashes 
   local apply="" n kb total=0 p real
   if [ "${1:-}" = --apply ]; then
     apply=",${2:?지울 항목을 주세요},"
-    warm_release; wine_running && die "게임과 공식 실행기를 끈 뒤에 정리해 주세요."
+    wine_idle || die "게임과 공식 실행기를 끈 뒤에 정리해 주세요."
   fi
   real="$(home_real)"
   for n in $CLEAN_ITEMS; do
@@ -1243,7 +1254,7 @@ cmd_cleanup() { # [--apply <항목,항목>]   항목: logs runtime temp crashes 
 cmd_uninstall() { # --keep-game | --all
   local mode="${1:-}" real
   case "$mode" in --keep-game|--all) ;; *) die "uninstall 뒤에 --keep-game 또는 --all을 주세요." ;; esac
-  warm_release; wine_running && die "게임과 공식 실행기를 끈 뒤에 지워 주세요."
+  wine_idle || die "게임과 공식 실행기를 끈 뒤에 지워 주세요."
   real="$(home_real)"
   # 엉뚱한 폴더를 지우지 않도록 이름을 한 번 더 봐요
   [ "$(basename "$real")" = "Silver Palace Launcher" ] || die "데이터 폴더 이름이 예상과 달라서 지우지 않았어요: %s" "$real"
@@ -1333,7 +1344,7 @@ copy_progress() { # <원본> <대상> <원본 KB>
 cmd_move_home() { # <옮길 곳(폴더)> | --internal
   local dest="${1:?옮길 곳(폴더)을 주세요}" real target tmp parent fs need free old
   home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
-  warm_release; wine_running && die "게임과 공식 실행기를 끈 뒤에 옮겨 주세요."
+  wine_idle || die "게임과 공식 실행기를 끈 뒤에 옮겨 주세요."
   [ -d "$APP_HOME" ] || die "옮길 데이터 폴더가 아직 없어요."
   real="$(home_real)"
   if [ "$dest" = --internal ]; then
@@ -1477,7 +1488,7 @@ update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확�
   esac
   [ "$(plist_get "$UA_APP" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "%s 은 이 런처가 아니에요." "$UA_APP"
   [ -w "$(dirname "$UA_APP")" ] && [ -w "$UA_APP" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
-  warm_release; if wine_running; then die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."; fi
+  wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
   return 0
 }
 cmd_self_update() { # --app <앱> [--wait-pid <pid>]

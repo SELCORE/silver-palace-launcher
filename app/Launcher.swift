@@ -266,11 +266,11 @@ final class Runner: ObservableObject {
     var launcherShown: Bool { dl["window"] == "shown" }
     /// The official launcher was pre-started for a quick Game Start (setting launcher_warm) and, once its update check
     /// was done, paused so it uses no CPU.
-    var launcherWarm: Bool { launcherRunning && status["launcher_warm"] == "1" }
     var launcherPaused: Bool { launcherRunning && status["launcher_paused"] == "1" }
-    /// Wine is in use for something that maintenance (Wine swap, cleanup, update, uninstall) must wait for. A pre-started
-    /// launcher that only waits for Game Start doesn't count: silverctl quits it first (warm_release, same conditions).
-    var wineBusy: Bool { running && !(launcherWarm && !launcherShown && !gameRunning && !downloading) }
+    /// Wine is in use for something that maintenance (Wine swap, cleanup, update, uninstall) must wait for. silverctl
+    /// decides: a pre-started launcher that only waits for Game Start doesn't count, it quits that one first.
+    var wineBusy: Bool { status["wine_busy"] == "1" }
+    var maintenanceBlocked: Bool { busy || wineBusy }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled"].contains(dlState) }
     var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy }
@@ -327,43 +327,34 @@ final class Runner: ObservableObject {
             runtimeUpdateTried = true
             updateRuntime()
         }
-        if first { warmLauncher() }
         tryWarm()
     }
 
     // MARK: 공식 실행기 미리 켜 두기
     private var windowOpen = false
-    private var warmPending = false
-    /// Asks for the hidden official launcher to be pre-started, so Game Start only has to press its Start button
-    /// (setting launcher_warm, checked by silverctl). It waits until nothing else runs; silverctl pauses the launcher
-    /// once its update check is done and quits it when this app or its window closes.
-    func warmLauncher() { warmPending = true; tryWarm() }
+    /// The user quit the official launcher or stopped Wine: no pre-start until the window opens again.
+    private var warmBlocked = false
+    private var warmTried = Date.distantPast
+    /// While the window is open, keeps the hidden official launcher pre-started so Game Start only has to press its
+    /// Start button (setting launcher_warm). Checked on every poll: it starts one when none runs and the game could
+    /// start right now, at most once a minute. silverctl pauses it once its update check is done, and quits it when
+    /// the window closes or this app quits (it watches the app's pid).
     private func tryWarm() {
-        guard warmPending, windowOpen, loaded else { return }
-        if gameRunning { warmPending = false; return }   // the game is up: Game Start is done with the launcher
         // Only with the game fully there ("done"): a half-finished download left behind would keep the launcher busy
         // and Game Start greyed out.
-        guard wineReady, !game.isEmpty, dlState == "done", !busy, !(runtimeUpdate && !runtimeUpdateTried) else { return }
-        warmPending = false
-        // silverctl starts the launcher hidden, or keeps one that is already up (it may be quitting after a game)
+        guard windowOpen, !warmBlocked, canPlay, !launcherRunning, dlState == "done", settings["launcher_warm"] != "0",
+              !(runtimeUpdate && !runtimeUpdateTried), warmTried.timeIntervalSinceNow < -60 else { return }
+        warmTried = Date()
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
-    func windowOpened() { windowOpen = true; if statusLoaded { warmLauncher() } }
-    /// Closing the launcher window (or the app) without a game quits a pre-started official launcher too.
+    func windowOpened() { windowOpen = true; warmBlocked = false; tryWarm() }
+    /// Closing the launcher window without a game quits a pre-started official launcher too.
     func windowClosed() {
-        windowOpen = false; warmPending = false
+        windowOpen = false
         run(["launcher-quit", "--warm"], quiet: true) { _, _ in self.poll() }
     }
-    /// On quit, synchronously (at most 2 s): the same as closing the window.
-    func coolLauncherNow() {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = [script, "launcher-quit", "--warm"]
-        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return }
-        let end = Date().addingTimeInterval(2)
-        while p.isRunning && Date() < end { usleep(50_000) }
-    }
+    /// Stops every Wine process, the game too. No pre-start until the window opens again.
+    func stopWine() { warmBlocked = true; run(["stop"]) }
 
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
     func updateRuntime() {
@@ -371,7 +362,6 @@ final class Runner: ObservableObject {
         run(["install-runtime"]) { _, ok in
             self.showNotice(ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
                                : String(localized: "새 Wine을 받지 못했어요. 설정 > Wine에서 다시 해 볼 수 있어요."))
-            self.warmLauncher()
         }
     }
 
@@ -398,7 +388,7 @@ final class Runner: ObservableObject {
     private func bringGameForward(tries: Int) {
         guard gameRunning else { return }
         guard tries > 0, NSApp.isActive else { moveWindowAsideForGame(); return }
-        if let pid = Screenshot.gameWindowAndOwner()?.pid ?? (tries <= 42 ? Screenshot.gameWindowAndOwner(anySpace: true)?.pid : nil),
+        if let pid = Screenshot.gameWindowAndOwner(anySpace: tries <= 42)?.pid,
            let game = NSRunningApplication(processIdentifier: pid), game.activationPolicy == .regular {
             NSApp.yieldActivation(to: game)
             _ = game.activate(from: NSRunningApplication.current, options: [])
@@ -419,7 +409,7 @@ final class Runner: ObservableObject {
     private func gameEnded() {
         switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
         case "quit": NSApp.terminate(nil)
-        case "restore": showMainWindow(); warmLauncher()
+        case "restore": showMainWindow()
         default: break
         }
     }
@@ -517,7 +507,7 @@ final class Runner: ObservableObject {
     func launcherWindow(_ show: Bool) {
         run(["launcher-window", show ? "show" : "hide"], quiet: true) { _, _ in self.poll() }
     }
-    func launcherQuit() { warmPending = false; run(["launcher-quit"], quiet: true) { _, _ in self.poll(); self.refresh() } }
+    func launcherQuit() { warmBlocked = true; run(["launcher-quit"], quiet: true) { _, _ in self.poll(); self.refresh() } }
     var driveC: String { (status["home"] ?? "") + "/prefix/drive_c" }
 
     // MARK: 파일 고르기와 동작
@@ -565,11 +555,11 @@ final class Runner: ObservableObject {
     }
     func binding(_ k: String) -> Binding<String> {
         Binding(get: { self.settings[k] ?? "" },
-                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) { _, _ in self.warmLauncher() } })
+                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) })
     }
     func toggle(_ k: String) -> Binding<Bool> {
         Binding(get: { self.settings[k] == "1" },
-                set: { v in self.settings[k] = v ? "1" : "0"; self.run(["set", k, v ? "1" : "0"], quiet: true) { _, _ in self.warmLauncher() } })
+                set: { v in self.settings[k] = v ? "1" : "0"; self.run(["set", k, v ? "1" : "0"], quiet: true) })
     }
 }
 
@@ -972,7 +962,7 @@ struct ContentView: View {
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.black.opacity(0.45), in: Capsule())
                 if r.running {
-                    Button("강제 종료") { r.run(["stop"]) }
+                    Button("강제 종료") { r.stopWine() }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -989,7 +979,7 @@ struct ContentView: View {
                          ? "게임이 멈춘 것 같아요. 1분 안에 풀리지 않으면 자동으로 꺼요."
                          : "게임이 멈춘 것 같아요. 조금 기다려도 그대로면 강제 종료해 주세요.")
                         .font(.system(size: 12, weight: .medium))
-                    Button("강제 종료") { r.run(["stop"]) }
+                    Button("강제 종료") { r.stopWine() }
                     Button("문제 보고…") { r.makeReport() }
                 }
             }
@@ -1039,7 +1029,7 @@ struct ContentView: View {
                             .disabled(r.busy || r.launcher.isEmpty || r.gameRunning)
                             .help("공식 실행기를 창 없이 띄워 패치가 있으면 받아요. 받을 게 없으면 5분 뒤에 저절로 꺼져요")
                     }
-                    Button("종료") { r.run(["stop"]) }.disabled(r.busy || !r.running)
+                    Button("종료") { r.stopWine() }.disabled(r.busy || !r.running)
                     Button("게임 폴더") { r.run(["open-game"], quiet: true) }.disabled(!r.wineReady)
                     Button("기록") { showLog = true }
                 }
@@ -1388,13 +1378,13 @@ struct SettingsPanel: View {
                         Text("새 실버 와인이 있어요: \(r.runtimeLatest)").foregroundStyle(Ink.waiting)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Button("지금 바꾸기") { r.updateRuntime() }.disabled(r.busy || r.wineBusy)
+                        Button("지금 바꾸기") { r.updateRuntime() }.disabled(r.maintenanceBlocked)
                     }
                 } else if r.runtimeCustom {
                     Text("직접 깐 Wine이에요. 런처가 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
                 }
                 if r.runtimeOK && !r.runtimeUpdate {
-                    Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.busy || r.wineBusy)
+                    Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.maintenanceBlocked)
                 }
             } header: {
                 Text(verbatim: "Wine")
@@ -1409,7 +1399,7 @@ struct SettingsPanel: View {
                     Button("C 드라이브") { r.run(["open-c"], quiet: true) }
                 }.disabled(!r.wineReady)
                 HStack {
-                    Button("모든 Wine 끄기") { r.run(["stop"]) }
+                    Button("모든 Wine 끄기") { r.stopWine() }
                     Button("로그 폴더") { r.run(["logs"], quiet: true) }
                     if !r.wineReady { Button("Wine 준비하기") { r.run(["setup"]) }.disabled(r.busy) }
                 }
@@ -1532,12 +1522,12 @@ struct SettingsPanel: View {
                 HStack {
                     Button("지금 확인") { r.checkUpdate(force: true) }.disabled(r.busy)
                     if let v = r.newVersion {
-                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.busy || r.wineBusy)
+                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.maintenanceBlocked)
                     }
                 }
                 if let pv = r.rollbackVersion {
                     Button("v\(pv)로 되돌리기…") { askRollback = true }
-                        .disabled(r.busy || r.wineBusy)
+                        .disabled(r.maintenanceBlocked)
                         .confirmationDialog("v\(pv)로 되돌릴까요?", isPresented: $askRollback) {
                             Button("되돌리기") { r.rollback() }
                             Button("취소", role: .cancel) {}
