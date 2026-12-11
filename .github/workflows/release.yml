@@ -1,6 +1,7 @@
 name: release
-# vX.Y.Z 태그를 올리면 그 버전으로 앱을 빌드해서 GitHub 릴리스에 SilverPalaceLauncher.zip으로 올려요.
-# 런처의 업데이트 기능(silverctl.sh self-update)이 이 zip을 받아요.
+# Push a vX.Y.Z tag to publish a release. It builds the app with that version and uploads:
+#   SilverPalaceLauncher.dmg  for installing
+#   SilverPalaceLauncher.zip  for the in-app updater (silverctl.sh self-update reads the latest release)
 on:
   push:
     tags: ["v*"]
@@ -11,15 +12,29 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: mingw-w64 (공식 실행기 창 숨김 도우미 spwin.exe)
-        run: brew install mingw-w64
-      - name: 앱 빌드
+      - name: Check the tag
         run: |
-          test -n "$(command -v x86_64-w64-mingw32-gcc)"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag must look like v1.2.3"; exit 1; }
+      - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
+        run: brew install mingw-w64
+      - name: Build the app
+        run: |
+          command -v x86_64-w64-mingw32-gcc
           VERSION="${GITHUB_REF_NAME#v}" ./build-app.sh
           codesign --verify --deep --strict "build/Silver Palace Launcher.app"
-          cd build && ditto -c -k --norsrc --noextattr --keepParent "Silver Palace Launcher.app" SilverPalaceLauncher.zip
-      - name: 릴리스 올리기
+      - name: Package DMG and zip
+        run: ./make-dmg.sh
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/SilverPalaceLauncher.zip --title "실버 팰리스 런처 $GITHUB_REF_NAME" --generate-notes
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          Unofficial Mac launcher for Silver Palace (Apple Silicon, macOS 14 or later). Not affiliated with Elementa Games, Apple or CodeWeavers.
+
+          **Install:** open \`SilverPalaceLauncher.dmg\` and drag **Silver Palace Launcher** into **Applications**.
+          The app is not notarized, so the first launch is blocked: open **System Settings > Privacy & Security** and click **Open Anyway** once.
+
+          **Update:** the launcher checks this page on start and offers the new version (it downloads \`SilverPalaceLauncher.zip\`, checks its SHA-256 and code signature, then restarts).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" build/SilverPalaceLauncher.dmg build/SilverPalaceLauncher.zip \
+            --title "Silver Palace Launcher $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes

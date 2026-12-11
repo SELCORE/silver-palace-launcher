@@ -1,21 +1,35 @@
 name: build
+# Every push and pull request: syntax-check the scripts, build the app, and keep the DMG and zip as artifacts.
 on:
   push:
     branches: [main, "claude/**"]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   app:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: silverctl.sh 문법 검사
-        run: bash -n silverctl.sh && bash -n runtime/build-ace.sh
-      - name: 앱 빌드
-        run: VERSION="0.2.0-${GITHUB_SHA::7}" ./build-app.sh
-      - name: 압축
-        run: cd build && ditto -c -k --keepParent "Silver Palace Launcher.app" SilverPalaceLauncher.zip
+      - name: Check shell scripts
+        run: bash -n silverctl.sh && bash -n runtime/build-ace.sh && bash -n make-dmg.sh
+      - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
+        run: brew install mingw-w64
+      - name: Build the app
+        run: |
+          command -v x86_64-w64-mingw32-gcc
+          VERSION="0.0.0-${GITHUB_SHA::7}" ./build-app.sh
+          codesign --verify --deep --strict "build/Silver Palace Launcher.app"
+      - name: Package DMG and zip
+        run: |
+          ./make-dmg.sh
+          ditto -x -k build/SilverPalaceLauncher.zip "$RUNNER_TEMP/zipcheck"
+          test -f "$RUNNER_TEMP/zipcheck/Silver Palace Launcher.app/Contents/Info.plist"
       - uses: actions/upload-artifact@v4
         with:
           name: SilverPalaceLauncher
-          path: build/SilverPalaceLauncher.zip
+          path: |
+            build/SilverPalaceLauncher.dmg
+            build/SilverPalaceLauncher.zip
+          retention-days: 14
