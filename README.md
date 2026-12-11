@@ -98,7 +98,7 @@ the official launcher.
 
 Releases are built on the maintainer's Mac, not in GitHub Actions:
 ```
-./release-mac.sh v0.3.1
+./release-mac.sh v0.3.2
 ```
 It checks that the tree is clean and pushed and that `docs/releases/<tag>.md` exists, builds the app with that version
 (mingw-w64 is needed for `spwin.exe`: `brew install mingw-w64`), checks its signature and translations, packages
