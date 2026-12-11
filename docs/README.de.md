@@ -28,7 +28,7 @@ Beim ersten Start fragt der Launcher nach seiner Sprache. Du kannst aus den 12 S
 Die große Taste unten rechts zeigt den nächsten Schritt. Drück sie einfach der Reihe nach.
 
 1. **Einrichten**: lädt das für Silver Palace gebaute Wine (Silver Wine) und erstellt die Windows-Umgebung.
-2. **Herunterladen**: lädt das PC-Installationsprogramm von der [offiziellen Website](https://silverpalace.elementagames.com), startet es in Wine, um den offiziellen Launcher zu installieren, und geht direkt zu Schritt 3 weiter. Liegt schon ein Installationsprogramm im Ordner „Downloads“, wird es verwendet, und die Taste heißt dann **Spiel installieren**. Die Schritte im Installationsprogramm und die Zustimmung zu den Bedingungen erledigst du selbst.
+2. **Herunterladen**: lädt das PC-Installationsprogramm von der [offiziellen Website](https://silverpalace.elementagames.com), startet es in Wine, um den offiziellen Launcher zu installieren, und geht direkt zu Schritt 3 weiter. Die Schritte im Installationsprogramm und die Zustimmung zu den Bedingungen erledigst du selbst.
 3. **Spiel herunterladen**: Der offizielle Launcher lädt das Spiel (etwa 42 GB) mit verstecktem Fenster im Hintergrund. Der Fortschritt erscheint auf der linken Karte.
 4. **Spielen**: Der versteckte offizielle Launcher startet das Spiel. Das Spiel läuft nur, wenn der offizielle Launcher es startet; deshalb drückt dieser Launcher für dich dessen Start-Taste. Die Anmeldung beim Konto erfolgt im Spiel.
 
@@ -36,7 +36,7 @@ Auch Spiel-Updates erledigt der offizielle Launcher im Hintergrund. Um sein Fens
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace ist ein Unreal Engine 5-Spiel, daher ist D3DMetal mit DirectX 12-Unterstützung die Standard-Grafik-Engine. D3DMetal darf nicht weitergegeben werden, du musst es also selbst laden: Lade auf [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) mit deinem Apple Account „Evaluation environment for Windows games“ herunter und leg es in den Ordner „Downloads“; der Launcher findet und importiert es. Lädst du es erst später, importierst du es unter **Einstellungen > Grafik**. Ohne D3DMetal startet das Spiel mit DXMT im DirectX 11-Modus.
+Silver Palace ist ein Unreal Engine 5-Spiel, daher ist D3DMetal mit DirectX 12-Unterstützung die Standard-Grafik-Engine. D3DMetal darf nicht weitergegeben werden, du musst es also selbst laden: Lade auf [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) mit deinem Apple Account „Evaluation environment for Windows games“ herunter und importiere es unter **Einstellungen > Grafik**. Ohne D3DMetal startet das Spiel mit DXMT im DirectX 11-Modus.
 
 ## Einstellungen (⌘,)
 

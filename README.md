@@ -35,9 +35,9 @@ Mac's language, or English. You can change it later in Settings > Launcher.
 The big button walks you through the steps:
 1. **Set Up**: downloads the Silver Wine runtime (about 295 MB) and creates the Windows environment.
 2. **Download**: downloads the PC installer from the [official website](https://silverpalace.elementagames.com), runs it
-   in Wine to install the official launcher, and goes straight on to step 3. If an installer is already in your Downloads
-   folder, it uses that one, and the button reads **Install Game**. Follow the installer's window and accept its terms
-   yourself.
+   in Wine to install the official launcher, and goes straight on to step 3. The installer is kept in the launcher's own
+   data folder, not in Downloads, so macOS never asks for access to your folders. Follow the installer's window and accept
+   its terms yourself.
 3. **Download Game**: the official launcher downloads the game (about 42 GB) in the background with its window hidden.
    Progress shows on the left card.
 4. **Play**: the hidden official launcher starts the game. The game only runs when the official launcher starts it: it
@@ -115,7 +115,7 @@ placeholders, that every string in the app and in `silverctl.sh` messages has a 
 
 Silver Palace is an Unreal Engine 5 game with both D3D11 and D3D12 (SM6) renderers. DXMT only supports D3D11, so the default
 engine is D3DMetal from Apple's GPTK, which handles D3D11 and D3D12. GPTK cannot be redistributed: download
-"Evaluation environment for Windows games" from developer.apple.com yourself (the launcher finds it in Downloads).
+"Evaluation environment for Windows games" from developer.apple.com yourself and import it in Settings > Graphics.
 Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 
 ## Command line
@@ -128,7 +128,7 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh game-update [--show] [--force]  # the official launcher downloads or patches the game (--show: with its window)
                                        # get-game and game-update stop first if free space is below the official 115 GB;
                                        # --force skips that check
-./silverctl.sh install [installer.exe] # without a file, looks in Downloads
+./silverctl.sh install [installer.exe] # without a file, uses the installer the launcher downloaded
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC
 ./silverctl.sh probe                   # engine, DX11/DX12, anti-cheat → verdict

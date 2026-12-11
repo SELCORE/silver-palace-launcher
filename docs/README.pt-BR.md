@@ -28,7 +28,7 @@ Na primeira vez, o launcher pergunta o idioma. Você pode escolher entre os 12 i
 O botão grande no canto inferior direito mostra o próximo passo. É só apertar na ordem.
 
 1. **Preparar**: baixa o Wine compilado para Silver Palace (Silver Wine) e cria o ambiente Windows.
-2. **Baixar**: baixa o instalador de PC do [site oficial](https://silverpalace.elementagames.com), executa no Wine para instalar o launcher oficial e segue direto para o passo 3. Se já houver um instalador na pasta Downloads, ele usa esse, e o botão mostra **Instalar jogo**. Siga você mesmo os passos do instalador, incluindo o aceite dos termos.
+2. **Baixar**: baixa o instalador de PC do [site oficial](https://silverpalace.elementagames.com), executa no Wine para instalar o launcher oficial e segue direto para o passo 3. Siga você mesmo os passos do instalador, incluindo o aceite dos termos.
 3. **Baixar jogo**: o launcher oficial baixa o jogo (cerca de 42 GB) em segundo plano, com a janela escondida. O progresso aparece no cartão da esquerda.
 4. **Jogar**: o launcher oficial escondido inicia o jogo. O jogo só funciona quando é iniciado pelo launcher oficial, então este launcher aperta o botão de iniciar dele por você. O login na conta é feito dentro do jogo.
 
@@ -36,7 +36,7 @@ As atualizações do jogo também são feitas pelo launcher oficial em segundo p
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace é um jogo da Unreal Engine 5, então o motor gráfico padrão é o D3DMetal, que suporta DirectX 12. O D3DMetal não pode ser redistribuído, então você precisa baixá-lo: em [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games), baixe "Evaluation environment for Windows games" com sua conta Apple e deixe na pasta Downloads; o launcher encontra e importa. Se você baixar depois, importe em **Ajustes > Gráficos**. Sem ele, o jogo inicia no modo DirectX 11 com o DXMT.
+Silver Palace é um jogo da Unreal Engine 5, então o motor gráfico padrão é o D3DMetal, que suporta DirectX 12. O D3DMetal não pode ser redistribuído, então você precisa baixá-lo: em [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games), baixe "Evaluation environment for Windows games" com sua conta Apple e importe em **Ajustes > Gráficos**. Sem ele, o jogo inicia no modo DirectX 11 com o DXMT.
 
 ## Ajustes (⌘,)
 

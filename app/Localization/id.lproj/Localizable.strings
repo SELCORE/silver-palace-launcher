@@ -67,7 +67,6 @@
 "확인하는 중…" = "Memeriksa…";
 "작업 중이에요" = "Sedang diproses";
 "처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "Pertama kali dijalankan, perlu persiapan (runtime Wine sekitar 295 MB, lingkungan Windows)";
-"다운로드 폴더의 설치 파일: %@" = "File instalasi di Unduhan: %@";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Launcher resmi mengunduh di latar belakang tanpa jendela (sekitar 42 GB). Progresnya tampil di sini.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "Game diunduh oleh launcher resmi · Launcher v%@";
 "탐정 어드벤처 ARPG · 런처 v%@" = "ARPG petualangan detektif · Launcher v%@";

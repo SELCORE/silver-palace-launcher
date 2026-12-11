@@ -28,7 +28,7 @@ Elementa Games, Apple, CodeWeavers와 관련 없는 비공식 프로젝트예요
 오른쪽 아래 큰 단추가 다음 할 일을 보여 줘요. 차례대로 누르면 돼요.
 
 1. **준비 시작**: 실버 팰리스용으로 빌드한 Wine(실버 와인)을 받고 Windows 환경을 만들어요.
-2. **다운로드**: [공식 사이트](https://silverpalace.elementagames.com)의 PC 설치 파일을 받아 Wine에서 실행해 공식 실행기를 설치하고, 바로 3단계로 이어져요. 다운로드 폴더에 설치 파일이 있으면 그걸 쓰고, 이때는 단추가 **게임 설치**로 보여요. 설치 창의 안내와 약관 동의는 직접 진행해 주세요.
+2. **다운로드**: [공식 사이트](https://silverpalace.elementagames.com)의 PC 설치 파일을 받아 Wine에서 실행해 공식 실행기를 설치하고, 바로 3단계로 이어져요. 설치 창의 안내와 약관 동의는 직접 진행해 주세요.
 3. **게임 받기**: 공식 실행기가 창을 숨긴 채 뒤에서 게임(약 42GB)을 받아요. 진행은 왼쪽 카드에 보여요.
 4. **게임시작**: 숨겨 둔 공식 실행기가 게임을 켜요. 게임은 공식 실행기가 켜야만 실행돼서, 런처가 공식 실행기의 시작 단추를 대신 눌러요. 계정 로그인은 게임 안에서 해요.
 
@@ -36,7 +36,7 @@ Elementa Games, Apple, CodeWeavers와 관련 없는 비공식 프로젝트예요
 
 ## D3DMetal (Apple GPTK)
 
-실버 팰리스는 언리얼 엔진 5 게임이라 DirectX 12를 쓸 수 있는 D3DMetal이 기본 그래픽 엔진이에요. D3DMetal은 재배포할 수 없어서 직접 받아야 해요. [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games)에서 Apple 계정으로 "Evaluation environment for Windows games"를 받아 다운로드 폴더에 두면 런처가 찾아서 가져와요. 나중에 받았다면 **설정 > 그래픽**에서 가져올 수 있어요. 없으면 DXMT로 DirectX 11 모드로 켜요.
+실버 팰리스는 언리얼 엔진 5 게임이라 DirectX 12를 쓸 수 있는 D3DMetal이 기본 그래픽 엔진이에요. D3DMetal은 재배포할 수 없어서 직접 받아야 해요. [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games)에서 Apple 계정으로 "Evaluation environment for Windows games"를 받아 **설정 > 그래픽**에서 가져와요. 없으면 DXMT로 DirectX 11 모드로 켜요.
 
 ## 설정 (⌘,)
 

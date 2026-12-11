@@ -1213,7 +1213,7 @@ struct ContentView: View {
         case .setup: return String(localized: "처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)")
         case .install: return r.installer.isEmpty
             ? String(localized: "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요")
-            : String(localized: "다운로드 폴더의 설치 파일: \(short(r.installer))")
+            : String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer)
         case .download: return String(localized: "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요.")
         case .downloading: return downloadDetail
         case .play, .running:
@@ -1414,8 +1414,12 @@ struct SettingsPanel: View {
                     Button("Finder에서 보기") { r.run(["open-game"], quiet: true) }
                 }
                 if !r.installer.isEmpty {
-                    Text("다운로드 폴더의 설치 파일: \(short(r.installer))").font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
+                // 게임을 외장 SSD에 두려면 데이터 폴더째 옮겨요 (고급 > 데이터 폴더와 같은 기능)
+                Button("다른 디스크로 옮기기…") { tab = 4 }
+                    .help("데이터 폴더를 옮길 곳 (외장 SSD 등)")
             }
             .disabled(r.busy || !r.wineReady)
             Section("게임 폴더 검사") {

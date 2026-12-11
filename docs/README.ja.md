@@ -28,7 +28,7 @@ Elementa Games、Apple、CodeWeavers とは関係のない非公式プロジェ�
 右下の大きなボタンに次にやることが表示されます。順番に押していけば大丈夫です。
 
 1. **準備を始める**: Silver Palace 用にビルドした Wine（Silver Wine）をダウンロードし、Windows 環境を作ります。
-2. **ダウンロード**: [公式サイト](https://silverpalace.elementagames.com)の PC 版インストーラーをダウンロードして Wine で実行し、公式ランチャーをインストールしたら、そのまま 3 に進みます。ダウンロードフォルダにインストーラーがあればそれを使い、そのときボタンは **ゲームをインストール** と表示されます。インストーラーの案内と利用規約への同意はご自身で進めてください。
+2. **ダウンロード**: [公式サイト](https://silverpalace.elementagames.com)の PC 版インストーラーをダウンロードして Wine で実行し、公式ランチャーをインストールしたら、そのまま 3 に進みます。インストーラーの案内と利用規約への同意はご自身で進めてください。
 3. **ゲームをダウンロード**: 公式ランチャーがウィンドウを隠したまま、裏でゲーム（約 42 GB）をダウンロードします。進行状況は左のカードに表示されます。
 4. **ゲームスタート**: 隠れている公式ランチャーがゲームを起動します。ゲームは公式ランチャーから起動しないと動かないため、このランチャーが公式ランチャーのスタートボタンを代わりに押します。アカウントへのログインはゲーム内で行います。
 
@@ -36,7 +36,7 @@ Elementa Games、Apple、CodeWeavers とは関係のない非公式プロジェ�
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace は Unreal Engine 5 のゲームなので、DirectX 12 に対応した D3DMetal が標準のグラフィックエンジンです。D3DMetal は再配布できないため、ご自身でダウンロードする必要があります。[developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) で Apple アカウントを使って「Evaluation environment for Windows games」をダウンロードし、ダウンロードフォルダに置くと、ランチャーが見つけて取り込みます。あとからダウンロードした場合は **設定 > グラフィック** で取り込めます。ない場合は DXMT を使い、DirectX 11 モードで起動します。
+Silver Palace は Unreal Engine 5 のゲームなので、DirectX 12 に対応した D3DMetal が標準のグラフィックエンジンです。D3DMetal は再配布できないため、ご自身でダウンロードする必要があります。[developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) で Apple アカウントを使って「Evaluation environment for Windows games」をダウンロードし、**設定 > グラフィック** で取り込みます。ない場合は DXMT を使い、DirectX 11 モードで起動します。
 
 ## 設定（⌘,）
 

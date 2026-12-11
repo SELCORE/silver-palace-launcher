@@ -28,7 +28,7 @@
 右下角的大按鈕會顯示下一步要做的事，依序按下即可。
 
 1. **開始準備**：下載為 Silver Palace 建置的 Wine（Silver Wine），並建立 Windows 環境。
-2. **下載**：從[官方網站](https://silverpalace.elementagames.com)下載 PC 安裝程式，在 Wine 中執行以安裝官方啟動器，接著直接進入第 3 步。如果「下載項目」資料夾中已有安裝程式，就使用它，這時按鈕會顯示 **安裝遊戲**。安裝程式的步驟與條款同意請自行完成。
+2. **下載**：從[官方網站](https://silverpalace.elementagames.com)下載 PC 安裝程式，在 Wine 中執行以安裝官方啟動器，接著直接進入第 3 步。安裝程式的步驟與條款同意請自行完成。
 3. **下載遊戲**：官方啟動器會隱藏視窗，在背景下載遊戲（約 42 GB）。進度會顯示在左側卡片上。
 4. **開始遊戲**：隱藏的官方啟動器會啟動遊戲。遊戲必須由官方啟動器啟動才能執行，所以本啟動器會代你按下官方啟動器的開始按鈕。帳號登入在遊戲內進行。
 
@@ -36,7 +36,7 @@
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace 是虛幻引擎 5 遊戲，因此預設圖形引擎是支援 DirectX 12 的 D3DMetal。D3DMetal 無法再散布，需要自行下載：在 [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) 以 Apple 帳號下載「Evaluation environment for Windows games」，放在「下載項目」資料夾，啟動器就會找到並匯入。如果是之後才下載，可以在 **設定 > 圖形** 中匯入。沒有的話，會使用 DXMT 以 DirectX 11 模式啟動。
+Silver Palace 是虛幻引擎 5 遊戲，因此預設圖形引擎是支援 DirectX 12 的 D3DMetal。D3DMetal 無法再散布，需要自行下載：在 [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) 以 Apple 帳號下載「Evaluation environment for Windows games」，然後在 **設定 > 圖形** 中匯入。沒有的話，會使用 DXMT 以 DirectX 11 模式啟動。
 
 ## 設定（⌘,）
 

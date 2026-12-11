@@ -309,7 +309,8 @@ apply_settings() {
 # dxmt: 런타임 기본(D3D11만). d3dmetal: Apple GPTK의 D3DMetal(D3D11 + D3D12). UE5 게임은 대부분 DX12가 기본이라 d3dmetal이 필요해요.
 gptk_find() {
   local c
-  for c in /Volumes/Evaluation\ environment\ for\ Windows\ games* "$HOME"/Downloads/Evaluation_environment_for_Windows_games*.dmg; do
+  # 다운로드 폴더는 보지 않아요 (macOS가 런처를 새로 받을 때마다 폴더 접근 권한을 다시 물어요). 디스크 이미지는 사용자가 골라요.
+  for c in /Volumes/Evaluation\ environment\ for\ Windows\ games*; do
     [ -e "$c" ] && { echo "$c"; return; }
   done
 }
@@ -382,10 +383,12 @@ cmd_engine() {
 }
 
 # ---------- 게임 ----------
-# 다운로드 폴더(와 바탕화면)에서 실버 팰리스 설치 파일처럼 보이는 .exe를 찾아요. 가장 최근 것 하나.
+# 런처가 받아 둔 공식 설치 파일(데이터 폴더의 cache/installer)을 찾아요. 가장 최근 것 하나.
+# 다운로드 폴더와 바탕화면은 보지 않아요: 상태를 볼 때마다 읽으면 macOS가 런처를 켤 때마다(새 버전마다) 접근 권한을 물어요.
+# 사용자가 직접 받은 설치 파일은 ‘설치 파일로 설치…’에서 고르면 돼요.
 installer_find() {
   local d f n t best="" bt=0
-  for d in "$HOME/Downloads" "$HOME/Desktop"; do
+  for d in "$INSTALLER_DIR"; do
     [ -d "$d" ] || continue
     while IFS= read -r -d '' f; do
       # 맥 파일 이름의 한글은 자모가 풀린(NFD) 꼴이라 맞추기 전에 모아 써요
@@ -419,7 +422,7 @@ cmd_install_launcher() { # [설치 프로그램 .exe]
     warn "설치된 실행 파일을 찾지 못했어요. 이 .exe가 설치 프로그램이 아니라 게임 자체라면 '실행 파일 직접 고르기'로 정해 주세요."
   fi
 }
-# 공식 설치 파일을 받아요. 다운로드 폴더나 캐시에 같은 이름, 같은 크기의 파일이 있으면 그걸 써요.
+# 공식 설치 파일을 받아요 (데이터 폴더의 cache/installer). 거기에 같은 이름, 같은 크기의 파일이 있으면 그걸 써요.
 # 받은 경로는 installer= 줄과 INSTALLER_GOT에 남겨요.
 INSTALLER_GOT=""
 cmd_get_installer() {
@@ -438,7 +441,7 @@ cmd_get_installer() {
   [ "${total:-0}" -gt 10485760 ] || die "공식 설치 파일의 크기를 알 수 없어서 받지 않았어요."
   name="$(basename "${final%%\?*}")"
   [[ "$name" =~ ^[A-Za-z0-9._-]+\.exe$ ]] || name="SilverPalace-installer.exe"
-  for f in "$INSTALLER_DIR/$name" "$HOME/Downloads/$name"; do
+  for f in "$INSTALLER_DIR/$name"; do
     if [ -f "$f" ] && [ "$(stat -f%z "$f" 2>/dev/null || echo 0)" = "$total" ] && [ "$(head -c2 "$f")" = MZ ]; then
       echo "받아 둔 설치 파일을 써요."; INSTALLER_GOT="$f"; echo "installer=$f"; return 0
     fi
@@ -451,7 +454,7 @@ cmd_get_installer() {
   mv -f "$part" "$INSTALLER_DIR/$name"
   INSTALLER_GOT="$INSTALLER_DIR/$name"; echo "installer=$INSTALLER_GOT"
 }
-# 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
+# 다운로드 단추: 공식 실행기가 없으면 설치 파일(받아 둔 것이 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
 # 이어서 공식 실행기가 창 없이 게임을 받아요. 설치 창의 안내와 약관 동의는 사용자가 직접 해요.
 cmd_get_game() { # [--force]  --force: 남은 공간이 모자라도 받아요
   local l exe a force=0

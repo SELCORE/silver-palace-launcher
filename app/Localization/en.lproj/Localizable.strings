@@ -67,7 +67,6 @@
 "확인하는 중…" = "Checking…";
 "작업 중이에요" = "Working on it";
 "처음 실행이라 준비가 필요해요 (Wine 런타임 약 295MB, Windows 환경)" = "First run: setup is needed (Wine runtime about 295 MB, Windows environment)";
-"다운로드 폴더의 설치 파일: %@" = "Installer in Downloads: %@";
 "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "The official launcher downloads in the background without a window (about 42 GB). Progress shows here.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "The game is downloaded by the official launcher · Launcher v%@";
 "탐정 어드벤처 ARPG · 런처 v%@" = "Detective adventure ARPG · Launcher v%@";
