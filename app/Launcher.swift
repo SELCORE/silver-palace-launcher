@@ -787,7 +787,7 @@ struct ContentView: View {
             bottomBar
         }
         .frame(width: Self.width, height: Self.heroHeight + Self.barHeight)
-        .background(alignment: .top) { heroArt.ignoresSafeArea() }
+        .background(alignment: .top) { heroArt.ignoresSafeArea() }   // 그림은 창 전체에 깔고 아래 막대는 그 위에 얹어요
         .background(Color.black.ignoresSafeArea())
         .overlay { settingsOverlay }
         .foregroundStyle(.white)
@@ -816,8 +816,9 @@ struct ContentView: View {
     }
 
     // MARK: 위: 영상과 상태
+    /// 배경 그림(공식 실행기 그림이나 영상)이 창 전체를 채우고, 아래 막대는 그 위에 얹혀요 (공식 실행기처럼).
     var heroArt: some View {
-        let h = Self.heroHeight + 40
+        let h = Self.heroHeight + Self.barHeight
         return ZStack {
             if motionBackground, let v = art.video {
                 LoopingVideo(url: v, playing: !r.gameRunning && !showSettings)
@@ -825,17 +826,22 @@ struct ContentView: View {
                     .frame(width: Self.width, height: h)
                     .clipped()
             } else if let bg = official.background {
-                // 공식 실행기 배경 (로고와 날짜가 왼쪽 위에 그려져 있어요). 창 버튼에 로고가 걸리지 않게 조금 내려요.
+                // 공식 실행기 배경 (로고와 날짜가 왼쪽 위에 그려져 있어요). 창 버튼에 로고가 걸리지 않게 24pt 내리고,
+                // 그 아래는 창 끝까지 빈틈 없이 채워요 (넘치는 쪽은 잘라요).
                 Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: Self.width).offset(y: 24)
-                    .frame(width: Self.width, height: h, alignment: .top)
+                    .frame(width: Self.width, height: h - 24, alignment: .top)
                     .clipped()
+                    .offset(y: 24)
+                    .frame(width: Self.width, height: h, alignment: .top)
             } else {
                 Backdrop().frame(width: Self.width, height: h)
             }
-            // 아래는 막대 색으로 이어지게, 위는 창 버튼과 글자가 잘 보이게
-            LinearGradient(colors: [.clear, .clear, Color.key.opacity(0.95)], startPoint: .top, endPoint: .bottom)
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.25))
+            // 위는 창 버튼과 글자가 잘 보이게, 아래 막대 자리는 글자가 잘 읽히게 어둡게 (그림은 비쳐 보여요)
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18))
+            LinearGradient(stops: [.init(color: .clear, location: 0.5),
+                                   .init(color: Color.key.opacity(0.55), location: 0.72),
+                                   .init(color: Color.key.opacity(0.85), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
         }
         .frame(width: Self.width, height: h)
     }
@@ -958,8 +964,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 22)
         .frame(width: Self.width, height: Self.barHeight)
-        .background(LinearGradient(colors: [Color.key, Color.key.opacity(0.75)], startPoint: .top, endPoint: .bottom))
-        .background(Color.black)
+        // 막대에는 따로 바탕을 깔지 않아요: 배경 그림이 창 아래 끝까지 이어지고, heroArt의 어두운 그러데이션이 글자를 받쳐요
     }
 
     /// 왼쪽 카드: 평소에는 준비 상태 네 줄, 작업 중에는 단계와 진행 막대
