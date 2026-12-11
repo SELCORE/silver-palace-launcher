@@ -31,7 +31,7 @@ Simplified and Traditional Chinese, Thai, French, German, Spanish, Russian, Port
 Mac's language, or English. You can change it later in Settings > Launcher.
 
 The big button walks you through the steps:
-1. **Set Up**: downloads the Wine runtime (about 296 MB) and creates the Windows environment.
+1. **Set Up**: downloads the Silver Wine runtime (about 296 MB) and creates the Windows environment.
 2. **Install Game**: runs the Silver Palace installer (.exe) from your Downloads folder (or one you choose), which installs
    the official launcher.
 3. **Download Game**: the official launcher downloads the game (about 42 GB) in the background with its window hidden.
@@ -127,12 +127,20 @@ Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set m
 ntdll functions; ACE may treat that as tampering, so the account could be banned. The value is always passed to Wine as
 `WINE_SILVER_TPSHELL`, because Silver Wine builds disagree on what an unset value means.)
 
-## ACE compatibility module (experimental, off by default)
+## Wine runtime
+
+The default runtime is Silver Wine (`silver-wine-cx26.3.0-dxmt0.80-sp2`), a Wine built only for this game: CrossOver
+26.3 sources with DXMT 0.80 and the ACE patches below already built in. This repository's `wine` workflow builds it and
+publishes it as the `wine-sp2` release; the launcher checks its SHA-256 before installing it. Its `.silver-wine` marker
+says `ace=builtin`, so the launcher shows the tpshell switch instead of the ACE module. The earlier default, the Azur
+Promilia launcher's `runtime-cx26.3.0-dxmt0.80-p13`, can no longer be downloaded, but keeps working where it is installed.
+
+## ACE compatibility module (experimental, off by default, Azur p13 runtime only)
 
 The game folder contains Tencent's Anti-Cheat Expert (ACE), which stock Wine cannot run.
 [Endfield_FineWine](https://github.com/stoicswe/Endfield_FineWine), which runs Arknights: Endfield (also ACE) on Mac,
-ported the ACE patches of Linux dw-proton to CrossOver 26.3. This module builds its 42 x64 patches into this launcher's
-runtime (same source as the Azur p13 runtime).
+ported the ACE patches of Linux dw-proton to CrossOver 26.3. This module builds its 42 x64 patches for the Azur p13
+runtime, the launcher's earlier default. Silver Wine already contains them.
 
 - Included: Rosetta 2 exception fixes (`0F 1F` NOP, `mov cr3`), ntoskrnl kernel functions and callbacks, server token and
   directory objects, an lsass stub, NtDelayExecution on QPC
@@ -146,5 +154,3 @@ runtime/build-ace.sh all                         # ~/silver-runtime-build/silver
 ./silverctl.sh ace-import ~/silver-runtime-build/silver-ace-ace1.tar.xz
 ./silverctl.sh ace on                            # off: ace off, one run without it: play --safe
 ```
-
-The Wine runtime is the Azur Promilia launcher's release `runtime-cx26.3.0-dxmt0.80-p13`, verified by checksum.

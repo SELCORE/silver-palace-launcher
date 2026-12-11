@@ -120,7 +120,6 @@
 "받기" = "Download";
 "다른 Wine 가져오기…" = "Import Another Wine…";
 "Wine 버전" = "Wine Versions";
-"기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요." = "The default runtime is built from CrossOver 26.3 sources plus DXMT. You can also import a Wine you built yourself (the folder containing bin/wine) and switch to it. The ACE module only works with the default runtime.";
 "도구" = "Tools";
 "Wine 터미널" = "Wine Terminal";
 "C 드라이브" = "C: Drive";
@@ -263,7 +262,6 @@
 "--wait-pid 는 숫자예요." = "--wait-pid must be a number.";
 ".exe 파일이 아니에요: %@" = "Not an .exe file: %@";
 "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)." = "This isn't an ACE package (it must contain both wineserver and ntdll.so).";
-"ACE 모듈은 기본 런타임(%@)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "The ACE module only works with the default runtime (%@). Switch to it in Settings > Wine.";
 "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>" = "The ACE module isn't installed. First run ./silverctl.sh ace-import <package>";
 "ACE 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요." = "There's no ACE backup. Reinstall the runtime with ./silverctl.sh install-runtime.";
 "Apple Silicon 맥(M1 이상)에서만 돼요." = "Only works on Apple silicon Macs (M1 or later).";
@@ -373,4 +371,7 @@
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" = "Default runtime (CrossOver 26.3 + DXMT 0.80)";
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)" = "Default runtime (CrossOver 26.3 + DXMT 0.80, about 296 MB)";
 "들여온 Wine" = "Imported Wine";
+"기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요." = "The default runtime is Silver Wine, built for Silver Palace (CrossOver 26.3 sources plus DXMT, with the ACE patches). You can also import a Wine you built yourself (the folder containing bin/wine) and switch to it.";
+"ACE 모듈은 %@ 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "The ACE module only works with the %@ runtime. Switch to it in Settings > Wine.";
 "켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요." = "When on, Tencent's protection shell gets stand-ins for two ntdll functions. ACE may treat this as tampering, and your account could be banned.";
+"내장" = "built in";

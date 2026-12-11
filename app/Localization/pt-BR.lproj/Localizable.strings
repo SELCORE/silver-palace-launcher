@@ -120,7 +120,6 @@
 "받기" = "Baixar";
 "다른 Wine 가져오기…" = "Importar outro Wine…";
 "Wine 버전" = "Versões do Wine";
-"기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요." = "O runtime padrão é compilado a partir do código do CrossOver 26.3 com DXMT. Você também pode importar um Wine que compilou (a pasta que contém bin/wine) e trocar para ele. O módulo ACE só funciona com o runtime padrão.";
 "도구" = "Ferramentas";
 "Wine 터미널" = "Terminal do Wine";
 "C 드라이브" = "Unidade C";
@@ -263,7 +262,6 @@
 "--wait-pid 는 숫자예요." = "--wait-pid deve ser um número.";
 ".exe 파일이 아니에요: %@" = "Não é um arquivo .exe: %@";
 "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)." = "Não é um pacote do ACE (precisa conter wineserver e ntdll.so).";
-"ACE 모듈은 기본 런타임(%@)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "O módulo ACE só funciona com o runtime padrão (%@). Troque em Ajustes > Wine.";
 "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>" = "O módulo ACE não está instalado. Primeiro rode ./silverctl.sh ace-import <pacote>";
 "ACE 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요." = "Não há backup do ACE. Reinstale o runtime com ./silverctl.sh install-runtime.";
 "Apple Silicon 맥(M1 이상)에서만 돼요." = "Só funciona em Macs com Apple Silicon (M1 ou posterior).";
@@ -373,4 +371,7 @@
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" = "Runtime padrão (CrossOver 26.3 + DXMT 0.80)";
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)" = "Runtime padrão (CrossOver 26.3 + DXMT 0.80, cerca de 296 MB)";
 "들여온 Wine" = "Wine importado";
+"기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요." = "O runtime padrão é o Silver Wine, compilado para o Silver Palace (código do CrossOver 26.3 com DXMT e os patches de ACE). Você também pode importar um Wine que compilou (a pasta que contém bin/wine) e trocar para ele.";
+"ACE 모듈은 %@ 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "O módulo ACE só funciona com o runtime %@. Troque em Ajustes > Wine.";
 "켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요." = "Ativado, o shell de proteção da Tencent recebe substitutos para duas funções do ntdll. O ACE pode ver isso como adulteração, e sua conta pode ser banida.";
+"내장" = "embutido";
