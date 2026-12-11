@@ -25,6 +25,8 @@
 #                              SilverPalaceClient.exe and SilverPalaceClient-Win64-Shipping.exe.
 #                              It hands the protection shell a stand-in for two ntdll functions, so
 #                              the anti-cheat may treat it as tampering: use it only if needed.
+# Silver Wine's own: winemac.drv hands a hidden, minimized, covered or off-Space window at most
+#   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) drawables a second (silver_hidden_pacing below).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
@@ -152,6 +154,112 @@ cmd_silver_patches() {
     echo "applied $n"
   done < <(silver_patch_list)
   silver_tpshell_retarget "$src/dlls/kernel32/module.c"
+  silver_hidden_pacing "$src/dlls/winemac.drv"
+}
+
+# A visible window gets Metal drawables at the display's refresh rate, and that is what holds a
+# game's frame limit. A hidden, minimized, fully covered or off-Space window gets them at once, so
+# Silver Palace drew ~105 FPS for nobody and used ~0.9 more CPU core (M5 Pro, 60 Hz display, game
+# limit 60 or 240, VSync on or off). For such a window, WineMetalLayer's nextDrawable (where
+# D3DMetal gets its drawables) now waits until 1/WINE_SILVER_HIDDEN_FPS s (default 60, 0 = off)
+# have passed since the previous call. Whether a window is shown comes from checkWineDisplayLink,
+# which already works it out for the window's display link.
+silver_hidden_pacing() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import re
+import sys
+d = sys.argv[1]
+mark = 'silver-hidden-pacing v1'
+src = {}
+for name in ('cocoa_window.h', 'cocoa_window.m', 'd3dmetal_objc.m'):
+    with open(d + '/' + name, encoding='utf-8') as f:
+        src[name] = f.read()
+have = [mark in s for s in src.values()]
+if all(have):
+    print('already silver hidden pacing (v1)')
+    sys.exit(0)
+if any(have):
+    sys.exit('ERROR: dlls/winemac.drv: silver hidden pacing is only partly applied')
+
+def once(name, pattern, repl):  # repl(indent, line) -> text that replaces the line
+    if len(re.findall(pattern, src[name], flags=re.M)) != 1:
+        sys.exit('ERROR: dlls/winemac.drv/%s: no single line matches %s' % (name, pattern))
+    src[name] = re.sub(pattern, lambda m: repl(m.group(1), m.group(0)), src[name], count=1, flags=re.M)
+
+once('cocoa_window.h', r'^([ \t]*)NSTimeInterval _lastDisplayTime;\n', lambda i, line: line +
+     i + 'int silverPresentHidden;  /* ' + mark + ': no display link (hidden, covered, ...) */\n')
+once('cocoa_window.h', r'^([ \t]*)- \(void\) setRetinaMode:\(BOOL\)mode;\n', lambda i, line: line +
+     '\n' + i + '- (int) silverPresentHidden;\n')
+once('cocoa_window.m', r'^([ \t]*)- \(void\) checkWineDisplayLink\n', lambda i, line:
+     i + '/* ' + mark + ': read by WineMetalLayer on the thread that presents. */\n' +
+     i + '- (int) silverPresentHidden\n' +
+     i + '{\n' +
+     i + '    return __atomic_load_n(&silverPresentHidden, __ATOMIC_ACQUIRE);\n' +
+     i + '}\n\n' + line)
+once('cocoa_window.m', r'^([ \t]*)if \(displayID == _lastDisplayID\)\n', lambda i, line:
+     i + '__atomic_store_n(&silverPresentHidden, !displayID, __ATOMIC_RELEASE);\n' + line)
+once('d3dmetal_objc.m', r'^()#import "d3dmetal_objc.h"\n', lambda i, line: line +
+     '#include <stdlib.h>\n#include <time.h>\n')
+once('d3dmetal_objc.m', r'^()@implementation WineMetalLayer\n', lambda i, line: '''\
+/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), %s:
+ * a shown window gets drawables at the display's refresh rate, a hidden, minimized, covered or
+ * off-Space one at once, and a game then draws as fast as it can for nobody. For such a window
+ * nextDrawable waits until 1/WINE_SILVER_HIDDEN_FPS s (default 60, 0 = off) have passed since its
+ * previous call. */
+static uint64_t silver_hidden_interval(void)
+{
+    static uint64_t cached = UINT64_MAX;
+    uint64_t interval = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+
+    if (interval == UINT64_MAX)
+    {
+        const char *s = getenv("WINE_SILVER_HIDDEN_FPS");
+        long fps = s && *s ? strtol(s, NULL, 10) : 60;
+
+        interval = fps > 0 && fps <= 1000 ? 1000000000ull / fps : 0;
+        __atomic_store_n(&cached, interval, __ATOMIC_RELAXED);
+    }
+    return interval;
+}
+
+static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last)
+{
+    uint64_t interval = silver_hidden_interval(), now, wait;
+    struct timespec ts;
+    id delegate;
+    NSWindow *window;
+
+    if (!interval) return;
+    now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (*last && now - *last < interval)
+    {
+        delegate = layer.delegate;
+        window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
+        if ([window isKindOfClass:[WineWindow class]] && [(WineWindow *)window silverPresentHidden])
+        {
+            wait = interval - (now - *last);
+            ts.tv_sec = wait / 1000000000;
+            ts.tv_nsec = wait %% 1000000000;
+            nanosleep(&ts, NULL);
+            now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        }
+    }
+    *last = now;
+}
+
+@implementation WineMetalLayer
+{
+    uint64_t silverLastNext;
+}
+''' % mark)
+once('d3dmetal_objc.m', r'^([ \t]*)return \[super nextDrawable\];\n', lambda i, line:
+     i + 'silver_pace_hidden(self, &silverLastNext);\n' + line)
+
+for name, s in src.items():
+    with open(d + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied silver hidden pacing (v1)')
+PY
 }
 
 # misc/0010 turns the tpshell workaround on for Endfield.exe only. Here it is for Silver Palace's
@@ -224,7 +332,8 @@ base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
-    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1")" \
+    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1"
+    echo "       winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second")" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
