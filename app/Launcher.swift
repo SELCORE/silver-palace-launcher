@@ -795,7 +795,7 @@ struct ContentView: View {
             bottomBar
         }
         .frame(width: Self.width, height: Self.heroHeight + Self.barHeight)
-        .background(alignment: .top) { heroArt.ignoresSafeArea() }   // 그림은 창 전체에 깔고 아래 막대는 그 위에 얹어요
+        .background { heroArt.ignoresSafeArea() }   // 그림은 제목 막대 자리까지 창 전체에 깔고 아래 막대는 그 위에 얹어요
         .background(Color.black.ignoresSafeArea())
         .overlay { settingsOverlay }
         .foregroundStyle(.white)
@@ -825,33 +825,37 @@ struct ContentView: View {
 
     // MARK: 위: 영상과 상태
     /// 배경 그림(공식 실행기 그림이나 영상)이 창 전체를 채우고, 아래 막대는 그 위에 얹혀요 (공식 실행기처럼).
+    /// 창 전체에 까는 그림. 제목 막대 자리(창 버튼 줄)까지 포함한 실제 창 크기를 재서 채워요.
+    /// 내용(위 그림 자리 + 아래 막대)은 제목 막대 아래에 놓이므로, 내용 높이로만 그리면 창 맨 아래에 검은 띠가 남아요.
     var heroArt: some View {
-        let h = Self.heroHeight + Self.barHeight
-        return ZStack {
-            if motionBackground, let v = art.video {
-                LoopingVideo(url: v, playing: !r.gameRunning && !showSettings)
-                    .id(art.generation)
-                    .frame(width: Self.width, height: h)
-                    .clipped()
-            } else if let bg = official.background {
-                // 공식 실행기 배경 (로고와 날짜가 왼쪽 위에 그려져 있어요). 창 버튼에 로고가 걸리지 않게 24pt 내리고,
-                // 그 아래는 창 끝까지 빈틈 없이 채워요 (넘치는 쪽은 잘라요).
-                Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: Self.width, height: h - 24, alignment: .top)
-                    .clipped()
-                    .offset(y: 24)
-                    .frame(width: Self.width, height: h, alignment: .top)
-            } else {
-                Backdrop().frame(width: Self.width, height: h)
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                if motionBackground, let v = art.video {
+                    LoopingVideo(url: v, playing: !r.gameRunning && !showSettings)
+                        .id(art.generation)
+                        .frame(width: w, height: h)
+                        .clipped()
+                } else if let bg = official.background {
+                    // 공식 실행기 배경 (로고와 날짜가 왼쪽 위에 그려져 있어요). 창 버튼에 로고가 걸리지 않게 24pt 내리고,
+                    // 그 아래는 창 끝까지 빈틈 없이 채워요 (넘치는 쪽은 잘라요).
+                    Image(nsImage: bg).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: w, height: max(h - 24, 0), alignment: .top)
+                        .clipped()
+                        .offset(y: 24)
+                        .frame(width: w, height: h, alignment: .top)
+                } else {
+                    Backdrop().frame(width: w, height: h)
+                }
+                // 위는 창 버튼과 글자가 잘 보이게, 아래 막대 자리는 글자가 잘 읽히게 어둡게 (그림은 비쳐 보여요)
+                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18))
+                LinearGradient(stops: [.init(color: .clear, location: 0.5),
+                                       .init(color: Color.key.opacity(0.55), location: 0.72),
+                                       .init(color: Color.key.opacity(0.85), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
             }
-            // 위는 창 버튼과 글자가 잘 보이게, 아래 막대 자리는 글자가 잘 읽히게 어둡게 (그림은 비쳐 보여요)
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18))
-            LinearGradient(stops: [.init(color: .clear, location: 0.5),
-                                   .init(color: Color.key.opacity(0.55), location: 0.72),
-                                   .init(color: Color.key.opacity(0.85), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
+            .frame(width: w, height: h)
         }
-        .frame(width: Self.width, height: h)
     }
 
     var stateText: String {
