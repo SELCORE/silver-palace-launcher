@@ -556,7 +556,15 @@ final class Runner: ObservableObject {
         let prompt = kind == "game" ? String(localized: "게임 실행 파일(.exe)") : String(localized: "공식 실행기(.exe)")
         if let p = pick(folder: false, types: [Runner.exeType], prompt: prompt, start: driveC) { run(["set-exe", kind, p]) }
     }
+    /// Apple 개발자 사이트의 내려받기 목록에서 GPTK(Evaluation environment for Windows games)를 찾아 줘요
+    static let gptkPage = URL(string: "https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games")!
     func importGPTK() {
+        // 받은 디스크 이미지를 이미 열어 두었으면 고를 것 없이 거기서 가져와요
+        if let v = (try? FileManager.default.contentsOfDirectory(atPath: "/Volumes"))?
+            .first(where: { $0.hasPrefix("Evaluation environment for Windows games") }) {
+            run(["gptk-import", "/Volumes/" + v])
+            return
+        }
         if let p = pick(folder: false, types: [UTType(filenameExtension: "dmg") ?? .diskImage],
                         prompt: String(localized: "Evaluation environment for Windows games 디스크 이미지"), start: NSHomeDirectory() + "/Downloads") {
             run(["gptk-import", p])
@@ -1645,11 +1653,13 @@ struct SettingsPanel: View {
                     HStack {
                         Text(verbatim: r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음"))
                             .foregroundStyle(.secondary)
+                        Button("Apple에서 받기") { NSWorkspace.shared.open(Runner.gptkPage) }
+                            .help("Apple 개발자 사이트의 내려받기 목록을 열어요 (Apple 계정으로 로그인)")
                         Button(r.gptkOK ? "다시 가져오기…" : "가져오기…") { r.importGPTK() }.disabled(r.busy)
                     }
                 }
-                Text("developer.apple.com에서 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아 가져와요.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요).")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("화면") {
                 Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))

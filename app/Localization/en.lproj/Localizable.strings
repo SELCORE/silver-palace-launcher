@@ -114,7 +114,6 @@
 "D3DMetal은 DX11, DX12 둘 다 돼요." = "D3DMetal supports both DX11 and DX12.";
 "다시 가져오기…" = "Re-import…";
 "가져오기…" = "Import…";
-"developer.apple.com에서 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아 가져와요." = "Download the ‘Evaluation environment for Windows games’ disk image from developer.apple.com and import it.";
 "화면" = "Display";
 "Retina 해상도 (선명하지만 더 무거워요)" = "Retina resolution (sharper but heavier)";
 "Metal HUD (FPS와 GPU 시간 표시)" = "Metal HUD (shows FPS and GPU time)";
@@ -405,3 +404,6 @@
 "누르면 알림을 꺼요" = "Press to turn the alert off";
 "서버가 열리는 시간에 macOS 알림을 보내요" = "Sends a macOS notification when the servers open";
 "알림이 꺼져 있어요. 시스템 설정 > 알림에서 Silver Palace Launcher를 켜 주세요." = "Notifications are off. Turn on Silver Palace Launcher in System Settings > Notifications.";
+"Apple에서 받기" = "Get from Apple";
+"Apple 개발자 사이트의 내려받기 목록을 열어요 (Apple 계정으로 로그인)" = "Opens the downloads list on Apple's developer site (sign in with your Apple Account)";
+"1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요)." = "1. Use ‘Get from Apple’ to download the ‘Evaluation environment for Windows games’ disk image. 2. Press ‘Import…’ and choose the downloaded file (if the disk image is already open, it is imported right away).";
