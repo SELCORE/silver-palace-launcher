@@ -28,7 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          # docs/releases/<tag>.md (what changed, in English) goes first; the launcher shows these notes before updating.
+          if [ -f "docs/releases/$GITHUB_REF_NAME.md" ]; then
+            { cat "docs/releases/$GITHUB_REF_NAME.md"; printf '\n---\n\n'; } > "$RUNNER_TEMP/notes.md"
+          else
+            : > "$RUNNER_TEMP/notes.md"
+          fi
+          cat >> "$RUNNER_TEMP/notes.md" <<NOTES
           Unofficial Mac launcher for Silver Palace (Apple Silicon, macOS 14 or later). Not affiliated with Elementa Games, Apple or CodeWeavers.
 
           **Install:** open \`SilverPalaceLauncher.dmg\` and drag **Silver Palace Launcher** into **Applications**.

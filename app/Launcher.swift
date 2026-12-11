@@ -40,6 +40,9 @@ struct WineEntry: Identifiable, Equatable {
 
 @MainActor
 final class Runner: ObservableObject {
+    /// One runner for the whole app: the window, the menu bar icon and the hotkeys share it.
+    static let shared = Runner()
+
     @Published var log = ""
     @Published var busy = false
     @Published var stage = ""              // 마지막 '==> ' 줄
@@ -52,38 +55,107 @@ final class Runner: ObservableObject {
     @Published var verdict: String?        // probe verdict=ok|ace|maybe|blocked
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
     @Published var notice: String?         // 알림 창에 띄울 한 줄
+    @Published var noticeAction: (title: String, run: () -> Void)?
     /// 공식 실행기가 뒤에서 받는 상태 (download-status)
     @Published var dl: [String: String] = [:]
+    @Published var playtime: [String: String] = [:]
+    @Published var homeInfo: [String: String] = [:]
+    @Published var cleanItems: [CleanItem] = []
+    @Published var rollbackVersion: String?
+    @Published var report: ReportDraft?
+    @Published var releaseNotes: String?
+    @Published var releaseURL: String?
+    @Published var showUpdate = false      // 새 버전 변경 사항 창
+
+    /// 런처 창 (게임이 켜지면 내려 두고, 끝나면 다시 띄워요)
+    weak var window: NSWindow?
+    var openMainWindow: (() -> Void)?
 
     var appPath: String { Bundle.main.bundlePath }
     var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
+
+    // MARK: 시작과 주기적인 확인
+    private var timer: Timer?
+    private var tick = 0
+    private var statusLoaded = false
+    private var autoPlayChecked = false
+
+    /// 앱이 켜질 때 한 번: 상태를 읽고, 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    func start() {
+        guard timer == nil else { return }
+        refresh(); readUpdateResult(); checkUpdate(); poll()
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+            MainActor.assumeIsolated { Runner.shared.poll() }
+        }
+        HotKeys.shared.apply()
+    }
 
     /// 켤 때마다 GitHub 릴리스에 새 런처가 있는지 봐요 (설정에서 끌 수 있어요). force면 결과를 알려 줘요.
     func checkUpdate(force: Bool = false) {
         if !force && !(UserDefaults.standard.object(forKey: "autoUpdateCheck") as? Bool ?? true) { return }
         run(["check-update", "--app", appPath], quiet: true) { out, _ in
             let u = Runner.parse(out)["update"] ?? "unknown"
-            self.newVersion = (u == "none" || u == "unknown") ? nil : u
+            var v: String? = (u == "none" || u == "unknown") ? nil : u
+            // 되돌린 버전은 저절로 다시 권하지 않아요 (설정에서 직접 확인하면 보여요)
+            if !force, v != nil, v == UserDefaults.standard.string(forKey: "skippedUpdate") { v = nil }
+            self.newVersion = v
             if force {
-                if u == "none" { self.notice = "최신 버전이에요 (v\(self.appVersion))." }
-                else if u == "unknown" { self.notice = "업데이트를 확인하지 못했어요. 잠시 뒤에 다시 해 보세요." }
+                if u == "none" { self.showNotice(String(localized: "최신 버전이에요 (v\(self.appVersion)).")) }
+                else if u == "unknown" { self.showNotice(String(localized: "업데이트를 확인하지 못했어요. 잠시 뒤에 다시 해 보세요.")) }
             }
         }
     }
     /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요.
     func startUpdate() {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
+        UserDefaults.standard.removeObject(forKey: "skippedUpdate")
         run(["self-update", "--app", appPath, "--wait-pid", pid]) { out, _ in
             if out.contains("update-ready=") { NSApp.terminate(nil) }
         }
     }
-    /// 지난 업데이트 결과 (새 런처가 처음 켜질 때)
+    /// 지난 업데이트나 되돌리기 결과 (새로 켜진 런처가 읽어요)
     func readUpdateResult() {
         run(["update-result"], quiet: true) { out, _ in
             guard let r = Runner.parse(out)["update_result"] else { return }
-            if r.hasPrefix("ok ") { self.notice = "v\(r.dropFirst(3)) 으로 업데이트했어요." }
-            else if r.hasPrefix("fail ") { self.notice = "업데이트하지 못했어요: \(r.dropFirst(5))" }
+            let f = r.split(separator: " ", maxSplits: 2).map(String.init)
+            switch f.first {
+            case "ok": self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요."))
+            case "back":
+                if f.count > 2 { UserDefaults.standard.set(f[2], forKey: "skippedUpdate") }
+                self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?")로 되돌렸어요. 새 버전은 설정 > 런처에서 다시 받을 수 있어요."))
+            case "fail":
+                let why = r.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                self.showNotice(String(localized: "업데이트하지 못했어요: \(L10n.lookup(why))"))
+            default: break
+            }
         }
+    }
+    /// 업데이트 전 런처가 남아 있으면 그 버전 (설정의 되돌리기 단추)
+    func checkRollback() {
+        run(["self-rollback", "--check"], quiet: true) { out, _ in
+            let v = Runner.parse(out)["rollback"] ?? "none"
+            self.rollbackVersion = v == "none" || v.isEmpty ? nil : v
+        }
+    }
+    func rollback() {
+        let pid = String(ProcessInfo.processInfo.processIdentifier)
+        run(["self-rollback", "--app", appPath, "--wait-pid", pid]) { out, _ in
+            if out.contains("update-ready=") { NSApp.terminate(nil) }
+        }
+    }
+    /// GitHub 릴리스의 변경 사항 (업데이트 창)
+    func loadReleaseNotes() async {
+        guard let url = URL(string: "https://api.github.com/repos/SELCORE/silver-palace-launcher/releases/latest") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            releaseNotes = String(localized: "변경 사항을 불러오지 못했어요.")
+            return
+        }
+        let body = (j["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        releaseNotes = body.isEmpty ? String(localized: "변경 사항이 적혀 있지 않아요.") : body
+        releaseURL = j["html_url"] as? String
     }
 
     let script: String = {
@@ -99,6 +171,10 @@ final class Runner: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [script] + args
+        // 메시지를 틀과 인자로 따로 받아 이 앱의 언어로 바꿔 보여 줘요 (L10n.message)
+        var env = ProcessInfo.processInfo.environment
+        env["SILVER_UI"] = "1"
+        p.environment = env
         let pipe = Pipe()
         p.standardOutput = pipe; p.standardError = pipe
         let buf = LineBuf()
@@ -125,7 +201,10 @@ final class Runner: ObservableObject {
                 }
             }
         }
-        do { try p.run() } catch { log += String(localized: "실행 실패: \(error.localizedDescription)") + "\n"; busy = false }
+        do { try p.run() } catch {
+            log += String(localized: "실행 실패: \(error.localizedDescription)") + "\n"
+            if !quiet { busy = false }
+        }
     }
 
     private func take(_ lines: [String], quiet: Bool, buf: LineBuf) {
@@ -135,13 +214,22 @@ final class Runner: ObservableObject {
                 guard !quiet else { continue }
                 let parts = l.dropFirst("progress=".count).split(separator: " ", maxSplits: 1)
                 if let first = parts.first, let n = Double(first) { progress = min(max(n / 100, 0), 1) }
-                if parts.count > 1 { stageDetail = String(parts[1]) }
+                if parts.count > 1 { stageDetail = L10n.message(String(parts[1])) }
                 continue
             }
             guard !quiet else { continue }
-            if l.hasPrefix("==> ") { stage = String(l.dropFirst(4)); stageDetail = ""; progress = nil }
-            if l.hasPrefix("오류: ") { lastError = String(l.dropFirst(4)) }
-            log += l + "\n"
+            var shown = L10n.message(l)
+            if l.hasPrefix("==> ") {
+                stage = L10n.message(String(l.dropFirst(4))); stageDetail = ""; progress = nil
+                shown = "==> " + stage
+            } else if l.hasPrefix("오류: ") {
+                let m = L10n.message(String(l.dropFirst(4)))
+                lastError = m
+                shown = String(localized: "오류: \(m)")
+            } else if l.hasPrefix("주의: ") {
+                shown = String(localized: "주의: \(L10n.message(String(l.dropFirst(4))))")
+            }
+            log += shown + "\n"
         }
     }
 
@@ -155,7 +243,7 @@ final class Runner: ObservableObject {
     }
 
     func refresh(done: (() -> Void)? = nil) {
-        run(["status"], quiet: true) { out, _ in self.status = Runner.parse(out); done?() }
+        run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
         run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out) }
         run(["wine-list"], quiet: true) { out, _ in
             self.wines = out.split(separator: "\n").compactMap { line in
@@ -180,13 +268,25 @@ final class Runner: ObservableObject {
     var running: Bool { status["running"] == "1" }
     var aceState: String { status["ace"] ?? "없음" }
     var gameRunning: Bool { status["game_running"] == "1" }
+    var hung: Bool { gameRunning && status["game_hung"] == "1" }
+    var homeMissing: Bool { status["home_missing"] == "1" }
     var launcherRunning: Bool { (dl["launcher"] ?? (status["launcher_running"] == "1" ? "running" : "off")) == "running" }
     var launcherShown: Bool { dl["window"] == "shown" }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled"].contains(dlState) }
+    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy }
+    var playedToday: Int { Int(status["playtime_today"] ?? "") ?? 0 }
+    var playedTotal: Int { Int(status["playtime_total"] ?? "") ?? 0 }
+
+    /// 메뉴 막대 맨 위 한 줄
+    var menuStatusLine: String {
+        let state = gameRunning ? String(localized: "게임 실행 중")
+            : launcherRunning ? String(localized: "공식 실행기 (뒤에서)")
+            : running ? String(localized: "Wine 실행 중") : String(localized: "대기 중")
+        return String(localized: "\(state) · 오늘 \(Fmt.duration(playedToday)) 플레이")
+    }
 
     /// 3초마다: 받기 상태, 6초마다: 전체 상태. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
-    private var tick = 0
     func poll() {
         tick += 1
         let before = dlState
@@ -196,8 +296,111 @@ final class Runner: ObservableObject {
                 self.run(["find-exes"], quiet: true) { _, _ in self.refresh() }
             }
         }
-        if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.status = Runner.parse(out) } }
+        if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
     }
+
+    /// 새 상태를 받을 때마다: 게임이 켜지고 꺼진 순간, 자동 종료 알림, 자동 게임시작
+    private func applyStatus(_ s: [String: String]) {
+        guard !s.isEmpty else { return }
+        let was = gameRunning, first = !statusLoaded
+        status = s
+        statusLoaded = true
+        if !first {
+            if !was && gameRunning { gameStarted() }
+            if was && !gameRunning { gameEnded() }
+        }
+        if let t = Double(s["auto_quit_at"] ?? ""), t > UserDefaults.standard.double(forKey: "autoQuitSeen") {
+            UserDefaults.standard.set(t, forKey: "autoQuitSeen")
+            if !first {
+                showNotice(String(localized: "게임이 멈춰서 자동으로 껐어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요."),
+                           action: String(localized: "문제 보고…")) { self.makeReport() }
+            }
+        }
+        if !autoPlayChecked {
+            autoPlayChecked = true
+            if UserDefaults.standard.bool(forKey: "autoPlay") && canPlay { play() }
+        }
+    }
+
+    // MARK: 게임 전후
+    func play() { run(["play"]) }   // 숨긴 공식 실행기가 게임을 켜요 (로그인 값이 필요해서)
+
+    private func gameStarted() {
+        if (UserDefaults.standard.string(forKey: "afterGame") ?? "restore") != "none" { window?.miniaturize(nil) }
+    }
+    private func gameEnded() {
+        switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
+        case "quit": NSApp.terminate(nil)
+        case "restore": showMainWindow()
+        default: break
+        }
+    }
+    func showMainWindow() {
+        if let w = window, w.isVisible || w.isMiniaturized {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            openMainWindow?()
+        }
+        NSApp.activate()
+    }
+
+    func showNotice(_ text: String, action: String? = nil, perform: (() -> Void)? = nil) {
+        if let action, let perform { noticeAction = (action, perform) } else { noticeAction = nil }
+        notice = text
+    }
+
+    // MARK: 문제 보고, 플레이 시간
+    func makeReport() {
+        run(["report", "--app", appPath], quiet: true) { out, _ in
+            guard let path = Runner.parse(out)["report"],
+                  let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+                self.showNotice(String(localized: "문제 보고서를 만들지 못했어요."))
+                return
+            }
+            self.report = ReportDraft(title: "Problem report (v\(self.appVersion))", text: text, path: path)
+        }
+    }
+    func loadPlaytime() {
+        run(["playtime"], quiet: true) { out, _ in self.playtime = Runner.parse(out) }
+    }
+
+    // MARK: 저장 공간
+    func loadStorage() {
+        run(["home-info"], quiet: true) { out, _ in self.homeInfo = Runner.parse(out) }
+        run(["cleanup"], quiet: true) { out, _ in
+            self.cleanItems = out.split(separator: "\n").compactMap { line in
+                guard line.hasPrefix("cleanup=") else { return nil }
+                let f = line.dropFirst(8).split(separator: "|").map(String.init)
+                guard f.count == 2 else { return nil }
+                return CleanItem(name: f[0], bytes: Int64(f[1]) ?? 0)
+            }
+        }
+    }
+    func cleanup(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        run(["cleanup", "--apply", names.sorted().joined(separator: ",")]) { out, ok in
+            if ok { self.showNotice(String(localized: "\(Fmt.bytes(Runner.parse(out)["freed"])) 비웠어요.")) }
+            self.loadStorage()
+        }
+    }
+    func moveHome(_ target: String) {
+        run(["move-home", target]) { _, ok in
+            if ok { self.showNotice(String(localized: "데이터 폴더를 옮겼어요.")) }
+            self.loadStorage()
+        }
+    }
+    /// 런처 데이터를 지우고 앱을 휴지통으로 옮긴 뒤 꺼요.
+    func uninstall(keepGame: Bool) {
+        run(["uninstall", keepGame ? "--keep-game" : "--all"]) { _, ok in
+            guard ok else { return }
+            if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+            NSWorkspace.shared.recycle([URL(fileURLWithPath: self.appPath)]) { _, _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+            }
+        }
+    }
+
     /// 공식 실행기를 창 없이 띄워 게임을 받거나 패치해요
     func gameUpdate() { run(["game-update"]) { _, _ in self.poll() } }
     func launcherWindow(_ show: Bool) {
@@ -222,27 +425,27 @@ final class Runner: ObservableObject {
     func install(_ path: String?, notFound: @escaping () -> Void) {
         var exe = path
         if exe == nil || exe!.isEmpty {
-            exe = pick(folder: false, types: [Runner.exeType], prompt: "받아 둔 실버 팰리스 설치 파일(.exe)",
+            exe = pick(folder: false, types: [Runner.exeType], prompt: String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)"),
                        start: NSHomeDirectory() + "/Downloads")
         }
         guard let exe else { return }
         run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { notFound() } } }
     }
     func linkGame() {
-        if let p = pick(folder: true, prompt: "윈도우에서 받아 둔 실버 팰리스 폴더") { run(["link-game", p]) }
+        if let p = pick(folder: true, prompt: String(localized: "윈도우에서 받아 둔 실버 팰리스 폴더")) { run(["link-game", p]) }
     }
     func pickExe(_ kind: String) {
-        let prompt = kind == "game" ? "게임 실행 파일(.exe)" : "공식 실행기(.exe)"
+        let prompt = kind == "game" ? String(localized: "게임 실행 파일(.exe)") : String(localized: "공식 실행기(.exe)")
         if let p = pick(folder: false, types: [Runner.exeType], prompt: prompt, start: driveC) { run(["set-exe", kind, p]) }
     }
     func importGPTK() {
         if let p = pick(folder: false, types: [UTType(filenameExtension: "dmg") ?? .diskImage],
-                        prompt: "Evaluation environment for Windows games 디스크 이미지", start: NSHomeDirectory() + "/Downloads") {
+                        prompt: String(localized: "Evaluation environment for Windows games 디스크 이미지"), start: NSHomeDirectory() + "/Downloads") {
             run(["gptk-import", p])
         }
     }
     func importWine() {
-        if let p = pick(folder: true, prompt: "bin/wine이 들어 있는 Wine 폴더") { run(["wine-import", p]) }
+        if let p = pick(folder: true, prompt: String(localized: "bin/wine이 들어 있는 Wine 폴더")) { run(["wine-import", p]) }
     }
     func probe() {
         run(["probe"]) { out, _ in
@@ -262,7 +465,7 @@ final class Runner: ObservableObject {
     }
 }
 
-func short(_ p: String) -> String { p.isEmpty ? "없음" : (p as NSString).lastPathComponent }
+func short(_ p: String) -> String { p.isEmpty ? String(localized: "없음") : (p as NSString).lastPathComponent }
 
 // MARK: - 밤의 계기판: 흑연 바탕, 은색 선, 불 켜진 키 하나.
 enum Ink {
@@ -535,7 +738,7 @@ extension Color {
 }
 
 struct ContentView: View {
-    @StateObject var r = Runner()
+    @ObservedObject var r: Runner
     @StateObject var art = SiteArt()
     @State var showSettings = false
     @State var showLog = false
@@ -543,14 +746,16 @@ struct ContentView: View {
     @StateObject var official = OfficialArt()
     /// 배경으로 공식 사이트 영상을 틀지 (기본은 공식 실행기 그림)
     @AppStorage("backgroundVideo") var motionBackground = false
+    @Environment(\.openWindow) private var openWindow
 
     static let width: CGFloat = 960
     static let heroHeight: CGFloat = 412
     static let barHeight: CGFloat = 150
 
-    enum Primary { case loading, busy, setup, install, download, downloading, play, running }
+    enum Primary { case loading, missing, busy, setup, install, download, downloading, play, running }
     var primary: Primary {
         if !r.loaded { return .loading }
+        if r.homeMissing { return .missing }
         if r.busy { return .busy }
         if !r.wineReady { return .setup }
         if !r.hasGame { return .install }
@@ -571,14 +776,21 @@ struct ContentView: View {
         .overlay { settingsOverlay }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .onAppear { r.refresh(); r.readUpdateResult(); r.checkUpdate(); r.poll() }
-        .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in r.poll() }
+        .background(WindowAccessor { w in if let w { r.window = w } })
+        .onAppear { r.openMainWindow = { openWindow(id: "main") }; r.start() }
         .task { await official.load() }
         .task(id: motionBackground) { if motionBackground { await art.load() } }
-        .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil } })) {
-            Button("확인") { r.notice = nil }
+        .alert("알림", isPresented: Binding(get: { r.notice != nil }, set: { if !$0 { r.notice = nil; r.noticeAction = nil } })) {
+            if let a = r.noticeAction {
+                Button(a.title) { let go = a.run; r.notice = nil; r.noticeAction = nil; go() }
+                Button("닫기", role: .cancel) { r.notice = nil; r.noticeAction = nil }
+            } else {
+                Button("확인") { r.notice = nil }
+            }
         } message: { Text(r.notice ?? "") }
         .sheet(isPresented: $showLog) { LogSheet(r: r) }
+        .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r) }
+        .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
         .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $askExe) {
             Button("게임 실행 파일 고르기…") { r.pickExe("game") }
             Button("나중에", role: .cancel) {}
@@ -612,12 +824,19 @@ struct ContentView: View {
         .frame(width: Self.width, height: h)
     }
 
+    var stateText: String {
+        if r.gameRunning { return String(localized: "게임 실행 중") }
+        if r.launcherRunning { return r.launcherShown ? String(localized: "공식 실행기 열림") : String(localized: "공식 실행기 (뒤에서)") }
+        if r.running { return String(localized: "Wine 실행 중") }
+        return r.wineReady ? String(localized: "대기 중") : String(localized: "준비 전")
+    }
+
     var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 // 공식 그림에는 로고가 있어서 글자 제목은 영상·기본 바탕일 때만 써요
                 if official.background == nil || motionBackground {
-                    Text("SILVER PALACE LAUNCHER")
+                    Text(verbatim: "SILVER PALACE LAUNCHER")
                         .font(.system(size: 12, weight: .heavy)).tracking(1.6)
                         .foregroundStyle(.white.opacity(0.85))
                 }
@@ -626,12 +845,9 @@ struct ContentView: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.white.opacity(0.14), in: Capsule())
                 HStack(spacing: 6) {
-                    Circle().fill(r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
+                    Circle().fill(r.hung ? Ink.waiting : r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
                         .frame(width: 7, height: 7)
-                    Text(r.gameRunning ? "게임 실행 중"
-                         : r.launcherRunning ? (r.launcherShown ? "공식 실행기 열림" : "공식 실행기 (뒤에서)")
-                         : r.running ? "Wine 실행 중" : (r.wineReady ? "대기 중" : "준비 전"))
-                        .font(.system(size: 12, weight: .medium))
+                    Text(verbatim: stateText).font(.system(size: 12, weight: .medium))
                 }
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.black.opacity(0.45), in: Capsule())
@@ -646,17 +862,24 @@ struct ContentView: View {
             }
             .padding(.leading, 84).padding(.trailing, 16).padding(.top, 8)
             Spacer()
+            if r.hung {
+                banner {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
+                    Text(r.settings["auto_quit"] == "1"
+                         ? "게임이 멈춘 것 같아요. 1분 안에 풀리지 않으면 자동으로 꺼요."
+                         : "게임이 멈춘 것 같아요. 조금 기다려도 그대로면 강제 종료해 주세요.")
+                        .font(.system(size: 12, weight: .medium))
+                    Button("강제 종료") { r.run(["stop"]) }
+                    Button("문제 보고…") { r.makeReport() }
+                }
+            }
             if let v = r.newVersion {
-                HStack(spacing: 10) {
+                banner {
                     Image(systemName: "arrow.down.circle.fill")
                     Text("새 런처 v\(v)이 있어요 (지금 v\(r.appVersion))").font(.system(size: 12, weight: .medium))
-                    Button("업데이트") { r.startUpdate() }.disabled(r.busy || r.running)
-                        .help(r.running ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
+                    Button("변경 사항 보기") { r.showUpdate = true }
                     Button("나중에") { r.newVersion = nil }.buttonStyle(.link).tint(.white.opacity(0.8))
                 }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-                .padding(.horizontal, 16).padding(.bottom, 8)
             }
             if let e = r.lastError, !r.busy {
                 Label(e, systemImage: "exclamationmark.triangle.fill")
@@ -669,13 +892,20 @@ struct ContentView: View {
         .frame(width: Self.width, height: Self.heroHeight)
     }
 
+    func banner<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 10) { content() }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
     // MARK: 아래 막대
     var bottomBar: some View {
         HStack(spacing: 20) {
             statusCard
             VStack(alignment: .leading, spacing: 7) {
                 Text("실버 팰리스").font(.system(size: 24, weight: .bold))
-                Text(subtitle)
+                Text(verbatim: subtitle)
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
                     .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
@@ -720,27 +950,33 @@ struct ContentView: View {
     var statusCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !r.busy && r.downloading {
-                Text(downloadTitle).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                Text(verbatim: downloadTitle).font(.system(size: 13, weight: .bold)).lineLimit(1)
                 ProgressView().progressViewStyle(.linear).tint(.white)
-                Text(downloadDetail)
+                Text(verbatim: downloadDetail)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                 Spacer(minLength: 0)
             } else if r.busy {
-                Text(r.stage.isEmpty ? "작업 중" : r.stage).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                Text(verbatim: r.stage.isEmpty ? String(localized: "작업 중") : r.stage).font(.system(size: 13, weight: .bold)).lineLimit(1)
                 Group {
                     if let p = r.progress { ProgressView(value: p) } else { ProgressView() }
                 }
                 .progressViewStyle(.linear).tint(.white)
-                Text(r.stageDetail.isEmpty ? "자세한 진행은 ‘기록’에서 볼 수 있어요" : r.stageDetail)
+                Text(verbatim: r.stageDetail.isEmpty ? String(localized: "자세한 진행은 ‘기록’에서 볼 수 있어요") : r.stageDetail)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                 Spacer(minLength: 0)
             } else {
                 Text("준비 상태").font(.system(size: 13, weight: .bold)).padding(.bottom, 1)
-                row(r.wineReady ? .ready : .next, "Wine", r.wineReady ? short(r.status["runtime"] ?? "") : "준비 전")
-                row(r.gptkOK ? .ready : .warn, "D3DMetal", r.gptkOK ? "버전 \(r.status["d3dmetal"] ?? "")" : "없음 · DXMT(DX11)로 켜요")
+                row(r.wineReady ? .ready : .next, "Wine", r.wineReady ? short(r.status["runtime"] ?? "") : String(localized: "준비 전"))
+                row(r.gptkOK ? .ready : .warn, "D3DMetal",
+                    r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음 · DXMT(DX11)로 켜요"))
                 row(r.game.isEmpty ? (r.wineReady ? .next : .later) : .ready, "게임",
-                    r.game.isEmpty ? (r.launcher.isEmpty ? "설치 전" : "아직 안 받았어요") : short(r.game))
-                row(verdictLamp, "검사", verdictShort)
+                    r.game.isEmpty ? (r.launcher.isEmpty ? String(localized: "설치 전") : String(localized: "아직 안 받았어요")) : short(r.game))
+                if r.game.isEmpty {
+                    row(verdictLamp, "검사", verdictShort)
+                } else {
+                    row(r.gameRunning ? .ready : .later, "플레이",
+                        String(localized: "오늘 \(Fmt.duration(r.playedToday)) · 모두 \(Fmt.duration(r.playedTotal))"))
+                }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -750,24 +986,24 @@ struct ContentView: View {
     }
     var downloadTitle: String {
         switch r.dlState {
-        case "installing": "게임 파일을 푸는 중"
-        case "stalled": "받기가 멈췄어요"
-        default: "게임 받는 중"
+        case "installing": String(localized: "게임 파일을 푸는 중")
+        case "stalled": String(localized: "받기가 멈췄어요")
+        default: String(localized: "게임 받는 중")
         }
     }
     var downloadDetail: String {
         let gb = r.dl["gb"] ?? "0", rate = r.dl["rate_mb"] ?? "0", parts = r.dl["parts"] ?? "0"
         switch r.dlState {
-        case "stalled": return "\(gb)GB에서 2분 넘게 그대로예요. ‘실행기 보기’로 공식 실행기를 확인해 주세요."
-        case "installing": return "받은 \(parts)개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 \(gb)GB"
-        default: return "\(gb)GB 받음 · \(rate)MB/s · 조각 \(parts)개 · 공식 실행기가 뒤에서 받아요"
+        case "stalled": return String(localized: "\(gb)GB에서 2분 넘게 그대로예요. ‘실행기 보기’로 공식 실행기를 확인해 주세요.")
+        case "installing": return String(localized: "받은 \(parts)개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 \(gb)GB")
+        default: return String(localized: "\(gb)GB 받음 · \(rate)MB/s · 조각 \(parts)개 · 공식 실행기가 뒤에서 받아요")
         }
     }
-    func row(_ s: LampState, _ t: String, _ d: String) -> some View {
+    func row(_ s: LampState, _ t: LocalizedStringKey, _ d: String) -> some View {
         HStack(spacing: 8) {
             Circle().fill(s.color.opacity(s == .later ? 0.4 : 1)).frame(width: 7, height: 7)
             Text(t).font(.system(size: 12, weight: .semibold)).frame(width: 62, alignment: .leading)
-            Text(d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).truncationMode(.middle)
+            Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).truncationMode(.middle)
         }
     }
     var verdictLamp: LampState {
@@ -780,42 +1016,44 @@ struct ContentView: View {
     }
     var verdictShort: String {
         switch r.verdict {
-        case "ok": "막는 요소 없음"
-        case "ace": "ACE 있음 (설정 > 고급)"
-        case "maybe": "EAC/BattlEye 있음"
-        case "blocked": "커널 안티치트"
-        default: "아직 안 했어요"
+        case "ok": String(localized: "막는 요소 없음")
+        case "ace": String(localized: "ACE 있음 (설정 > 고급)")
+        case "maybe": String(localized: "EAC/BattlEye 있음")
+        case "blocked": String(localized: "커널 안티치트")
+        default: String(localized: "아직 안 했어요")
         }
     }
 
     var subtitle: String {
         switch primary {
-        case .loading: return "확인하는 중…"
-        case .busy: return r.stage.isEmpty ? "작업 중이에요" : r.stage
-        case .setup: return "처음 실행이라 준비가 필요해요 (Wine 런타임 약 296MB, Windows 환경)"
+        case .loading: return String(localized: "확인하는 중…")
+        case .missing: return String(localized: "데이터 폴더가 있는 디스크를 연결해 주세요: \(r.status["home_real"] ?? "")")
+        case .busy: return r.stage.isEmpty ? String(localized: "작업 중이에요") : r.stage
+        case .setup: return String(localized: "처음 실행이라 준비가 필요해요 (Wine 런타임 약 296MB, Windows 환경)")
         case .install: return r.installer.isEmpty
-            ? "받아 둔 Windows 설치 파일(.exe)을 골라 주세요"
-            : "다운로드 폴더의 설치 파일: \(short(r.installer))"
-        case .download: return "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요."
+            ? String(localized: "받아 둔 Windows 설치 파일(.exe)을 골라 주세요")
+            : String(localized: "다운로드 폴더의 설치 파일: \(short(r.installer))")
+        case .download: return String(localized: "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요.")
         case .downloading: return downloadDetail
         case .play, .running:
-            let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
             return r.game.isEmpty
-                ? "공식 실행기에서 게임을 받아요 · 런처 v\(ver)"
-                : "탐정 어드벤처 ARPG · 런처 v\(ver)"
+                ? String(localized: "공식 실행기에서 게임을 받아요 · 런처 v\(r.appVersion)")
+                : String(localized: "탐정 어드벤처 ARPG · 런처 v\(r.appVersion)")
         }
     }
 
     var primaryTitle: String {
         switch primary {
-        case .loading: "확인 중…"
-        case .busy: r.progress.map { "작업 중 \(Int($0 * 100))%" } ?? "작업 중…"
-        case .setup: "준비 시작"
-        case .install: r.installer.isEmpty ? "설치 파일 고르기" : "게임 설치"
-        case .download: "게임 받기"
-        case .downloading: r.dlState == "installing" ? "설치 중…" : (r.dlState == "stalled" ? "받기 멈춤" : "받는 중 \(r.dl["gb"] ?? "0")GB")
-        case .play: "게임시작"
-        case .running: "게임 실행 중"
+        case .loading: String(localized: "확인 중…")
+        case .missing: String(localized: "디스크 없음")
+        case .busy: r.progress.map { String(localized: "작업 중 \(Int($0 * 100))%") } ?? String(localized: "작업 중…")
+        case .setup: String(localized: "준비 시작")
+        case .install: r.installer.isEmpty ? String(localized: "설치 파일 고르기") : String(localized: "게임 설치")
+        case .download: String(localized: "게임 받기")
+        case .downloading: r.dlState == "installing" ? String(localized: "설치 중…")
+            : (r.dlState == "stalled" ? String(localized: "받기 멈춤") : String(localized: "받는 중 \(r.dl["gb"] ?? "0")GB"))
+        case .play: String(localized: "게임시작")
+        case .running: String(localized: "게임 실행 중")
         }
     }
     var primaryEnabled: Bool { [.setup, .install, .download, .play].contains(primary) }
@@ -824,7 +1062,7 @@ struct ContentView: View {
         case .setup: r.run(["setup"])
         case .install: r.install(r.installer.isEmpty ? nil : r.installer) { askExe = true }
         case .download: r.gameUpdate()
-        case .play: r.run(["play"])   // 숨긴 공식 실행기가 게임을 켜요 (로그인 값이 필요해서)
+        case .play: r.play()
         default: break
         }
     }
@@ -893,7 +1131,7 @@ struct LogSheet: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    Text(r.log.isEmpty ? "아직 한 일이 없어요." : r.log.trimmingCharacters(in: .newlines))
+                    Text(verbatim: r.log.isEmpty ? String(localized: "아직 한 일이 없어요.") : r.log.trimmingCharacters(in: .newlines))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(r.log.isEmpty ? Ink.faint : Ink.silver.opacity(0.9))
                         .lineSpacing(2).textSelection(.enabled)
@@ -912,7 +1150,7 @@ struct LogSheet: View {
     }
 }
 
-// MARK: - 설정 패널 (게임 / Wine / 그래픽 / 고급)
+// MARK: - 설정 패널 (게임 / Wine / 그래픽 / 런처 / 고급)
 
 struct SettingsPanel: View {
     @ObservedObject var r: Runner
@@ -921,6 +1159,7 @@ struct SettingsPanel: View {
     let close: () -> Void
     @State var tab = 0
     @State var extraArgs = ""
+    @State var askRollback = false
     static let width: CGFloat = 480
 
     var body: some View {
@@ -930,14 +1169,15 @@ struct SettingsPanel: View {
                 Spacer()
                 if r.busy {
                     ProgressView().controlSize(.small)
-                    Text(r.stage.isEmpty ? "작업 중" : r.stage).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(verbatim: r.stage.isEmpty ? String(localized: "작업 중") : r.stage)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Button { close() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26) }
                     .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("닫기")
             }
             .padding(.horizontal, 20).padding(.top, 34).padding(.bottom, 10)
             Picker("", selection: $tab) {
-                Text("게임").tag(0); Text("Wine").tag(1); Text("그래픽").tag(2); Text("고급").tag(3)
+                Text("게임").tag(0); Text("Wine").tag(1); Text("그래픽").tag(2); Text("런처").tag(3); Text("고급").tag(4)
             }
             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.bottom, 4)
             Group {
@@ -945,6 +1185,7 @@ struct SettingsPanel: View {
                 case 0: gameTab
                 case 1: wineTab
                 case 2: graphicsTab
+                case 3: launcherTab
                 default: advancedTab
                 }
             }
@@ -987,13 +1228,13 @@ struct SettingsPanel: View {
             }
             .disabled(r.busy || !r.wineReady)
             Section("게임 폴더 검사") {
-                LabeledContent("결과") { Text(verdictLine).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                LabeledContent("결과") { Text(verbatim: verdictLine).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
                 Button(r.verdict == nil ? "검사하기" : "다시 검사") { r.probe() }.disabled(r.busy || !r.hasGame)
             }
             Section("실행") {
                 LabeledContent("DirectX") {
                     Picker("DirectX", selection: r.binding("dx")) {
-                        Text("자동").tag("auto"); Text("DX11").tag("11"); Text("DX12").tag("12")
+                        Text("자동").tag("auto"); Text(verbatim: "DX11").tag("11"); Text(verbatim: "DX12").tag("12")
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 180)
                 }
                 TextField("게임 인자", text: $extraArgs, prompt: Text("예: -windowed"))
@@ -1004,11 +1245,11 @@ struct SettingsPanel: View {
     }
     var verdictLine: String {
         switch r.verdict {
-        case "ok": "막는 요소는 안 보여요"
-        case "ace": "텐센트 ACE가 있어요. 고급에서 ACE 모듈을 켜 봐요"
-        case "maybe": "EAC/BattlEye가 있어요. 켜 봐야 알 수 있어요"
-        case "blocked": "커널 안티치트가 있어서 Wine으로는 어려워요"
-        default: "엔진, DX11/DX12, 안티치트를 확인해요"
+        case "ok": String(localized: "막는 요소는 안 보여요")
+        case "ace": String(localized: "텐센트 ACE가 있어요. 고급에서 ACE 모듈을 켜 봐요")
+        case "maybe": String(localized: "EAC/BattlEye가 있어요. 켜 봐야 알 수 있어요")
+        case "blocked": String(localized: "커널 안티치트가 있어서 Wine으로는 어려워요")
+        default: String(localized: "엔진, DX11/DX12, 안티치트를 확인해요")
         }
     }
 
@@ -1021,8 +1262,10 @@ struct SettingsPanel: View {
                     HStack(spacing: 10) {
                         Circle().fill(wine.state == "active" ? Ink.ready : (wine.state == "installed" ? Color.gray : Ink.waiting)).frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(wine.name).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                            if !wine.note.isEmpty { Text(wine.note).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            Text(verbatim: wine.name).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            if !wine.note.isEmpty {
+                                Text(verbatim: L10n.lookup(wine.note)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                         Spacer()
                         switch wine.state {
@@ -1065,14 +1308,15 @@ struct SettingsPanel: View {
             Section("그래픽 엔진") {
                 LabeledContent("엔진") {
                     Picker("엔진", selection: r.binding("engine")) {
-                        Text("D3DMetal").tag("d3dmetal"); Text("DXMT").tag("dxmt")
+                        Text(verbatim: "D3DMetal").tag("d3dmetal"); Text(verbatim: "DXMT").tag("dxmt")
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 180).disabled(r.busy || !r.wineReady)
                 }
                 Text((r.settings["engine"] ?? "d3dmetal") == "dxmt" ? "DXMT는 DX11만 돼요. 게임 탭에서 DirectX를 DX11로 맞춰요." : "D3DMetal은 DX11, DX12 둘 다 돼요.")
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("D3DMetal") {
                     HStack {
-                        Text(r.gptkOK ? "버전 \(r.status["d3dmetal"] ?? "")" : "없음").foregroundStyle(.secondary)
+                        Text(verbatim: r.gptkOK ? String(localized: "버전 \(r.status["d3dmetal"] ?? "")") : String(localized: "없음"))
+                            .foregroundStyle(.secondary)
                         Button(r.gptkOK ? "다시 가져오기…" : "가져오기…") { r.importGPTK() }.disabled(r.busy)
                     }
                 }
@@ -1084,11 +1328,14 @@ struct SettingsPanel: View {
                 Toggle("Metal HUD (FPS와 GPU 시간 표시)", isOn: r.toggle("metal_hud"))
             }
             Section {
-                Toggle("배경을 공식 사이트 영상으로", isOn: $motionBackground)
+                Toggle("게임하는 동안 macOS 게임 모드 켜기", isOn: r.toggle("game_mode_force"))
+                    .disabled(r.settings["game_mode_tool"] != "1")
             } header: {
-                Text("런처")
+                Text("성능")
             } footer: {
-                Text("끄면 공식 실행기와 같은 배경 그림을 써요. 영상은 켤 때 공식 사이트에서 받아 이 맥에만 저장하고, 게임 중에는 멈춰요.")
+                Text(r.settings["game_mode_tool"] == "1"
+                     ? "게임 모드는 CPU와 GPU를 게임에 먼저 주고 컨트롤러와 에어팟의 지연을 줄여요. Wine 게임은 macOS가 알아보지 못할 때가 많아서 게임하는 동안만 강제로 켜고, 끝나면 원래대로 돌려놔요."
+                     : "게임 모드를 강제로 켜려면 Xcode가 있어야 해요 (Xcode에 든 gamepolicyctl을 써요).")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -1096,9 +1343,15 @@ struct SettingsPanel: View {
         .disabled(r.busy)
     }
 
-    // 고급
+    // 런처
+    @AppStorage("afterGame") var afterGame = "restore"
+    @AppStorage("autoPlay") var autoPlay = false
+    @AppStorage("menuBarIcon") var menuBarIcon = true
+    @AppStorage("hotkeys") var hotkeys = true
     @AppStorage("autoUpdateCheck") var autoUpdateCheck = true
-    var advancedTab: some View {
+    func seconds(_ k: String) -> Int { Int(r.playtime[k] ?? "") ?? 0 }
+
+    var launcherTab: some View {
         Form {
             Section {
                 LanguageSettingRow()
@@ -1108,59 +1361,151 @@ struct SettingsPanel: View {
                 Text("바꾸면 런처를 다시 열어요.").font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                LabeledContent("지금 버전") { Text("v\(r.appVersion)").foregroundStyle(.secondary) }
+                Picker("게임이 끝나면", selection: $afterGame) {
+                    Text("런처 다시 띄우기").tag("restore")
+                    Text("런처 끄기").tag("quit")
+                    Text("그대로 두기").tag("none")
+                }
+                Toggle("런처를 열면 바로 게임시작", isOn: $autoPlay)
+            } header: {
+                Text("게임할 때")
+            } footer: {
+                Text("게임이 켜지면 런처 창은 Dock으로 내려가요 (‘그대로 두기’를 고르면 그대로 있어요).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("메뉴 막대에 아이콘 보이기", isOn: $menuBarIcon)
+                Toggle("단축키 쓰기", isOn: $hotkeys)
+                    .onChange(of: hotkeys) { _, _ in HotKeys.shared.apply() }
+                LabeledContent("게임 스크린샷") { Text(verbatim: "⌘⇧9").foregroundStyle(.secondary) }
+                LabeledContent("게임 강제 종료") { Text(verbatim: "⌃⌥⌘G").foregroundStyle(.secondary) }
+                Button("스크린샷 폴더 열기") { Screenshot.openFolder() }
+            } header: {
+                Text("메뉴 막대와 단축키")
+            } footer: {
+                Text("아이콘이 있으면 창을 닫아도 런처가 메뉴 막대에 남아요. 스크린샷은 게임 창만 찍어 사진 > Silver Palace 폴더에 저장해요. 처음 한 번 화면 녹화 권한을 물어봐요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("플레이 시간") {
+                LabeledContent("오늘") { Text(verbatim: Fmt.duration(seconds("playtime_today"))).foregroundStyle(.secondary) }
+                LabeledContent("최근 7일") { Text(verbatim: Fmt.duration(seconds("playtime_week"))).foregroundStyle(.secondary) }
+                LabeledContent("모두") { Text(verbatim: Fmt.duration(seconds("playtime_total"))).foregroundStyle(.secondary) }
+                LabeledContent("플레이 횟수") { Text(verbatim: String(seconds("playtime_sessions"))).foregroundStyle(.secondary) }
+            }
+            Section {
+                Toggle("배경을 공식 사이트 영상으로", isOn: $motionBackground)
+            } header: {
+                Text("배경")
+            } footer: {
+                Text("끄면 공식 실행기와 같은 배경 그림을 써요. 영상은 켤 때 공식 사이트에서 받아 이 맥에만 저장하고, 게임 중에는 멈춰요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("지금 버전") { Text(verbatim: "v\(r.appVersion)").foregroundStyle(.secondary) }
                 Toggle("켤 때 새 버전 확인", isOn: $autoUpdateCheck)
                 HStack {
                     Button("지금 확인") { r.checkUpdate(force: true) }.disabled(r.busy)
                     if let v = r.newVersion {
-                        Button("v\(v) 으로 업데이트") { r.startUpdate() }.disabled(r.busy || r.running)
+                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.busy || r.running)
                     }
+                }
+                if let pv = r.rollbackVersion {
+                    Button("v\(pv)로 되돌리기…") { askRollback = true }
+                        .disabled(r.busy || r.running)
+                        .confirmationDialog("v\(pv)로 되돌릴까요?", isPresented: $askRollback) {
+                            Button("되돌리기") { r.rollback() }
+                            Button("취소", role: .cancel) {}
+                        } message: {
+                            Text("런처를 끄고 업데이트하기 전 버전으로 바꾼 뒤 다시 열어요. 새 버전은 나중에 다시 받을 수 있어요.")
+                        }
                 }
             } header: {
                 Text("런처 업데이트")
             } footer: {
-                Text("GitHub 릴리스에서 새 런처를 받아 체크섬과 서명을 확인한 뒤 바꾸고 다시 열어요. 게임 업데이트는 공식 실행기가 해요.")
+                Text("GitHub 릴리스에서 새 런처를 받아 체크섬과 서명을 확인한 뒤 바꾸고 다시 열어요. 바꾸기 전 버전은 하나 남겨 둬서 문제가 생기면 되돌릴 수 있어요. 게임 업데이트는 공식 실행기가 해요.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("입력") {
-                Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
-            }
-            Section {
-                Toggle(isOn: Binding(get: { r.aceState.hasPrefix("켜짐") }, set: { v in r.run(["ace", v ? "on" : "off"]) })) {
-                    HStack(spacing: 6) {
-                        Text("ACE 호환 모듈")
-                        Text("실험").font(.system(size: 10, weight: .semibold)).foregroundStyle(.orange)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.orange.opacity(0.5)))
-                    }
-                }
-                .disabled(r.busy || r.aceState.hasPrefix("없음") || r.aceState.hasPrefix("내장"))
-                Text(aceNote).font(.caption).foregroundStyle(.secondary)
-                Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }.disabled(r.busy || !r.hasGame)
-            } header: {
-                Text("안티치트")
             }
         }
         .formStyle(.grouped)
+        .onAppear { r.loadPlaytime(); r.checkRollback() }
+    }
+
+    // 고급
+    var aceBuiltin: Bool { r.aceState.hasPrefix("내장") }
+    var advancedTab: some View {
+        Form {
+            Section {
+                Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
+                Toggle("게임 안 글자 입력 보정 (한글·일본어·중국어)", isOn: r.toggle("game_hangul"))
+            } header: {
+                Text("입력")
+            } footer: {
+                Text("게임에서 한글 같은 조합형 글자가 자모로 풀려 나오면 켜 두세요. 맥 입력기가 글자를 다 만든 뒤에 게임에 넘겨요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("멈춘 게임 자동 종료", isOn: r.toggle("auto_quit"))
+                Button("문제 보고…") { r.makeReport() }
+            } header: {
+                Text("문제 해결")
+            } footer: {
+                Text("게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                if aceBuiltin {
+                    Toggle("tpshell 호환 처리 (실버 와인)", isOn: r.toggle("tpshell"))
+                    Text("이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Toggle(isOn: Binding(get: { r.aceState.hasPrefix("켜짐") }, set: { v in r.run(["ace", v ? "on" : "off"]) })) {
+                        HStack(spacing: 6) {
+                            Text("ACE 호환 모듈")
+                            Text("실험").font(.system(size: 10, weight: .semibold)).foregroundStyle(.orange)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.orange.opacity(0.5)))
+                        }
+                    }
+                    .disabled(r.busy || r.aceState.hasPrefix("없음"))
+                    Text(verbatim: aceNote).font(.caption).foregroundStyle(.secondary)
+                    Button("ACE 빼고 이번만 켜기") { r.run(["play", "--safe"]) }.disabled(r.busy || !r.hasGame)
+                }
+            } header: {
+                Text("안티치트")
+            }
+            StorageSections(r: r)
+        }
+        .formStyle(.grouped)
+        .onAppear { r.loadStorage() }
     }
     var aceNote: String {
-        if r.aceState.hasPrefix("내장") { return String(localized: "이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요.") }
-        if r.aceState.hasPrefix("켜짐") { return "켜져 있어요. 문제가 생기면 끄거나 ‘ACE 빼고 이번만 켜기’를 써요." }
-        if r.aceState.hasPrefix("꺼짐") { return "꾸러미는 있어요. 게임 폴더 검사에서 ACE가 나올 때만 켜요." }
-        return "꾸러미가 없어요. runtime/build-ace.sh로 만든 뒤 silverctl.sh ace-import로 가져와요."
+        if r.aceState.hasPrefix("켜짐") { return String(localized: "켜져 있어요. 문제가 생기면 끄거나 ‘ACE 빼고 이번만 켜기’를 써요.") }
+        if r.aceState.hasPrefix("꺼짐") { return String(localized: "꾸러미는 있어요. 게임 폴더 검사에서 ACE가 나올 때만 켜요.") }
+        return String(localized: "꾸러미가 없어요. runtime/build-ace.sh로 만든 뒤 silverctl.sh ace-import로 가져와요.")
     }
 
     func pathText(_ p: String) -> some View {
-        Text(p.isEmpty ? "없음" : (p as NSString).lastPathComponent).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+        Text(verbatim: p.isEmpty ? String(localized: "없음") : (p as NSString).lastPathComponent)
+            .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
             .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(p)
     }
 }
 
 @main
 struct SilverPalaceLauncherApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @ObservedObject var r = Runner.shared
+    @AppStorage("menuBarIcon") var menuBarIcon = true
+
     var body: some Scene {
-        WindowGroup("실버 팰리스 런처") { ContentView().firstRunLanguage() }
-            .windowResizability(.contentSize)
-            .windowStyle(.hiddenTitleBar)
+        Window("실버 팰리스 런처", id: "main") {
+            ContentView(r: r).firstRunLanguage()
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        MenuBarExtra(isInserted: $menuBarIcon) {
+            MenuBarContent(r: r)
+        } label: {
+            Image(systemName: r.hung ? "exclamationmark.triangle.fill" : (r.gameRunning ? "gamecontroller.fill" : "gamecontroller"))
+        }
     }
 }
