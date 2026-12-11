@@ -26,7 +26,7 @@
 #                              It hands the protection shell a stand-in for two ntdll functions, so
 #                              the anti-cheat may treat it as tampering: use it only if needed.
 # Silver Wine's own: winemac.drv hands a hidden, minimized, covered or off-Space window at most
-#   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) drawables a second (silver_hidden_pacing below).
+#   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
@@ -171,13 +171,17 @@ cmd_silver_patches() {
   silver_hidden_pacing "$src/dlls/winemac.drv"
 }
 
-# A visible window gets Metal drawables at the display's refresh rate, and that is what holds a
-# game's frame limit. A hidden, minimized, fully covered or off-Space window gets them at once, so
-# Silver Palace drew ~105 FPS for nobody and used ~0.9 more CPU core (M5 Pro, 60 Hz display, game
-# limit 60 or 240, VSync on or off). For such a window, WineMetalLayer's nextDrawable (where
-# D3DMetal gets its drawables) now waits until 1/WINE_SILVER_HIDDEN_FPS s (default 60, 0 = off)
-# have passed since the previous call. Whether a window is shown comes from checkWineDisplayLink,
-# which already works it out for the window's display link.
+# A shown window gets Metal drawables at the display's refresh rate, and that is what holds a game's
+# frame limit. A hidden, minimized, fully covered or off-Space window gets them at once, so Silver
+# Palace drew ~105 FPS for nobody and used ~0.9 more CPU core (M5 Pro, 60 Hz display, game limit 60
+# or 240, VSync on or off). For such a window, WineMetalLayer's nextDrawable (D3DMetal, DXMT and
+# MoltenVK all draw into WineMetalView's WineMetalLayer) now waits until 1/WINE_SILVER_HIDDEN_FPS s
+# (default 60; 0, or anything but 1 to 1000, turns it off) have passed since the previous call.
+# Whether a window is shown comes from checkWineDisplayLink, which already works it out for the
+# window's display link on every order in or out, occlusion, Space, screen and minimize change; a
+# window counts as not shown until it has run once. The waits use a kevent timer marked critical:
+# macOS delays the ordinary timed waits of an app none of whose windows can be seen by tens of ms
+# (measured for the DXMT hidden-fps patch in the base's dxmt-apply.py, which stays off here).
 silver_hidden_pacing() { # <dlls/winemac.drv>
   python3 -I - "$1" <<'PY'
 import re
@@ -201,25 +205,25 @@ def once(name, pattern, repl):  # repl(indent, line) -> text that replaces the l
     src[name] = re.sub(pattern, lambda m: repl(m.group(1), m.group(0)), src[name], count=1, flags=re.M)
 
 once('cocoa_window.h', r'^([ \t]*)NSTimeInterval _lastDisplayTime;\n', lambda i, line: line +
-     i + 'int silverPresentHidden;  /* ' + mark + ': no display link (hidden, covered, ...) */\n')
+     i + 'int silverPresentShown;  /* ' + mark + ': has a display link (see checkWineDisplayLink) */\n')
 once('cocoa_window.h', r'^([ \t]*)- \(void\) setRetinaMode:\(BOOL\)mode;\n', lambda i, line: line +
-     '\n' + i + '- (int) silverPresentHidden;\n')
+     '\n' + i + '- (int) silverPresentShown;\n')
 once('cocoa_window.m', r'^([ \t]*)- \(void\) checkWineDisplayLink\n', lambda i, line:
      i + '/* ' + mark + ': read by WineMetalLayer on the thread that presents. */\n' +
-     i + '- (int) silverPresentHidden\n' +
+     i + '- (int) silverPresentShown\n' +
      i + '{\n' +
-     i + '    return __atomic_load_n(&silverPresentHidden, __ATOMIC_ACQUIRE);\n' +
+     i + '    return __atomic_load_n(&silverPresentShown, __ATOMIC_ACQUIRE);\n' +
      i + '}\n\n' + line)
 once('cocoa_window.m', r'^([ \t]*)if \(displayID == _lastDisplayID\)\n', lambda i, line:
-     i + '__atomic_store_n(&silverPresentHidden, !displayID, __ATOMIC_RELEASE);\n' + line)
+     i + '__atomic_store_n(&silverPresentShown, displayID != 0, __ATOMIC_RELEASE);\n' + line)
 once('d3dmetal_objc.m', r'^()#import "d3dmetal_objc.h"\n', lambda i, line: line +
-     '#include <stdlib.h>\n#include <time.h>\n')
+     '#include <errno.h>\n#include <stdlib.h>\n#include <sys/event.h>\n#include <time.h>\n')
 once('d3dmetal_objc.m', r'^()@implementation WineMetalLayer\n', lambda i, line: '''\
 /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), %s:
  * a shown window gets drawables at the display's refresh rate, a hidden, minimized, covered or
  * off-Space one at once, and a game then draws as fast as it can for nobody. For such a window
- * nextDrawable waits until 1/WINE_SILVER_HIDDEN_FPS s (default 60, 0 = off) have passed since its
- * previous call. */
+ * nextDrawable waits until 1/WINE_SILVER_HIDDEN_FPS s (default 60; 0, or anything but 1 to 1000,
+ * turns it off) have passed since its previous call. */
 static uint64_t silver_hidden_interval(void)
 {
     static uint64_t cached = UINT64_MAX;
@@ -236,34 +240,64 @@ static uint64_t silver_hidden_interval(void)
     return interval;
 }
 
+/* macOS delays the ordinary timed waits (nanosleep, mach_wait_until, condition variables) of an app
+ * none of whose windows can be seen by tens of milliseconds; a kevent timer marked critical is not
+ * delayed. One kqueue per thread that presents, kept for good. A signal or a timer left from a wait
+ * that a signal cut short only ends this wait early: the caller reads the clock again. */
+static void silver_wait(uint64_t ns)
+{
+    static __thread int kq1;  /* kqueue + 1; 0 before the first wait, -1 if there is none */
+    struct kevent64_s ev;
+    struct timespec ts;
+    int n;
+
+    if (!kq1)
+    {
+        int kq = kqueue();
+        kq1 = kq >= 0 ? kq + 1 : -1;
+    }
+    if (kq1 > 0)
+    {
+        EV_SET64(&ev, 1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_CRITICAL | NOTE_NSECONDS, (int64_t)ns, 0, 0, 0);
+        n = kevent64(kq1 - 1, &ev, 1, &ev, 1, 0, NULL);
+        if ((n == 1 && !(ev.flags & EV_ERROR)) || (n < 0 && errno == EINTR)) return;
+    }
+    ts.tv_sec = ns / 1000000000;
+    ts.tv_nsec = ns %% 1000000000;
+    nanosleep(&ts, NULL);
+}
+
 static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last)
 {
-    uint64_t interval = silver_hidden_interval(), now, wait;
-    struct timespec ts;
+    uint64_t interval = silver_hidden_interval(), prev, now, due;
     id delegate;
     NSWindow *window;
 
     if (!interval) return;
+    prev = __atomic_load_n(last, __ATOMIC_RELAXED);
     now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    if (*last && now - *last < interval)
+    due = prev + interval;
+    if (prev && now < due)
     {
         delegate = layer.delegate;
         window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
-        if ([window isKindOfClass:[WineWindow class]] && [(WineWindow *)window silverPresentHidden])
+        if ([window isKindOfClass:[WineWindow class]] && ![(WineWindow *)window silverPresentShown])
         {
-            wait = interval - (now - *last);
-            ts.tv_sec = wait / 1000000000;
-            ts.tv_nsec = wait %% 1000000000;
-            nanosleep(&ts, NULL);
-            now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+            while (now < due)
+            {
+                silver_wait(due - now);
+                now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+            }
+            /* a frame that waited counts from when it was due, so overshoot does not lower the rate */
+            if (now - due < interval) now = due;
         }
     }
-    *last = now;
+    __atomic_store_n(last, now, __ATOMIC_RELAXED);
 }
 
 @implementation WineMetalLayer
 {
-    uint64_t silverLastNext;
+    uint64_t silverLastNext;  /* when nextDrawable last returned, for silver_pace_hidden */
 }
 ''' % mark)
 once('d3dmetal_objc.m', r'^([ \t]*)return \[super nextDrawable\];\n', lambda i, line:
