@@ -5,6 +5,7 @@ import CryptoKit
 import AppKit
 import UniformTypeIdentifiers
 import AVFoundation
+import IOKit.ps
 
 // MARK: - silverctl 실행
 
@@ -303,6 +304,7 @@ final class Runner: ObservableObject {
                 self.run(["find-exes"], quiet: true) { _, _ in self.refresh() }
             }
             self.tryWarm()
+            self.tryPatchCheck()
         }
         if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
     }
@@ -357,6 +359,21 @@ final class Runner: ObservableObject {
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
     func windowOpened() { windowOpen = true; warmBlocked = false; tryWarm() }
+
+    // MARK: 게임 패치 자동 확인
+    static let patchCheckKey = "autoPatchCheck"
+    static let patchCheckInterval: TimeInterval = 6 * 3600
+    /// Window closed but the app still running (menu bar icon): every 6 hours, on AC power, opens the hidden official
+    /// launcher once so it downloads a patch if there is one (it quits by itself after 5 minutes when there is
+    /// nothing to get). With the window open the pre-started launcher already checks.
+    private func tryPatchCheck() {
+        let d = UserDefaults.standard
+        guard !windowOpen, d.object(forKey: Self.patchCheckKey) as? Bool ?? true, canPlay, !launcherRunning,
+              dlState == "done", !wineBusy, Power.onAC,
+              Date().timeIntervalSince1970 - d.double(forKey: "lastPatchCheck") > Self.patchCheckInterval else { return }
+        d.set(Date().timeIntervalSince1970, forKey: "lastPatchCheck")
+        run(["game-update"], quiet: true) { _, _ in self.poll() }
+    }
     /// Closing the launcher window without a game quits a pre-started official launcher too.
     func windowClosed() {
         windowOpen = false
@@ -593,6 +610,15 @@ final class Runner: ObservableObject {
     func toggle(_ k: String) -> Binding<Bool> {
         Binding(get: { self.settings[k] == "1" },
                 set: { v in self.settings[k] = v ? "1" : "0"; self.run(["set", k, v ? "1" : "0"], quiet: true) })
+    }
+}
+
+enum Power {
+    /// The Mac runs on the power adapter (or has no battery)
+    static var onAC: Bool {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return true }
+        return (type as String) == kIOPSACPowerValue
     }
 }
 
@@ -1698,6 +1724,7 @@ struct SettingsPanel: View {
     @AppStorage("menuBarIcon") var menuBarIcon = true
     @AppStorage("hotkeys") var hotkeys = true
     @AppStorage("autoUpdateCheck") var autoUpdateCheck = true
+    @AppStorage("autoPatchCheck") var autoPatchCheck = true   // Runner.patchCheckKey
     func seconds(_ k: String) -> Int { Int(r.playtime[k] ?? "") ?? 0 }
 
     var launcherTab: some View {
@@ -1718,6 +1745,7 @@ struct SettingsPanel: View {
                 Toggle("런처를 열면 바로 게임시작", isOn: $autoPlay)
                 Toggle("런처를 열면 공식 실행기 미리 켜 두기", isOn: r.toggle("launcher_warm"))
                 Toggle("게임 창이 뜨면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
+                Toggle("게임 패치 자동 확인", isOn: $autoPatchCheck)
             } header: {
                 Text("게임할 때")
             } footer: {
@@ -1725,6 +1753,7 @@ struct SettingsPanel: View {
                     Text("게임이 켜지면 런처 창은 Dock으로 내려가요 (‘그대로 두기’를 고르면 그대로 있어요).")
                     Text("미리 켜 두면 게임시작이 빨라져요. 공식 실행기는 창 없이 켜져 업데이트를 확인한 뒤 멈춰 있어서 CPU를 쓰지 않고, 런처를 닫으면 같이 꺼져요.")
                     Text("공식 실행기를 끄지 않으면 게임하는 동안 CPU 코어 하나를 계속 써요.")
+                    Text("패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요.")
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }

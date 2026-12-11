@@ -416,3 +416,5 @@
 "Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine doesn't run properly, so it is installed again.";
 "Windows 환경 다시 맞추기" = "Setting up the Windows environment again";
 "그래픽 파일 다시 넣기" = "Putting the graphics files back";
+"게임 패치 자동 확인" = "Check for game patches automatically";
+"패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요." = "Automatic patch check: while the launcher window is closed and only the menu bar icon is left, every 6 hours on power adapter the official launcher opens briefly without a window and downloads a patch if there is one.";

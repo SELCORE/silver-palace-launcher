@@ -416,3 +416,5 @@
 "Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine ne fonctionne pas correctement, il est réinstallé.";
 "Windows 환경 다시 맞추기" = "Remise en place de l'environnement Windows";
 "그래픽 파일 다시 넣기" = "Remise en place des fichiers graphiques";
+"게임 패치 자동 확인" = "Rechercher les correctifs du jeu automatiquement";
+"패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요." = "Recherche automatique : quand la fenêtre du lanceur est fermée et qu'il ne reste que l'icône de la barre des menus, toutes les 6 heures sur secteur, le lanceur officiel s'ouvre brièvement sans fenêtre et télécharge un correctif s'il y en a un.";
