@@ -1695,7 +1695,7 @@ struct SilverPalaceLauncherApp: App {
     @AppStorage("menuBarIcon") var menuBarIcon = true
 
     var body: some Scene {
-        Window("실버 팰리스 런처", id: "main") {
+        Window(Text(verbatim: "Silver Palace Launcher"), id: "main") {   // 앱 이름은 모든 언어에서 영어 (사용자 결정)
             ContentView(r: r).firstRunLanguage()
         }
         .windowResizability(.contentSize)

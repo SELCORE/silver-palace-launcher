@@ -8,7 +8,7 @@ rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/*.swift
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
-# Translations: app/Localization/<code>.lproj (Localizable.strings for the UI, InfoPlist.strings for the app name)
+# Translations: app/Localization/<code>.lproj (Localizable.strings for the UI; the app name stays English)
 for d in app/Localization/*.lproj; do [ -d "$d" ] && ditto "$d" "$APP/Contents/Resources/$(basename "$d")"; done
 # Title font: Nanum Myeongjo ExtraBold (SIL Open Font License, app/Fonts/NanumMyeongjo-OFL.txt), loaded via ATSApplicationFontsPath
 ditto app/Fonts "$APP/Contents/Resources/Fonts"
@@ -24,7 +24,6 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Silver Palace Launcher</string>
   <key>CFBundleDisplayName</key><string>Silver Palace Launcher</string>
-  <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string><string>ja</string><string>zh-Hans</string><string>zh-Hant</string><string>th</string><string>fr</string><string>de</string><string>es</string><string>ru</string><string>pt-BR</string><string>id</string></array>
   <key>CFBundleIdentifier</key><string>io.github.selcore.silverpalace-launcher</string>
