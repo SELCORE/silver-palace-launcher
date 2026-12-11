@@ -20,11 +20,12 @@
 #   stage2-dwproton/misc/0009-0010, retargeted to Silver Palace (silver_tpshell_retarget)
 #                              Endfield_FineWine's workaround for Tencent's protection shell
 #                              (tpshell): GetProcAddress gives an int3 stub instead of
-#                              KiUserApcDispatcher / KiUserCallbackDispatcher. On for
-#                              SilverPalaceClient.exe and SilverPalaceClient-Win64-Shipping.exe
-#                              only; WINE_SILVER_TPSHELL=0 turns it off. It hands the protection
-#                              shell a stand-in for two ntdll functions, so the anti-cheat may
-#                              treat it as tampering: turn it off first if the game is refused.
+#                              KiUserApcDispatcher / KiUserCallbackDispatcher. OFF by default (the
+#                              game reaches its title screen and runs for 20 minutes without it);
+#                              WINE_SILVER_TPSHELL=1 turns it on, and only for
+#                              SilverPalaceClient.exe and SilverPalaceClient-Win64-Shipping.exe.
+#                              It hands the protection shell a stand-in for two ntdll functions, so
+#                              the anti-cheat may treat it as tampering: use it only if needed.
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
@@ -33,11 +34,11 @@
 #   patch     apply the Silver Palace patches again to the fetched source (skips what is applied);
 #             after a patch-only change: patch, build, bundle, package (make rebuilds what changed)
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
-# The package also carries wine/.silver-wine (rev, ace=builtin, tpshell) for the launcher, and
+# The package also carries wine/.silver-wine (rev, ace=builtin, tpshell=optin) for the launcher, and
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
 # process sets those variables at startup unless they are already set (the launcher still wins;
 # AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
-# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp1),
+# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp2),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
@@ -45,7 +46,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp1}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp2}"   # bump when the patch set or base commit changes
 export WORK
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
@@ -152,37 +153,45 @@ cmd_silver_patches() {
   silver_tpshell_retarget "$src/dlls/kernel32/module.c"
 }
 
-# misc/0010 turns the tpshell workaround on for Endfield.exe only. Turn it on for Silver Palace's
-# client executables instead, unless WINE_SILVER_TPSHELL=0.
+# misc/0010 turns the tpshell workaround on for Endfield.exe only. Here it is for Silver Palace's
+# client executables instead, and only when the environment has WINE_SILVER_TPSHELL=1.
+# A tree retargeted by sp1 (on unless WINE_SILVER_TPSHELL=0) is upgraded in place.
 silver_tpshell_retarget() { # <dlls/kernel32/module.c>
   python3 -I - "$1" <<'PY'
+import re
 import sys
 path = sys.argv[1]
 s = open(path, encoding='utf-8').read()
-if 'silver_tpshell_wanted' in s:
-    print('already silver tpshell retarget')
+if 'silver-tpshell v2' in s:
+    print('already silver tpshell retarget (v2)')
+    sys.exit(0)
+helper = (
+    '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher) silver-tpshell v2: the tpshell\n'
+    ' * workaround below is for its client executables, which ship Tencent ACE. It is off unless the\n'
+    ' * environment has WINE_SILVER_TPSHELL=1. */\n'
+    'static BOOL silver_tpshell_wanted( const WCHAR *name )\n'
+    '{\n'
+    '    WCHAR value[2];\n'
+    '\n'
+    '    if (wcsicmp( name, L"SilverPalaceClient-Win64-Shipping.exe" ) && wcsicmp( name, L"SilverPalaceClient.exe" ))\n'
+    '        return FALSE;\n'
+    "    return GetEnvironmentVariableW( L\"WINE_SILVER_TPSHELL\", value, 2 ) == 1 && value[0] == '1';\n"
+    '}\n')
+if 'silver_tpshell_wanted' in s:   # the sp1 helper: replace it
+    new, n = re.subn(r'/\* Silver Palace \(runtime/build-wine\.sh in silver-palace-launcher\): the tpshell.*?\n}\n',
+                     lambda m: helper, s, count=1, flags=re.S)
+    if n != 1:
+        sys.exit('ERROR: dlls/kernel32/module.c: the sp1 tpshell helper is not where expected')
+    open(path, 'w', encoding='utf-8').write(new)
+    print('updated silver tpshell retarget (sp1 -> v2)')
     sys.exit(0)
 gate = '        ret = (!wcsicmp(name, L"Endfield.exe"));\n'
 anchor = 'static BOOL needs_int3_hack(void)\n'
 if s.count(gate) != 1 or s.count(anchor) != 1:
     sys.exit('ERROR: dlls/kernel32/module.c: the tpshell gate of misc/0010 is not where expected')
-helper = '''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher): the tpshell workaround
- * below is for its client executables, which ship Tencent ACE. WINE_SILVER_TPSHELL=0 turns it off. */
-static BOOL silver_tpshell_wanted( const WCHAR *name )
-{
-    WCHAR value[2];
-
-    if (wcsicmp( name, L"SilverPalaceClient-Win64-Shipping.exe" ) && wcsicmp( name, L"SilverPalaceClient.exe" ))
-        return FALSE;
-    if (GetEnvironmentVariableW( L"WINE_SILVER_TPSHELL", value, 2 ) == 1 && value[0] == '0')
-        return FALSE;
-    return TRUE;
-}
-
-'''
-s = s.replace(gate, '        ret = silver_tpshell_wanted( name );\n').replace(anchor, helper + anchor)
+s = s.replace(gate, '        ret = silver_tpshell_wanted( name );\n').replace(anchor, helper + '\n' + anchor)
 open(path, 'w', encoding='utf-8').write(s)
-print('applied silver tpshell retarget')
+print('applied silver tpshell retarget (v2)')
 PY
 }
 
@@ -191,23 +200,19 @@ write_marker() {
   local dist="$WORK/dist/wine" cx="${CX_VER:-26.3.0}" dx="${DXMT_VER:-v0.80}"
   [ -x "$dist/bin/wine" ] || die "run build and bundle first"
   printf '%s\n' "name=silver-wine-cx$cx-dxmt${dx#v}-$SILVER_REV" "rev=$SILVER_REV" "ace=builtin" \
-    "tpshell=on" "azur=$AZUR_REV" "endfield=$ENDFIELD_REV" > "$dist/.silver-wine"
+    "tpshell=optin" "azur=$AZUR_REV" "endfield=$ENDFIELD_REV" > "$dist/.silver-wine"
 }
 
-# Silver Palace's engine defaults (base apply.py 12; measurements from its notes 10-15). They cut
-# what Wine itself costs the game's threads; the switches are the base's, off unless set.
+# Silver Palace's engine defaults (base apply.py 12). Only what is justified stays in. The sp1
+# title-screen benchmark (M5 Pro, 60 s runs, game window in front) showed no gain from the two
+# experimental switches that the base's own notes mark "no measured gain": WINE_AZUR_QPC_USER
+# (CPU 213-220% with, 215-216% without) and WINE_AZUR_VPROT_FAST. They stay off (unset) for stability.
+# The controller cap stays: it does nothing without a controller.
 write_engine_env() {
   cat > "$WORK/silver-engine.env" <<'ENV'
 # Silver Wine: defaults for Silver Palace (runtime/build-wine.sh in silver-palace-launcher).
 # Every Wine process sets these at startup unless the variable is already set, so the launcher and
 # the user still win. AZUR_NO_ENGINE_DEFAULTS=1 skips this file.
-# QueryPerformanceCounter from rdtsc in user mode instead of a system call (Unreal Engine reads the
-# clock all the time): 55 -> 12 ns a call on a performance core, 140 -> 28 ns on an efficiency core.
-# It turns itself off unless the process runs under Rosetta and rdtsc agrees with the system clock.
-WINE_AZUR_QPC_USER=1
-# Faster page-protection bookkeeping when memory is committed and decommitted; same results
-# (a commit took 4.3 us instead of 9.6 us in Azur Promilia).
-WINE_AZUR_VPROT_FAST=1
 # Controllers: pass on at most 120 input reports a second per device. A DualSense sends 250 even
 # when nobody touches it, and every report is a round trip through winedevice and wineserver.
 WINE_AZUR_HID_MAX_HZ=120
@@ -218,7 +223,7 @@ base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
-    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, off with WINE_SILVER_TPSHELL=0")" \
+    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1")" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
