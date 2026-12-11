@@ -71,7 +71,8 @@ While you play, two more things happen on their own:
 - The official launcher's window stays hidden. Play hides it even if you opened it with **Show Launcher** before, and
   when you close it with its own close button, the next start is hidden again.
 - Because the hidden launcher starts the game, macOS can open the game window behind other windows, where the game stops
-  drawing and looks black. If the launcher is the active app when the game window appears, it hands the focus to the game.
+  drawing and looks black. If the launcher is the active app when the game window appears, it hands the focus to the game
+  and only then moves its own window to the Dock, so the focus cannot fall to another app such as a browser.
 
 ### Launcher updates
 
