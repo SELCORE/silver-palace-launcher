@@ -47,12 +47,15 @@ ACE_FLAG="$WINE_DIR/.silver-ace-on"          # ACE 호환 모듈이 지금 깔�
 GFX_BK="$WINE_DIR/.silver/dxmt-backup"
 ACE_BK="$WINE_DIR/.silver/ace-backup"
 
-# Wine 런타임: 아주르 프로밀리아 런처가 CrossOver 공개 소스로 빌드해 릴리스한 Wine + DXMT를 그대로 써요.
-# (같은 사람이 만든 런타임이라 검증된 체크섬으로 받아요. 실버 팰리스 전용 패치가 필요해지면 따로 빌드해요.)
-RUNTIME_TAG="runtime-cx26.3.0-dxmt0.80-p13"
-RUNTIME_NAME="azur-runtime-cx26.3.0-dxmt0.80-p13"
-RUNTIME_URL="https://github.com/SELCORE/azur-promilia-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
-RUNTIME_SHA256="66d4f63e0d78528e619150dcf155ad3d6eb0807cfdbb0b1b22b2ab0c7cfc56f1"
+# 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (runtime/build-wine.sh를 wine.yml이 빌드해 이 저장소 릴리스에 올려요).
+# ACE 패치가 처음부터 들어 있어요 (wine/.silver-wine에 ace=builtin).
+RUNTIME_TAG="wine-sp2"
+RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp2"
+RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
+RUNTIME_SHA256="TODO-sp2-sha256"
+# 따로 만든 ACE 모듈(runtime/build-ace.sh)은 예전 기본 런타임인 azur p13의 ntdll.so·wineserver에 맞춰 빌드해서
+# 그 런타임에만 끼울 수 있어요. p13은 이제 받을 수 없지만, 이미 깔아 둔 사람은 계속 써요.
+ACE_RUNTIME_NAME="azur-runtime-cx26.3.0-dxmt0.80-p13"
 
 # D3DMetal로 바꿀 때 갈아 끼우는 Wine 쪽 파일 (GPTK redist의 배치와 같아요)
 GFX_DLLS="d3d9 d3d10 d3d10_1 d3d10core d3d11 d3d12 d3d12core dxgi atidxx64 nvapi64 nvngx winemetal"
@@ -406,8 +409,8 @@ ace_apply() { # <1|0>  ACE 모듈을 깔거나 원래대로 되돌려요
   if [ "$want" = 1 ]; then
     ace_on && return 0
     ace_ready || die "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>"
-    # ntdll.so와 wineserver를 바꾸는 모듈이라 같은 소스로 빌드한 기본 런타임에만 끼울 수 있어요
-    [ "$(runtime_active)" = "$RUNTIME_NAME" ] || die "ACE 모듈은 기본 런타임(%s)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." "$RUNTIME_NAME"
+    # ntdll.so와 wineserver를 바꾸는 모듈이라 같은 소스로 빌드한 런타임(azur p13)에만 끼울 수 있어요
+    [ "$(runtime_active)" = "$ACE_RUNTIME_NAME" ] || die "ACE 모듈은 %s 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." "$ACE_RUNTIME_NAME"
     wserver -k 2>/dev/null || true; wserver -w 2>/dev/null || true
     rm -rf "$bk"; mkdir -p "$bk"
     while read -r f; do
@@ -558,13 +561,17 @@ cmd_probe() { # [폴더]
   else echo "안티치트: 알려진 것 없음"; fi
   # 권장 실행 방법
   echo
+  if [ "$verdict" = ace ] && ace_builtin; then
+    echo "판정: ACE가 있지만 지금 쓰는 Wine($(runtime_active))에 ACE 패치가 들어 있어요. 켜 볼 만해요."
+    verdict=ok
+  fi
   case "$verdict" in
     blocked) echo "판정: 커널 안티치트가 있어서 Wine으로는 돌 가능성이 낮아요. GeForce NOW/클라우드나 iOS판(맥에서 실행 허용 시)을 먼저 보세요." ;;
     ace)     echo "판정: ACE가 있어요. 기본 Wine으로는 막히지만, 같은 ACE를 쓰는 명일방주: 엔드필드는"
              echo "      ACE가 쓰는 커널 함수를 Wine에 채워 넣고 Rosetta 예외 처리를 고친 Wine(Endfield_FineWine)으로 맥에서 돌아요."
              echo "      그 패치를 넣은 모듈이 이 런처에 있어요: ./silverctl.sh ace on (실험). 게임마다 ACE 설정이 달라서 켜 봐야 알아요." ;;
     maybe)   echo "판정: EAC/BattlEye는 개발사가 Wine/Proton을 허용해야 돌아요. 켜서 확인해야 해요." ;;
-    *)       echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
+    *)       [ -n "$ac" ] || echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
   esac
   if [ $dx12 = 1 ] && [ $dx11 = 0 ]; then echo "그래픽: DX12 전용 → engine d3dmetal 필요"
   elif [ $dx11 = 1 ] && [ $dx12 = 1 ]; then echo "그래픽: 둘 다 있음 → 먼저 d3dmetal(DX12), 안 되면 dxmt + dx=11(-dx11) 시도"
@@ -598,7 +605,7 @@ cmd_play() { # [--official|--launcher|--direct|--safe]
     local extra=(); read -ra extra <<< "$(setting extra_args)"
     args+=(${extra[@]+"${extra[@]}"})
   fi
-  say "실행: %s %s (엔진: %s, ACE 모듈: %s)" "$(basename "$exe")" "${args[*]:-}" "$(engine_current)" "$(ace_on && echo 켜짐 || echo 꺼짐)"
+  say "실행: %s %s (엔진: %s, ACE 모듈: %s)" "$(basename "$exe")" "${args[*]:-}" "$(engine_current)" "$({ ace_builtin && echo 내장; } || { ace_on && echo 켜짐; } || echo 꺼짐)"
   echo "기록: $log"
   cd "$(dirname "$exe")"
   w "$exe" ${args[@]+"${args[@]}"} >"$log" 2>&1 &

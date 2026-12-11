@@ -1303,7 +1303,7 @@ struct SettingsPanel: View {
             } header: {
                 Text("Wine 버전")
             } footer: {
-                Text("기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요.")
+                Text("기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(r.busy)

@@ -120,7 +120,6 @@
 "받기" = "Laden";
 "다른 Wine 가져오기…" = "Anderes Wine importieren …";
 "Wine 버전" = "Wine-Versionen";
-"기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요." = "Die Standard-Laufzeit basiert auf den Quellen von CrossOver 26.3 plus DXMT. Du kannst auch ein selbst gebautes Wine (den Ordner mit bin/wine) importieren und darauf wechseln. Das ACE-Modul funktioniert nur mit der Standard-Laufzeit.";
 "도구" = "Werkzeuge";
 "Wine 터미널" = "Wine-Terminal";
 "C 드라이브" = "Laufwerk C";
@@ -263,7 +262,6 @@
 "--wait-pid 는 숫자예요." = "--wait-pid muss eine Zahl sein.";
 ".exe 파일이 아니에요: %@" = "Keine .exe-Datei: %@";
 "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)." = "Das ist kein ACE-Paket (es muss wineserver und ntdll.so enthalten).";
-"ACE 모듈은 기본 런타임(%@)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "Das ACE-Modul geht nur mit der Standard-Laufzeit (%@). Wechsle unter Einstellungen > Wine.";
 "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>" = "Das ACE-Modul fehlt. Zuerst ./silverctl.sh ace-import <Paket>";
 "ACE 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요." = "Kein ACE-Backup vorhanden. Installiere die Laufzeit mit ./silverctl.sh install-runtime neu.";
 "Apple Silicon 맥(M1 이상)에서만 돼요." = "Funktioniert nur auf Macs mit Apple Chip (M1 oder neuer).";
@@ -373,4 +371,7 @@
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" = "Standard-Laufzeit (CrossOver 26.3 + DXMT 0.80)";
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)" = "Standard-Laufzeit (CrossOver 26.3 + DXMT 0.80, ca. 296 MB)";
 "들여온 Wine" = "Importiertes Wine";
+"기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요." = "Die Standard-Laufzeit ist Silver Wine, gebaut für Silver Palace (Quellen von CrossOver 26.3 plus DXMT, mit den ACE-Patches). Du kannst auch ein selbst gebautes Wine (den Ordner mit bin/wine) importieren und darauf wechseln.";
+"ACE 모듈은 %@ 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "Das ACE-Modul geht nur mit der Laufzeit %@. Wechsle unter Einstellungen > Wine.";
 "켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요." = "Wenn aktiv, bekommt die Tencent-Schutzhülle Ersatzfunktionen für zwei ntdll-Funktionen. ACE kann das als Manipulation werten, und dein Konto könnte gesperrt werden.";
+"내장" = "integriert";

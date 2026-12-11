@@ -120,7 +120,6 @@
 "받기" = "Unduh";
 "다른 Wine 가져오기…" = "Impor Wine lain…";
 "Wine 버전" = "Versi Wine";
-"기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요." = "Runtime bawaan dibangun dari sumber CrossOver 26.3 + DXMT. Anda juga dapat mengimpor Wine buatan sendiri (folder yang berisi bin/wine) lalu beralih ke sana. Modul ACE hanya berfungsi dengan runtime bawaan.";
 "도구" = "Alat";
 "Wine 터미널" = "Terminal Wine";
 "C 드라이브" = "Drive C";
@@ -263,7 +262,6 @@
 "--wait-pid 는 숫자예요." = "--wait-pid harus berupa angka.";
 ".exe 파일이 아니에요: %@" = "Bukan file .exe: %@";
 "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)." = "Ini bukan paket ACE (harus berisi wineserver dan ntdll.so).";
-"ACE 모듈은 기본 런타임(%@)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "Modul ACE hanya bisa diaktifkan di runtime bawaan (%@). Ganti di Pengaturan > Wine.";
 "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>" = "Modul ACE tidak ada. Jalankan dulu ./silverctl.sh ace-import <paket>";
 "ACE 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요." = "Tidak ada cadangan ACE. Pasang ulang runtime dengan ./silverctl.sh install-runtime.";
 "Apple Silicon 맥(M1 이상)에서만 돼요." = "Hanya berfungsi di Mac dengan Apple silicon (M1 atau lebih baru).";
@@ -373,4 +371,7 @@
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" = "Runtime bawaan (CrossOver 26.3 + DXMT 0.80)";
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)" = "Runtime bawaan (CrossOver 26.3 + DXMT 0.80, sekitar 296 MB)";
 "들여온 Wine" = "Wine yang diimpor";
+"기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요." = "Runtime bawaan adalah Silver Wine yang dibangun untuk Silver Palace (sumber CrossOver 26.3 + DXMT, dengan patch ACE). Anda juga dapat mengimpor Wine buatan sendiri (folder yang berisi bin/wine) lalu beralih ke sana.";
+"ACE 모듈은 %@ 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "Modul ACE hanya bisa diaktifkan di runtime %@. Ganti di Pengaturan > Wine.";
 "켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요." = "Jika aktif, shell pelindung Tencent menerima pengganti untuk dua fungsi ntdll. ACE bisa menganggapnya sebagai manipulasi, dan akun Anda bisa diblokir.";
+"내장" = "bawaan";

@@ -120,7 +120,6 @@
 "받기" = "下載";
 "다른 Wine 가져오기…" = "匯入其他 Wine…";
 "Wine 버전" = "Wine 版本";
-"기본 런타임은 CrossOver 26.3 소스 + DXMT예요. 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요. ACE 모듈은 기본 런타임에서만 켜져요." = "預設執行環境以 CrossOver 26.3 原始碼 + DXMT 建置。也可以匯入自行編譯的 Wine（包含 bin/wine 的資料夾）並切換使用。ACE 模組僅能在預設執行環境中使用。";
 "도구" = "工具";
 "Wine 터미널" = "Wine 終端機";
 "C 드라이브" = "C 磁碟";
@@ -263,7 +262,6 @@
 "--wait-pid 는 숫자예요." = "--wait-pid 必須是數字。";
 ".exe 파일이 아니에요: %@" = "不是 .exe 檔案：%@";
 "ACE 꾸러미가 아니에요 (wineserver와 ntdll.so가 함께 있어야 해요)." = "這不是 ACE 套件（必須同時包含 wineserver 和 ntdll.so）。";
-"ACE 모듈은 기본 런타임(%@)에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "ACE 模組只能在預設執行環境（%@）中開啟。請在「設定 > Wine」中切換。";
 "ACE 모듈이 없어요. 먼저 ./silverctl.sh ace-import <꾸러미>" = "沒有 ACE 模組。請先執行 ./silverctl.sh ace-import <套件>";
 "ACE 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요." = "沒有 ACE 備份。請用 ./silverctl.sh install-runtime 重新安裝執行環境。";
 "Apple Silicon 맥(M1 이상)에서만 돼요." = "僅支援配備 Apple 晶片的 Mac（M1 或更新機型）。";
@@ -373,4 +371,7 @@
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80)" = "預設執行環境（CrossOver 26.3 + DXMT 0.80）";
 "기본 런타임 (CrossOver 26.3 + DXMT 0.80, 약 296MB)" = "預設執行環境（CrossOver 26.3 + DXMT 0.80，約 296 MB）";
 "들여온 Wine" = "匯入的 Wine";
+"기본 런타임은 실버 팰리스용으로 빌드한 실버 와인이에요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 직접 빌드한 Wine도 bin/wine이 든 폴더째 가져와 바꿔 쓸 수 있어요." = "預設執行環境是為 Silver Palace 建置的 Silver Wine（CrossOver 26.3 原始碼 + DXMT，含 ACE 修補）。也可以匯入自行編譯的 Wine（包含 bin/wine 的資料夾）並切換使用。";
+"ACE 모듈은 %@ 런타임에서만 켤 수 있어요. 설정 > Wine에서 바꿔 주세요." = "ACE 模組只能在 %@ 執行環境中開啟。請在「設定 > Wine」中切換。";
 "켜면 텐센트 보호 셸이 찾는 ntdll 함수 두 개 대신 쓸 함수를 넘겨줘요. ACE가 이를 변조로 보면 계정이 정지될 수 있어요." = "開啟後，會向騰訊保護殼提供兩個 ntdll 函式的替代函式。ACE 可能將此視為竄改，帳號可能因此被停權。";
+"내장" = "內建";
