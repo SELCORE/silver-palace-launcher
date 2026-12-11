@@ -7,6 +7,8 @@
 - Every Korean string literal in app/*.swift has an entry, except Text(verbatim:) text, silverctl protocol values
   (PROTOCOL below) and lines marked "l10n: ignore".
 - Every Korean message template silverctl.sh prints through say/warn/die/progress has an entry.
+- Every entry is still used: by a Swift literal, a silverctl.sh message template, or a value silverctl.sh prints or
+  passes as a message argument (the key appears in silverctl.sh as written).
 """
 import glob
 import os
@@ -16,7 +18,7 @@ import sys
 ROOT = os.getcwd()
 LOC = os.path.join(ROOT, "app", "Localization")
 # Values silverctl.sh prints in key=value status lines; the app compares them and never shows them as they are.
-PROTOCOL = {"오류: ", "있음", "켜짐", "꺼짐", "내장"}
+PROTOCOL = {"오류: ", "주의: ", "있음", "켜짐", "꺼짐", "내장"}
 HANGUL = re.compile("[가-힣]")
 SPEC = re.compile(r"%(?:(\d+)\$)?(@|lld|ld|d|lf|f|s|%)")
 LINE = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)";\s*$')
@@ -127,11 +129,12 @@ def swift_literals(path):
 def shell_templates(path):
     """First message argument of say/warn/die/progress calls, as written (variables must not be in it)."""
     out = []
-    call = re.compile(r'\b(say|warn|die|progress)\s+(?:[0-9$][^ ]*\s+)?"((?:[^"\\]|\\.)*)"')
+    # progress takes the percentage first (a number, $var or "$var"); say/warn/die take the message first.
+    call = re.compile(r'\b(?:say|warn|die|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0]
         for m in call.finditer(code):
-            text = m.group(2)
+            text = m.group(1)
             if HANGUL.search(text) and "l10n: ignore" not in line:
                 out.append((no, text, "$" in text))
     return out
@@ -160,8 +163,10 @@ def main():
             if not v.strip():
                 errors.append(f"{lang}: {k!r} is empty")
     known = {normalize(k) for k in en}
+    used = set()
     for path in sorted(glob.glob(os.path.join(ROOT, "app", "*.swift"))):
         for no, text in swift_literals(path):
+            used.add(text)
             if text in PROTOCOL:
                 continue
             if text not in known:
@@ -169,10 +174,15 @@ def main():
     ctl = os.path.join(ROOT, "silverctl.sh")
     if os.path.exists(ctl) and os.environ.get("CHECK_SILVERCTL", "1") == "1":
         for no, text, has_var in shell_templates(ctl):
+            used.add(normalize(text))
             if has_var:
                 errors.append(f"silverctl.sh:{no}: put variables in arguments, not in the message: {text!r}")
             elif normalize(text) not in known:
                 errors.append(f"silverctl.sh:{no}: no translation for {text!r}")
+        source = open(ctl, encoding="utf-8").read()
+        for k in sorted(en):
+            if normalize(k) not in used and k not in source:
+                errors.append(f"en: {k!r} is not used anymore (remove it from every language)")
     if errors:
         print("\n".join(errors))
         print(f"\n{len(errors)} problem(s)")

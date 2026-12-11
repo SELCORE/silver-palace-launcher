@@ -21,35 +21,66 @@ Not affiliated with Elementa Games, Epic Games, Apple or CodeWeavers. Any risk t
 
 ## Using the app
 
-The window follows the layout of the same author's Azur Promilia launcher. The top shows the hero video from the official
-Silver Palace website, playing silently; the bar at the bottom holds a readiness card, the title, one big button and **Settings**.
-The video is downloaded from the official site on first launch and stored only on your Mac (it is not in this repository or
-in releases). It pauses while the game runs and can be turned off in Settings > Graphics.
+The window follows the layout of the same author's Azur Promilia launcher. The top shows the official launcher's own
+background art (or, if you turn it on in Settings > Launcher, the hero video from the official website, playing silently);
+the bar at the bottom holds a readiness card, the title, one big button and **Settings**. Art and video come from the
+official sources and are stored only on your Mac (they are not in this repository or in releases).
+
+On first launch the launcher asks for its language. It offers the 12 languages the game ships (Korean, English, Japanese,
+Simplified and Traditional Chinese, Thai, French, German, Spanish, Russian, Portuguese and Indonesian) and preselects your
+Mac's language, or English. You can change it later in Settings > Launcher.
 
 The big button walks you through the steps:
-1. **Get ready**: downloads the Wine runtime (about 296 MB) and creates the Windows environment. Progress shows on the left card.
-2. **Install game**: finds the Silver Palace installer (.exe) in your Downloads folder and runs it. If it is not there,
-   choose the file yourself. The official installer installs the official launcher, which then downloads the game
-   (`SilverPalaceClient.exe`).
-3. **Start game**: starts the game.
+1. **Set Up**: downloads the Wine runtime (about 296 MB) and creates the Windows environment.
+2. **Install Game**: runs the Silver Palace installer (.exe) from your Downloads folder (or one you choose), which installs
+   the official launcher.
+3. **Download Game**: the official launcher downloads the game (about 42 GB) in the background with its window hidden.
+   Progress shows on the left card.
+4. **Play**: the hidden official launcher signs in and starts the game.
 
 **Settings** (⌘,) slides in from the right: Game / Wine (version manager, winecfg, terminal) / Graphics (D3DMetal or DXMT,
-GPTK import, Retina, Metal HUD, background video) / Advanced (input, ACE module, launcher updates).
+GPTK import, Retina, Metal HUD, macOS Game Mode) / Launcher (language, after the game, menu bar and shortcuts, playtime,
+background, updates) / Advanced (input, troubleshooting, anti-cheat, data folder, cleanup, uninstall).
+
+### Features carried over from the Azur launcher
+
+- **Menu bar icon**: status and today's playtime, Play, game screenshot, force quit and Report a Problem. With the icon on,
+  closing the window keeps the launcher running in the menu bar.
+- **Shortcuts** that work while the game is in front: ⌘⇧9 saves a screenshot of the game window to Pictures > Silver Palace
+  (macOS asks once for Screen Recording permission), ⌃⌥⌘G force-quits the game, the official launcher and Wine.
+- **After the game**: the window goes to the Dock while you play; when the game ends the launcher comes back, quits, or
+  does nothing, as you choose.
+- **Playtime**: today, the last 7 days, the total and the number of sessions, recorded on your Mac only.
+- **Freeze watch**: when the game window is in front and the game has not responded for more than 30 seconds, the launcher
+  warns you. Optionally it quits the frozen game after one more minute.
+- **Report a Problem**: builds an English report (environment, state and recent logs) with email addresses, your user name,
+  home folder path and login values hidden, lets you read and edit it, then opens a prefilled GitHub issue.
+- **Game Mode**: optionally forces macOS Game Mode on while you play (uses `gamepolicyctl`, which comes with Xcode).
+- **Text input fix**: hands finished characters from the Mac input method to the game, so Korean, Japanese and Chinese
+  text does not break apart.
+- **Storage**: move the data folder (Wine, the Windows environment and the game) to an external APFS or Mac OS Extended
+  disk and back, clean up logs, downloaded archives and temporary files, or uninstall while keeping or removing the game.
 
 ### Launcher updates
 
-On start the launcher checks the latest GitHub release. When a newer version exists it shows an **Update** banner. Updating
-downloads `SilverPalaceLauncher.zip`, checks its SHA-256 (computed by GitHub), bundle ID, version and code signature, then
-quits and reopens as the new version. It only replaces the app inside /Applications or ~/Applications. Game updates are done
-by the official launcher.
+On start the launcher checks the latest GitHub release. When a newer version exists it shows a banner with **What's New**
+(the release notes). Updating downloads `SilverPalaceLauncher.zip`, checks its SHA-256 (computed by GitHub), bundle ID,
+version and code signature, then quits and reopens as the new version. The version it replaced is kept, so Settings >
+Launcher can roll back to it. It only replaces the app inside /Applications or ~/Applications. Game updates are done by
+the official launcher.
 
 ### Publishing a release
 
 ```
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 The `release` workflow builds the app with that version and uploads `SilverPalaceLauncher.dmg` (install) and
-`SilverPalaceLauncher.zip` (in-app updater). Locally: `./build-app.sh && ./make-dmg.sh`.
+`SilverPalaceLauncher.zip` (in-app updater). If `docs/releases/<tag>.md` exists, it goes at the top of the release notes,
+which the launcher shows before updating. Locally: `./build-app.sh && ./make-dmg.sh`.
+
+Translations live in `app/Localization/<language>.lproj/Localizable.strings`, keyed by the Korean source strings.
+`python3 app/Localization/check-strings.py` (CI runs it) checks that every language has every string with the same
+placeholders, that every string in the app and in `silverctl.sh` messages has a translation, and that none is left unused.
 
 ## Why D3DMetal
 
@@ -67,13 +98,19 @@ Without it the launcher falls back to DXMT and starts the game with `-dx11`.
 ./silverctl.sh set-exe game <game.exe> # choose the executable yourself
 ./silverctl.sh link-game <folder>      # or import a game folder copied from a Windows PC
 ./silverctl.sh probe                   # engine, DX11/DX12, anti-cheat → verdict
-./silverctl.sh play                    # official launcher (or the game) / play --direct: the game itself
+./silverctl.sh play                    # the hidden official launcher signs in and starts the game
+./silverctl.sh playtime                # total, today and the last 7 days
+./silverctl.sh report                  # English problem report with personal details hidden (logs/report-*.txt)
+./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]
+./silverctl.sh move-home <folder>      # move the data folder to another disk (move-home --internal moves it back)
+./silverctl.sh uninstall --keep-game   # or --all to remove the game too
 ```
 Wine versions: `wine-list`, `wine-use <name>`, `wine-import <folder|tar.xz> [name]`, `wine-remove <name>`.
 The active Wine lives in `wine/`, the others in `runtimes/<name>/`. Backups of the original files made when D3DMetal or the
 ACE module is installed stay inside each runtime folder (`.silver/`), so switching versions never mixes them.
 
-Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`
+Settings: `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`, `set extra_args "-windowed"`,
+`set game_mode_force 1`, `set auto_quit 1`, `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`
 
 ## ACE compatibility module (experimental, off by default)
 

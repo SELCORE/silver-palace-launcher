@@ -136,18 +136,18 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
     var pickerNote: String {
         switch self {
-        case .korean: "실버 팰리스가 지원하는 언어예요. 나중에 설정 > 고급에서 바꿀 수 있어요."  // l10n: ignore (shown verbatim)
-        case .english: "These are the languages Silver Palace supports. You can change this later in Settings > Advanced."
-        case .japanese: "Silver Palace が対応している言語です。あとから［設定］>［詳細］で変更できます。"
-        case .chineseSimplified: "以下是 Silver Palace 支持的语言。之后可以在“设置 > 高级”中更改。"
-        case .chineseTraditional: "以下是 Silver Palace 支援的語言。之後可以在「設定 > 進階」中變更。"
-        case .thai: "ภาษาเหล่านี้คือภาษาที่ Silver Palace รองรับ เปลี่ยนภายหลังได้ที่ การตั้งค่า > ขั้นสูง"
-        case .french: "Ce sont les langues prises en charge par Silver Palace. Vous pourrez changer de langue plus tard dans Réglages > Avancé."
-        case .german: "Das sind die Sprachen, die Silver Palace unterstützt. Du kannst die Sprache später unter Einstellungen > Erweitert ändern."
-        case .spanish: "Estos son los idiomas que admite Silver Palace. Puedes cambiar el idioma más tarde en Configuración > Avanzado."
-        case .russian: "Это языки, которые поддерживает Silver Palace. Язык можно изменить позже в разделе «Настройки > Дополнительно»."
-        case .portuguese: "Estes são os idiomas compatíveis com Silver Palace. Você pode mudar o idioma depois em Ajustes > Avançado."
-        case .indonesian: "Ini adalah bahasa yang didukung Silver Palace. Anda dapat mengubah bahasa nanti di Pengaturan > Lanjutan."
+        case .korean: "실버 팰리스가 지원하는 언어예요. 나중에 설정 > 런처에서 바꿀 수 있어요."  // l10n: ignore (shown verbatim)
+        case .english: "These are the languages Silver Palace supports. You can change this later in Settings > Launcher."
+        case .japanese: "Silver Palace が対応している言語です。あとから［設定］>［ランチャー］で変更できます。"
+        case .chineseSimplified: "以下是 Silver Palace 支持的语言。之后可以在“设置 > 启动器”中更改。"
+        case .chineseTraditional: "以下是 Silver Palace 支援的語言。之後可以在「設定 > 啟動器」中變更。"
+        case .thai: "ภาษาเหล่านี้คือภาษาที่ Silver Palace รองรับ เปลี่ยนภายหลังได้ที่ การตั้งค่า > ลันเชอร์"
+        case .french: "Ce sont les langues prises en charge par Silver Palace. Vous pourrez changer de langue plus tard dans Réglages > Lanceur."
+        case .german: "Das sind die Sprachen, die Silver Palace unterstützt. Du kannst die Sprache später unter Einstellungen > Launcher ändern."
+        case .spanish: "Estos son los idiomas que admite Silver Palace. Puedes cambiar el idioma más tarde en Configuración > Lanzador."
+        case .russian: "Это языки, которые поддерживает Silver Palace. Язык можно изменить позже в разделе «Настройки > Лаунчер»."
+        case .portuguese: "Estes são os idiomas compatíveis com Silver Palace. Você pode mudar o idioma depois em Ajustes > Launcher."
+        case .indonesian: "Ini adalah bahasa yang didukung Silver Palace. Anda dapat mengubah bahasa nanti di Pengaturan > Launcher."
         }
     }
     var pickerContinue: String {
