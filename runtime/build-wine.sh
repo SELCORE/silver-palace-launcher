@@ -29,6 +29,9 @@
 #   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
 #   winemac.drv's Retina mode takes the display mode Wine started in and the same mode at another
 #   refresh rate (60 Hz <-> 120 Hz) for one, so the desktop keeps its size (silver_retina_refresh).
+#   ntdll makes the official launcher's thread that waits in a busy loop around the clock sleep
+#   between its reads, so it no longer keeps a CPU core busy while the game loads (silver_tzpoll;
+#   WINE_SILVER_TZPOLL=0 turns it off).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
@@ -46,7 +49,7 @@
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
 # process sets those variables at startup unless they are already set (the launcher still wins;
 # AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
-# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp4),
+# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp5),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
@@ -56,7 +59,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp4}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp5}"   # bump when the patch set or base commit changes
 export WORK
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
@@ -86,6 +89,7 @@ SILVER_EDITS="
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
 silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
+silver_tzpoll dlls/ntdll/unix/system.c|ntdll: the official launcher's thread that reads the clock in a busy loop sleeps between reads (WINE_SILVER_TZPOLL=0 turns it off)
 "
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
@@ -362,6 +366,236 @@ if s.count(decl) != 1 or s.count(test) != 1:
     sys.exit('ERROR: dlls/winemac.drv/display.c: display_mode_matches_descriptor does not compare the '
              'refresh rate the way this edit expects')
 s = s.replace(decl, '').replace(test, note)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# The official launcher (SilverPalaceLauncherGlobal.exe, a Qt program) keeps a CPU core busy from the
+# moment it starts until it is quit, which is while the game loads. Profiled on the Mac with the
+# base's WINE_AZUR_STATS (5 s windows): one of its threads makes 1.6 to 1.8 million
+# NtQuerySystemInformation(SystemDynamicTimeZoneInformation) calls, 2.2 million NtQuerySystemTime and
+# 0.37 million NtQueryPerformanceCounter per window and nothing else, no wait, sleep or message call.
+# That is 87,000 turns a second of a loop that makes two local times (Qt asks for the time zone again
+# for each one, through the C runtime's _tzset), and the 11 microseconds a turn has are what those
+# calls take: a wait written as a loop around the clock. The thread spins like that for 15 to 25
+# seconds at a time with single waits of 5 to 15 seconds in between, 65 to 70 seconds of CPU in the
+# 125 seconds until the launcher was quit.
+# This edit makes ntdll slow such a loop down, in that program only: once a thread is seen in it, a
+# time zone call that comes straight after the previous one sleeps half a millisecond first (how a
+# loop is told from work, and the limits: the comment the edit adds). The game's process is never
+# touched. WINE_SILVER_TZPOLL=0 turns it off. Test tool: runtime/test/sp-tzspin.c.
+silver_tzpoll() { # <dlls/ntdll/unix/system.c>
+  python3 -I - "$1" <<'PY'
+import re
+import sys
+path = sys.argv[1]
+mark = 'silver-tzpoll v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-tzpoll' in s or 'silver_tzpoll' in s:
+    sys.exit('ERROR: dlls/ntdll/unix/system.c has another or a partial silver-tzpoll: run fetch for a new tree')
+anchor = 'static void get_timezone_info( RTL_DYNAMIC_TIME_ZONE_INFORMATION *tzi )\n{\n'
+call = re.compile(r'(    case SystemDynamicTimeZoneInformation:[^\n]*\n    \{\n'
+                  r'        RTL_DYNAMIC_TIME_ZONE_INFORMATION tz;\n\n)(        get_timezone_info\( &tz \);\n)')
+if s.count(anchor) != 1 or len(call.findall(s)) != 1:
+    sys.exit('ERROR: dlls/ntdll/unix/system.c: get_timezone_info or its call for '
+             'SystemDynamicTimeZoneInformation is not where this edit expects it')
+block = r'''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-tzpoll v1.
+ * The official launcher (SilverPalaceLauncherGlobal.exe, a Qt program) has a thread that waits by
+ * reading the clock in a loop and nothing else: Qt asks for the time zone again for every local
+ * time it makes, so the loop makes about 350,000 of these calls a second. It does that for 15 to
+ * 25 seconds at a time, again and again from the moment the launcher starts, and keeps a CPU core
+ * busy while the game loads next to it.
+ * A thread of that program that makes SILVER_TZPOLL_COLD of these calls within a second is taken
+ * to be in such a loop. From then on, once SILVER_TZPOLL_RUN calls in a row have each come within
+ * SILVER_TZPOLL_BACK_NS of the one before (the thread does nothing in between), every further such
+ * call sleeps SILVER_TZPOLL_SLEEP_US first. The loop then makes fewer than 2,000 of these calls a
+ * second and notices what it waits for a few milliseconds late at most. A call that comes after
+ * the thread did something else is never delayed, and no other program is touched.
+ * The thread is out of the loop when it stops calling (SILVER_TZPOLL_AWAY_NS) or no call had to
+ * sleep for a while (SILVER_TZPOLL_IDLE_NS); for SILVER_TZPOLL_MEMORY_NS after that a short burst
+ * (SILVER_TZPOLL_WARM) puts it back in. In case such calls are real work after all and not
+ * waiting: one stretch of calls gets SILVER_TZPOLL_BUDGET_NS of sleep at most, then it runs
+ * untouched until the thread has paused for SILVER_TZPOLL_REST_NS.
+ * WINE_SILVER_TZPOLL=0 turns all of this off. */
+#ifdef __APPLE__
+#include <sys/event.h>
+#endif
+
+#define SILVER_TZPOLL_COLD_NS   1000000000ull   /* counting window of a thread not seen in the loop lately */
+#define SILVER_TZPOLL_COLD      50000           /* calls in that window that put the thread in the loop */
+#define SILVER_TZPOLL_WARM_NS   50000000ull     /* the same for a thread seen in the loop lately */
+#define SILVER_TZPOLL_WARM      2500
+#define SILVER_TZPOLL_MEMORY_NS 60000000000ull  /* "lately" */
+#define SILVER_TZPOLL_AWAY_NS   50000000ull     /* no call for this long ends the loop and the count */
+#define SILVER_TZPOLL_IDLE_NS   200000000ull    /* no call that had to sleep for this long ends the loop */
+#define SILVER_TZPOLL_BACK_NS   50000ull        /* a call this soon after the last one came straight back */
+#define SILVER_TZPOLL_RUN       16              /* calls straight back in a row before any is delayed */
+#define SILVER_TZPOLL_SLEEP_US  500
+#define SILVER_TZPOLL_BUDGET_NS 60000000000ull  /* most sleep for one stretch of calls */
+#define SILVER_TZPOLL_REST_NS   1000000000ull   /* a pause this long starts a new stretch */
+
+struct silver_tzpoll
+{
+    ULONGLONG    last;    /* when the thread's last call left silver_tzpoll() */
+    ULONGLONG    window;  /* start of the counting window */
+    ULONGLONG    seen;    /* last call made in the loop, 0: never */
+    ULONGLONG    active;  /* when the loop was found or a call last slept */
+    ULONGLONG    slept;   /* sleep handed out in this stretch */
+    unsigned int calls;   /* calls in the counting window */
+    unsigned int run;     /* calls in a row that came straight back, up to SILVER_TZPOLL_RUN */
+    BOOL         busy;    /* in the loop */
+    int          kq;      /* macOS: the thread's kqueue for the sleep timer, -1: none yet */
+};
+
+static pthread_key_t silver_tzpoll_key;
+
+static void silver_tzpoll_free( void *arg )
+{
+    struct silver_tzpoll *state = arg;
+
+    if (state->kq >= 0) close( state->kq );
+    free( state );
+}
+
+static void silver_tzpoll_init(void)
+{
+    pthread_key_create( &silver_tzpoll_key, silver_tzpoll_free );
+}
+
+static ULONGLONG silver_tzpoll_now(void)
+{
+    struct timespec ts;
+
+    clock_gettime( CLOCK_MONOTONIC, &ts );
+    return ts.tv_sec * 1000000000ull + ts.tv_nsec;
+}
+
+static void silver_tzpoll_sleep( struct silver_tzpoll *state )
+{
+#ifdef __APPLE__
+    /* macOS delays the ordinary timed waits (usleep, nanosleep) of an app none of whose windows can
+     * be seen by tens of milliseconds, and the launcher is hidden while it starts the game; a
+     * kevent timer marked critical is not delayed. A signal can end the wait early. */
+    struct kevent64_s ev;
+
+    if (state->kq < 0) state->kq = kqueue();
+    if (state->kq >= 0)
+    {
+        EV_SET64( &ev, 1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_CRITICAL | NOTE_NSECONDS,
+                  SILVER_TZPOLL_SLEEP_US * 1000, 0, 0, 0 );
+        if (kevent64( state->kq, &ev, 1, &ev, 1, 0, NULL ) == 1 ? !(ev.flags & EV_ERROR) : errno == EINTR)
+            return;
+    }
+#endif
+    usleep( SILVER_TZPOLL_SLEEP_US );
+}
+
+static BOOL silver_tzpoll_wanted(void)
+{
+    static const char exe[] = "silverpalacelauncherglobal.exe";
+    static int wanted = -1;
+
+    if (wanted < 0)
+    {
+        RTL_USER_PROCESS_PARAMETERS *params = NtCurrentTeb()->Peb->ProcessParameters;
+        const char *env = getenv( "WINE_SILVER_TZPOLL" );
+        const WCHAR *name;
+        unsigned int i, len;
+        BOOL match;
+
+        if (!params || !params->ImagePathName.Buffer) return FALSE;
+        name = params->ImagePathName.Buffer;
+        i = len = params->ImagePathName.Length / sizeof(WCHAR);
+        while (i && name[i - 1] != '\\' && name[i - 1] != '/') i--;
+        name += i;
+        len -= i;
+        match = (len == sizeof(exe) - 1) && !(env && !strcmp( env, "0" ));
+        for (i = 0; match && i < len; i++)
+            match = ((name[i] >= 'A' && name[i] <= 'Z') ? name[i] + 'a' - 'A' : name[i]) == exe[i];
+        wanted = match;
+    }
+    return wanted;
+}
+
+static void silver_tzpoll(void)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    static BOOL said;
+    struct silver_tzpoll *state;
+    ULONGLONG now, gap;
+
+    if (!silver_tzpoll_wanted()) return;
+    pthread_once( &once, silver_tzpoll_init );
+    if (!(state = pthread_getspecific( silver_tzpoll_key )))
+    {
+        if (!(state = calloc( 1, sizeof(*state) ))) return;
+        state->kq = -1;
+        if (pthread_setspecific( silver_tzpoll_key, state ))
+        {
+            free( state );
+            return;
+        }
+    }
+
+    now = silver_tzpoll_now();
+    gap = now - state->last;
+    if (gap > SILVER_TZPOLL_REST_NS) state->slept = 0;
+    if (gap >= SILVER_TZPOLL_BACK_NS) state->run = 0;
+    else if (state->run < SILVER_TZPOLL_RUN) state->run++;
+    if (gap > SILVER_TZPOLL_AWAY_NS || (state->busy && now - state->active > SILVER_TZPOLL_IDLE_NS))
+    {
+        state->busy = FALSE;
+        state->window = now;
+        state->calls = 0;
+    }
+
+    if (!state->busy)
+    {
+        BOOL warm = state->seen && now - state->seen < SILVER_TZPOLL_MEMORY_NS;
+
+        if (now - state->window >= (warm ? SILVER_TZPOLL_WARM_NS : SILVER_TZPOLL_COLD_NS))
+        {
+            if (state->calls >= (warm ? SILVER_TZPOLL_WARM : SILVER_TZPOLL_COLD))
+            {
+                state->busy = TRUE;
+                state->active = now;
+                if (!said)  /* one line in the launcher's log, whatever WINEDEBUG says */
+                {
+                    said = TRUE;
+                    MESSAGE( "silver-tzpoll: thread %04x of the official launcher reads the clock in a busy loop; "
+                             "such a loop now sleeps %u us between reads (WINE_SILVER_TZPOLL=0 turns this off)\n",
+                             (unsigned int)GetCurrentThreadId(), SILVER_TZPOLL_SLEEP_US );
+                }
+            }
+            state->window = now;
+            state->calls = 0;
+        }
+        state->calls++;
+    }
+
+    if (state->busy)
+    {
+        state->seen = now;
+        if (state->run >= SILVER_TZPOLL_RUN && state->slept < SILVER_TZPOLL_BUDGET_NS)
+        {
+            silver_tzpoll_sleep( state );
+            state->last = state->active = silver_tzpoll_now();
+            state->slept += state->last - now;
+            return;
+        }
+    }
+    state->last = now;
+}
+
+'''
+s = call.sub(lambda m: m.group(1) + '        silver_tzpoll();\n' + m.group(2), s, count=1)
+s = s.replace(anchor, block + anchor)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
