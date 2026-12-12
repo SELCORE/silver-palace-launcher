@@ -251,15 +251,15 @@ final class Runner: ObservableObject {
 
     func refresh(done: (() -> Void)? = nil) {
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
-        run(["settings"], quiet: true) { out, _ in
-            self.settings = Runner.parse(out)
-            // 게임 언어를 런처 언어에 맞춰 둬요 (처음 켠 런처나 예전 판에서 올라온 경우도)
-            let code = AppLanguage.current.officialCode
-            if AppLanguage.followsGame, self.settings["game_lang"] != code {
-                self.settings["game_lang"] = code
-                self.run(["set", "game_lang", code], quiet: true)
-            }
-        }
+        run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out); self.syncGameLang() }
+    }
+    /// 게임 글자 언어(silverctl game_lang)를 런처 언어에 맞춰요. 끄면 비워서 게임이 고른 언어를 그대로 둬요.
+    /// 언어를 바꾸면 앱이 다시 열리고 이 refresh에서 맞춰져요 (silverctl은 게임이 꺼져 있을 때 바로, 아니면 다음 게임시작 때 바꿔요).
+    func syncGameLang() {
+        let want = AppLanguage.followsGame ? AppLanguage.current.officialCode : ""
+        guard settings["game_lang"] != want else { return }
+        settings["game_lang"] = want
+        run(["set", "game_lang", want], quiet: true)
     }
 
     // MARK: 상태 읽기
@@ -1835,12 +1835,15 @@ struct SettingsPanel: View {
     @AppStorage("autoUpdateCheck") var autoUpdateCheck = true
     @AppStorage("discordPresence") var discordPresence = true   // DiscordPresence.enabledKey
     @AppStorage("autoPatchCheck") var autoPatchCheck = true   // Runner.patchCheckKey
+    @AppStorage("gameLanguageFollows") var gameLanguageFollows = true   // AppLanguage.followGameKey
     func seconds(_ k: String) -> Int { Int(r.playtime[k] ?? "") ?? 0 }
 
     var launcherTab: some View {
         Form {
             Section {
                 LanguageSettingRow()
+                Toggle("게임 언어도 같이 바꾸기", isOn: $gameLanguageFollows)
+                    .onChange(of: gameLanguageFollows) { _, _ in r.syncGameLang() }
             } header: {
                 Text("언어")
             } footer: {

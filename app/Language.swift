@@ -100,7 +100,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// Remembers the choice and makes it this app's language. True when the app must relaunch to show it.
     @discardableResult
     static func choose(_ l: AppLanguage) -> Bool {
-        if followsGame { syncGame(l) }
         UserDefaults.standard.set(l.rawValue, forKey: chosenKey)
         UserDefaults.standard.set([l.rawValue], forKey: "AppleLanguages")
         UserDefaults.standard.synchronize()
@@ -110,17 +109,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// Whether the game's text language follows the launcher's (Settings > Launcher, on by default).
     static let followGameKey = "gameLanguageFollows"
     static var followsGame: Bool { UserDefaults.standard.object(forKey: followGameKey) as? Bool ?? true }
-    /// Tells silverctl which text language the game should use (nil: leave the game's own choice alone). silverctl
-    /// changes the game's settings cache right away when the game is closed, otherwise at the next Game Start.
-    /// Waits for it, because choosing a language relaunches the app right after.
-    static func syncGame(_ l: AppLanguage?) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = [Bundle.main.path(forResource: "silverctl", ofType: "sh") ?? FileManager.default.currentDirectoryPath + "/silverctl.sh",
-                       "set", "game_lang", l?.officialCode ?? ""]
-        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        do { try p.run(); p.waitUntilExit() } catch {}
-    }
 
     /// Quits and reopens the launcher (a short-lived shell waits for this process to go away first).
     static func relaunch() {
@@ -295,7 +283,6 @@ extension View {
 /// Settings row for changing the language later. Picking another one relaunches the launcher.
 struct LanguageSettingRow: View {
     @State private var selection = AppLanguage.current
-    @AppStorage("gameLanguageFollows") private var followGame = true   // AppLanguage.followGameKey
     var body: some View {
         Picker("런처 언어", selection: $selection) {
             ForEach(AppLanguage.allCases) { l in Text(verbatim: l.nativeName).tag(l) }
@@ -303,7 +290,5 @@ struct LanguageSettingRow: View {
         .onChange(of: selection) { _, l in
             if AppLanguage.choose(l) { AppLanguage.relaunch() }
         }
-        Toggle("게임 언어도 같이 바꾸기", isOn: $followGame)
-            .onChange(of: followGame) { _, on in AppLanguage.syncGame(on ? AppLanguage.current : nil) }
     }
 }

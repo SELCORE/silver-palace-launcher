@@ -591,8 +591,10 @@ cmd_probe() { # [폴더]
 
 cmd_play() { # [--official|--launcher|--direct]
   need_prefix
-  game_up || power_preset || true   # 그래픽을 못 바꿔도 게임은 켜요
-  game_up || game_lang_apply || true   # 언어를 못 맞춰도 게임은 켜요
+  if ! game_up; then   # 그래픽이나 언어를 못 바꿔도 게임은 켜요
+    power_preset || true
+    game_lang_apply || true
+  fi
   local mode="${1:---auto}" exe args=() log
   # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
   # 스스로 꺼져요 (계정 로그인은 그다음 게임 안에서 해요). 그래서 실행기가 있으면 숨긴 실행기의
@@ -1208,14 +1210,15 @@ game_lang_index() { # <공식 코드>  1부터 센 번호, 목록에 없으면 �
   return 1
 }
 game_lang_apply() {
-  local code f want cur
+  local code f want m cur
   code="$(setting game_lang)"; [ -n "$code" ] || return 0
   want="$(game_lang_index "$code")" || return 0
   f="$(saved_dir)/LocalCache/Common.json"
   [ -f "$f" ] || return 0   # 게임을 처음 켜기 전에는 파일이 없어요 (게임이 만든 뒤 다음 게임시작 때 맞춰요)
-  cur="$(grep -o '"140000":{"value":[0-9]*}' "$f" | head -1 | tr -cd '0-9' | sed 's/^140000//')"
-  [ -n "$cur" ] && [ "$cur" != "$want" ] || return 0
-  [ "$(grep -o '"140000":{"value":[0-9]*}' "$f" | wc -l | tr -d ' ')" = 1 ] || return 0
+  m="$(grep -o '"140000":{"value":[0-9][0-9]*}' "$f")" || return 0
+  case "$m" in *$'\n'*) return 0 ;; esac   # 두 군데 이상이면 건드리지 않아요
+  cur="${m##*:}"; cur="${cur%\}}"
+  [ "$cur" != "$want" ] || return 0
   mkdir -p "$BACKUP_DIR"   # 바꾸기 바로 전 것과, 처음 바꾸기 전 원본을 남겨요
   [ -f "$BACKUP_DIR/Common.json.original" ] || cp -p "$f" "$BACKUP_DIR/Common.json.original"
   cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
