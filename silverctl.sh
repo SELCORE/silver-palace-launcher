@@ -59,16 +59,16 @@ GFX_BK="$WINE_DIR/.silver/dxmt-backup"
 # 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (맥에서 runtime/build-wine.sh로 빌드하고 runtime/release-wine-mac.sh가
 # 이 저장소 릴리스에 올려요).
 # ACE 패치가 처음부터 들어 있어요 (wine/.silver-wine에 ace=builtin).
-RUNTIME_TAG="wine-sp5"
-RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp5"
+RUNTIME_TAG="wine-sp6"
+RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp6"
 RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
-RUNTIME_SHA256="4bf4b205245e7c25300d241dd447b82df7a1c84f7a7199e48d6e0cecc1df220e"
+RUNTIME_SHA256="115c86e72769a499c075243ce9c69575f433f578c5ead4a9c50be63c3014ec66"
 RUNTIME_MB=295   # 받는 크기 (안내 글용)
 # 저사양 런타임: 같은 실버 와인에서 덜 쓰는 부분을 덜어 낸 가벼운 판 (설정 runtime_flavor=lite). 체크섬이 비어 있으면
 # 아직 없는 거예요. 고르면 Wine 하나를 그 자리에서 바꿔 끼우고, 받은 압축 파일은 cache/에 남아 다시 바꿀 때 써요.
-LITE_TAG="wine-sp5-lite"
-LITE_NAME="silver-wine-cx26.3.0-dxmt0.80-sp5-lite"
-LITE_SHA256="560e5a2e42961ccf8a174001b41d9e281da896ae6f0a3856b71106c091b8a301"
+LITE_TAG="wine-sp6-lite"
+LITE_NAME="silver-wine-cx26.3.0-dxmt0.80-sp6-lite"
+LITE_SHA256="9170b14f4f9175020375105af110b9183a9d4089f5999d156956d1cb5a5d1bc0"
 LITE_MB=56
 # MetalFX: D3DMetal이 게임에 DLSS를 내놓고 Apple의 MetalFX 업스케일러로 돌려요 (D3DM_ENABLE_METALFX=1). 기본값은 여기 하나예요.
 METALFX_DEFAULT=1
