@@ -952,12 +952,14 @@ cmd_launcher_close_soon() {
   if game_up; then launcher_after_game win >/dev/null; fi
   return 0
 }
-# 떠 있는 건 미리 켜 둔 실행기뿐이라 꺼도 되나요?
-warm_releasable() { [ -f "$WARM_FLAG" ] && ! launcher_in_use; }
-# Wine을 바꾸거나 데이터를 옮기거나 지우기 전에: 미리 켜 둔 실행기만 떠 있으면 꺼서 비우고, Wine이 비었는지 알려줘요
+# 공식 실행기가 숨어서 기다리기만 해서 잠깐 꺼도 되나요? 미리 켜 둔 실행기, 패치 확인이 끝난 실행기, 게임 뒤에 남은
+# 실행기가 그래요. 창을 열어 뒀거나, 게임 중이거나, 게임시작 중이거나, 받거나 푸는 중이면 안 돼요.
+launcher_releasable() { launcher_up && ! launcher_in_use; }
+# Wine을 바꾸거나 데이터를 옮기거나 지우기 전에: 쉬고 있는 실행기만 떠 있으면 잠깐 꺼서 비우고, Wine이 비었는지 알려줘요.
+# 꺼 둔 실행기는 앱이 다음 확인 때 다시 미리 켜요 (launcher_warm)
 wine_idle() {
   local i
-  if warm_releasable; then
+  if launcher_releasable; then
     launcher_stop
     for i in $(seq 30); do wine_running || break; sleep 0.5; done
   fi
@@ -1074,9 +1076,9 @@ cmd_status() {
   echo "game_running=$(game_up && echo 1 || echo 0)"
   echo "launcher_running=$(launcher_up && echo 1 || echo 0)"
   echo "launcher_paused=$([ -f "$PAUSED_FLAG" ] && echo 1 || echo 0)"
-  # running: Wine이 떠 있어요. wine_busy: Wine을 바꾸거나 정리하려면 기다려야 해요 (미리 켜 둔 실행기만 떠 있으면 아니에요)
+  # running: Wine이 떠 있어요. wine_busy: Wine을 바꾸거나 정리하려면 기다려야 해요 (쉬고 있는 실행기만 떠 있으면 아니에요)
   if wine_running; then
-    echo "running=1"; echo "wine_busy=$(warm_releasable && echo 0 || echo 1)"
+    echo "running=1"; echo "wine_busy=$(launcher_releasable && echo 0 || echo 1)"
   else
     echo "running=0"; echo "wine_busy=0"
   fi

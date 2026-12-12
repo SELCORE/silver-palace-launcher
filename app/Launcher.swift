@@ -291,7 +291,8 @@ final class Runner: ObservableObject {
     /// was done, paused so it uses no CPU.
     var launcherPaused: Bool { launcherRunning && status["launcher_paused"] == "1" }
     /// Wine is in use for something that maintenance (Wine swap, cleanup, update, uninstall) must wait for. silverctl
-    /// decides: a pre-started launcher that only waits for Game Start doesn't count, it quits that one first.
+    /// decides: a hidden official launcher that only waits (pre-started, done with a patch check, left after the game)
+    /// doesn't count, it quits that one first and the app pre-starts it again afterwards.
     var wineBusy: Bool { status["wine_busy"] == "1" }
     var maintenanceBlocked: Bool { busy || wineBusy }
     var dlState: String { dl["state"] ?? "" }
@@ -351,8 +352,9 @@ final class Runner: ObservableObject {
             autoPlayChecked = true
             if UserDefaults.standard.bool(forKey: "autoPlay") && canPlay { play() }
         }
-        // A new Silver Wine replaces the old one in place, but only while nothing runs: no task, game, official
-        // launcher or other Wine process. Tried once per app launch; Settings > Wine can retry.
+        // A new Silver Wine replaces the old one in place, but only while nothing needs Wine: no task, game, game
+        // start, download or official launcher window. An idle hidden launcher is closed for it and pre-started again
+        // right after. Tried once per app launch; Settings > Wine can retry.
         if runtimeUpdate && !runtimeUpdateTried && !busy && !wineBusy && !downloading {
             runtimeUpdateTried = true
             updateRuntime()
@@ -423,6 +425,7 @@ final class Runner: ObservableObject {
     func updateRuntime() {
         let latest = runtimeLatest
         run(["install-runtime"]) { _, ok in
+            self.warmTried = .distantPast   // 바꾸려고 꺼 둔 공식 실행기를 바로 다시 미리 켜요
             self.showNotice(ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
                                : String(localized: "새 Wine을 받지 못했어요. 설정 > Wine에서 다시 해 볼 수 있어요."))
         }
