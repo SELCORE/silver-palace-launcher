@@ -73,6 +73,7 @@ enum ServerOpen {
         f.unitsStyle = .abbreviated
         if exact {
             f.allowedUnits = [.hour, .minute, .second]
+            f.zeroFormattingBehavior = [.pad, .dropLeading]   // 0분도 보여서 글자 수가 흔들리지 않아요
         } else {
             f.allowedUnits = [.day, .hour, .minute]
             f.maximumUnitCount = 2
