@@ -881,7 +881,8 @@ wine_orphans_kill() {
   local p real
   real="$(home_real)/wine/"
   for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
-    lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -qE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" \
+    # grep -q는 첫 줄에서 멈춰서 lsof가 SIGPIPE로 끝나면 pipefail 때문에 거짓이 돼요. 그래서 끝까지 읽고 세요
+    [ "$(lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ] \
       && kill -KILL "$p" 2>/dev/null || true
   done
 }
