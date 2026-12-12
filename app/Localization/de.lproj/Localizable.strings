@@ -456,6 +456,6 @@
 "HDR은 DXMT 엔진에서만 나와요. 엔진을 DXMT(DX11)로 바꿀까요?" = "HDR wird nur mit der DXMT-Engine ausgegeben. Engine auf DXMT (DX11) umstellen?";
 "DXMT로 바꾸기" = "Auf DXMT umstellen";
 "HDR 출력 (실험)" = "HDR-Ausgabe (experimentell)";
-"게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. HDR 화면과 DXMT 엔진에서만 HDR로 나와요(D3DMetal은 SDR로 보여요). 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요." = "Ändert nur einen Wert in der Einstellungsdatei, die die HDR-Ausgabe-Option des Spiels nutzt (GameUserSettings.ini). HDR gibt es nur auf einem HDR-Bildschirm mit der DXMT-Engine (D3DMetal zeigt SDR). Die Änderung erfolgt nur bei geschlossenem Spiel; deine Einstellungen werden vorher gesichert.";
+"게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. 아직 타이틀 화면에서는 달라지는 점이 없어요(게임이 HDR 화면을 만들지 않았어요). 서버가 열린 뒤 게임 안 그래픽 메뉴에서만 켜질 수도 있어요. HDR은 DXMT 엔진에서만 나오고, 게임이 꺼져 있을 때만 바꾸며, 바꾸기 전 설정은 백업해 둬요." = "Ändert nur einen Wert in der Einstellungsdatei, die die HDR-Ausgabe-Option des Spiels nutzt (GameUserSettings.ini). Bisher ändert sich am Titelbildschirm nichts (das Spiel hat kein HDR-Bild erzeugt); es wirkt vielleicht erst über das Grafikmenü im Spiel, wenn die Server offen sind. HDR gibt es nur mit der DXMT-Engine. Die Änderung erfolgt nur bei geschlossenem Spiel; deine Einstellungen werden vorher gesichert.";
 "hdr는 on 또는 off" = "hdr erwartet on oder off";
 "게임을 끈 뒤에 HDR을 바꿔 주세요." = "Schließe das Spiel, bevor du HDR änderst.";

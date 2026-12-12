@@ -1837,7 +1837,7 @@ struct SettingsPanel: View {
             } header: {
                 Text(verbatim: "HDR")
             } footer: {
-                Text("게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. HDR 화면과 DXMT 엔진에서만 HDR로 나와요(D3DMetal은 SDR로 보여요). 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요.")
+                Text("게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. 아직 타이틀 화면에서는 달라지는 점이 없어요(게임이 HDR 화면을 만들지 않았어요). 서버가 열린 뒤 게임 안 그래픽 메뉴에서만 켜질 수도 있어요. HDR은 DXMT 엔진에서만 나오고, 게임이 꺼져 있을 때만 바꾸며, 바꾸기 전 설정은 백업해 둬요.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("화면") {
