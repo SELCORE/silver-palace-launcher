@@ -20,8 +20,9 @@ static void modes(IDXGIOutput *out, DXGI_FORMAT format, const char *name)
     hr = IDXGIOutput_GetDisplayModeList(out, format, 0, &n, NULL);
     printf("  modes %s: hr 0x%08lx, %u\n", name, (unsigned long)hr, n);
     if (FAILED(hr) || !n) { if (!n) printf("ZERO  no modes for %s\n", name); return; }
-    list = calloc(n, sizeof(*list));
+    if (!(list = calloc(n, sizeof(*list)))) return;
     hr = IDXGIOutput_GetDisplayModeList(out, format, 0, &n, list);
+    if (FAILED(hr)) { printf("  modes %s: the list itself failed, hr 0x%08lx\n", name, (unsigned long)hr); n = 0; }
     for (i = 0; i < n; i++)
     {
         printf("    %u x %u, %u/%u Hz, scanline %d, scaling %d\n", list[i].Width, list[i].Height,
@@ -61,6 +62,7 @@ static void output(IDXGIOutput *out, UINT index)
     memset(&want, 0, sizeof(want));   /* what a game asks for when it lets DXGI pick the rate */
     want.Width = GetSystemMetrics(SM_CXSCREEN); want.Height = GetSystemMetrics(SM_CYSCREEN);
     want.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    memset(&got, 0, sizeof(got));
     hr = IDXGIOutput_FindClosestMatchingMode(out, &want, &got, NULL);
     printf("  closest to %u x %u at any rate: hr 0x%08lx, %u x %u, %u/%u Hz\n", want.Width, want.Height,
            (unsigned long)hr, got.Width, got.Height, got.RefreshRate.Numerator, got.RefreshRate.Denominator);
@@ -125,7 +127,12 @@ int main(void)
     if (GlobalMemoryStatusEx(&ms)) printf("physical memory: %llu MB\n", (unsigned long long)(ms.ullTotalPhys >> 20));
     for (a = 0; IDXGIFactory1_EnumAdapters1(factory, a, &adapter) == S_OK; a++)
     {
-        if (FAILED(IDXGIAdapter1_GetDesc1(adapter, &d))) { printf("adapter %u: no description\n", a); continue; }
+        if (FAILED(IDXGIAdapter1_GetDesc1(adapter, &d)))
+        {
+            printf("adapter %u: no description\n", a);
+            IDXGIAdapter1_Release(adapter);
+            continue;
+        }
         printf("adapter %u: %ls, vendor 0x%04x, device 0x%04x, subsys 0x%08x, revision %u, flags 0x%x\n", a,
                d.Description, d.VendorId, d.DeviceId, d.SubSysId, d.Revision, d.Flags);
         printf(" memory: dedicated video %llu MB, dedicated system %llu MB, shared system %llu MB\n",
@@ -136,11 +143,14 @@ int main(void)
         if (!d.DeviceId) printf("ZERO  device id\n");
         if (SUCCEEDED(IDXGIAdapter1_QueryInterface(adapter, &IID_IDXGIAdapter3, (void **)&adapter3)))
         {
+            memset(&mem, 0, sizeof(mem));
             hr = IDXGIAdapter3_QueryVideoMemoryInfo(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mem);
             printf(" local video memory: hr 0x%08lx, budget %llu MB, usage %llu MB, available for reservation %llu MB\n",
                    (unsigned long)hr, (unsigned long long)(mem.Budget >> 20), (unsigned long long)(mem.CurrentUsage >> 20),
                    (unsigned long long)(mem.AvailableForReservation >> 20));
             if (SUCCEEDED(hr) && !mem.Budget) printf("ZERO  local video memory budget\n");
+            if (SUCCEEDED(hr) && !mem.AvailableForReservation) printf("ZERO  local video memory available for reservation\n");
+            memset(&mem, 0, sizeof(mem));
             hr = IDXGIAdapter3_QueryVideoMemoryInfo(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mem);
             printf(" non-local video memory: hr 0x%08lx, budget %llu MB\n", (unsigned long)hr, (unsigned long long)(mem.Budget >> 20));
             IDXGIAdapter3_Release(adapter3);

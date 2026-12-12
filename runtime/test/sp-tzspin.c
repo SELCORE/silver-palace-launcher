@@ -13,13 +13,13 @@
  * Tests:
  *   spin [seconds]      the loop for [seconds] (default 6): time zone calls per quarter second, then
  *                       the total, the seconds and the CPU time the thread used. Slowed down, the
- *                       counts fall from about 90,000 to a few hundred after the first second.
+ *                       counts fall to a few hundred after the first second.
  *   phases              the loop for 2.5 s, then three times a pause (0.3 s, 2 s, 6 s) and the loop
- *                       for 1 s, counted per 0.05 s: after a pause it has to be slowed down again
- *                       within the first tenth of a second.
- *   work                what must not get slower: 20,000 turns in one go (a job, not a wait), then,
- *                       after 1.5 s of the loop, 2 s of turns with 100 microseconds of other work in
- *                       each, and 200 single calls 10 ms apart.
+ *                       for 2.5 s again: each time it has to be found and slowed down anew, after
+ *                       about a second.
+ *   work                what must not get slower: 20,000 turns in one go (a job, not a wait), the
+ *                       same job again 0.3 s after 1.5 s of the loop, then 2 s of turns with 100
+ *                       microseconds of other work in each, and 200 single calls 10 ms apart.
  *   deadline [seconds]  a wait of [seconds] (default 3) written as this loop: how late it ends.
  * It opens no window and changes nothing. */
 #define _WIN32_WINNT 0x0A00
@@ -65,16 +65,17 @@ static double turn(void)
 
 static void spin(double seconds, double step, const char *label)
 {
-    static unsigned counts[512];
-    unsigned n = 0, i;
+    unsigned max = (unsigned)(seconds / step) + 2, n = 0, i;
+    unsigned *counts = calloc(max, sizeof(*counts));
     unsigned long long calls = 0, last = 0;
     double t0 = now_s(), c0 = cpu_s(), next = t0 + step, t;
 
+    if (!counts) return;
     while ((t = turn()) - t0 < seconds)
     {
         while (t >= next)
         {
-            if (n < 512) counts[n++] = (unsigned)(calls - last);
+            if (n < max) counts[n++] = (unsigned)(calls - last);
             last = calls;
             next += step;
         }
@@ -84,6 +85,18 @@ static void spin(double seconds, double step, const char *label)
     printf("%s, time zone calls per %.2f s:", label, step);
     for (i = 0; i < n; i++) printf(" %u", counts[i]);
     printf(" | %llu calls in %.2f s, thread CPU %.2f s\n", calls, t - t0, cpu_s() - c0);
+    fflush(stdout);
+    free(counts);
+}
+
+static void job(const char *label)   /* a job, not a wait: a fixed number of turns */
+{
+    double t0 = now_s(), t;
+    unsigned i;
+
+    for (i = 0; i < 20000; i++) turn();
+    t = now_s() - t0;
+    printf("%s: %.3f s, %.1f us a turn\n", label, t, t * 1e6 / 20000);
     fflush(stdout);
 }
 
@@ -118,8 +131,8 @@ int main(int argc, char **argv)
         for (i = 0; i < sizeof(pauses) / sizeof(pauses[0]); i++)
         {
             Sleep(pauses[i]);
-            snprintf(label, sizeof(label), "1 s after a pause of %d ms", pauses[i]);
-            spin(1, 0.05, label);
+            snprintf(label, sizeof(label), "2.5 s after a pause of %d ms", pauses[i]);
+            spin(2.5, 0.25, label);
         }
     }
     else if (!strcmp(test, "work"))
@@ -128,14 +141,11 @@ int main(int argc, char **argv)
         double t0, t, d, sum = 0, worst = 0;
         unsigned i, turns = 0;
 
-        t0 = now_s();
-        for (i = 0; i < 20000; i++) turn();
-        t = now_s() - t0;
-        printf("20,000 turns in one go: %.3f s, %.1f us a turn\n", t, t * 1e6 / 20000);
-        fflush(stdout);
-
+        job("20,000 turns in one go");
         Sleep(1500);
         spin(1.5, 0.25, "1.5 s of the loop");
+        Sleep(300);
+        job("20,000 turns in one go, 0.3 s after the loop");
         t0 = now_s();
         while (now_s() - t0 < 2)
         {
