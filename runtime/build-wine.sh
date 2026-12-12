@@ -477,9 +477,9 @@ helpers = '''    /* Silver Palace (runtime/build-wine.sh in silver-palace-launch
             [self transformProcessToForeground:silver_dock_activate];
             silver_dock_pass = NO;
         }
-        silver_dock_activate = NO;
         else if (!shown && [NSApp activationPolicy] == NSApplicationActivationPolicyRegular)
             [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        silver_dock_activate = NO;
     }
 
     /* A window of this process was shown or hidden: look at the Dock icon a second from now. */
