@@ -390,7 +390,9 @@ PY
 # (2026-12-12, 130 s from Play, two runs each): slowing the loop from the launcher's start on cut the
 # launcher's CPU time from 74-77 s to 12 s, but the game's process came 6 s later (21 s instead of
 # 15 s) and its window 9 s later; an earlier version that found the loop sooner delayed the game
-# by 45 s. The game's process is never touched. WINE_SILVER_TZPOLL=0 turns it off. A tree that has an
+# by 45 s. With the loop left alone until the game's start (the launcher starts SilverPalaceClient.exe,
+# which starts the engine's program) the game's process and window come as soon as before, and the
+# launcher uses 15 to 18 s of CPU in those 130 s instead of 74 to 77. The game's process is never touched. WINE_SILVER_TZPOLL=0 turns it off. A tree that has an
 # earlier version of the edit gets it replaced. Test tool: runtime/test/sp-tzspin.c.
 silver_tzpoll() { # <dlls/ntdll/unix>
   python3 -I - "$1" <<'PY'
