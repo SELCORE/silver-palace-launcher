@@ -570,12 +570,14 @@ final class Runner: ObservableObject {
         run(["cleanup", "--apply", names.sorted().joined(separator: ",")]) { out, ok in
             if ok { self.showNotice(String(localized: "\(Fmt.bytes(Runner.parse(out)["freed"])) 비웠어요.")) }
             self.loadStorage()
+            self.warmTried = .distantPast   // 그동안 꺼 둔 공식 실행기를 바로 다시 미리 켜요
         }
     }
     func moveHome(_ target: String) {
         run(["move-home", target]) { _, ok in
             if ok { self.showNotice(String(localized: "데이터 폴더를 옮겼어요.")) }
             self.loadStorage()
+            self.warmTried = .distantPast   // 그동안 꺼 둔 공식 실행기를 바로 다시 미리 켜요
         }
     }
     /// 런처 데이터를 지우고 앱을 휴지통으로 옮긴 뒤 꺼요.
