@@ -61,6 +61,7 @@ final class Runner: ObservableObject {
     @Published var dl: [String: String] = [:]
     @Published var playtime: [String: String] = [:]
     @Published var homeInfo: [String: String] = [:]
+    @Published var hdrOn = false   // 게임의 HDR 출력 (silverctl hdr). 상태 폴링에는 넣지 않고 설정 창에서만 읽어요
     @Published var configBackups: [String] = []   // 게임 설정 백업 id, 새것부터 ("20261212-095600-auto")
     @Published var cleanItems: [CleanItem] = []
     @Published var rollbackVersion: String?
@@ -521,7 +522,7 @@ final class Runner: ObservableObject {
     }
     /// 게임의 HDR 출력을 켜고 꺼요. HDR은 DXMT 엔진에서만 나가서, D3DMetal이면 DXMT로 바꿀지 물어요.
     func setHDR(_ on: Bool) {
-        status["hdr"] = on ? "1" : "0"
+        hdrOn = on
         run(["hdr", on ? "on" : "off"]) { _, ok in   // run이 끝나면 refresh는 알아서 해요
             self.loadBackups()
             // 지금 쓰는 엔진(status, D3DMetal이 없으면 DXMT)과 설정 둘 다 DXMT가 아닐 때만 물어요
@@ -531,11 +532,12 @@ final class Runner: ObservableObject {
                             action: String(localized: "DXMT로 바꾸기")) {
                 guard !self.busy, !self.gameRunning, self.wineReady else { return }   // 엔진 고르기와 같은 조건
                 self.settings["engine"] = "dxmt"; self.settings["dx"] = "11"
-                self.run(["engine", "dxmt"]) { _, ok in if ok { self.run(["set", "dx", "11"]) } }
+                self.run(["engine", "dxmt"]) { _, ok in if ok { self.run(["set", "dx", "11"], quiet: true) } }
             }
         }
     }
     func loadBackups() {
+        run(["hdr"], quiet: true) { out, _ in self.hdrOn = Runner.parse(out)["hdr"] == "1" }
         run(["config-backups"], quiet: true) { out, _ in
             self.configBackups = out.split(separator: "\n").compactMap { l in l.hasPrefix("backup=") ? String(l.dropFirst(7)) : nil }
         }
@@ -1830,7 +1832,7 @@ struct SettingsPanel: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
-                Toggle("HDR 출력 (실험)", isOn: Binding(get: { r.status["hdr"] == "1" }, set: { r.setHDR($0) }))
+                Toggle("HDR 출력 (실험)", isOn: Binding(get: { r.hdrOn }, set: { r.setHDR($0) }))
                     .disabled(r.busy || r.gameRunning || r.game.isEmpty)
             } header: {
                 Text(verbatim: "HDR")

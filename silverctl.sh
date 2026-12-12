@@ -28,7 +28,7 @@
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit [--warm]
 #   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
-#   ./silverctl.sh hdr <on|off>          게임 HDR 출력 (GameUserSettings.ini 값 하나, DXMT 엔진에서만 나와요, 게임이 꺼져 있을 때)
+#   ./silverctl.sh hdr [on|off]          게임 HDR 출력 (GameUserSettings.ini 값 하나, DXMT 엔진에서만 나와요, 게임이 꺼져 있을 때)
 #   ./silverctl.sh config-backup [이름] | config-backups | config-restore <id>   게임 설정 파일 백업과 되돌리기
 #   ./silverctl.sh repair                고치기: 남은 Wine 프로세스를 끄고, Wine·Windows 환경 설정·그래픽 파일을 다시 맞춰요
 #                                        (게임 파일은 건드리지 않아요)
@@ -164,7 +164,7 @@ cmd_set() { # <이름> <값>
     game_lang) game_up || ( game_lang_apply ) 2>/dev/null || true ;;   # 게임 중이면 다음 게임시작 때 맞춰요
     power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)
       if [ "$v" = 0 ] && [ -f "$POWER_MARK" ]; then
-        game_up || ( cmd_config_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
+        ( preset_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
         rm -f "$POWER_MARK"
       fi ;;
     metalfx|tpshell|metal_hud|engine)
@@ -1059,7 +1059,6 @@ cmd_status() {
   echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
   echo "runtime_latest=$RUNTIME_NAME"
   echo "runtime_flavor=$(setting runtime_flavor)"
-  echo "hdr=$( (hdr_state) 2>/dev/null || echo 0)"
   echo "runtime_lite=$(lite_ready && echo 1 || echo 0)"
   need="$(space_need)"; echo "disk_need=$need"
   echo "disk_free=$([ "$need" -gt 0 ] && free_bytes "$(game_dir)")"   # 더 받을 게 있을 때만 재요
@@ -1125,9 +1124,10 @@ saved_dir() { # 게임 폴더 안 Saved (이 게임은 여기에 써요, 맥 202
   fi
   echo "$g"
 }
-gus_file() { echo "$(saved_dir)/Config/WindowsClient/GameUserSettings.ini"; }
+GUS_REL="Config/WindowsClient/GameUserSettings.ini"
+gus_file() { echo "$(saved_dir)/$GUS_REL"; }
 # 백업할 파일 (Saved 기준 상대 경로)
-CONFIG_FILES="Config/WindowsClient/GameUserSettings.ini Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
+CONFIG_FILES="$GUS_REL Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
 ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 없으면 섹션 끝에 (섹션이 없으면 파일 끝에) 넣어요. 줄 끝 CR은 지켜요
   local f="$1" sec="$2" key="$3" val="$4" cr=""
   grep -q $'\r$' "$f" 2>/dev/null && cr=$'\r'
@@ -1139,18 +1139,23 @@ ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 
     { print }
     END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
+ini_get() { # <파일> <섹션> <키>  그 섹션의 값을 찍어요 (없으면 빈 줄). 줄 끝 CR은 떼요
+  awk -v sec="[$2]" -v key="$3" '{ sub(/\r$/, "") } /^\[/ { s = ($0 == sec) }
+    s && index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' "$1" 2>/dev/null || true
+}
 preset_values() { # <quiet|balanced|performance>  "프레임제한 품질단계 텍스처단계"
   case "$1" in
     quiet) echo "60 1 2" ;; balanced) echo "60 2 3" ;; performance) echo "120 3 3" ;;
     *) die "프리셋은 quiet, balanced, performance 가운데 하나예요." ;;
   esac
 }
+PRESET_SG="ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape"   # 품질 단계를 함께 맞추는 sg 묶음
 preset_write() { # <프리셋>
   local f vals fps q t g
   f="$(gus_file)"; vals="$(preset_values "$1")"; read -r fps q t <<< "$vals"
   [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
   ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$fps.000000"
-  for g in ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape; do
+  for g in $PRESET_SG; do
     ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$q"
   done
   ini_set "$f" ScalabilityGroups sg.TextureQuality "$t"
@@ -1166,23 +1171,30 @@ cmd_preset() { # <quiet|balanced|performance>
 }
 # HDR: 게임 메뉴의 HDR 출력과 같은 GameUserSettings.ini 값 하나(bUseHDRDisplayOutput)만 바꿔요. DXMT 엔진에서만 화면에
 # HDR로 나가요 (D3DMetal은 SDR로 알려요). 게임이 켜져 있으면 끈 다음에 바꿔요.
-hdr_state() { # ini_set이 쓰는 [/Script/Engine.GameUserSettings] 칸의 값만 봐요
-  awk '{ sub(/\r$/, "") } /^\[/ { s = ($0 == "[/Script/Engine.GameUserSettings]") }
-    s && index($0, "bUseHDRDisplayOutput=") == 1 { v = (tolower(substr($0, 22)) == "true") } END { print v ? 1 : 0 }' "$(gus_file)" 2>/dev/null || echo 0
-}
-cmd_hdr() { # <on|off>
-  local v f
-  case "${1:-}" in on) v=True ;; off) v=False ;; *) die "hdr는 on 또는 off" ;; esac
+hdr_state() { case "$(ini_get "$(gus_file)" /Script/Engine.GameUserSettings bUseHDRDisplayOutput)" in [Tt]rue) echo 1 ;; *) echo 0 ;; esac; }
+cmd_hdr() { # [on|off]  인자가 없으면 지금 값만 찍어요
+  local v n f
+  case "${1:-}" in on) v=True n=1 ;; off) v=False n=0 ;; "") echo "hdr=$(hdr_state)"; return ;; *) die "hdr는 on 또는 off" ;; esac
   game_up && die "게임을 끈 뒤에 HDR을 바꿔 주세요."
   f="$(gus_file)"
   [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
   config_backup auto >/dev/null
   ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
-  # 배터리라서 ‘조용히’로 바꿔 둔 상태면, 전원을 꽂을 때 되돌릴 백업에도 같은 값을 넣어요 (안 그러면 HDR이 다시 바뀌어요)
-  if [ -f "$POWER_MARK" ] && [ -f "$BACKUP_DIR/$(cat "$POWER_MARK")/Config/WindowsClient/GameUserSettings.ini" ]; then
-    ini_set "$BACKUP_DIR/$(cat "$POWER_MARK")/Config/WindowsClient/GameUserSettings.ini" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
-  fi
-  echo "hdr=$([ "$v" = True ] && echo 1 || echo 0)"
+  echo "hdr=$n"
+}
+# 배터리라서 ‘조용히’로 바꿔 둔 값(프레임 제한과 품질 단계)만 백업 값으로 돌려요. 그 사이에 바꾼 다른 설정(HDR, 해상도 등)은 그대로 둬요
+preset_restore() { # <백업 id>
+  local b="$BACKUP_DIR/$1/$GUS_REL" f g v
+  f="$(gus_file)"
+  [ -f "$b" ] && [ -f "$f" ] || return 1
+  game_up && return 1
+  ( config_backup auto ) >/dev/null 2>&1 || true
+  v="$(ini_get "$b" /Script/Engine.GameUserSettings FrameRateLimit)"
+  [ -z "$v" ] || ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$v"
+  for g in $PRESET_SG Texture; do
+    v="$(ini_get "$b" ScalabilityGroups "sg.${g}Quality")"
+    [ -z "$v" ] || ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$v"
+  done
 }
 config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
   local kind="${1:-manual}" id src f n=0 old
@@ -1262,7 +1274,7 @@ power_preset() {
     preset_write quiet && echo "$id" > "$POWER_MARK" && echo "$(fmt "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요.")"
   elif [ -f "$POWER_MARK" ]; then
     local id; id="$(cat "$POWER_MARK")"
-    if [ -d "$BACKUP_DIR/$id" ]; then ( cmd_config_restore "$id" ) >/dev/null 2>&1 && echo "$(fmt "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요.")"; fi
+    if ( preset_restore "$id" ) >/dev/null 2>&1; then echo "$(fmt "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요.")"; fi
     rm -f "$POWER_MARK"
   fi
   return 0
