@@ -23,13 +23,23 @@ ICON_TMP="$(mktemp -d)"; ICON_NAME=""; : >"$ICON_TMP/actool.log"
 if ! xcrun --find actool >/dev/null 2>&1 && [ -d /Applications/Xcode.app/Contents/Developer ]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
-if xcrun --find actool >/dev/null 2>&1 &&
-   xcrun actool app/Icon/AppIcon.icon --compile "$APP/Contents/Resources" --platform macosx \
-     --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$ICON_TMP/partial.plist" >"$ICON_TMP/actool.log" 2>&1 &&
-   [ -f "$APP/Contents/Resources/Assets.car" ]; then
+compile_icon() {
+  xcrun actool app/Icon/AppIcon.icon --compile "$APP/Contents/Resources" --platform macosx \
+    --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$ICON_TMP/partial.plist" >"$ICON_TMP/actool.log" 2>&1 &&
+    [ -f "$APP/Contents/Resources/Assets.car" ]
+}
+if xcrun --find actool >/dev/null 2>&1; then
+  # actool's helper daemon (ibtoold) outlives a build and keeps that build's folder as its working directory;
+  # once the folder is deleted every later call fails with "currentDirectoryPath is unexpectedly nil". Restart it once.
+  if ! compile_icon && grep -q "currentDirectoryPath" "$ICON_TMP/actool.log"; then
+    pkill -x ibtoold 2>/dev/null || true; sleep 1
+    compile_icon || true
+  fi
+fi
+if [ -f "$APP/Contents/Resources/Assets.car" ]; then
   ICON_NAME="<key>CFBundleIconName</key><string>AppIcon</string>"
 else
-  echo "Warning: actool could not compile app/Icon/AppIcon.icon (needs Xcode 26); macOS 26+ will show the .icns icon in a frame." >&2
+  echo "Warning: no Assets.car (actool from Xcode 26+ could not compile app/Icon/AppIcon.icon); macOS 26+ will show the .icns icon in a frame." >&2
   sed 's/^/  actool: /' "$ICON_TMP/actool.log" >&2
 fi
 mkdir -p "$ICON_TMP/AppIcon.iconset"
