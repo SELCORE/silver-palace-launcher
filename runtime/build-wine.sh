@@ -398,7 +398,7 @@ PY
 silver_launcher_dock() { # <dlls/winemac.drv>
   python3 -I - "$1" <<'PY'
 import sys
-mark = 'silver-launcher-dock v1'
+mark = 'silver-launcher-dock v2'
 paths = [sys.argv[1] + '/cocoa_app.m', sys.argv[1] + '/cocoa_window.m']
 texts = []
 for path in paths:
@@ -407,8 +407,19 @@ for path in paths:
 if all(mark in t for t in texts):
     print('already ' + mark)
     sys.exit(0)
+# An earlier version of this edit (a tree that was built with it) is taken out first.
+was = ''
 if any('silver-launcher-dock' in t or 'silverDock' in t for t in texts):
-    sys.exit('ERROR: dlls/winemac.drv has parts of another silver-launcher-dock: run fetch for a new tree')
+    import re
+    found = re.search(r'silver-launcher-dock v\d+', texts[0])
+    was = found.group(0) if found else 'silver-launcher-dock'
+    texts[0], n1 = re.subn(r'    /\* Silver Palace \(runtime/build-wine\.sh in silver-palace-launcher\), silver-launcher-dock v\d+\.\n.*?'
+                           r'(?=    - \(void\) transformProcessToForeground:)', '', texts[0], flags=re.S)
+    texts[0], n2 = re.subn(r'        /\* silver-launcher-dock v\d+: decided a second later.*?            return;\n        \}\n', '',
+                           texts[0], flags=re.S)
+    texts[1], n3 = re.subn(r'        \[controller performSelector:@selector\(silverDockLater\)\];[^\n]*\n', '', texts[1])
+    if (n1, n2, n3) != (1, 1, 1) or any('silver-launcher-dock' in t or 'silverDock' in t or 'silver_dock' in t for t in texts):
+        sys.exit('ERROR: dlls/winemac.drv has a silver-launcher-dock this edit cannot replace: run fetch for a new tree')
 method = '''    - (void) transformProcessToForeground:(BOOL)activateIfTransformed
     {
 '''
@@ -426,7 +437,7 @@ helpers = '''    /* Silver Palace (runtime/build-wine.sh in silver-palace-launch
      * process is "regular" if a window is on screen (or minimized) and "accessory" if none is.
      * A window that is shown and hidden again within that second changes nothing.
      * WINE_SILVER_LAUNCHER_DOCK=1 turns this off. */
-    static BOOL silver_dock_pass, silver_dock_pending;
+    static BOOL silver_dock_pass, silver_dock_pending, silver_dock_activate;
 
     static BOOL silver_dock_process(void)
     {
@@ -463,9 +474,10 @@ helpers = '''    /* Silver Palace (runtime/build-wine.sh in silver-palace-launch
         if (shown && [NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
         {
             silver_dock_pass = YES;
-            [self transformProcessToForeground:YES];
+            [self transformProcessToForeground:silver_dock_activate];
             silver_dock_pass = NO;
         }
+        silver_dock_activate = NO;
         else if (!shown && [NSApp activationPolicy] == NSApplicationActivationPolicyRegular)
             [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     }
@@ -485,6 +497,7 @@ gate = '''        /* ''' + mark + ''': decided a second later for the official l
         if (silver_dock_process() && !silver_dock_pass &&
             [NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
         {
+            if (activateIfTransformed) silver_dock_activate = YES;  /* as the callers of this second asked */
             [self silverDockLater];
             return;
         }
@@ -498,7 +511,7 @@ texts[1] = texts[1].replace(hide, hide + hook)
 for path, text in zip(paths, texts):
     with open(path, 'w', encoding='utf-8') as f:
         f.write(text)
-print('applied ' + mark)
+print(('replaced %s with ' % was if was else 'applied ') + mark)
 PY
 }
 
