@@ -4,6 +4,7 @@
  * nothing.
  *   x86_64-w64-mingw32-gcc -O1 -o sp-probe.exe sp-probe.c
  *   wine sp-probe.exe */
+#define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,12 +25,9 @@ static BOOL CALLBACK mon_cb(HMONITOR m, HDC dc, LPRECT r, LPARAM p)
 int main(void)
 {
     DEVMODEW dm; RECT clip; POINT pt; DWORD i;
-    HMODULE user = GetModuleHandleA("user32.dll");
-    BOOL (WINAPI *set_ctx)(HANDLE) = (void *)GetProcAddress(user, "SetProcessDpiAwarenessContext");
-    UINT (WINAPI *sys_dpi)(void) = (void *)GetProcAddress(user, "GetDpiForSystem");
 
-    if (set_ctx) set_ctx((HANDLE)-4);   /* per-monitor aware v2, as the game is */
-    printf("system dpi: %u\n", sys_dpi ? sys_dpi() : 0);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   /* as the game is */
+    printf("system dpi: %u\n", GetDpiForSystem());
     printf("screen: %d x %d\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     printf("virtual screen: %d,%d %d x %d, monitors %d\n",
            GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),

@@ -7,8 +7,9 @@
  *   sp-display toggle <hz> <before> <hold> <after> wait <before> s, switch to the same mode at <hz>,
  *                                                  hold it <hold> s, switch back, wait <after> s
  * "The same mode" is what winemac.drv compares apart from the rate: size in points and pixels, pixel
- * encoding and the valid, safe, stretched, interlaced and television flags. toggle refuses when the
- * display has no such mode within 1 Hz of <hz>.
+ * encoding and the valid, safe, stretched, interlaced and television flags. toggle takes such a mode
+ * with the rate closest to <hz> (of two at one rate, the one whose other flags are the current
+ * mode's too) and refuses when there is none within 1 Hz.
  * A mode set with CGDisplaySetDisplayMode lasts only as long as this program: if it dies, macOS goes
  * back to the mode chosen in System Settings. */
 #include <CoreGraphics/CoreGraphics.h>
@@ -26,13 +27,6 @@
 
 #define COMPARED_FLAGS (kDisplayModeValidFlag | kDisplayModeSafeFlag | kDisplayModeStretchedFlag | \
                         kDisplayModeInterlacedFlag | kDisplayModeTelevisionFlag)
-
-static double now_s(void)
-{
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return tv.tv_sec + tv.tv_usec / 1e6;
-}
 
 static void stamp(void)
 {
@@ -110,8 +104,8 @@ static void cursor(void)
 
 static void watch(double seconds)
 {
-    double end = now_s() + seconds;
-    while (now_s() < end) { cursor(); usleep(500000); }
+    int i;
+    for (i = 0; i < seconds * 2; i++) { cursor(); usleep(500000); }
 }
 
 int main(int argc, char **argv)
