@@ -1216,7 +1216,9 @@ game_lang_apply() {
   cur="$(grep -o '"140000":{"value":[0-9]*}' "$f" | head -1 | tr -cd '0-9' | sed 's/^140000//')"
   [ -n "$cur" ] && [ "$cur" != "$want" ] || return 0
   [ "$(grep -o '"140000":{"value":[0-9]*}' "$f" | wc -l | tr -d ' ')" = 1 ] || return 0
-  mkdir -p "$BACKUP_DIR"; cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
+  mkdir -p "$BACKUP_DIR"   # 바꾸기 바로 전 것과, 처음 바꾸기 전 원본을 남겨요
+  [ -f "$BACKUP_DIR/Common.json.original" ] || cp -p "$f" "$BACKUP_DIR/Common.json.original"
+  cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
   # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
   perl -pe 's/"140000":\{"value":[0-9]+\}/"140000":{"value":'"$want"'}/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   echo "game_lang_applied=$code"
