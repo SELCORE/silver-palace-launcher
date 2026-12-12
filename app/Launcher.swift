@@ -1018,6 +1018,7 @@ struct ContentView: View {
     @State var settingsTab = 0      // 설정 창을 열 때 처음 보여 줄 칸
     @State var serverOpened = Date() >= ServerOpen.date
     @AppStorage(ServerOpen.alertKey) var serverAlert = false
+    @AppStorage("countdownExact") var countdownExact = false   // 남은 시간을 시·분·초로 (글자를 눌러 바꿔요)
     @State var askExe = false
     @StateObject var official = OfficialArt()
     /// 배경으로 공식 사이트 영상을 틀지 (기본은 공식 실행기 그림)
@@ -1196,12 +1197,17 @@ struct ContentView: View {
                 }
             }
             if !serverOpened {
-                // 서버 오픈 카운트다운: 30초마다 다시 그려요
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                // 서버 오픈 카운트다운: 30초마다 (시·분·초로 볼 때는 1초마다) 다시 그려요
+                TimelineView(.periodic(from: .now, by: countdownExact ? 1 : 30)) { ctx in
                     if ctx.date < ServerOpen.date {
                         banner {
                             Image(systemName: "hourglass")
-                            Text("서버 오픈까지 \(ServerOpen.left(from: ctx.date))").font(.system(size: 12, weight: .semibold))
+                            Button { countdownExact.toggle() } label: {
+                                Text("서버 오픈까지 \(ServerOpen.left(from: ctx.date, exact: countdownExact))")
+                                    .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                            }
+                            .buttonStyle(.plain)
+                            .help(countdownExact ? LocalizedStringKey("누르면 일과 시간으로 보여요") : LocalizedStringKey("누르면 시·분·초로 보여요"))
                             Text(verbatim: ServerOpen.localTime).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
                             Button { toggleServerAlert() } label: {
                                 Label(serverAlert ? LocalizedStringKey("알림 켜짐") : LocalizedStringKey("열리면 알림"),

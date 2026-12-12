@@ -67,13 +67,17 @@ enum ServerOpen {
     static let alertKey = "serverOpenAlert"
     static let requestID = "server-open"
 
-    /// Time left, like "1d 6h" or "1일 6시간", in the app's language
-    static func left(from now: Date) -> String {
+    /// Time left, like "1d 6h" / "1일 6시간", or with exact, "37h 5m 12s" / "37시간 5분 12초", in the app's language
+    static func left(from now: Date, exact: Bool = false) -> String {
         let f = DateComponentsFormatter()
         f.unitsStyle = .abbreviated
-        f.allowedUnits = [.day, .hour, .minute]
-        f.maximumUnitCount = 2
-        return f.string(from: max(60, date.timeIntervalSince(now))) ?? ""
+        if exact {
+            f.allowedUnits = [.hour, .minute, .second]
+        } else {
+            f.allowedUnits = [.day, .hour, .minute]
+            f.maximumUnitCount = 2
+        }
+        return f.string(from: max(exact ? 1 : 60, date.timeIntervalSince(now).rounded(.down))) ?? ""
     }
     /// The opening time in this Mac's time zone, like "Dec 14 (Sun) 12:00"
     static var localTime: String {
