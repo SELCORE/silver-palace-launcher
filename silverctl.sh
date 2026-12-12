@@ -1088,33 +1088,36 @@ cmd_status() {
   cmd_playtime | grep -E '^playtime_(total|today)='
 }
 cmd_logs() { mkdir -p "$LOG_DIR"; open "$LOG_DIR"; }
-# 로그와 문제 보고서 자동 삭제: log_keep_days일보다 오래된 파일을 지우고, 그래도 로그 폴더가 log_max_gb GB를 넘으면
-# 오래된 파일부터 지워요 (0이면 그 조건은 꺼요). 게임시작 시간 기록(play-times.log), 앱이 알리고 있는 멈춤 보고서, 아직 쓰고
-# 있을 수 있는 가장 새 게임·실행기 로그는 남기고, 크기도 남기는 파일을 뺀 나머지로 재요.
-# 앱이 켜질 때, 게임시작 때, 설정을 바꿀 때 돌아요. 로그 파일 이름은 이 스크립트가 만든 것이라 빈칸이 없어요
-logs_prune() {
-  local d g keep f name n=0 kb max NL=$'\n'
-  d="$(setting log_keep_days)"; g="$(setting log_max_gb)"
+# 지워도 되는 로그 폴더 파일을 오래된 것부터 한 줄에 하나씩 찍어요 (정리의 ‘로그와 문제 보고서’와 자동 삭제가 같이 써요).
+# 게임시작 시간 기록(play-times.log), 앱이 알리고 있는 멈춤 보고서, 아직 쓰고 있을 수 있는 가장 새 게임·실행기 로그는 빼요.
+# 로그 파일 이름은 이 스크립트가 만든 것이라 빈칸이 없어요
+log_candidates() {
+  local keep name NL=$'\n'
   [ -d "$LOG_DIR" ] || return 0
-  keep="$(printf '%s\n' "$PLAY_TIMES" "$(newest "$LOG_DIR"/play-*.log)" "$(newest "$LOG_DIR"/launcher-*.log)"
-          if [ -f "$HUNG_FLAG" ]; then cut -d' ' -f2- "$HUNG_FLAG"; fi)"
-  log_keep() { case "$NL$keep$NL" in *"$NL$1$NL"*) return 0 ;; esac; return 1; }
-  case "$d" in ""|0|*[!0-9]*) ;; *)
-    while IFS= read -r f; do
-      log_keep "$f" || { rm -f "$f" && n=$((n + 1)); }
-    done < <(find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -mmin "+$((d * 1440))" 2>/dev/null) ;;
-  esac
-  case "$g" in ""|0|*[!0-9]*) ;; *)
-    max=$((g * 1048576)); kb="$(kb_of "$LOG_DIR")"
-    while IFS= read -r f; do [ -f "$f" ] && kb=$((kb - $(kb_of "$f"))); done <<< "$keep"
-    while IFS= read -r name; do
-      [ "$kb" -gt "$max" ] || break
-      f="$LOG_DIR/$name"
-      [ -f "$f" ] && ! log_keep "$f" || continue
-      kb=$((kb - $(kb_of "$f"))); rm -f "$f" && n=$((n + 1))
-    done < <(ls -1tr "$LOG_DIR" 2>/dev/null) ;;
-  esac
-  echo "logs_pruned=$n"
+  keep="$NL$PLAY_TIMES$NL$(newest "$LOG_DIR"/play-*.log)$NL$(newest "$LOG_DIR"/launcher-*.log)$NL$(if [ -f "$HUNG_FLAG" ]; then cut -d' ' -f2- "$HUNG_FLAG"; fi)$NL"
+  ls -1tr "$LOG_DIR" 2>/dev/null | while IFS= read -r name; do
+    [ -f "$LOG_DIR/$name" ] || continue
+    case "$keep" in *"$NL$LOG_DIR/$name$NL"*) continue ;; esac
+    echo "$LOG_DIR/$name"
+  done
+  return 0
+}
+# 로그와 문제 보고서 자동 삭제: log_keep_days일보다 오래된 것을 지우고, 그래도 log_max_gb GB를 넘으면 오래된 것부터 지워요
+# (0이면 그 조건은 꺼요. 크기는 지워도 되는 파일만 재요). 앱이 켜질 때, 게임시작 때, 설정을 바꿀 때 돌아요
+logs_prune() {
+  local d g f kb=0 max=-1 old="" NL=$'\n'
+  d="$(setting log_keep_days)"; g="$(setting log_max_gb)"
+  case "$d" in ""|*[!0-9]*) d=0 ;; esac
+  case "$g" in ""|*[!0-9]*) g=0 ;; esac
+  [ "$d$g" != 00 ] && [ -d "$LOG_DIR" ] || return 0
+  [ "$d" = 0 ] || old="$NL$(find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -mmin "+$((d * 1440))" 2>/dev/null || true)$NL"
+  [ "$g" = 0 ] || { max=$((g * 1048576)); kb="$(log_candidates | paths_kb)"; }
+  log_candidates | while IFS= read -r f; do   # 오래된 것부터라서, 기간도 크기도 걸리지 않는 파일이 나오면 그다음은 모두 남겨요
+    case "$old" in *"$NL$f$NL"*) ;; *) [ "$max" -ge 0 ] && [ "$kb" -gt "$max" ] || break ;; esac
+    [ "$max" -lt 0 ] || kb=$((kb - $(kb_of "$f")))
+    rm -f "$f"
+  done
+  return 0
 }
 cmd_open_c() { need_prefix; open "$DRIVE_C"; }
 cmd_open_game() {
@@ -1548,7 +1551,7 @@ cmd_report() { # [--app <런처 앱>]  logs/report-*.txt를 만들고 report=<�
 CLEAN_ITEMS="logs runtime temp crashes update"
 clean_paths() { # <항목> → 지울 경로 (한 줄에 하나)
   case "$1" in
-    logs) [ -d "$LOG_DIR" ] && find "$LOG_DIR" -mindepth 1 -maxdepth 1 2>/dev/null ;;
+    logs) log_candidates ;;   # 아직 쓰는 로그와 알리고 있는 멈춤 보고서는 빼요
     runtime) # 받아 둔 압축 파일, 예전 판이 쉬게 둔 다른 Wine, 따로 받던 ACE 모듈, 끊긴 설치가 남긴 임시 폴더
       find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.tar.gz' \) 2>/dev/null || true
       ls -d "$RUNTIMES_DIR" "$ENGINE_DIR/ace" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" 2>/dev/null || true ;;

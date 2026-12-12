@@ -549,6 +549,10 @@ final class Runner: ObservableObject {
 
     func loadStorage() {
         run(["home-info"], quiet: true) { out, _ in self.homeInfo = Runner.parse(out) }
+        loadCleanItems()
+    }
+    /// 정리 항목 크기만 다시 읽어요 (데이터 폴더 전체 크기는 무거워서 따로)
+    func loadCleanItems() {
         run(["cleanup"], quiet: true) { out, _ in
             self.cleanItems = out.split(separator: "\n").compactMap { line in
                 guard line.hasPrefix("cleanup=") else { return nil }
@@ -667,9 +671,16 @@ final class Runner: ObservableObject {
             }
         }
     }
-    func binding(_ k: String) -> Binding<String> {
+    /// quiet면 바쁨 표시 없이 바꾸고, 실패하면 설정을 다시 읽어요. then은 끝난 뒤에 불러요
+    func binding(_ k: String, quiet: Bool = false, then: (() -> Void)? = nil) -> Binding<String> {
         Binding(get: { self.settings[k] ?? "" },
-                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) })
+                set: { v in
+                    self.settings[k] = v
+                    self.run(k == "engine" ? ["engine", v] : ["set", k, v], quiet: quiet) { _, ok in
+                        if quiet && !ok { self.refresh() }
+                        then?()
+                    }
+                })
     }
     func toggle(_ k: String) -> Binding<Bool> {
         Binding(get: { self.settings[k] == "1" },

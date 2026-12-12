@@ -652,11 +652,6 @@ struct StorageSections: View {
     @State private var moveTarget: String?
 
     var moved: Bool { r.homeInfo["home_moved"] == "1" }
-    /// 자동 삭제 설정: 바꾸면 silverctl이 바로 한 번 지우고, 정리 크기를 다시 읽어요
-    func logSetting(_ k: String) -> Binding<String> {
-        Binding(get: { r.settings[k] ?? "0" },
-                set: { v in r.settings[k] = v; r.run(["set", k, v], quiet: true) { _, ok in r.loadStorage(); if !ok { r.refresh() } } })
-    }
 
     var body: some View {
         Section {
@@ -719,12 +714,12 @@ struct StorageSections: View {
         }
 
         Section {
-            Picker("보관 기간", selection: logSetting("log_keep_days")) {
+            Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
                 Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
             }
-            Picker("최대 크기", selection: logSetting("log_max_gb")) {
-                Text("끄기").tag("0")
-                ForEach(["1", "2", "5", "10"], id: \.self) { g in Text(verbatim: "\(g)GB").tag(g) }
+            Picker("최대 크기", selection: r.binding("log_max_gb", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text(verbatim: "1GB").tag("1"); Text(verbatim: "2GB").tag("2")
+                Text(verbatim: "5GB").tag("5"); Text(verbatim: "10GB").tag("10")
             }
         } header: {
             Text("로그와 문제 보고서 자동 삭제")
