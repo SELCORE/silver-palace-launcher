@@ -162,6 +162,8 @@ def main():
                 errors.append(f"{lang}: {k!r} -> {v!r}: format specifiers differ")
             if not v.strip():
                 errors.append(f"{lang}: {k!r} is empty")
+            if "%s" in k:   # L10n.message looks silverctl templates up with %s turned into %@
+                errors.append(f"{lang}: {k!r}: write %@ instead of %s in keys")
     known = {normalize(k) for k in en}
     used = set()
     for path in sorted(glob.glob(os.path.join(ROOT, "app", "*.swift"))):

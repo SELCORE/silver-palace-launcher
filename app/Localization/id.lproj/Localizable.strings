@@ -248,7 +248,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "Tidak dapat membuat lingkungan Windows. Log: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Menyesuaikan lingkungan Windows dengan Wine baru";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "Lingkungan Windows tidak ada. Jalankan dulu ./silverctl.sh setup";
-"Wine 런타임 받기 (약 295MB)" = "Mengunduh runtime Wine (sekitar 295 MB)";
+"Wine 런타임 받기 (약 %@MB)" = "Mengunduh runtime Wine (sekitar %@ MB)";
 "Wine 런타임 풀기" = "Mengekstrak runtime Wine";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "Wine tidak ada. Jalankan dulu ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx harus auto, 11, atau 12";
@@ -435,8 +435,8 @@
 "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요." = "Belum ada file pengaturan game. Buka game sekali lalu tutup.";
 "게임을 끈 뒤에 그래픽 설정을 바꿔 주세요." = "Tutup game, lalu ubah pengaturan grafis.";
 "백업할 게임 설정 파일이 없어요. 게임을 한 번 켰다가 꺼 주세요." = "Tidak ada file pengaturan game untuk dicadangkan. Buka game sekali lalu tutup.";
-"백업 이름이 올바르지 않아요: %s" = "Nama cadangan tidak valid: %s";
-"그런 백업이 없어요: %s" = "Cadangan itu tidak ada: %s";
+"백업 이름이 올바르지 않아요: %@" = "Nama cadangan tidak valid: %@";
+"그런 백업이 없어요: %@" = "Cadangan itu tidak ada: %@";
 "게임을 끈 뒤에 되돌려 주세요." = "Tutup game, lalu kembalikan.";
 "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요." = "Memakai baterai, jadi game dibuka dengan grafis ‘Senyap’. Buka dengan listrik untuk mengembalikan pengaturan Anda.";
 "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요." = "Terhubung ke listrik lagi, pengaturan grafis dikembalikan.";
@@ -451,5 +451,5 @@
 "종류" = "Jenis";
 "게임 언어도 같이 바꾸기" = "Ubah juga bahasa game";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Menyamakan bahasa teks di dalam game dengan bahasa launcher. Berubah saat game ditutup; suara tetap sama.";
-"모르는 언어 코드예요: %s" = "Kode bahasa tidak dikenal: %s";
+"모르는 언어 코드예요: %@" = "Kode bahasa tidak dikenal: %@";
 "‘%@’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요." = "Disk ‘%@’ tidak tersambung. Game dan Wine ada di disk ini, jadi game tidak bisa dibuka atau diunduh sebelum disk tersambung. Sambungkan disk dan launcher akan mengenalinya sendiri sehingga Anda bisa lanjut.";
