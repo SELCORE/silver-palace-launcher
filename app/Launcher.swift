@@ -1023,6 +1023,10 @@ struct ContentView: View {
             hero
             bottomBar
         }
+        // 첫 화면 단추의 파란 초점 테두리는 AppKit이 맨 위에 그려서 설정 창 위로 비쳐요. 첫 화면에서는 그리지 않고,
+        // 설정 창이 떠 있는 동안에는 뒤 단추가 초점이나 클릭을 받지 않게 해요.
+        .focusEffectDisabled()
+        .disabled(showSettings)
         .frame(width: Self.width, height: Self.heroHeight + Self.barHeight)
         .background { heroArt.ignoresSafeArea() }   // 그림은 제목 막대 자리까지 창 전체에 깔고 아래 막대는 그 위에 얹어요
         .background(Color.black.ignoresSafeArea())
@@ -1598,8 +1602,6 @@ struct SettingsPanel: View {
         // 첫 화면이 글자를 흰색으로 정해 두기 때문에, 설정 창에서는 시스템 글자색으로 되돌리고 어두운 모양으로 맞춰요.
         .foregroundStyle(Color(nsColor: .labelColor))
         .environment(\.colorScheme, .dark)
-        // 그룹 폼을 스크롤하면 입력칸의 파란 초점 테두리가 엉뚱한 자리에 남아서, 설정 창에서는 초점 테두리를 그리지 않아요.
-        .focusEffectDisabled()
         .scrollContentBackground(.hidden)
         .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
