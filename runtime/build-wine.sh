@@ -417,7 +417,7 @@ if 'silver-tzpoll' in s or 'silver_tzpoll' in s:
 if s.count(anchor) != 1 or len(call.findall(s)) != 1:
     sys.exit('ERROR: dlls/ntdll/unix/system.c: get_timezone_info or its call for '
              'SystemDynamicTimeZoneInformation is not where this edit expects it')
-block = r'''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-tzpoll v2.
+block = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + r'''.
  * The official launcher (SilverPalaceLauncherGlobal.exe, a Qt program) has a thread that waits by
  * reading the clock in a loop and nothing else: Qt asks for the time zone again for every local
  * time it makes, so the loop makes about 350,000 of these calls a second, 2 to 4 microseconds
@@ -425,8 +425,8 @@ block = r'''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), 
  * launcher starts, and keeps a CPU core busy while the game loads next to it.
  * A thread of that program is taken to be in such a loop once it has made SILVER_TZPOLL_CALLS of
  * these calls in each of SILVER_TZPOLL_WINDOWS windows of SILVER_TZPOLL_WINDOW_NS in a row, that
- * is for a second without a break. From then on, once SILVER_TZPOLL_RUN calls in a row have each
- * come within SILVER_TZPOLL_BACK_NS of the one before, every further such call sleeps
+ * is for a second without a break. From then on, of calls that each come within
+ * SILVER_TZPOLL_BACK_NS of the one before, the SILVER_TZPOLL_RUNth in a row and every one after it sleeps
  * SILVER_TZPOLL_SLEEP_US first. The loop then makes fewer than 2,000 of these calls a second and
  * notices what it waits for a few milliseconds late at most.
  * Never delayed: other programs; a thread in its first second of such calls, so a job that is
@@ -526,10 +526,11 @@ static BOOL silver_tzpoll_wanted(void)
 static void silver_tzpoll(void)
 {
     static BOOL said;
-    struct silver_tzpoll *state = &silver_tzpoll_state;
+    struct silver_tzpoll *state;
     ULONGLONG now, gap;
 
     if (!silver_tzpoll_wanted()) return;
+    state = &silver_tzpoll_state;
 
     now = silver_tzpoll_now();
     gap = now - state->last;
@@ -554,7 +555,6 @@ static void silver_tzpoll(void)
             {
                 state->busy = TRUE;
                 state->active = now;
-                state->windows = 0;
                 if (!said)  /* one line in the launcher's log, whatever WINEDEBUG says */
                 {
                     said = TRUE;
