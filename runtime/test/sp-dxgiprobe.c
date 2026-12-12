@@ -69,6 +69,75 @@ static void output(IDXGIOutput *out, UINT index)
     if (SUCCEEDED(hr) && (!got.RefreshRate.Denominator || !got.RefreshRate.Numerator)) printf("ZERO  closest mode's rate\n");
 }
 
+/* GetData the way Unreal Engine's Direct3D 11 start-up asks: again every 5 ms for at most <ms>. */
+static HRESULT get_data(ID3D11DeviceContext *ctx, ID3D11Query *query, void *data, UINT size, DWORD ms, DWORD *took)
+{
+    DWORD t0 = GetTickCount();
+    HRESULT hr;
+
+    while ((hr = ID3D11DeviceContext_GetData(ctx, (ID3D11Asynchronous *)query, data, size, 0)) == S_FALSE &&
+           GetTickCount() - t0 < ms) Sleep(5);
+    *took = GetTickCount() - t0;
+    return hr;
+}
+
+/* The GPU clock as Unreal Engine reads it at start: first the frequency from a TIMESTAMP_DISJOINT
+ * query (it waits 0.1 s for it and goes on without one), then a few timestamps next to the CPU's
+ * clock. A frequency or a timestamp of zero, or an answer that is not there in time, is marked. */
+static void gpu_clock(ID3D11Device *dev, ID3D11DeviceContext *ctx)
+{
+    D3D11_QUERY_DESC disjoint_desc = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, stamp_desc = { D3D11_QUERY_TIMESTAMP, 0 };
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT freq;
+    ID3D11Query *disjoint = NULL, *stamp = NULL;
+    UINT64 value, last = 0;
+    DWORD took;
+    HRESULT hr;
+    int i;
+
+    hr = ID3D11Device_CreateQuery(dev, &disjoint_desc, &disjoint);
+    printf("  gpu clock: create TIMESTAMP_DISJOINT hr 0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr) || !disjoint) { printf("ZERO  no TIMESTAMP_DISJOINT query\n"); return; }
+    hr = ID3D11Device_CreateQuery(dev, &stamp_desc, &stamp);
+    printf("  gpu clock: create TIMESTAMP hr 0x%08lx\n", (unsigned long)hr);
+
+    memset(&freq, 0xcc, sizeof(freq));
+    ID3D11DeviceContext_Begin(ctx, (ID3D11Asynchronous *)disjoint);
+    ID3D11DeviceContext_End(ctx, (ID3D11Asynchronous *)disjoint);
+    hr = get_data(ctx, disjoint, &freq, sizeof(freq), 100, &took);
+    printf("  gpu clock: frequency query hr 0x%08lx after %lu ms", (unsigned long)hr, (unsigned long)took);
+    if (hr == S_OK) printf(", frequency %llu, disjoint %d\n", (unsigned long long)freq.Frequency, (int)freq.Disjoint);
+    else printf("\n");
+    if (hr != S_OK) printf("ZERO  no GPU clock frequency within 0.1 s (a game is left with 0)\n");
+    else if (!freq.Frequency) printf("ZERO  GPU clock frequency\n");
+
+    for (i = 0; stamp && i < 4; i++)
+    {
+        HRESULT hr2;
+        DWORD took2;
+
+        if (i) Sleep(50);
+        ID3D11DeviceContext_Begin(ctx, (ID3D11Asynchronous *)disjoint);
+        ID3D11DeviceContext_End(ctx, (ID3D11Asynchronous *)stamp);
+        ID3D11DeviceContext_End(ctx, (ID3D11Asynchronous *)disjoint);
+        ID3D11DeviceContext_Flush(ctx);
+        memset(&freq, 0xcc, sizeof(freq));
+        value = 0xccccccccccccccccull;
+        hr = get_data(ctx, disjoint, &freq, sizeof(freq), 500, &took);
+        hr2 = get_data(ctx, stamp, &value, sizeof(value), 500, &took2);
+        printf("  gpu clock: stamp %d: disjoint hr 0x%08lx after %lu ms", i, (unsigned long)hr, (unsigned long)took);
+        if (hr == S_OK) printf(" (frequency %llu, disjoint %d)", (unsigned long long)freq.Frequency, (int)freq.Disjoint);
+        printf(", timestamp hr 0x%08lx after %lu ms", (unsigned long)hr2, (unsigned long)took2);
+        if (hr2 == S_OK) printf(", value %llu, %lld since the last one\n", (unsigned long long)value, (long long)(value - last));
+        else printf("\n");
+        if (hr != S_OK || hr2 != S_OK) printf("ZERO  GPU timestamp %d not there within 0.5 s\n", i);
+        else if (!value) printf("ZERO  GPU timestamp %d\n", i);
+        else if (i && value == last) printf("ZERO  GPU timestamp %d equals the one 50 ms before\n", i);
+        if (hr2 == S_OK) last = value;
+    }
+    if (stamp) ID3D11Query_Release(stamp);
+    ID3D11Query_Release(disjoint);
+}
+
 static void device(IDXGIAdapter1 *adapter)
 {
     static const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
@@ -106,6 +175,7 @@ static void device(IDXGIAdapter1 *adapter)
         }
         printf("\n");
     }
+    gpu_clock(dev, ctx);
     ID3D11DeviceContext_Release(ctx);
     ID3D11Device_Release(dev);
 }
