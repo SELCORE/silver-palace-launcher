@@ -251,7 +251,15 @@ final class Runner: ObservableObject {
 
     func refresh(done: (() -> Void)? = nil) {
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
-        run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out) }
+        run(["settings"], quiet: true) { out, _ in
+            self.settings = Runner.parse(out)
+            // 게임 언어를 런처 언어에 맞춰 둬요 (처음 켠 런처나 예전 판에서 올라온 경우도)
+            let code = AppLanguage.current.officialCode
+            if AppLanguage.followsGame, self.settings["game_lang"] != code {
+                self.settings["game_lang"] = code
+                self.run(["set", "game_lang", code], quiet: true)
+            }
+        }
     }
 
     // MARK: 상태 읽기
@@ -1836,7 +1844,11 @@ struct SettingsPanel: View {
             } header: {
                 Text("언어")
             } footer: {
-                Text("바꾸면 런처를 다시 열어요.").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("바꾸면 런처를 다시 열어요.")
+                    Text("게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요.")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Picker("게임이 끝나면", selection: $afterGame) {
