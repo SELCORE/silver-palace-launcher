@@ -27,14 +27,16 @@
 #                              the anti-cheat may treat it as tampering: use it only if needed.
 # Silver Wine's own: winemac.drv hands a hidden, minimized, covered or off-Space window at most
 #   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
+#   winemac.drv's Retina mode takes the display mode Wine started in and the same mode at another
+#   refresh rate (60 Hz <-> 120 Hz) for one, so the desktop keeps its size (silver_retina_refresh).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
 #   fetch     CrossOver source + base patches + the Silver Palace patches above; a new tree needs
 #             configure again before build (make would remake config.h without the base's Vulkan lines)
-#   patch     apply this script's own source edits again (tpshell retarget, hidden-window pacing);
-#             the Endfield patches go in at fetch (to change them, fetch again). After an edit-only
+#   patch     apply this script's own source edits again (SILVER_EDITS below); the Endfield
+#             patches go in at fetch (to change them, fetch again). After an edit-only
 #             change: patch, build, bundle, package (make rebuilds what changed)
 #   package-lite  after package: Silver Wine lite from the packed archive, 57 MB instead of 295 MB
 #             (no debug information, headers or build tools; see cmd_package_lite). Not part of all,
@@ -44,7 +46,7 @@
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
 # process sets those variables at startup unless they are already set (the launcher still wins;
 # AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
-# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp3),
+# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp4),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
@@ -54,7 +56,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp3}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp4}"   # bump when the patch set or base commit changes
 export WORK
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
@@ -77,6 +79,13 @@ stage2-dwproton/ace-core/*.patch
 stage2-dwproton/misc/0011-*.patch
 stage2-dwproton/misc/0009-*.patch
 stage2-dwproton/misc/0010-*.patch
+"
+# This script's own source edits, "function path|line for SOURCES.txt": the patch step runs each
+# function on its path in the Wine source, and the package's SOURCES.txt lists the second column.
+SILVER_EDITS="
+silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
+silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
+silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
 "
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
@@ -150,7 +159,7 @@ silver_patch_list() { # the patch files, in order
 # "patch -R --dry-run" cannot tell whether a patch is in: em-backports/0001 does not reverse on a
 # fully patched tree, because ace-core/0013 rewrites the functions it adds.
 cmd_silver_patches() {
-  local src="$WORK/wine-src" record p n want
+  local src="$WORK/wine-src" record p n want line
   [ -d "$src" ] || die "run fetch first"
   record="$src/.silver-endfield"
   want="$ENDFIELD_REV $(silver_patch_list | sed "s|^$PATCHES/x64/||" | tr '\n' ' ')"
@@ -168,8 +177,11 @@ cmd_silver_patches() {
     done < <(silver_patch_list)
     echo "$want" > "$record"
   fi
-  silver_tpshell_retarget "$src/dlls/kernel32/module.c"
-  silver_hidden_pacing "$src/dlls/winemac.drv"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    line="${line%%|*}"
+    "${line% *}" "$src/${line#* }"
+  done <<< "$SILVER_EDITS"
 }
 
 # Silver Palace drew ~105 FPS for nobody and used ~0.9 more CPU core while its window was covered
@@ -302,6 +314,56 @@ once('d3dmetal_objc.m', r'^([ \t]*)- \(id<CAMetalDrawable>\) nextDrawable\n\1\{\
 for name, s in src.items():
     with open(d + '/' + name, 'w', encoding='utf-8') as f:
         f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers
+# the display mode Wine started in (a volatile registry key that lives as long as the wineserver,
+# which the launcher keeps running between games) and reports the desktop in Retina pixels only while
+# the display is in that mode; a running process looks again only after it changed the mode itself.
+# The refresh rate was part of the comparison, so after a change of it (60 Hz <-> 120 Hz ProMotion)
+# everyone was told a desktop in points, half the size, while a game that had started in Retina mode
+# went on converting coordinates as Retina: at the next click in its full-screen window Wine clipped
+# the cursor to the monitor as it now knew it, the game's process halved that once more, and the
+# mouse could not leave the top left quarter of the screen. (A game started after the change got no
+# Retina mode at all.) This edit takes the rate out of the comparison. Seen on the Mac (started at
+# 120 Hz, display switched to 60 Hz): sp3 reports 1800x1169, sp4 stays at 3600x2338.
+# Not changed: a mode of another size, with other flags or another pixel encoding is still not the
+# start mode, nor is any mode of a display attached after the wineserver started (nothing stored for
+# it), and running processes are still not told when Retina mode goes off. Cocoa's own comparison
+# (mode:matchesMode: in cocoa_app.m) still tells rates apart, so a program can ask for another rate.
+# Test tools: runtime/test (sp-cliptest.exe while sp-display toggle switches the rate).
+silver_retina_refresh() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/display.c'
+mark = 'silver-retina-refresh v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-retina-refresh' in s:
+    sys.exit('ERROR: dlls/winemac.drv/display.c has another silver-retina-refresh: run fetch for a new tree')
+decl = '    double mode_refresh;\n'
+test = ('    mode_refresh = CGDisplayModeGetRefreshRate(mode);\n'
+        '    if (!mode_refresh)\n'
+        '        mode_refresh = 60;\n'
+        '    if (fabs(desc->refresh - mode_refresh) > 0.1)\n'
+        '        return FALSE;\n')
+note = ('    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), %s: the refresh\n'
+        '     * rate is not compared. The mode Wine started in and the same mode at another rate (60 Hz,\n'
+        '     * 120 Hz ProMotion) count as one mode, so a change of the rate while programs run does not\n'
+        '     * turn Retina mode off: that left the desktop at half its size and a game that had started\n'
+        '     * in Retina mode with its mouse held in the top left quarter of the screen. Size, flags and\n'
+        '     * pixel encoding are compared as before. */\n' % mark)
+if s.count(decl) != 1 or s.count(test) != 1:
+    sys.exit('ERROR: dlls/winemac.drv/display.c: display_mode_matches_descriptor does not compare the '
+             'refresh rate the way this edit expects')
+s = s.replace(decl, '').replace(test, note)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
 print('applied ' + mark)
 PY
 }
@@ -571,8 +633,7 @@ base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
-    echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1"
-    echo "       winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second")" \
+    sed -e '/^$/d' -e 's/^[^|]*|/       /' <<< "$SILVER_EDITS")" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
