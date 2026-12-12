@@ -55,10 +55,10 @@ GFX_BK="$WINE_DIR/.silver/dxmt-backup"
 # 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (맥에서 runtime/build-wine.sh로 빌드하고 runtime/release-wine-mac.sh가
 # 이 저장소 릴리스에 올려요).
 # ACE 패치가 처음부터 들어 있어요 (wine/.silver-wine에 ace=builtin).
-RUNTIME_TAG="wine-sp2"
-RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp2"
+RUNTIME_TAG="wine-sp3"
+RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp3"
 RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
-RUNTIME_SHA256="df38202c618cb1fc70beb4c7d88022806118bac2e3ca3a3a638d47418a0612b4"
+RUNTIME_SHA256="cea6e69dd7369196883f792a550a866d66341772bb6092ac785c3e492a73f201"
 # MetalFX: D3DMetal이 게임에 DLSS를 내놓고 Apple의 MetalFX 업스케일러로 돌려요 (D3DM_ENABLE_METALFX=1). 기본값은 여기 하나예요.
 METALFX_DEFAULT=1
 # 공식 PC 설치 파일: 공식 사이트(silverpalace.elementagames.com)의 PC 다운로드 단추와 같은 공개 주소예요. 늘 최신 설치
