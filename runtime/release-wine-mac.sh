@@ -67,9 +67,10 @@ for f in bin/wine bin/wineserver lib/wine/x86_64-windows/ntoskrnl.exe lib/wine/x
          share/wine/azur-engine.env .silver-wine; do
   grep -qx "wine/$f" "$tmp/files.txt" || fail "missing in package: wine/$f"
 done
-if tar -xJOf "$t" | LC_ALL=C grep -q -a -F "$HOME/"; then
-  fail "the package still contains paths under $HOME: rebuild without KEEP_BUILD_PATHS"
-fi
+# Counted, not grep -q: that stops at the first match, tar then fails on the closed pipe, and pipefail
+# turns the match into "nothing found" (GNU grep does the same with -c when its output is /dev/null).
+leaks="$(tar -xJOf "$t" | LC_ALL=C grep -c -a -F "$HOME/" || true)"
+[ "$leaks" = 0 ] || fail "the package still contains paths under $HOME: rebuild without KEEP_BUILD_PATHS"
 
 sha="$(cut -d' ' -f1 "$t.sha256")"
 cat > "$tmp/notes.md" <<EOF
