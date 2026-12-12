@@ -28,6 +28,7 @@
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit [--warm]
 #   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
+#   ./silverctl.sh hdr [on|off]          게임 HDR 출력 (GameUserSettings.ini 값 하나, DXMT 엔진에서만 나와요, 게임이 꺼져 있을 때)
 #   ./silverctl.sh config-backup [이름] | config-backups | config-restore <id>   게임 설정 파일 백업과 되돌리기
 #   ./silverctl.sh repair                고치기: 남은 Wine 프로세스를 끄고, Wine·Windows 환경 설정·그래픽 파일을 다시 맞춰요
 #                                        (게임 파일은 건드리지 않아요)
@@ -59,16 +60,16 @@ GFX_BK="$WINE_DIR/.silver/dxmt-backup"
 # 기본 런타임: 실버 팰리스용으로 빌드한 실버 와인 (맥에서 runtime/build-wine.sh로 빌드하고 runtime/release-wine-mac.sh가
 # 이 저장소 릴리스에 올려요).
 # ACE 패치가 처음부터 들어 있어요 (wine/.silver-wine에 ace=builtin).
-RUNTIME_TAG="wine-sp5"
-RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp5"
+RUNTIME_TAG="wine-sp6"
+RUNTIME_NAME="silver-wine-cx26.3.0-dxmt0.80-sp6"
 RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
-RUNTIME_SHA256="4bf4b205245e7c25300d241dd447b82df7a1c84f7a7199e48d6e0cecc1df220e"
+RUNTIME_SHA256="115c86e72769a499c075243ce9c69575f433f578c5ead4a9c50be63c3014ec66"
 RUNTIME_MB=295   # 받는 크기 (안내 글용)
 # 저사양 런타임: 같은 실버 와인에서 덜 쓰는 부분을 덜어 낸 가벼운 판 (설정 runtime_flavor=lite). 체크섬이 비어 있으면
 # 아직 없는 거예요. 고르면 Wine 하나를 그 자리에서 바꿔 끼우고, 받은 압축 파일은 cache/에 남아 다시 바꿀 때 써요.
-LITE_TAG="wine-sp5-lite"
-LITE_NAME="silver-wine-cx26.3.0-dxmt0.80-sp5-lite"
-LITE_SHA256="560e5a2e42961ccf8a174001b41d9e281da896ae6f0a3856b71106c091b8a301"
+LITE_TAG="wine-sp6-lite"
+LITE_NAME="silver-wine-cx26.3.0-dxmt0.80-sp6-lite"
+LITE_SHA256="9170b14f4f9175020375105af110b9183a9d4089f5999d156956d1cb5a5d1bc0"
 LITE_MB=56
 # MetalFX: D3DMetal이 게임에 DLSS를 내놓고 Apple의 MetalFX 업스케일러로 돌려요 (D3DM_ENABLE_METALFX=1). 기본값은 여기 하나예요.
 METALFX_DEFAULT=1
@@ -163,7 +164,7 @@ cmd_set() { # <이름> <값>
     game_lang) game_up || ( game_lang_apply ) 2>/dev/null || true ;;   # 게임 중이면 다음 게임시작 때 맞춰요
     power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)
       if [ "$v" = 0 ] && [ -f "$POWER_MARK" ]; then
-        game_up || ( cmd_config_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
+        ( preset_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
         rm -f "$POWER_MARK"
       fi ;;
     metalfx|tpshell|metal_hud|engine)
@@ -1123,9 +1124,10 @@ saved_dir() { # 게임 폴더 안 Saved (이 게임은 여기에 써요, 맥 202
   fi
   echo "$g"
 }
-gus_file() { echo "$(saved_dir)/Config/WindowsClient/GameUserSettings.ini"; }
+GUS_REL="Config/WindowsClient/GameUserSettings.ini"
+gus_file() { echo "$(saved_dir)/$GUS_REL"; }
 # 백업할 파일 (Saved 기준 상대 경로)
-CONFIG_FILES="Config/WindowsClient/GameUserSettings.ini Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
+CONFIG_FILES="$GUS_REL Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
 ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 없으면 섹션 끝에 (섹션이 없으면 파일 끝에) 넣어요. 줄 끝 CR은 지켜요
   local f="$1" sec="$2" key="$3" val="$4" cr=""
   grep -q $'\r$' "$f" 2>/dev/null && cr=$'\r'
@@ -1137,18 +1139,23 @@ ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 
     { print }
     END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
+ini_get() { # <파일> <섹션> <키>  그 섹션의 값을 찍어요 (없으면 빈 줄). 줄 끝 CR은 떼요
+  awk -v sec="[$2]" -v key="$3" '{ sub(/\r$/, "") } /^\[/ { s = ($0 == sec) }
+    s && index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' "$1" 2>/dev/null || true
+}
 preset_values() { # <quiet|balanced|performance>  "프레임제한 품질단계 텍스처단계"
   case "$1" in
     quiet) echo "60 1 2" ;; balanced) echo "60 2 3" ;; performance) echo "120 3 3" ;;
     *) die "프리셋은 quiet, balanced, performance 가운데 하나예요." ;;
   esac
 }
+PRESET_SG="ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape"   # 품질 단계를 함께 맞추는 sg 묶음
 preset_write() { # <프리셋>
   local f vals fps q t g
   f="$(gus_file)"; vals="$(preset_values "$1")"; read -r fps q t <<< "$vals"
   [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
   ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$fps.000000"
-  for g in ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape; do
+  for g in $PRESET_SG; do
     ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$q"
   done
   ini_set "$f" ScalabilityGroups sg.TextureQuality "$t"
@@ -1161,6 +1168,33 @@ cmd_preset() { # <quiet|balanced|performance>
   preset_write "$p"
   rm -f "$POWER_MARK"   # 직접 고른 프리셋이 이제 원래 설정이에요
   echo "preset=$p"
+}
+# HDR: 게임 메뉴의 HDR 출력과 같은 GameUserSettings.ini 값 하나(bUseHDRDisplayOutput)만 바꿔요. DXMT 엔진에서만 화면에
+# HDR로 나가요 (D3DMetal은 SDR로 알려요). 게임이 켜져 있으면 끈 다음에 바꿔요.
+hdr_state() { case "$(ini_get "$(gus_file)" /Script/Engine.GameUserSettings bUseHDRDisplayOutput)" in [Tt]rue) echo 1 ;; *) echo 0 ;; esac; }
+cmd_hdr() { # [on|off]  인자가 없으면 지금 값만 찍어요
+  local v n f
+  case "${1:-}" in on) v=True n=1 ;; off) v=False n=0 ;; "") echo "hdr=$(hdr_state)"; return ;; *) die "hdr는 on 또는 off" ;; esac
+  game_up && die "게임을 끈 뒤에 HDR을 바꿔 주세요."
+  f="$(gus_file)"
+  [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
+  config_backup auto >/dev/null
+  ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
+  echo "hdr=$n"
+}
+# 배터리라서 ‘조용히’로 바꿔 둔 값(프레임 제한과 품질 단계)만 백업 값으로 돌려요. 그 사이에 바꾼 다른 설정(HDR, 해상도 등)은 그대로 둬요
+preset_restore() { # <백업 id>
+  local b="$BACKUP_DIR/$1/$GUS_REL" f g v
+  f="$(gus_file)"
+  [ -f "$b" ] && [ -f "$f" ] || return 1
+  game_up && return 1
+  ( config_backup auto ) >/dev/null 2>&1 || true
+  v="$(ini_get "$b" /Script/Engine.GameUserSettings FrameRateLimit)"
+  [ -z "$v" ] || ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$v"
+  for g in $PRESET_SG Texture; do
+    v="$(ini_get "$b" ScalabilityGroups "sg.${g}Quality")"
+    [ -z "$v" ] || ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$v"
+  done
 }
 config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
   local kind="${1:-manual}" id src f n=0 old
@@ -1240,7 +1274,7 @@ power_preset() {
     preset_write quiet && echo "$id" > "$POWER_MARK" && echo "$(fmt "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요.")"
   elif [ -f "$POWER_MARK" ]; then
     local id; id="$(cat "$POWER_MARK")"
-    if [ -d "$BACKUP_DIR/$id" ]; then ( cmd_config_restore "$id" ) >/dev/null 2>&1 && echo "$(fmt "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요.")"; fi
+    if ( preset_restore "$id" ) >/dev/null 2>&1; then echo "$(fmt "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요.")"; fi
     rm -f "$POWER_MARK"
   fi
   return 0
@@ -1858,7 +1892,7 @@ main() {
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
-    preset) cmd_preset "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
+    preset) cmd_preset "$@" ;; hdr) cmd_hdr "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; repair) cmd_repair ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit "$@" ;;

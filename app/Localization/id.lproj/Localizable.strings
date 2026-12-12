@@ -453,3 +453,9 @@
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Menyamakan bahasa teks di dalam game dengan bahasa launcher. Berubah saat game ditutup; suara tetap sama.";
 "모르는 언어 코드예요: %@" = "Kode bahasa tidak dikenal: %@";
 "‘%@’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요." = "Disk ‘%@’ tidak tersambung. Game dan Wine ada di disk ini, jadi game tidak bisa dibuka atau diunduh sebelum disk tersambung. Sambungkan disk dan launcher akan mengenalinya sendiri sehingga Anda bisa lanjut.";
+"HDR은 DXMT 엔진에서만 나와요. 엔진을 DXMT(DX11)로 바꿀까요?" = "HDR hanya keluar dengan mesin DXMT. Ganti mesin ke DXMT (DX11)?";
+"DXMT로 바꾸기" = "Ganti ke DXMT";
+"HDR 출력 (실험)" = "Output HDR (eksperimental)";
+"게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. HDR 화면과 DXMT 엔진에서만 HDR로 나와요(D3DMetal은 SDR로 보여요). 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요." = "Hanya mengubah satu nilai di file pengaturan yang dipakai opsi Output HDR di game (GameUserSettings.ini). HDR hanya tampil di layar HDR dengan mesin DXMT (D3DMetal tampil SDR). Hanya berubah saat game ditutup, dan pengaturan lama dicadangkan dulu.";
+"hdr는 on 또는 off" = "hdr hanya on atau off";
+"게임을 끈 뒤에 HDR을 바꿔 주세요." = "Tutup game dulu sebelum mengubah HDR.";
