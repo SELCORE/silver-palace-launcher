@@ -28,7 +28,6 @@
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit [--warm]
 #   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
-#   ./silverctl.sh hdr [on|off]          게임 HDR 출력 (GameUserSettings.ini 값 하나, DXMT 엔진에서만 나와요, 게임이 꺼져 있을 때)
 #   ./silverctl.sh config-backup [이름] | config-backups | config-restore <id>   게임 설정 파일 백업과 되돌리기
 #   ./silverctl.sh repair                고치기: 남은 Wine 프로세스를 끄고, Wine·Windows 환경 설정·그래픽 파일을 다시 맞춰요
 #                                        (게임 파일은 건드리지 않아요)
@@ -1169,20 +1168,7 @@ cmd_preset() { # <quiet|balanced|performance>
   rm -f "$POWER_MARK"   # 직접 고른 프리셋이 이제 원래 설정이에요
   echo "preset=$p"
 }
-# HDR: 게임 메뉴의 HDR 출력과 같은 GameUserSettings.ini 값 하나(bUseHDRDisplayOutput)만 바꿔요. DXMT 엔진에서만 화면에
-# HDR로 나가요 (D3DMetal은 SDR로 알려요). 게임이 켜져 있으면 끈 다음에 바꿔요.
-hdr_state() { case "$(ini_get "$(gus_file)" /Script/Engine.GameUserSettings bUseHDRDisplayOutput)" in [Tt]rue) echo 1 ;; *) echo 0 ;; esac; }
-cmd_hdr() { # [on|off]  인자가 없으면 지금 값만 찍어요
-  local v n f
-  case "${1:-}" in on) v=True n=1 ;; off) v=False n=0 ;; "") echo "hdr=$(hdr_state)"; return ;; *) die "hdr는 on 또는 off" ;; esac
-  game_up && die "게임을 끈 뒤에 HDR을 바꿔 주세요."
-  f="$(gus_file)"
-  [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
-  config_backup auto >/dev/null
-  ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
-  echo "hdr=$n"
-}
-# 배터리라서 ‘조용히’로 바꿔 둔 값(프레임 제한과 품질 단계)만 백업 값으로 돌려요. 그 사이에 바꾼 다른 설정(HDR, 해상도 등)은 그대로 둬요
+# 배터리라서 ‘조용히’로 바꿔 둔 값(프레임 제한과 품질 단계)만 백업 값으로 돌려요. 그 사이에 바꾼 다른 설정(해상도 등)은 그대로 둬요
 preset_restore() { # <백업 id>
   local b="$BACKUP_DIR/$1/$GUS_REL" f g v
   f="$(gus_file)"
@@ -1892,7 +1878,7 @@ main() {
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
-    preset) cmd_preset "$@" ;; hdr) cmd_hdr "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
+    preset) cmd_preset "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; repair) cmd_repair ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit "$@" ;;
