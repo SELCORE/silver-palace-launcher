@@ -32,6 +32,8 @@
 #   ntdll makes the official launcher's thread that spins in a busy loop around the clock sleep
 #   between its reads once the launcher has started the game, so it no longer keeps a CPU core busy
 #   while the game loads (silver_tzpoll; WINE_SILVER_TZPOLL=0 turns it off).
+#   DXMT's Direct3D 11 has a timestamp query's value ready as soon as an event issued after it is
+#   finished; without that the game stops at start on DXMT (silver_dxmt_timestamp, in the dxmt step).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
@@ -44,12 +46,14 @@
 #   package-lite  after package: Silver Wine lite from the packed archive, 57 MB instead of 295 MB
 #             (no debug information, headers or build tools; see cmd_package_lite). Not part of all,
 #             and the only step that needs neither the base scripts nor the network.
+#   dxmt      as in the base script, plus this script's DXMT edits (SILVER_DXMT_EDITS). After a
+#             change of those: dxmt, bundle, package
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
 # The package also carries wine/.silver-wine (rev, ace=builtin, tpshell=optin) for the launcher, and
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
 # process sets those variables at startup unless they are already set (the launcher still wins;
 # AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
-# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp5),
+# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp6),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
@@ -59,7 +63,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp5}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp6}"   # bump when the patch set or base commit changes
 export WORK
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
@@ -90,6 +94,11 @@ silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPal
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
 silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
 silver_tzpoll dlls/ntdll/unix|ntdll: once the official launcher has started the game, its thread that reads the clock in a busy loop sleeps between reads (WINE_SILVER_TZPOLL=0 turns it off)
+"
+# This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
+# "function|line for SOURCES.txt".
+SILVER_DXMT_EDITS="
+silver_dxmt_timestamp|DXMT d3d11: a TIMESTAMP query's value is ready once an event issued after it is signalled (the game reads it once, right then)
 "
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
@@ -137,6 +146,9 @@ ${SILVER_PATCH_LIST}|'
   # The standard engine ships no defaults file; this one ships Silver Palace's (write_engine_env).
   edit_base '  rm -f "$f"' \
     's|^  rm -f "\$f"$|  rm -f "$f"; if [ -n "${SILVER_ENGINE_ENV:-}" ]; then mkdir -p "${f%/*}"; cp "$SILVER_ENGINE_ENV" "$f"; fi|'
+  # This script's DXMT edits go in right after the base's DXMT patches (step dxmt-edits below).
+  edit_base '  python3 -I "$HERE/patches/dxmt-apply.py" "$src"' \
+    's|^  python3 -I "\$HERE/patches/dxmt-apply.py" "\$src"$|  python3 -I "$HERE/patches/dxmt-apply.py" "$src"; "$SILVER_SELF" dxmt-edits "$src"|'
 
   say "Endfield_FineWine patches ($ENDFIELD_REV)"
   rm -rf "$PATCHES"; mkdir -p "$PATCHES"
@@ -981,7 +993,8 @@ base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
-    sed -e '/^$/d' -e 's/^[^|]*|/       /' <<< "$SILVER_EDITS")" \
+    sed -e '/^$/d' -e 's/^[^|]*|/       /' <<< "$SILVER_EDITS$SILVER_DXMT_EDITS")" \
+  SILVER_SELF="$HERE/$(basename "$0")" WORK="$WORK" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
@@ -992,7 +1005,12 @@ step() {
     patch) cmd_prepare; cmd_silver_patches ;;
     package) cmd_prepare; write_marker; write_engine_env; base package ;;
     package-lite) cmd_package_lite ;;
-    dxmt-edits) silver_dxmt_timestamp "${2:?usage: dxmt-edits <DXMT source directory>}" ;;
+    dxmt-edits) # <DXMT source directory>: this script's DXMT edits (the base's dxmt step calls it)
+      [ -d "${2:-}" ] || die "usage: dxmt-edits <DXMT source directory>"
+      while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        "${line%%|*}" "$2"
+      done <<< "$SILVER_DXMT_EDITS" ;;
     deps|configure|build|dxmt|bundle) cmd_prepare; base "$1" ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
   esac
