@@ -29,13 +29,16 @@
 #   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
-# Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all
+# Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
 #   prepare   download the pinned base scripts and patches into $WORK (every other step runs it)
 #   fetch     CrossOver source + base patches + the Silver Palace patches above; a new tree needs
 #             configure again before build (make would remake config.h without the base's Vulkan lines)
 #   patch     apply this script's own source edits again (tpshell retarget, hidden-window pacing);
 #             the Endfield patches go in at fetch (to change them, fetch again). After an edit-only
 #             change: patch, build, bundle, package (make rebuilds what changed)
+#   package-lite  after package: Silver Wine lite from the packed archive, 57 MB instead of 295 MB
+#             (no debug information, headers or build tools; see cmd_package_lite). Not part of all,
+#             and the only step that needs neither the base scripts nor the network.
 #   the rest  as in the base script (see $WORK/base/runtime/build-runtime.sh)
 # The package also carries wine/.silver-wine (rev, ace=builtin, tpshell=optin) for the launcher, and
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
@@ -345,11 +348,17 @@ print('applied silver tpshell retarget (v2)')
 PY
 }
 
+# The name the base's package step gives the archive (and the folder the launcher installs it in).
+package_name() {
+  local cx="${CX_VER:-26.3.0}" dx="${DXMT_VER:-v0.80}"
+  echo "silver-wine-cx$cx-dxmt${dx#v}-$SILVER_REV"
+}
+
 # wine/.silver-wine: what the launcher reads to know what this runtime has.
 write_marker() {
-  local dist="$WORK/dist/wine" cx="${CX_VER:-26.3.0}" dx="${DXMT_VER:-v0.80}"
+  local dist="$WORK/dist/wine"
   [ -x "$dist/bin/wine" ] || die "run build and bundle first"
-  printf '%s\n' "name=silver-wine-cx$cx-dxmt${dx#v}-$SILVER_REV" "rev=$SILVER_REV" "ace=builtin" \
+  printf '%s\n' "name=$(package_name)" "rev=$SILVER_REV" "ace=builtin" \
     "tpshell=optin" "azur=$AZUR_REV" "endfield=$ENDFIELD_REV" > "$dist/.silver-wine"
 }
 
@@ -369,6 +378,195 @@ WINE_AZUR_HID_MAX_HZ=120
 ENV
 }
 
+# Silver Wine lite (step package-lite): the standard package without what only a developer needs.
+#   - The Windows modules lose their debug information and symbol tables: 1.1 GB of the 1.6 GB.
+#     Only a debugger reads them. sp3: 295 MB to download and 1.6 GB installed, lite 57 MB and 0.4 GB.
+#     A crash can still be traced: the code and its addresses are the standard package's, so
+#     runtime/symbolize-wine.sh names the function and source line of an address from that package.
+#   - No headers, import libraries, build tools or man pages.
+#   - One more default: a hidden game window draws 30 frames a second, not 60.
+# Every module a program can load stays, the 32-bit ones too: the game and the official launcher are
+# 64-bit, but the VC_redist setup programs the official launcher ships are 32-bit.
+# Lite is made from the standard archive in $WORK/out (the one that is released), not from $WORK/dist
+# and not with the base script: wine/.silver-wine, the defaults and SOURCES.txt stay that archive's,
+# with lite's lines added (name=...-lite, flavor=lite, standard_sha256=<that archive's checksum>).
+# A package without a flavor line is the standard one.
+# Run after package of the same revision.
+cmd_package_lite() {
+  local lite="$WORK/lite" out="$WORK/out" pkg std name sha d f
+  pkg="$(package_name)"
+  std="$pkg.tar.xz"
+  name="$pkg-lite.tar.xz"
+  rm -f "$out/$name" "$out/$name.sha256"   # an archive of an earlier run must not stay if this one stops
+  [ -f "$out/$std" ] && [ -f "$out/$std.sha256" ] || die "$std and its .sha256 are not in $out: run package first"
+  sha="$(sha_of "$out/$std")"
+  [ "$sha" = "$(cut -d' ' -f1 "$out/$std.sha256")" ] || die "$std does not match its .sha256"
+  say "Silver Wine lite: unpacking $std"
+  rm -rf "$lite"; mkdir -p "$lite"
+  tar -xJf "$out/$std" -C "$lite"
+  d="$lite/wine"
+  grep -qx "name=$pkg" "$d/.silver-wine" || die "wine/.silver-wine in $std does not say name=$pkg"
+  rm -rf "$d/include" "$d/share/man"
+  find "$d/lib/wine" -name '*.a' -delete
+  find "$d/bin" -mindepth 1 ! -name wine ! -name wineserver -delete
+  say "Stripping the Windows modules"
+  for f in "$d"/lib/wine/*-windows; do silver_strip_pe "$f"; done
+  { sed -e 's/^name=.*/&-lite/' "$d/.silver-wine"
+    printf '%s\n' "flavor=lite" "standard_sha256=$sha"; } > "$lite/marker"
+  mv -f "$lite/marker" "$d/.silver-wine"
+  cat >> "$d/share/wine/azur-engine.env" <<'ENV'
+# Silver Wine lite, for slower Macs: a game window that cannot be seen (covered, minimized, on another
+# Space, screen locked) draws at most 30 frames a second instead of 60. Covered at the title screen
+# on an M5 Pro the game then used 1.1-1.2 CPU cores instead of 1.5-1.8.
+WINE_SILVER_HIDDEN_FPS=30
+ENV
+  cat >> "$d/SOURCES.txt" <<EOF
+
+Silver Wine $SILVER_REV lite: the package described above ($std,
+sha256 $sha) cut down by runtime/build-wine.sh package-lite.
+The Windows modules are without debug information and symbols (that package has them: same code, same
+addresses), there are no headers, import libraries or build tools, and a hidden game window draws 30 frames
+a second by default (share/wine/azur-engine.env).
+EOF
+  say "Packing $name"
+  # As the base packs (no owner names, no macOS metadata), but at xz level 9 instead of 6: 16% smaller.
+  # TAR_WRITER_OPTIONS is for macOS tar, XZ_OPT for GNU tar.
+  (cd "$lite" && COPYFILE_DISABLE=1 TAR_WRITER_OPTIONS=xz:compression-level=9 XZ_OPT=-9 \
+    tar --numeric-owner --no-xattrs -cJf "$out/$name" wine)
+  (cd "$out" && shasum -a 256 "$name" > "$name.sha256")
+  rm -rf "$lite"
+  ls -l "$out/$name"; cat "$out/$name.sha256"
+}
+
+# Takes the debug information and the symbol table out of every Windows module in a folder. Wine's
+# modules have them at the end of the file, after everything a program loads: the file is cut there
+# and the header says so (section count, symbol table, image size, checksum). A section name longer
+# than 8 characters (.eh_frame) is kept in a string table of its own, as strip does. Nothing else
+# changes, and that is checked again from the written file: the sections that are left have the
+# same name, address, size, flags and bytes, the data directories (exports, imports, resources,
+# relocations) are the same, and the "Wine builtin DLL" mark is still there. The link time stays as
+# well, so a module still names the build it came from.
+# mingw's strip makes the same cut, but what else it changes depends on its version: binutils 2.42
+# also makes .idata writable, without -p the link time becomes now, and the modules with nothing to
+# cut are written again in another layout. This needs python3 only and gives the same file anywhere.
+silver_strip_pe() { # <folder>
+  python3 -I - "$1" <<'PY'
+import hashlib
+import os
+import struct
+import sys
+from collections import namedtuple
+folder = sys.argv[1]
+Sec = namedtuple('Sec', 'name vsize va rsize rptr flags long_name')
+
+class NotPE(Exception):
+    pass
+
+def parse(d):  # header offsets and the section table of a PE image
+    if d[:2] != b'MZ' or len(d) < 0x40:
+        raise NotPE
+    pe = struct.unpack_from('<I', d, 0x3c)[0]
+    if d[pe:pe + 4] != b'PE\0\0':
+        raise NotPE
+    nsec, symptr, nsym, optsz, chars = struct.unpack_from('<H4xIIHH', d, pe + 6)
+    opt = pe + 24
+    magic = struct.unpack_from('<H', d, opt)[0]
+    if magic not in (0x10b, 0x20b):
+        raise NotPE
+    dirs = opt + (112 if magic == 0x20b else 96)
+    ndir = struct.unpack_from('<I', d, dirs - 4)[0]
+    strtab = d[symptr + 18 * nsym:] if symptr else b''
+    table = opt + optsz
+    secs = []
+    for i in range(nsec):
+        name, vsize, va, rsize, rptr, flags = struct.unpack_from('<8sIIII12xI', d, table + 40 * i)
+        name = name.rstrip(b'\0')
+        long_name = name[:1] == b'/' and name[1:].isdigit()
+        if long_name:  # the name is in the string table that follows the symbols
+            off = int(name[1:])
+            name = strtab[off:strtab.index(b'\0', off)]
+        secs.append(Sec(name, vsize, va, rsize, rptr, flags, long_name))
+    return pe, opt, table, symptr, nsym, chars, d[dirs:dirs + 8 * ndir], secs
+
+def loaded(d):  # what must not change
+    *_, dirs, secs = parse(d)
+    return (d[0x40:0x50] == b'Wine builtin DLL', dirs,
+            [(s.name, s.vsize, s.va, s.rsize, s.flags, hashlib.sha256(d[s.rptr:s.rptr + s.rsize]).digest())
+             for s in secs if not s.name.startswith(b'.debug')])
+
+def checksum(d, at):  # the PE checksum: 16-bit words added up with the carries, plus the length
+    words = memoryview(d[:at] + bytes(4) + d[at + 4:] + bytes(len(d) % 2)).cast('H')
+    total = sum(words)
+    while total >> 16:
+        total = (total & 0xffff) + (total >> 16)
+    return total + len(d)
+
+def strip(path, data):
+    pe, opt, table, symptr, nsym, chars, dirs, secs = parse(data)
+    keep = [s for s in secs if not s.name.startswith(b'.debug')]
+    if secs[:len(keep)] != keep:
+        sys.exit('ERROR: %s: a section that is loaded comes after the debug information' % path)
+    if not symptr:
+        if len(keep) != len(secs):
+            sys.exit('ERROR: %s: debug information without a symbol table' % path)
+        return
+    d = bytearray(data)
+    end = max([struct.unpack_from('<I', d, opt + 60)[0]] + [s.rptr + s.rsize for s in keep])  # headers, then raw data
+    if symptr < end or any(s.rsize and s.rptr < end for s in secs[len(keep):]):
+        sys.exit('ERROR: %s: debug information or symbols lie before the end of what is loaded' % path)
+    strings = symptr + 18 * nsym  # after the symbols: the string table, with its own length in front
+    if strings + struct.unpack_from('<I', d, strings)[0] != len(d):
+        sys.exit('ERROR: %s: the file goes on after the debug information and symbols' % path)
+    align = struct.unpack_from('<I', d, opt + 32)[0]
+    image = (keep[-1].va + keep[-1].vsize + align - 1) // align * align
+    for i, (rva, size) in enumerate(struct.iter_unpack('<II', dirs)):
+        if (rva or size) and (i in (4, 6) or rva + size > image):  # certificates and debug data: file offsets
+            sys.exit('ERROR: %s: data directory %d points past what is loaded' % (path, i))
+    del d[end:]
+    d[table + 40 * len(keep):table + 40 * len(secs)] = bytes(40 * (len(secs) - len(keep)))
+    names = b''
+    for i, sec in enumerate(keep):
+        if sec.long_name:  # the long name moves to the new string table
+            struct.pack_into('<8s', d, table + 40 * i, b'/%d' % (4 + len(names)))
+            names += sec.name + b'\0'
+    symptr = len(d) if names else 0
+    if names:
+        d += struct.pack('<I', 4 + len(names)) + names
+    struct.pack_into('<H', d, pe + 6, len(keep))
+    struct.pack_into('<II', d, pe + 12, symptr, 0)       # no symbols, only the string table if there is one
+    struct.pack_into('<H', d, pe + 22, chars | 0x0208)   # local symbols and debug information stripped
+    struct.pack_into('<I', d, opt + 56, image)           # SizeOfImage
+    struct.pack_into('<I', d, opt + 64, checksum(d, opt + 64))
+    with open(path, 'wb') as f:
+        f.write(d)
+
+n = before = after = 0
+for name in sorted(os.listdir(folder)):
+    path = os.path.join(folder, name)
+    if os.path.islink(path) or not os.path.isfile(path):
+        continue
+    with open(path, 'rb') as f:
+        data = f.read()
+    try:
+        was = loaded(data)
+        times = os.stat(path)
+        strip(path, data)
+    except NotPE:
+        continue
+    except (struct.error, ValueError) as e:
+        sys.exit('ERROR: %s: a damaged PE image (%s)' % (path, e))
+    with open(path, 'rb') as f:
+        now = f.read()
+    if loaded(now) != was:
+        sys.exit('ERROR: %s: stripping changed more than the debug information' % path)
+    os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+    n += 1
+    before += len(data)
+    after += len(now)
+print('%s: %d modules, %.0f MB -> %.0f MB, everything that is loaded unchanged' % (folder, n, before / 1e6, after / 1e6))
+PY
+}
+
 base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
@@ -384,6 +582,7 @@ step() {
     fetch) cmd_prepare; base fetch; cmd_silver_patches ;;
     patch) cmd_prepare; cmd_silver_patches ;;
     package) cmd_prepare; write_marker; write_engine_env; base package ;;
+    package-lite) cmd_package_lite ;;
     deps|configure|build|dxmt|bundle) cmd_prepare; base "$1" ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
   esac
