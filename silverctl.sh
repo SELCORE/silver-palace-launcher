@@ -602,6 +602,7 @@ cmd_play() { # [--official|--launcher|--direct]
     game_lang_apply || true
   fi
   local mode="${1:---auto}" exe args=() log
+  ( logs_prune ) >/dev/null 2>&1 || true   # 오래된 로그와 보고서 자동 삭제 (설정에 따라)
   # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
   # 스스로 꺼져요 (계정 로그인은 그다음 게임 안에서 해요). 그래서 실행기가 있으면 숨긴 실행기의
   # ‘게임 시작’ 단추를 실행기 스스로 누르게 해요 (그 값은 우리가 읽거나 넘기지 않아요).
@@ -641,7 +642,6 @@ cmd_play_official() {
   local i t0 from=cold line ms tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0 e log
   game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
   t0="$(now_ms)"
-  ( logs_prune ) >/dev/null 2>&1 || true
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   # 켜는 동안에는 숨김 지기가 미리 켜 둔 실행기를 멈추거나 끄지 않아요
   echo $$ > "$PLAY_STARTING"; trap 'rm -f "$PLAY_STARTING"' EXIT
@@ -1089,14 +1089,16 @@ cmd_status() {
 }
 cmd_logs() { mkdir -p "$LOG_DIR"; open "$LOG_DIR"; }
 # 로그와 문제 보고서 자동 삭제: log_keep_days일보다 오래된 파일을 지우고, 그래도 로그 폴더가 log_max_gb GB를 넘으면
-# 오래된 파일부터 지워요 (0이면 그 조건은 꺼요). 게임시작 시간 기록(play-times.log)과 앱이 알리고 있는 멈춤 보고서는 남겨요.
+# 오래된 파일부터 지워요 (0이면 그 조건은 꺼요). 게임시작 시간 기록(play-times.log), 앱이 알리고 있는 멈춤 보고서, 아직 쓰고
+# 있을 수 있는 가장 새 게임·실행기 로그는 남기고, 크기도 남기는 파일을 뺀 나머지로 재요.
 # 앱이 켜질 때, 게임시작 때, 설정을 바꿀 때 돌아요. 로그 파일 이름은 이 스크립트가 만든 것이라 빈칸이 없어요
 logs_prune() {
-  local d g hung="" f name n=0 kb max
+  local d g keep f name n=0 kb max NL=$'\n'
   d="$(setting log_keep_days)"; g="$(setting log_max_gb)"
   [ -d "$LOG_DIR" ] || return 0
-  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG")"
-  log_keep() { [ "$1" = "$PLAY_TIMES" ] || [ "$1" = "$hung" ]; }
+  keep="$(printf '%s\n' "$PLAY_TIMES" "$(newest "$LOG_DIR"/play-*.log)" "$(newest "$LOG_DIR"/launcher-*.log)"
+          if [ -f "$HUNG_FLAG" ]; then cut -d' ' -f2- "$HUNG_FLAG"; fi)"
+  log_keep() { case "$NL$keep$NL" in *"$NL$1$NL"*) return 0 ;; esac; return 1; }
   case "$d" in ""|0|*[!0-9]*) ;; *)
     while IFS= read -r f; do
       log_keep "$f" || { rm -f "$f" && n=$((n + 1)); }
@@ -1104,6 +1106,7 @@ logs_prune() {
   esac
   case "$g" in ""|0|*[!0-9]*) ;; *)
     max=$((g * 1048576)); kb="$(kb_of "$LOG_DIR")"
+    while IFS= read -r f; do [ -f "$f" ] && kb=$((kb - $(kb_of "$f"))); done <<< "$keep"
     while IFS= read -r name; do
       [ "$kb" -gt "$max" ] || break
       f="$LOG_DIR/$name"

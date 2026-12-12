@@ -655,7 +655,7 @@ struct StorageSections: View {
     /// 자동 삭제 설정: 바꾸면 silverctl이 바로 한 번 지우고, 정리 크기를 다시 읽어요
     func logSetting(_ k: String) -> Binding<String> {
         Binding(get: { r.settings[k] ?? "0" },
-                set: { v in r.settings[k] = v; r.run(["set", k, v], quiet: true) { _, _ in r.loadStorage() } })
+                set: { v in r.settings[k] = v; r.run(["set", k, v], quiet: true) { _, ok in r.loadStorage(); if !ok { r.refresh() } } })
     }
 
     var body: some View {
