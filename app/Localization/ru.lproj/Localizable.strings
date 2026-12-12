@@ -248,7 +248,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "Не удалось создать окружение Windows. Журнал: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Подготовка окружения Windows для нового Wine";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "Окружения Windows нет. Сначала выполните ./silverctl.sh setup";
-"Wine 런타임 받기 (약 295MB)" = "Загрузка среды Wine (около 295 МБ)";
+"Wine 런타임 받기 (약 %@MB)" = "Загрузка среды Wine (около %@ МБ)";
 "Wine 런타임 풀기" = "Распаковка среды Wine";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "Wine не установлен. Сначала выполните ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx: допустимо auto, 11 или 12";

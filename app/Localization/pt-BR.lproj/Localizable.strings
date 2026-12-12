@@ -248,7 +248,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "Não foi possível criar o ambiente Windows. Log: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Ajustando o ambiente Windows para o novo Wine";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "Não há ambiente Windows. Primeiro rode ./silverctl.sh setup";
-"Wine 런타임 받기 (약 295MB)" = "Baixando o runtime do Wine (cerca de 295 MB)";
+"Wine 런타임 받기 (약 %@MB)" = "Baixando o runtime do Wine (cerca de %@ MB)";
 "Wine 런타임 풀기" = "Descompactando o runtime do Wine";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "O Wine não está instalado. Primeiro rode ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx deve ser auto, 11 ou 12";

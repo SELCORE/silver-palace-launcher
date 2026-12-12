@@ -248,7 +248,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "Tidak dapat membuat lingkungan Windows. Log: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Menyesuaikan lingkungan Windows dengan Wine baru";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "Lingkungan Windows tidak ada. Jalankan dulu ./silverctl.sh setup";
-"Wine 런타임 받기 (약 295MB)" = "Mengunduh runtime Wine (sekitar 295 MB)";
+"Wine 런타임 받기 (약 %@MB)" = "Mengunduh runtime Wine (sekitar %@ MB)";
 "Wine 런타임 풀기" = "Mengekstrak runtime Wine";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "Wine tidak ada. Jalankan dulu ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx harus auto, 11, atau 12";
