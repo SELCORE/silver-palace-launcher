@@ -150,6 +150,11 @@ cmd_set() { # <이름> <값>
   # 받는 중이거나 창을 열어 둔 실행기는 표시만 해 두고 다음 게임시작 때 새로 켜요.
   case "$k" in
     launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;;
+    power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)
+      if [ "$v" = 0 ] && [ -f "$POWER_MARK" ]; then
+        game_up || ( cmd_config_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
+        rm -f "$POWER_MARK"
+      fi ;;
     metalfx|tpshell|metal_hud|engine)
       rm -f "$LAUNCHER_STALE"
       if launcher_up; then
@@ -577,7 +582,7 @@ cmd_probe() { # [폴더]
 
 cmd_play() { # [--official|--launcher|--direct]
   need_prefix
-  game_up || power_preset
+  game_up || power_preset || true   # 그래픽을 못 바꿔도 게임은 켜요
   local mode="${1:---auto}" exe args=() log
   # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
   # 스스로 꺼져요 (계정 로그인은 그다음 게임 안에서 해요). 그래서 실행기가 있으면 숨긴 실행기의
@@ -1090,7 +1095,16 @@ cmd_setup() {
 # 초해상도, 프레임 생성, 레이 트레이싱은 그대로 둬요.
 BACKUP_DIR="$APP_HOME/backups"
 POWER_MARK="$APP_HOME/.preset-battery"        # 배터리라서 ‘조용히’로 바꿔 둔 상태예요 (전원을 꽂으면 되돌려요)
-saved_dir() { echo "$(game_dir)/SilverPalace/Saved"; }
+saved_dir() { # 게임 폴더 안 Saved (이 게임은 여기에 써요, 맥 2026-12-12). 없으면 언리얼 기본 자리(AppData/Local)도 봐요
+  local g a
+  g="$(game_dir)/SilverPalace/Saved"
+  if [ ! -f "$g/Config/WindowsClient/GameUserSettings.ini" ]; then
+    for a in "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved; do
+      [ -f "$a/Config/WindowsClient/GameUserSettings.ini" ] && { echo "$a"; return; }
+    done
+  fi
+  echo "$g"
+}
 gus_file() { echo "$(saved_dir)/Config/WindowsClient/GameUserSettings.ini"; }
 # 백업할 파일 (Saved 기준 상대 경로)
 CONFIG_FILES="Config/WindowsClient/GameUserSettings.ini Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
@@ -1130,37 +1144,44 @@ cmd_preset() { # <quiet|balanced|performance>
   rm -f "$POWER_MARK"   # 직접 고른 프리셋이 이제 원래 설정이에요
   echo "preset=$p"
 }
-config_backup() { # [auto|이름]  게임 설정 파일을 backups/<때>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
+config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
   local kind="${1:-manual}" id src f n=0 old
+  case "$kind" in auto|battery|manual) ;; *) kind=manual ;; esac
   src="$(saved_dir)"
   id="$(date +%Y%m%d-%H%M%S)-$kind"
+  while [ -e "$BACKUP_DIR/$id" ]; do sleep 1; id="$(date +%Y%m%d-%H%M%S)-$kind"; done   # 같은 초에 두 번이면 1초 기다려요
   for f in $CONFIG_FILES; do
     [ -f "$src/$f" ] || continue
     mkdir -p "$BACKUP_DIR/$id/$(dirname "$f")"; cp -p "$src/$f" "$BACKUP_DIR/$id/$f"; n=$((n + 1))
   done
   [ "$n" -gt 0 ] || die "백업할 게임 설정 파일이 없어요. 게임을 한 번 켰다가 꺼 주세요."
-  if [ "$kind" = auto ]; then
-    for old in $(ls -1d "$BACKUP_DIR"/*-auto 2>/dev/null | sort -r | tail -n +11); do rm -rf "$old"; done
+  if [ "$kind" = auto ]; then   # 데이터 폴더 경로에 빈칸이 있어서 줄 단위로 읽어요
+    { ls -1d "$BACKUP_DIR"/*-auto 2>/dev/null || true; } | sort -r | tail -n +11 | while IFS= read -r old; do rm -rf "$old"; done
   fi
   echo "backup=$id"
 }
 cmd_config_backup() { config_backup "${1:-manual}"; }
 cmd_config_backups() { # 백업 목록: 새것부터 "backup=<id>"
   local d
-  for d in $(ls -1d "$BACKUP_DIR"/*/ 2>/dev/null | sort -r); do echo "backup=$(basename "$d")"; done
+  for d in "$BACKUP_DIR"/*/; do [ -d "$d" ] && echo "backup=$(basename "$d")"; done | sort -r
   return 0
 }
 cmd_config_restore() { # <백업 id>
-  local id="${1:?백업}" src dst f
-  case "$id" in */*|.*) die "백업 이름이 올바르지 않아요: %s" "$id" ;; esac
+  local id="${1:?백업}" src dst f tmp n=0
+  case "$id" in */*|.*|"") die "백업 이름이 올바르지 않아요: %s" "$id" ;; esac
   src="$BACKUP_DIR/$id"; [ -d "$src" ] || die "그런 백업이 없어요: %s" "$id"
   game_up && die "게임을 끈 뒤에 되돌려 주세요."
   dst="$(saved_dir)"
-  ( config_backup auto ) >/dev/null 2>&1 || true   # 되돌리기 전 상태도 떠 둬요
+  # 되돌릴 백업을 먼저 옮겨 두고, 지금 상태를 떠 둬요 (그 자동 백업이 오래된 자동 백업을 지워도 되돌릴 것은 남아요)
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/silver-restore.XXXXXX")"
+  cp -Rp "$src/." "$tmp/"
+  ( config_backup auto ) >/dev/null 2>&1 || true
   for f in $CONFIG_FILES; do
-    [ -f "$src/$f" ] || continue
-    mkdir -p "$dst/$(dirname "$f")"; cp -p "$src/$f" "$dst/$f"
+    [ -f "$tmp/$f" ] || continue
+    mkdir -p "$dst/$(dirname "$f")"; cp -p "$tmp/$f" "$dst/$f"; n=$((n + 1))
   done
+  rm -rf "$tmp"
+  [ "$n" -gt 0 ] || die "그런 백업이 없어요: %s" "$id"
   rm -f "$POWER_MARK"
   echo "restored=$id"
 }
@@ -1170,7 +1191,7 @@ power_preset() {
   [ "$(setting power_preset)" = 1 ] && [ -f "$(gus_file)" ] || return 0
   if on_battery; then
     [ -f "$POWER_MARK" ] && return 0
-    local id; id="$(config_backup battery 2>/dev/null | sed -n 's/^backup=//p')"
+    local id; id="$( (config_backup battery) 2>/dev/null | sed -n 's/^backup=//p')" || id=""
     [ -n "$id" ] || return 0
     preset_write quiet && echo "$id" > "$POWER_MARK" && echo "$(fmt "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요.")"
   elif [ -f "$POWER_MARK" ]; then

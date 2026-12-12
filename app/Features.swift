@@ -763,8 +763,9 @@ final class DiscordPresence: @unchecked Sendable {
         let on = Self.available && (UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true)
         let details = String(localized: "Mac에서 플레이 중")
         queue.async {
-            guard on && gameRunning else { self.since = nil; self.disconnect(); return }
+            guard on && gameRunning else { self.since = nil; self.lastTry = .distantPast; self.disconnect(); return }
             if self.since == nil { self.since = Date() }
+            if self.fd >= 0 && !self.alive() { self.disconnect() }   // Discord를 껐다 켰으면 다시 붙어요
             guard self.fd < 0, self.lastTry.timeIntervalSinceNow < -60 else { return }
             self.lastTry = Date()
             guard self.connect() else { return }
@@ -810,6 +811,12 @@ final class DiscordPresence: @unchecked Sendable {
         }
         return false
     }
+    /// The socket is still open on Discord's side (a peek that returns 0 bytes means Discord closed it)
+    private func alive() -> Bool {
+        var b: UInt8 = 0
+        let n = recv(fd, &b, 1, MSG_PEEK | MSG_DONTWAIT)
+        return n > 0 || (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+    }
     private func disconnect() {
         if fd >= 0 { Darwin.close(fd) }
         fd = -1
@@ -843,6 +850,9 @@ final class DiscordPresence: @unchecked Sendable {
             if n <= 0 { return false }
             got += n
         }
-        return true
+        // op 2 = CLOSE (bad app ID and the like); an "ERROR" event means the command was refused
+        if header[0] == 2 { return false }
+        let reply = (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any]
+        return reply?["evt"] as? String != "ERROR"
     }
 }
