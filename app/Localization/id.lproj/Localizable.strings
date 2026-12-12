@@ -440,3 +440,6 @@
 "게임을 끈 뒤에 되돌려 주세요." = "Tutup game, lalu kembalikan.";
 "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요." = "Memakai baterai, jadi game dibuka dengan grafis ‘Senyap’. Buka dengan listrik untuk mengembalikan pengaturan Anda.";
 "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요." = "Terhubung ke listrik lagi, pengaturan grafis dikembalikan.";
+"Mac에서 플레이 중" = "Bermain di Mac";
+"디스코드에 ‘플레이 중’ 표시" = "Tampilkan ‘Sedang bermain’ di Discord";
+"디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Selama game berjalan dan aplikasi Discord terbuka, profil Anda menunjukkan Anda sedang bermain Silver Palace";

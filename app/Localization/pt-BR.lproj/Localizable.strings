@@ -440,3 +440,6 @@
 "게임을 끈 뒤에 되돌려 주세요." = "Feche o jogo e depois restaure.";
 "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요." = "Na bateria: o jogo abre com gráficos “Silencioso”. Abra na tomada para recuperar seus ajustes.";
 "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요." = "Na tomada de novo: seus ajustes gráficos foram restaurados.";
+"Mac에서 플레이 중" = "Jogando no Mac";
+"디스코드에 ‘플레이 중’ 표시" = "Mostrar “Jogando” no Discord";
+"디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Enquanto o jogo roda e o app do Discord está aberto, seu perfil mostra que você está jogando Silver Palace";

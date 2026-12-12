@@ -738,3 +738,111 @@ struct StorageSections: View {
         if panel.runModal() == .OK, let p = panel.url?.path { moveTarget = p }
     }
 }
+
+// MARK: - Discord "Playing" status
+
+/// Shows "Playing Silver Palace" on the user's Discord profile while the game runs, through the Discord desktop app's
+/// local IPC socket ($TMPDIR/discord-ipc-N, frames of little-endian op + length + JSON). Nothing is sent anywhere
+/// else, and nothing happens when Discord isn't running. Closing the socket clears the status.
+/// All socket state lives on `queue`, so the class is safe to share.
+final class DiscordPresence: @unchecked Sendable {
+    static let shared = DiscordPresence()
+    /// Application ID of the "Silver Palace" app on the Discord developer portal (its name is what friends see)
+    static let appID = ""
+    static let enabledKey = "discordPresence"
+    static var available: Bool { !appID.isEmpty }
+
+    private let queue = DispatchQueue(label: "discord-presence")
+    private var fd: Int32 = -1
+    private var since: Date?
+    private var lastTry = Date.distantPast
+
+    /// Called on every status update: connects and sets the status while the game runs (retrying at most once a
+    /// minute, so Discord can be started later), and clears it when the game ends or the switch is off.
+    func update(gameRunning: Bool) {
+        let on = Self.available && (UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true)
+        let details = String(localized: "Mac에서 플레이 중")
+        queue.async {
+            guard on && gameRunning else { self.since = nil; self.disconnect(); return }
+            if self.since == nil { self.since = Date() }
+            guard self.fd < 0, self.lastTry.timeIntervalSinceNow < -60 else { return }
+            self.lastTry = Date()
+            guard self.connect() else { return }
+            let activity: [String: Any] = ["details": details,
+                                           "timestamps": ["start": Int(self.since!.timeIntervalSince1970)]]
+            let ok = self.send(op: 1, ["cmd": "SET_ACTIVITY", "nonce": UUID().uuidString,
+                                       "args": ["pid": Int(getpid()), "activity": activity]])
+            if ok { _ = self.readFrame() } else { self.disconnect() }
+        }
+    }
+
+    private func connect() -> Bool {
+        var dirs = [NSTemporaryDirectory()]
+        if let t = ProcessInfo.processInfo.environment["TMPDIR"] { dirs.append(t) }
+        dirs.append("/tmp/")
+        for d in dirs {
+            for i in 0..<10 {
+                let path = (d as NSString).appendingPathComponent("discord-ipc-\(i)")
+                guard FileManager.default.fileExists(atPath: path), path.utf8.count < 104 else { continue }
+                let s = socket(AF_UNIX, SOCK_STREAM, 0)
+                guard s >= 0 else { continue }
+                var one: Int32 = 1
+                setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+                var wait = timeval(tv_sec: 2, tv_usec: 0)
+                setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+                var addr = sockaddr_un()
+                addr.sun_family = sa_family_t(AF_UNIX)
+                withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+                    let bytes = Array(path.utf8)
+                    raw.copyBytes(from: bytes)
+                    raw[bytes.count] = 0
+                }
+                let r = withUnsafePointer(to: &addr) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        Darwin.connect(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                    }
+                }
+                guard r == 0 else { Darwin.close(s); continue }
+                fd = s
+                if send(op: 0, ["v": 1, "client_id": Self.appID]), readFrame() { return true }
+                disconnect()
+            }
+        }
+        return false
+    }
+    private func disconnect() {
+        if fd >= 0 { Darwin.close(fd) }
+        fd = -1
+    }
+    private func send(op: UInt32, _ body: [String: Any]) -> Bool {
+        guard fd >= 0, let json = try? JSONSerialization.data(withJSONObject: body) else { return false }
+        var frame = Data()
+        withUnsafeBytes(of: op.littleEndian) { frame.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt32(json.count).littleEndian) { frame.append(contentsOf: $0) }
+        frame.append(json)
+        return frame.withUnsafeBytes { buf -> Bool in
+            var off = 0
+            while off < buf.count {
+                let n = Darwin.write(fd, buf.baseAddress! + off, buf.count - off)
+                if n <= 0 { return false }
+                off += n
+            }
+            return true
+        }
+    }
+    /// Reads one reply frame (Discord answers the handshake with READY and each command with its result)
+    private func readFrame() -> Bool {
+        var header = [UInt8](repeating: 0, count: 8)
+        guard Darwin.read(fd, &header, 8) == 8 else { return false }
+        let len = Int(UInt32(header[4]) | UInt32(header[5]) << 8 | UInt32(header[6]) << 16 | UInt32(header[7]) << 24)
+        let total = min(len, 65536)
+        var body = [UInt8](repeating: 0, count: total)
+        var got = 0
+        while got < total {
+            let n = body.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress! + got, total - got) }
+            if n <= 0 { return false }
+            got += n
+        }
+        return true
+    }
+}

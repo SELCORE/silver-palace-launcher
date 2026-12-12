@@ -319,6 +319,7 @@ final class Runner: ObservableObject {
         let was = gameRunning, first = !statusLoaded
         status = s
         statusLoaded = true
+        DiscordPresence.shared.update(gameRunning: gameRunning)
         if !first {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
@@ -1799,6 +1800,7 @@ struct SettingsPanel: View {
     @AppStorage("menuBarIcon") var menuBarIcon = true
     @AppStorage("hotkeys") var hotkeys = true
     @AppStorage("autoUpdateCheck") var autoUpdateCheck = true
+    @AppStorage("discordPresence") var discordPresence = true   // DiscordPresence.enabledKey
     @AppStorage("autoPatchCheck") var autoPatchCheck = true   // Runner.patchCheckKey
     func seconds(_ k: String) -> Int { Int(r.playtime[k] ?? "") ?? 0 }
 
@@ -1836,6 +1838,11 @@ struct SettingsPanel: View {
                 Toggle("메뉴 막대에 아이콘 보이기", isOn: $menuBarIcon)
                 Toggle("단축키 쓰기", isOn: $hotkeys)
                     .onChange(of: hotkeys) { _, _ in HotKeys.shared.apply() }
+                if DiscordPresence.available {
+                    Toggle("디스코드에 ‘플레이 중’ 표시", isOn: $discordPresence)
+                        .onChange(of: discordPresence) { _, _ in DiscordPresence.shared.update(gameRunning: r.gameRunning) }
+                        .help("디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요")
+                }
                 LabeledContent("게임 스크린샷") { Text(verbatim: "⌘⇧9").foregroundStyle(.secondary) }
                 LabeledContent("게임 강제 종료") { Text(verbatim: "⌃⌥⌘G").foregroundStyle(.secondary) }
                 Button("스크린샷 폴더 열기") { Screenshot.openFolder() }
