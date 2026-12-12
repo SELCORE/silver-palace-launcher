@@ -88,6 +88,7 @@ final class Runner: ObservableObject {
     func start() {
         guard timer == nil else { return }
         refresh(); readUpdateResult(); checkUpdate(); poll()
+        run(["logs-prune"], quiet: true)   // 오래된 로그와 보고서 지우기 (설정 > 고급)
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
             MainActor.assumeIsolated { Runner.shared.poll() }
         }

@@ -23,6 +23,7 @@
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
 #   ./silverctl.sh report [--app <앱>]   문제 보고서(영어, 개인 정보 가림)를 logs/report-*.txt로 만들어요
 #   ./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]   지워도 되는 파일 보기 / 지우기
+#   ./silverctl.sh logs-prune            로그와 보고서 자동 삭제 (log_keep_days일, log_max_gb GB 넘으면 오래된 것부터)
 #   ./silverctl.sh uninstall --keep-game|--all   런처 데이터 지우기 (게임은 두거나 함께)
 #   ./silverctl.sh home-info | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 다른 디스크로 옮기거나 되돌려요
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
@@ -128,7 +129,7 @@ download() {
 setting_default() {
   case "$1" in
     engine) echo d3dmetal ;; dx) echo auto ;; runtime_flavor) echo standard ;; metal_hud|retina|game_mode_force|auto_quit|power_preset) echo 0 ;;
-    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm) echo 1 ;; metalfx) echo "$METALFX_DEFAULT" ;; extra_args) echo "" ;; *) echo "" ;;
+    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm) echo 1 ;; metalfx) echo "$METALFX_DEFAULT" ;; log_keep_days|log_max_gb) echo 0 ;; extra_args) echo "" ;; *) echo "" ;;
   esac
 }
 setting() { # <이름>
@@ -144,6 +145,8 @@ cmd_set() { # <이름> <값>
     metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset)
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
+    log_keep_days) case "$v" in 0|1|3|5|14) ;; *) die "log_keep_days는 0, 1, 3, 5, 14" ;; esac ;;
+    log_max_gb) case "$v" in 0|1|2|5|10) ;; *) die "log_max_gb는 0, 1, 2, 5, 10" ;; esac ;;
     runtime_flavor) case "$v" in standard) ;; lite) lite_ready || die "저사양 Wine은 아직 준비 중이에요." ;; *) die "runtime_flavor는 standard 또는 lite" ;; esac ;;
     game_lang) [ -z "$v" ] || game_lang_index "$v" >/dev/null || die "모르는 언어 코드예요: %s" "$v" ;;
     *) die "모르는 설정이에요: %s" "$k" ;;
@@ -161,6 +164,7 @@ cmd_set() { # <이름> <값>
   case "$k" in
     launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;;
     game_lang) game_up || ( game_lang_apply ) 2>/dev/null || true ;;   # 게임 중이면 다음 게임시작 때 맞춰요
+    log_keep_days|log_max_gb) ( logs_prune ) >/dev/null 2>&1 || true ;;
     power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)
       if [ "$v" = 0 ] && [ -f "$POWER_MARK" ]; then
         ( preset_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
@@ -176,7 +180,7 @@ cmd_set() { # <이름> <값>
 }
 cmd_settings() {
   local k
-  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang; do
+  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -637,6 +641,7 @@ cmd_play_official() {
   local i t0 from=cold line ms tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0 e log
   game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
   t0="$(now_ms)"
+  ( logs_prune ) >/dev/null 2>&1 || true
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   # 켜는 동안에는 숨김 지기가 미리 켜 둔 실행기를 멈추거나 끄지 않아요
   echo $$ > "$PLAY_STARTING"; trap 'rm -f "$PLAY_STARTING"' EXIT
@@ -1083,6 +1088,31 @@ cmd_status() {
   cmd_playtime | grep -E '^playtime_(total|today)='
 }
 cmd_logs() { mkdir -p "$LOG_DIR"; open "$LOG_DIR"; }
+# 로그와 문제 보고서 자동 삭제: log_keep_days일보다 오래된 파일을 지우고, 그래도 로그 폴더가 log_max_gb GB를 넘으면
+# 오래된 파일부터 지워요 (0이면 그 조건은 꺼요). 게임시작 시간 기록(play-times.log)과 앱이 알리고 있는 멈춤 보고서는 남겨요.
+# 앱이 켜질 때, 게임시작 때, 설정을 바꿀 때 돌아요. 로그 파일 이름은 이 스크립트가 만든 것이라 빈칸이 없어요
+logs_prune() {
+  local d g hung="" f name n=0 kb max
+  d="$(setting log_keep_days)"; g="$(setting log_max_gb)"
+  [ -d "$LOG_DIR" ] || return 0
+  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG")"
+  log_keep() { [ "$1" = "$PLAY_TIMES" ] || [ "$1" = "$hung" ]; }
+  case "$d" in ""|0|*[!0-9]*) ;; *)
+    while IFS= read -r f; do
+      log_keep "$f" || { rm -f "$f" && n=$((n + 1)); }
+    done < <(find "$LOG_DIR" -mindepth 1 -maxdepth 1 -type f -mmin "+$((d * 1440))" 2>/dev/null) ;;
+  esac
+  case "$g" in ""|0|*[!0-9]*) ;; *)
+    max=$((g * 1048576)); kb="$(kb_of "$LOG_DIR")"
+    while IFS= read -r name; do
+      [ "$kb" -gt "$max" ] || break
+      f="$LOG_DIR/$name"
+      [ -f "$f" ] && ! log_keep "$f" || continue
+      kb=$((kb - $(kb_of "$f"))); rm -f "$f" && n=$((n + 1))
+    done < <(ls -1tr "$LOG_DIR" 2>/dev/null) ;;
+  esac
+  echo "logs_pruned=$n"
+}
 cmd_open_c() { need_prefix; open "$DRIVE_C"; }
 cmd_open_game() {
   local e; e="$(exe_of game)"; [ -n "$e" ] || e="$(exe_of launcher)"
@@ -1885,7 +1915,7 @@ main() {
     launcher-warm) cmd_launcher_warm "$@" ;; launcher-close-soon) cmd_launcher_close_soon ;;
     settings) cmd_settings ;; set) cmd_set "$@" ;; get) setting "${1:?}" ;;
     play-watch) cmd_play_watch ;; playtime) cmd_playtime ;; report) cmd_report "$@" ;;
-    cleanup) cmd_cleanup "$@" ;; uninstall) cmd_uninstall "$@" ;; home-info) cmd_home_info ;; move-home) cmd_move_home "$@" ;;
+    cleanup) cmd_cleanup "$@" ;; logs-prune) logs_prune ;; uninstall) cmd_uninstall "$@" ;; home-info) cmd_home_info ;; move-home) cmd_move_home "$@" ;;
     wine-terminal) cmd_wine_terminal ;; winecfg) need_prefix; w winecfg ;;
     -h|--help|help) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0" ;;
     *) die "모르는 명령이에요: %s (./silverctl.sh help)" "$c" ;;
