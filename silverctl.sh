@@ -1201,7 +1201,7 @@ cmd_config_restore() { # <백업 id>
 }
 # ---------- 게임 언어 ----------
 # 게임 안 설정은 Saved/LocalCache/Common.json 의 GameSetting > LocalCommonSetting 에 숫자 번호로 저장돼요.
-# "140000":{"value":N} 이 글자 언어로 보여요: N은 공식 실행기 목록 순서(1부터)이고, 한국어 설정인 맥에서 5(ko_KR)였어요.
+# "140000":{"value":N} (여러 줄) 이 글자 언어로 보여요: N은 공식 실행기 목록 순서(1부터)이고, 한국어 설정인 맥에서 5(ko_KR)였어요.
 # 음성(140001)은 따로 받는 음성 팩이 있어야 해서 건드리지 않아요. 게임이 꺼져 있을 때 그 숫자 하나만 바꾸고 나머지 글자는 그대로 둬요.
 GAME_LANGS="zh_CN zh_TW en_US ja_JP ko_KR th_TH fr_FR de_DE es_LA ru_RU pt_BR id_ID"
 game_lang_index() { # <공식 코드>  1부터 센 번호, 목록에 없으면 실패
@@ -1210,20 +1210,19 @@ game_lang_index() { # <공식 코드>  1부터 센 번호, 목록에 없으면 �
   return 1
 }
 game_lang_apply() {
-  local code f want m cur
+  local code f want cur
   code="$(setting game_lang)"; [ -n "$code" ] || return 0
   want="$(game_lang_index "$code")" || return 0
   f="$(saved_dir)/LocalCache/Common.json"
   [ -f "$f" ] || return 0   # 게임을 처음 켜기 전에는 파일이 없어요 (게임이 만든 뒤 다음 게임시작 때 맞춰요)
-  m="$(grep -o '"140000":{"value":[0-9][0-9]*}' "$f")" || return 0
-  case "$m" in *$'\n'*) return 0 ;; esac   # 두 군데 이상이면 건드리지 않아요
-  cur="${m##*:}"; cur="${cur%\}}"
-  [ "$cur" != "$want" ] || return 0
+  # 이 파일은 줄을 나눠 써요 ("140000":{ / "value":5 / }) 그래서 파일 전체를 한 번에 봐요. 딱 한 군데일 때만 바꿔요
+  cur="$(perl -0777 -ne '@m = /"140000":\{\s*"value":\s*(\d+)/g; print $m[0] if @m == 1' "$f")"
+  [ -n "$cur" ] && [ "$cur" != "$want" ] || return 0
   mkdir -p "$BACKUP_DIR"   # 바꾸기 바로 전 것과, 처음 바꾸기 전 원본을 남겨요
   [ -f "$BACKUP_DIR/Common.json.original" ] || cp -p "$f" "$BACKUP_DIR/Common.json.original"
   cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
   # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
-  perl -pe 's/"140000":\{"value":[0-9]+\}/"140000":{"value":'"$want"'}/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   echo "game_lang_applied=$code"
 }
 on_battery() { pmset -g batt 2>/dev/null | head -1 | grep -q "'Battery Power'"; }
