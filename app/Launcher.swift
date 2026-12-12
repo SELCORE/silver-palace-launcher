@@ -519,6 +519,22 @@ final class Runner: ObservableObject {
             if ok { self.showNotice(String(localized: "그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요.")) }
         }
     }
+    /// 게임의 HDR 출력을 켜고 꺼요. HDR은 DXMT 엔진에서만 나가서, D3DMetal이면 DXMT로 바꿀지 물어요.
+    func setHDR(_ on: Bool) {
+        status["hdr"] = on ? "1" : "0"
+        run(["hdr", on ? "on" : "off"]) { _, ok in
+            self.loadBackups(); self.refresh()
+            guard ok, on, (self.settings["engine"] ?? "d3dmetal") != "dxmt" else { return }
+            self.showNotice(String(localized: "HDR은 DXMT 엔진에서만 나와요. 엔진을 DXMT(DX11)로 바꿀까요?"),
+                            action: String(localized: "DXMT로 바꾸기")) {
+                self.settings["engine"] = "dxmt"; self.settings["dx"] = "11"
+                self.run(["engine", "dxmt"]) { _, ok in
+                    guard ok else { self.refresh(); return }
+                    self.run(["set", "dx", "11"]) { _, _ in self.refresh() }
+                }
+            }
+        }
+    }
     func loadBackups() {
         run(["config-backups"], quiet: true) { out, _ in
             self.configBackups = out.split(separator: "\n").compactMap { l in l.hasPrefix("backup=") ? String(l.dropFirst(7)) : nil }
@@ -1812,6 +1828,15 @@ struct SettingsPanel: View {
                     Text("게임 메뉴에서 바꾸는 것과 같은 설정 파일(GameUserSettings.ini)의 프레임 제한과 품질 단계만 바꾸고, 해상도·안티에일리어싱·프레임 생성은 그대로 둬요. 게임 프로그램 파일은 건드리지 않아요. 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요. 배터리로 켰다가 전원을 연결하고 다시 켜면 원래 설정으로 돌아가요.")
                 }
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                Toggle("HDR 출력 (실험)", isOn: Binding(get: { r.status["hdr"] == "1" }, set: { r.setHDR($0) }))
+                    .disabled(r.busy || r.gameRunning || r.game.isEmpty)
+            } header: {
+                Text(verbatim: "HDR")
+            } footer: {
+                Text("게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. HDR 화면과 DXMT 엔진에서만 HDR로 나와요(D3DMetal은 SDR로 보여요). 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("화면") {
                 Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))

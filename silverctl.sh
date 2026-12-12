@@ -1058,6 +1058,7 @@ cmd_status() {
   echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
   echo "runtime_latest=$RUNTIME_NAME"
   echo "runtime_flavor=$(setting runtime_flavor)"
+  echo "hdr=$( (hdr_state) 2>/dev/null || echo 0)"
   echo "runtime_lite=$(lite_ready && echo 1 || echo 0)"
   need="$(space_need)"; echo "disk_need=$need"
   echo "disk_free=$([ "$need" -gt 0 ] && free_bytes "$(game_dir)")"   # 더 받을 게 있을 때만 재요
@@ -1161,6 +1162,19 @@ cmd_preset() { # <quiet|balanced|performance>
   preset_write "$p"
   rm -f "$POWER_MARK"   # 직접 고른 프리셋이 이제 원래 설정이에요
   echo "preset=$p"
+}
+# HDR: 게임 메뉴의 HDR 출력과 같은 GameUserSettings.ini 값 하나(bUseHDRDisplayOutput)만 바꿔요. DXMT 엔진에서만 화면에
+# HDR로 나가요 (D3DMetal은 SDR로 알려요). 게임이 켜져 있으면 끈 다음에 바꿔요.
+hdr_state() { grep -qi '^bUseHDRDisplayOutput=True' "$(gus_file)" 2>/dev/null && echo 1 || echo 0; }
+cmd_hdr() { # <on|off>
+  local v f
+  case "${1:-}" in on) v=True ;; off) v=False ;; *) die "hdr는 on 또는 off" ;; esac
+  game_up && die "게임을 끈 뒤에 HDR을 바꿔 주세요."
+  f="$(gus_file)"
+  [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
+  config_backup auto >/dev/null
+  ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
+  echo "hdr=$([ "$v" = True ] && echo 1 || echo 0)"
 }
 config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
   local kind="${1:-manual}" id src f n=0 old
@@ -1858,7 +1872,7 @@ main() {
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
-    preset) cmd_preset "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
+    preset) cmd_preset "$@" ;; hdr) cmd_hdr "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; repair) cmd_repair ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit "$@" ;;
