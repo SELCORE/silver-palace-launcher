@@ -29,6 +29,8 @@
 #   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
 #   winemac.drv's Retina mode takes the display mode Wine started in and the same mode at another
 #   refresh rate (60 Hz <-> 120 Hz) for one, so the desktop keeps its size (silver_retina_refresh).
+#   The hidden official launcher has no Dock icon unless one of its windows is on screen
+#   (silver_launcher_dock; WINE_SILVER_LAUNCHER_DOCK=1 turns it off).
 #   ntdll makes the official launcher's thread that spins in a busy loop around the clock sleep
 #   between its reads once the launcher has started the game, so it no longer keeps a CPU core busy
 #   while the game loads (silver_tzpoll; WINE_SILVER_TZPOLL=0 turns it off).
@@ -53,7 +55,7 @@
 # wine/share/wine/azur-engine.env with Silver Palace's defaults (write_engine_env below): every Wine
 # process sets those variables at startup unless they are already set (the launcher still wins;
 # AZUR_NO_ENGINE_DEFAULTS=1 skips the file).
-# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp6),
+# Env: WORK (default ./wine-work, no spaces), SILVER_REV (package revision, default sp7),
 #      AZUR_REV / ENDFIELD_REV with their pinned checksums when moving to another commit.
 # Output: $WORK/out/silver-wine-cx<ver>-dxmt<ver>-<rev>.tar.xz (+ .sha256), one folder "wine/"
 # with the same layout as the runtime silverctl.sh installs today.
@@ -63,7 +65,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp6}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp7}"   # bump when the patch set or base commit changes
 export WORK
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
@@ -93,6 +95,7 @@ SILVER_EDITS="
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
 silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
+silver_launcher_dock dlls/winemac.drv|winemac.drv: the official launcher has a Dock icon only while one of its windows is on screen (WINE_SILVER_LAUNCHER_DOCK=1 turns it off)
 silver_tzpoll dlls/ntdll/unix|ntdll: once the official launcher has started the game, its thread that reads the clock in a busy loop sleeps between reads (WINE_SILVER_TZPOLL=0 turns it off)
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
@@ -381,6 +384,134 @@ s = s.replace(decl, '').replace(test, note)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
+PY
+}
+
+# The hidden official launcher showed in the Dock next to the game, with the same icon, for the two
+# minutes the launcher app lets it live after the game's start (user report 2026-12-12: "two
+# windows"). winemac.drv gives a process its Dock icon (activation policy "regular") when it first
+# shows a window, and never takes it back; the official launcher shows its window for a moment at
+# start before spwin hides it. With this edit that one program has a Dock icon only while one of
+# its windows is on screen: both the step to "regular" and the step back to "accessory" are decided
+# a second after a window is shown or hidden, so the short flash at start gives no icon at all, and
+# "Show Launcher" gets the icon back. WINE_SILVER_LAUNCHER_DOCK=1 keeps the old behaviour.
+silver_launcher_dock() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-launcher-dock v2'
+paths = [sys.argv[1] + '/cocoa_app.m', sys.argv[1] + '/cocoa_window.m']
+texts = []
+for path in paths:
+    with open(path, encoding='utf-8') as f:
+        texts.append(f.read())
+if all(mark in t for t in texts):
+    print('already ' + mark)
+    sys.exit(0)
+# An earlier version of this edit (a tree that was built with it) is taken out first.
+was = ''
+if any('silver-launcher-dock' in t or 'silverDock' in t for t in texts):
+    import re
+    found = re.search(r'silver-launcher-dock v\d+', texts[0])
+    was = found.group(0) if found else 'silver-launcher-dock'
+    texts[0], n1 = re.subn(r'    /\* Silver Palace \(runtime/build-wine\.sh in silver-palace-launcher\), silver-launcher-dock v\d+\.\n.*?'
+                           r'(?=    - \(void\) transformProcessToForeground:)', '', texts[0], flags=re.S)
+    texts[0], n2 = re.subn(r'        /\* silver-launcher-dock v\d+: decided a second later.*?            return;\n        \}\n', '',
+                           texts[0], flags=re.S)
+    texts[1], n3 = re.subn(r'        \[controller performSelector:@selector\(silverDockLater\)\];[^\n]*\n', '', texts[1])
+    if (n1, n2, n3) != (1, 1, 1) or any('silver-launcher-dock' in t or 'silverDock' in t or 'silver_dock' in t for t in texts):
+        sys.exit('ERROR: dlls/winemac.drv has a silver-launcher-dock this edit cannot replace: run fetch for a new tree')
+method = '''    - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+    {
+'''
+first = '''        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+        {
+            NSMenu* mainMenu;
+'''
+hide = '''        [self endWindowDragging];
+        [controller windowWillOrderOut:self];
+'''
+helpers = '''    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ''' + mark + '''.
+     * The official launcher (SilverPalaceLauncherGlobal.exe) runs with its windows hidden while it
+     * starts the game, and would sit in the Dock next to the game with the same icon. For that
+     * program the Dock icon follows its windows: a second after one is shown or hidden, the
+     * process is "regular" if a window is on screen (or minimized) and "accessory" if none is.
+     * A window that is shown and hidden again within that second changes nothing.
+     * WINE_SILVER_LAUNCHER_DOCK=1 turns this off. */
+    static BOOL silver_dock_pass, silver_dock_pending, silver_dock_activate;
+
+    static BOOL silver_dock_process(void)
+    {
+        static int wanted = -1;
+
+        if (wanted < 0)
+        {
+            const char* env = getenv("WINE_SILVER_LAUNCHER_DOCK");
+            NSString* bundle = [[[NSBundle mainBundle] bundlePath] lastPathComponent];
+            NSString* name = [[NSProcessInfo processInfo] processName];
+            NSString* exe = @"SilverPalaceLauncherGlobal";
+
+            wanted = !(env && !strcmp(env, "1")) &&
+                     ((bundle && [bundle rangeOfString:exe options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                      (name && [name rangeOfString:exe options:NSCaseInsensitiveSearch].location != NSNotFound));
+        }
+        return wanted;
+    }
+
+    - (void) silverDockCheck
+    {
+        BOOL shown = NO;
+        NSWindow* window;
+
+        silver_dock_pending = NO;
+        for (window in [NSApp windows])
+        {
+            if ([window isKindOfClass:[WineWindow class]] && ([window isVisible] || [window isMiniaturized]))
+            {
+                shown = YES;
+                break;
+            }
+        }
+        if (shown && [NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+        {
+            silver_dock_pass = YES;
+            [self transformProcessToForeground:silver_dock_activate];
+            silver_dock_pass = NO;
+        }
+        else if (!shown && [NSApp activationPolicy] == NSApplicationActivationPolicyRegular)
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        silver_dock_activate = NO;
+    }
+
+    /* A window of this process was shown or hidden: look at the Dock icon a second from now. */
+    - (void) silverDockLater
+    {
+        if (!silver_dock_process() || silver_dock_pending) return;
+        silver_dock_pending = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [self silverDockCheck];
+        });
+    }
+
+'''
+gate = '''        /* ''' + mark + ''': decided a second later for the official launcher */
+        if (silver_dock_process() && !silver_dock_pass &&
+            [NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+        {
+            if (activateIfTransformed) silver_dock_activate = YES;  /* as the callers of this second asked */
+            [self silverDockLater];
+            return;
+        }
+'''
+hook = '''        [controller performSelector:@selector(silverDockLater)];  /* ''' + mark + ''' */
+'''
+if texts[0].count(method + first) != 1 or texts[1].count(hide) != 1:
+    sys.exit('ERROR: dlls/winemac.drv: transformProcessToForeground or doOrderOut is not as this edit expects it')
+texts[0] = texts[0].replace(method + first, helpers + method + gate + first)
+texts[1] = texts[1].replace(hide, hide + hook)
+for path, text in zip(paths, texts):
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+print(('replaced %s with ' % was if was else 'applied ') + mark)
 PY
 }
 
