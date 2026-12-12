@@ -282,6 +282,8 @@ final class Runner: ObservableObject {
     var gameRunning: Bool { status["game_running"] == "1" }
     var hung: Bool { gameRunning && status["game_hung"] == "1" }
     var homeMissing: Bool { status["home_missing"] == "1" }
+    /// 빠진 디스크 이름 (없으면 데이터 폴더 경로)
+    var homeDisk: String { status["home_disk"] ?? status["home_real"] ?? "" }
     var launcherRunning: Bool { (dl["launcher"] ?? (status["launcher_running"] == "1" ? "running" : "off")) == "running" }
     var launcherShown: Bool { dl["window"] == "shown" }
     /// The official launcher was pre-started for a quick Game Start (setting launcher_warm) and, once its update check
@@ -324,8 +326,13 @@ final class Runner: ObservableObject {
     /// 새 상태를 받을 때마다: 게임이 켜지고 꺼진 순간, 자동 종료 알림, 자동 게임시작
     private func applyStatus(_ s: [String: String]) {
         guard !s.isEmpty else { return }
-        let was = gameRunning, first = !statusLoaded
+        let was = gameRunning, first = !statusLoaded, wasMissing = homeMissing
         status = s
+        // 데이터 폴더를 옮겨 둔 외장 디스크가 빠져 있으면 한 번 알려요 (다시 연결하면 상태 확인에서 저절로 이어져요)
+        if homeMissing && !wasMissing {
+            notice = String(localized: "‘\(homeDisk)’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요.")
+            noticeActions = []
+        }
         statusLoaded = true
         DiscordPresence.shared.update(gameRunning: gameRunning)
         if !first {
@@ -1424,7 +1431,7 @@ struct ContentView: View {
     var subtitle: String {
         switch primary {
         case .loading: return String(localized: "확인하는 중…")
-        case .missing: return String(localized: "데이터 폴더가 있는 디스크를 연결해 주세요: \(r.status["home_real"] ?? "")")
+        case .missing: return String(localized: "데이터 폴더가 있는 디스크를 연결해 주세요: \(r.homeDisk)")
         case .busy: return r.stage.isEmpty ? String(localized: "작업 중이에요") : r.stage
         case .setup: return String(localized: "처음 한 번 실행 환경을 준비해요 (약 295MB)")
         case .install: return r.installer.isEmpty

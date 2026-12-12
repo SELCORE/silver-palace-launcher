@@ -452,3 +452,4 @@
 "게임 언어도 같이 바꾸기" = "Change the game language too";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Sets the game's text language to the launcher's language. It changes while the game is closed; voice stays as it is.";
 "모르는 언어 코드예요: %s" = "Unknown language code: %s";
+"‘%@’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요." = "The disk ‘%@’ isn't connected. The game and Wine are on it, so you can't start or download the game until it's connected. Connect the disk and the launcher picks it up by itself, so you can carry on.";

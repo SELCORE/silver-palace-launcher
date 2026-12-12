@@ -1044,6 +1044,7 @@ cmd_status() {
   echo "home=$APP_HOME"
   if home_missing; then   # 데이터 폴더를 옮겨 둔 디스크가 빠져 있어요
     echo "home_missing=1"; echo "home_real=$(readlink "$APP_HOME")"
+    case "$(readlink "$APP_HOME")" in /Volumes/*) echo "home_disk=$(readlink "$APP_HOME" | cut -d/ -f3)" ;; esac   # 디스크 이름
     echo "runtime=없음"; echo "prefix=없음"; echo "game_running=0"; echo "launcher_running=0"; echo "running=0"
     return 0
   fi
