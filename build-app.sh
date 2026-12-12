@@ -18,7 +18,11 @@ else
 fi
 # App icon: AppIcon.icon (Icon Composer) -> Assets.car for macOS 26+ when Xcode's actool can compile it,
 # then AppIcon.png -> AppIcon.icns (Big Sur grid) for macOS 14/15. See app/Icon/README.md.
-ICON_TMP="$(mktemp -d)"; ICON_NAME=""
+ICON_TMP="$(mktemp -d)"; ICON_NAME=""; : >"$ICON_TMP/actool.log"
+# actool ships with Xcode, not the Command Line Tools: use Xcode even when xcode-select points at the CLT.
+if ! xcrun --find actool >/dev/null 2>&1 && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 if xcrun --find actool >/dev/null 2>&1 &&
    xcrun actool app/Icon/AppIcon.icon --compile "$APP/Contents/Resources" --platform macosx \
      --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$ICON_TMP/partial.plist" >"$ICON_TMP/actool.log" 2>&1 &&
@@ -26,7 +30,7 @@ if xcrun --find actool >/dev/null 2>&1 &&
   ICON_NAME="<key>CFBundleIconName</key><string>AppIcon</string>"
 else
   echo "Warning: actool could not compile app/Icon/AppIcon.icon (needs Xcode 26); macOS 26+ will show the .icns icon in a frame." >&2
-  sed 's/^/  actool: /' "$ICON_TMP/actool.log" >&2 || true
+  sed 's/^/  actool: /' "$ICON_TMP/actool.log" >&2
 fi
 mkdir -p "$ICON_TMP/AppIcon.iconset"
 for s in 16 32 128 256 512; do
