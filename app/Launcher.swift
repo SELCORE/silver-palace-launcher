@@ -61,6 +61,7 @@ final class Runner: ObservableObject {
     @Published var dl: [String: String] = [:]
     @Published var playtime: [String: String] = [:]
     @Published var homeInfo: [String: String] = [:]
+    @Published var configBackups: [String] = []   // 게임 설정 백업 id, 새것부터 ("20261212-095600-auto")
     @Published var cleanItems: [CleanItem] = []
     @Published var rollbackVersion: String?
     @Published var report: ReportDraft?
@@ -489,6 +490,40 @@ final class Runner: ObservableObject {
     }
 
     // MARK: 저장 공간
+    // MARK: 게임 그래픽 프리셋, 설정 백업
+    func applyPreset(_ p: String) {
+        run(["preset", p]) { _, ok in
+            self.loadBackups()
+            if ok { self.showNotice(String(localized: "그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요.")) }
+        }
+    }
+    func loadBackups() {
+        run(["config-backups"], quiet: true) { out, _ in
+            self.configBackups = out.split(separator: "\n").compactMap { l in l.hasPrefix("backup=") ? String(l.dropFirst(7)) : nil }
+        }
+    }
+    func backupConfig() { run(["config-backup"]) { _, _ in self.loadBackups() } }
+    func restoreConfig(_ id: String) {
+        run(["config-restore", id]) { _, ok in
+            self.loadBackups()
+            if ok { self.showNotice(String(localized: "게임 설정을 \(Runner.backupLabel(id)) 백업으로 되돌렸어요.")) }
+        }
+    }
+    /// "20261212-095600-auto" → "12월 12일 09:56 · 자동" (이 앱의 언어로)
+    static func backupLabel(_ id: String) -> String {
+        let parts = id.split(separator: "-", maxSplits: 2).map(String.init)
+        guard parts.count == 3 else { return id }
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        let when = f.date(from: parts[0] + "-" + parts[1])?.formatted(.dateTime.month(.abbreviated).day().hour().minute()) ?? id
+        let kind: String
+        switch parts[2] {
+        case "auto": kind = String(localized: "바꾸기 전 자동")
+        case "battery": kind = String(localized: "배터리 전환 전")
+        default: kind = String(localized: "직접")
+        }
+        return when + " · " + kind
+    }
+
     func loadStorage() {
         run(["home-info"], quiet: true) { out, _ in self.homeInfo = Runner.parse(out) }
         run(["cleanup"], quiet: true) { out, _ in
@@ -1678,6 +1713,12 @@ struct SettingsPanel: View {
     }
 
     // 그래픽
+    func presetButton(_ title: LocalizedStringKey, _ p: String) -> some View {
+        Button { r.applyPreset(p) } label: { Text(title).frame(maxWidth: .infinity) }
+            .controlSize(.large)
+            .disabled(r.busy || r.gameRunning || r.game.isEmpty)
+            .help(r.gameRunning ? "게임을 끈 뒤에 바꿀 수 있어요" : "")
+    }
     var graphicsTab: some View {
         Form {
             Section("그래픽 엔진") {
@@ -1704,6 +1745,33 @@ struct SettingsPanel: View {
                 Text("1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요).")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            Section {
+                HStack(spacing: 8) {
+                    presetButton("조용히", "quiet")
+                    presetButton("균형", "balanced")
+                    presetButton("성능", "performance")
+                }
+                Toggle("배터리일 때는 ‘조용히’로 켜기", isOn: r.toggle("power_preset"))
+                HStack {
+                    Button("지금 백업") { r.backupConfig() }
+                    Menu("되돌리기") {
+                        ForEach(r.configBackups, id: \.self) { id in
+                            Button(Runner.backupLabel(id)) { r.restoreConfig(id) }
+                        }
+                    }
+                    .disabled(r.configBackups.isEmpty || r.gameRunning)
+                    .fixedSize()
+                }
+                .disabled(r.busy || r.game.isEmpty)
+            } header: {
+                Text("게임 그래픽")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("조용히: 60 FPS, 낮은 품질 (팬 소리가 작아요) · 균형: 60 FPS, 중간 품질 · 성능: 120 FPS, 높은 품질")
+                    Text("게임 메뉴에서 바꾸는 것과 같은 설정 파일(GameUserSettings.ini)의 프레임 제한과 품질 단계만 바꾸고, 해상도·안티에일리어싱·프레임 생성은 그대로 둬요. 게임 프로그램 파일은 건드리지 않아요. 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요. 배터리로 켰다가 전원을 연결하고 다시 켜면 원래 설정으로 돌아가요.")
+                }
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Section("화면") {
                 Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))
                 Toggle("Metal HUD (FPS와 GPU 시간 표시)", isOn: r.toggle("metal_hud"))
@@ -1722,6 +1790,7 @@ struct SettingsPanel: View {
         }
         .formStyle(.grouped)
         .disabled(r.busy)
+        .onAppear { r.loadBackups() }
     }
 
     // 런처

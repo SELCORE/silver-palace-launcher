@@ -27,6 +27,8 @@
 #   ./silverctl.sh home-info | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 다른 디스크로 옮기거나 되돌려요
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit [--warm]
+#   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
+#   ./silverctl.sh config-backup [이름] | config-backups | config-restore <id>   게임 설정 파일 백업과 되돌리기
 #   ./silverctl.sh repair                고치기: 남은 Wine 프로세스를 끄고, Wine·Windows 환경 설정·그래픽 파일을 다시 맞춰요
 #                                        (게임 파일은 건드리지 않아요)
 #   ./silverctl.sh stop | status | logs | settings | set <이름> <값> | wine-terminal | winecfg | open-c | open-game
@@ -37,6 +39,7 @@
 #       game_hangul(0/1, 게임 안 한글 입력) game_mode_force(0/1, Xcode 필요) auto_quit(0/1, 멈춘 게임 자동 종료) tpshell(0/1, 실버 와인)
 #       launcher_close(0/1, 게임 창이 뜨면 숨긴 공식 실행기를 꺼요) launcher_bg(0/1, 끄지 않을 때 백그라운드 우선순위로)
 #       launcher_warm(0/1, 런처 앱을 열면 공식 실행기를 숨긴 채 미리 켜 둬요)
+#       power_preset(0/1, 배터리로 게임을 켜면 그래픽을 ‘조용히’로, 전원을 꽂고 켜면 원래대로)
 set -euo pipefail
 
 APP_HOME="${SILVER_HOME:-$HOME/Library/Application Support/Silver Palace Launcher}"
@@ -116,7 +119,7 @@ download() {
 # ---------- 설정 ----------
 setting_default() {
   case "$1" in
-    engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|game_mode_force|auto_quit) echo 0 ;;
+    engine) echo d3dmetal ;; dx) echo auto ;; metal_hud|retina|game_mode_force|auto_quit|power_preset) echo 0 ;;
     left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm) echo 1 ;; metalfx) echo "$METALFX_DEFAULT" ;; extra_args) echo "" ;; *) echo "" ;;
   esac
 }
@@ -130,7 +133,7 @@ cmd_set() { # <이름> <값>
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) die "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) die "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm)
+    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset)
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
     *) die "모르는 설정이에요: %s" "$k" ;;
@@ -157,7 +160,7 @@ cmd_set() { # <이름> <값>
 }
 cmd_settings() {
   local k
-  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm; do
+  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -574,6 +577,7 @@ cmd_probe() { # [폴더]
 
 cmd_play() { # [--official|--launcher|--direct]
   need_prefix
+  game_up || power_preset
   local mode="${1:---auto}" exe args=() log
   # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
   # 스스로 꺼져요 (계정 로그인은 그다음 게임 안에서 해요). 그래서 실행기가 있으면 숨긴 실행기의
@@ -1077,6 +1081,104 @@ cmd_setup() {
   engine_apply "$(setting engine)"
   echo "엔진: $(engine_current)"
   echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
+}
+
+# ---------- 게임 그래픽 설정: 프리셋, 전원에 따른 자동 전환, 백업과 되돌리기 ----------
+# 게임이 자기 메뉴에서 바꾸는 사용자 설정 파일만 다뤄요 (Saved/Config, Saved/LocalCache). 게임 프로그램 파일은 건드리지
+# 않고, 게임이 꺼져 있을 때만 써요 (켜져 있으면 게임이 끝날 때 자기 값으로 덮어써요).
+# 프리셋은 GameUserSettings.ini의 프레임 제한과 품질 단계(sg.*)만 바꿔요. 해상도, 화면 모드, 안티에일리어싱,
+# 초해상도, 프레임 생성, 레이 트레이싱은 그대로 둬요.
+BACKUP_DIR="$APP_HOME/backups"
+POWER_MARK="$APP_HOME/.preset-battery"        # 배터리라서 ‘조용히’로 바꿔 둔 상태예요 (전원을 꽂으면 되돌려요)
+saved_dir() { echo "$(game_dir)/SilverPalace/Saved"; }
+gus_file() { echo "$(saved_dir)/Config/WindowsClient/GameUserSettings.ini"; }
+# 백업할 파일 (Saved 기준 상대 경로)
+CONFIG_FILES="Config/WindowsClient/GameUserSettings.ini Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
+ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 없으면 섹션 끝에 (섹션이 없으면 파일 끝에) 넣어요. 줄 끝 CR은 지켜요
+  local f="$1" sec="$2" key="$3" val="$4" cr=""
+  grep -q $'\r$' "$f" 2>/dev/null && cr=$'\r'
+  awk -v sec="[$sec]" -v key="$key" -v val="$val" -v cr="$cr" '
+    function flush() { if (insec && !done) { print key "=" val cr; done = 1 } }
+    { line = $0; sub(/\r$/, "", line) }
+    line ~ /^\[/ { flush(); insec = (line == sec) }
+    insec && index(line, key "=") == 1 { if (!done) print key "=" val cr; done = 1; next }
+    { print }
+    END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+preset_values() { # <quiet|balanced|performance>  "프레임제한 품질단계 텍스처단계"
+  case "$1" in
+    quiet) echo "60 1 2" ;; balanced) echo "60 2 3" ;; performance) echo "120 3 3" ;;
+    *) die "프리셋은 quiet, balanced, performance 가운데 하나예요." ;;
+  esac
+}
+preset_write() { # <프리셋>
+  local f vals fps q t g
+  f="$(gus_file)"; vals="$(preset_values "$1")"; read -r fps q t <<< "$vals"
+  [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
+  ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$fps.000000"
+  for g in ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape; do
+    ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$q"
+  done
+  ini_set "$f" ScalabilityGroups sg.TextureQuality "$t"
+}
+cmd_preset() { # <quiet|balanced|performance>
+  local p="${1:?프리셋}"
+  preset_values "$p" >/dev/null
+  game_up && die "게임을 끈 뒤에 그래픽 설정을 바꿔 주세요."
+  config_backup auto >/dev/null
+  preset_write "$p"
+  rm -f "$POWER_MARK"   # 직접 고른 프리셋이 이제 원래 설정이에요
+  echo "preset=$p"
+}
+config_backup() { # [auto|이름]  게임 설정 파일을 backups/<때>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
+  local kind="${1:-manual}" id src f n=0 old
+  src="$(saved_dir)"
+  id="$(date +%Y%m%d-%H%M%S)-$kind"
+  for f in $CONFIG_FILES; do
+    [ -f "$src/$f" ] || continue
+    mkdir -p "$BACKUP_DIR/$id/$(dirname "$f")"; cp -p "$src/$f" "$BACKUP_DIR/$id/$f"; n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || die "백업할 게임 설정 파일이 없어요. 게임을 한 번 켰다가 꺼 주세요."
+  if [ "$kind" = auto ]; then
+    for old in $(ls -1d "$BACKUP_DIR"/*-auto 2>/dev/null | sort -r | tail -n +11); do rm -rf "$old"; done
+  fi
+  echo "backup=$id"
+}
+cmd_config_backup() { config_backup "${1:-manual}"; }
+cmd_config_backups() { # 백업 목록: 새것부터 "backup=<id>"
+  local d
+  for d in $(ls -1d "$BACKUP_DIR"/*/ 2>/dev/null | sort -r); do echo "backup=$(basename "$d")"; done
+  return 0
+}
+cmd_config_restore() { # <백업 id>
+  local id="${1:?백업}" src dst f
+  case "$id" in */*|.*) die "백업 이름이 올바르지 않아요: %s" "$id" ;; esac
+  src="$BACKUP_DIR/$id"; [ -d "$src" ] || die "그런 백업이 없어요: %s" "$id"
+  game_up && die "게임을 끈 뒤에 되돌려 주세요."
+  dst="$(saved_dir)"
+  ( config_backup auto ) >/dev/null 2>&1 || true   # 되돌리기 전 상태도 떠 둬요
+  for f in $CONFIG_FILES; do
+    [ -f "$src/$f" ] || continue
+    mkdir -p "$dst/$(dirname "$f")"; cp -p "$src/$f" "$dst/$f"
+  done
+  rm -f "$POWER_MARK"
+  echo "restored=$id"
+}
+on_battery() { pmset -g batt 2>/dev/null | head -1 | grep -q "'Battery Power'"; }
+# 게임시작 직전: 배터리면 ‘조용히’로 바꾸고 원래 설정을 떠 둬요. 전원을 다시 꽂고 켜면 그 설정으로 되돌려요 (power_preset=1)
+power_preset() {
+  [ "$(setting power_preset)" = 1 ] && [ -f "$(gus_file)" ] || return 0
+  if on_battery; then
+    [ -f "$POWER_MARK" ] && return 0
+    local id; id="$(config_backup battery 2>/dev/null | sed -n 's/^backup=//p')"
+    [ -n "$id" ] || return 0
+    preset_write quiet && echo "$id" > "$POWER_MARK" && echo "$(fmt "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요.")"
+  elif [ -f "$POWER_MARK" ]; then
+    local id; id="$(cat "$POWER_MARK")"
+    if [ -d "$BACKUP_DIR/$id" ]; then ( cmd_config_restore "$id" ) >/dev/null 2>&1 && echo "$(fmt "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요.")"; fi
+    rm -f "$POWER_MARK"
+  fi
+  return 0
 }
 
 # ---------- 플레이 기록 · 멈춤 감지 · 게임 모드 ----------
@@ -1680,6 +1782,7 @@ main() {
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; find_exes ;;
+    preset) cmd_preset "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; repair) cmd_repair ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit "$@" ;;
