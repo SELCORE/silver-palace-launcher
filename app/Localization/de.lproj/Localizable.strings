@@ -248,7 +248,7 @@
 "Windows 환경을 만들지 못했어요. 로그: %@/wineboot.log" = "Die Windows-Umgebung konnte nicht erstellt werden. Protokoll: %@/wineboot.log";
 "Windows 환경을 새 Wine에 맞추기" = "Windows-Umgebung wird an das neue Wine angepasst";
 "Windows 환경이 없어요. 먼저 ./silverctl.sh setup" = "Keine Windows-Umgebung vorhanden. Zuerst ./silverctl.sh setup";
-"Wine 런타임 받기 (약 295MB)" = "Wine-Laufzeit wird geladen (ca. 295 MB)";
+"Wine 런타임 받기 (약 %@MB)" = "Wine-Laufzeit wird geladen (ca. %@ MB)";
 "Wine 런타임 풀기" = "Wine-Laufzeit wird entpackt";
 "Wine이 없어요. 먼저 ./silverctl.sh setup" = "Wine fehlt. Zuerst ./silverctl.sh setup";
 "dx는 auto, 11, 12" = "dx muss auto, 11 oder 12 sein";
@@ -435,8 +435,8 @@
 "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요." = "Es gibt noch keine Einstellungsdatei des Spiels. Starte das Spiel einmal und beende es.";
 "게임을 끈 뒤에 그래픽 설정을 바꿔 주세요." = "Beende das Spiel und ändere dann die Grafikeinstellungen.";
 "백업할 게임 설정 파일이 없어요. 게임을 한 번 켰다가 꺼 주세요." = "Es gibt keine Spieleinstellungsdateien zum Sichern. Starte das Spiel einmal und beende es.";
-"백업 이름이 올바르지 않아요: %s" = "Dieser Sicherungsname ist ungültig: %s";
-"그런 백업이 없어요: %s" = "Diese Sicherung gibt es nicht: %s";
+"백업 이름이 올바르지 않아요: %@" = "Dieser Sicherungsname ist ungültig: %@";
+"그런 백업이 없어요: %@" = "Diese Sicherung gibt es nicht: %@";
 "게임을 끈 뒤에 되돌려 주세요." = "Beende das Spiel und setze dann zurück.";
 "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요." = "Akkubetrieb: Das Spiel startet mit ‚Leise‘-Grafik. Starte es am Netzteil, um deine Einstellungen zurückzubekommen.";
 "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요." = "Wieder am Netzteil: Deine Grafikeinstellungen wurden zurückgesetzt.";
@@ -451,5 +451,5 @@
 "종류" = "Art";
 "게임 언어도 같이 바꾸기" = "Spielsprache mitändern";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Stellt die Textsprache des Spiels auf die Sprache des Launchers. Die Änderung erfolgt bei geschlossenem Spiel; die Sprachausgabe bleibt gleich.";
-"모르는 언어 코드예요: %s" = "Unbekannter Sprachcode: %s";
+"모르는 언어 코드예요: %@" = "Unbekannter Sprachcode: %@";
 "‘%@’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요." = "Die Festplatte „%@“ ist nicht verbunden. Spiel und Wine liegen darauf, daher kannst du das Spiel erst starten oder laden, wenn sie verbunden ist. Schließe sie an, dann erkennt der Launcher sie von selbst und du kannst weitermachen.";
