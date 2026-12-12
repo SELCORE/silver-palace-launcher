@@ -3,13 +3,18 @@
  * two GetTimeZoneInformation calls, which is what two local times of Qt cost under Wine: 4 time
  * zone calls and 6 system times, the mix seen in the launcher's profile. Made for silver_tzpoll in
  * runtime/build-wine.sh, which makes ntdll slow such a loop down in SilverPalaceLauncherGlobal.exe
- * and nowhere else: run this program under that name, under its own, and with the edit turned off,
- * and compare the lines.
+ * and nowhere else, and there only once that program has started the game (a program whose name
+ * begins with SilverPalaceClient): run this program under that name with and without "game", under
+ * its own name, and with the edit turned off, and compare the lines.
  *   x86_64-w64-mingw32-gcc -O1 -o sp-tzspin.exe sp-tzspin.c
  *   cp sp-tzspin.exe SilverPalaceLauncherGlobal.exe
- *   wine SilverPalaceLauncherGlobal.exe [test]
- *   wine sp-tzspin.exe [test]
- *   WINE_SILVER_TZPOLL=0 wine SilverPalaceLauncherGlobal.exe [test]
+ *   cp sp-tzspin.exe SilverPalaceClient.exe
+ *   wine SilverPalaceLauncherGlobal.exe game [test]      slowed
+ *   wine SilverPalaceLauncherGlobal.exe [test]           not slowed: no game started
+ *   wine sp-tzspin.exe game [test]                       not slowed: another program
+ *   WINE_SILVER_TZPOLL=0 wine SilverPalaceLauncherGlobal.exe game [test]
+ * "game" as the first word starts SilverPalaceClient.exe (this program's copy next to it, which
+ * ends at once) before the test.
  * Tests:
  *   spin [seconds]      the loop for [seconds] (default 6): time zone calls per quarter second, then
  *                       the total, the seconds and the CPU time the thread used. Slowed down, the
@@ -111,12 +116,38 @@ int main(int argc, char **argv)
     const char *test = argc > 1 ? argv[1] : "spin", *env = getenv("WINE_SILVER_TZPOLL");
     char path[MAX_PATH] = "", *name;
     LARGE_INTEGER f;
+    int game = 0;
 
     QueryPerformanceFrequency(&f);
     qpc_freq = (double)f.QuadPart;
     GetModuleFileNameA(NULL, path, sizeof(path));
     name = strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path;
-    printf("%s, WINE_SILVER_TZPOLL=%s, test %s\n", name, env ? env : "(not set)", test);
+    if (!strcmp(test, "child")) return 0;
+    if (!strcmp(test, "game"))
+    {
+        char cmd[MAX_PATH + 16];
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+
+        memset(&si, 0, sizeof(si));
+        si.cb = sizeof(si);
+        snprintf(cmd, sizeof(cmd), "\"%.*sSilverPalaceClient.exe\" child", (int)(name - path), path);
+        if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+        {
+            printf("cannot start %s (error %lu): copy this program to SilverPalaceClient.exe next to it\n",
+                   cmd, GetLastError());
+            return 1;
+        }
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        argc--;
+        argv++;
+        test = argc > 1 ? argv[1] : "spin";
+        game = 1;
+    }
+    printf("%s, WINE_SILVER_TZPOLL=%s, %s, test %s\n", name, env ? env : "(not set)",
+           game ? "SilverPalaceClient.exe started" : "no game started", test);
     fflush(stdout);
 
     if (!strcmp(test, "spin"))
