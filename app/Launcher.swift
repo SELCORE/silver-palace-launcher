@@ -61,7 +61,6 @@ final class Runner: ObservableObject {
     @Published var dl: [String: String] = [:]
     @Published var playtime: [String: String] = [:]
     @Published var homeInfo: [String: String] = [:]
-    @Published var hdrOn = false   // 게임의 HDR 출력 (silverctl hdr). 상태 폴링에는 넣지 않고 설정 창에서만 읽어요
     @Published var configBackups: [String] = []   // 게임 설정 백업 id, 새것부터 ("20261212-095600-auto")
     @Published var cleanItems: [CleanItem] = []
     @Published var rollbackVersion: String?
@@ -89,6 +88,7 @@ final class Runner: ObservableObject {
     func start() {
         guard timer == nil else { return }
         refresh(); readUpdateResult(); checkUpdate(); poll()
+        run(["logs-prune"], quiet: true)   // 오래된 로그와 보고서 지우기 (설정 > 고급)
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
             MainActor.assumeIsolated { Runner.shared.poll() }
         }
@@ -520,24 +520,7 @@ final class Runner: ObservableObject {
             if ok { self.showNotice(String(localized: "그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요.")) }
         }
     }
-    /// 게임의 HDR 출력을 켜고 꺼요. HDR은 DXMT 엔진에서만 나가서, D3DMetal이면 DXMT로 바꿀지 물어요.
-    func setHDR(_ on: Bool) {
-        hdrOn = on
-        run(["hdr", on ? "on" : "off"]) { _, ok in   // run이 끝나면 refresh는 알아서 해요
-            self.loadBackups()
-            // 지금 쓰는 엔진(status, D3DMetal이 없으면 DXMT)과 설정 둘 다 DXMT가 아닐 때만 물어요
-            let usesDXMT = self.settings["engine"] == "dxmt" || (self.status["engine"] ?? "").hasPrefix("dxmt")
-            guard ok, on, !usesDXMT else { return }
-            self.showNotice(String(localized: "HDR은 DXMT 엔진에서만 나와요. 엔진을 DXMT(DX11)로 바꿀까요?"),
-                            action: String(localized: "DXMT로 바꾸기")) {
-                guard !self.busy, !self.gameRunning, self.wineReady else { return }   // 엔진 고르기와 같은 조건
-                self.settings["engine"] = "dxmt"; self.settings["dx"] = "11"
-                self.run(["engine", "dxmt"]) { _, ok in if ok { self.run(["set", "dx", "11"], quiet: true) } }
-            }
-        }
-    }
     func loadBackups() {
-        run(["hdr"], quiet: true) { out, _ in self.hdrOn = Runner.parse(out)["hdr"] == "1" }
         run(["config-backups"], quiet: true) { out, _ in
             self.configBackups = out.split(separator: "\n").compactMap { l in l.hasPrefix("backup=") ? String(l.dropFirst(7)) : nil }
         }
@@ -566,6 +549,10 @@ final class Runner: ObservableObject {
 
     func loadStorage() {
         run(["home-info"], quiet: true) { out, _ in self.homeInfo = Runner.parse(out) }
+        loadCleanItems()
+    }
+    /// 정리 항목 크기만 다시 읽어요 (데이터 폴더 전체 크기는 무거워서 따로)
+    func loadCleanItems() {
         run(["cleanup"], quiet: true) { out, _ in
             self.cleanItems = out.split(separator: "\n").compactMap { line in
                 guard line.hasPrefix("cleanup=") else { return nil }
@@ -684,9 +671,16 @@ final class Runner: ObservableObject {
             }
         }
     }
-    func binding(_ k: String) -> Binding<String> {
+    /// quiet면 바쁨 표시 없이 바꾸고, 실패하면 설정을 다시 읽어요. then은 끝난 뒤에 불러요
+    func binding(_ k: String, quiet: Bool = false, then: (() -> Void)? = nil) -> Binding<String> {
         Binding(get: { self.settings[k] ?? "" },
-                set: { v in self.settings[k] = v; self.run(k == "engine" ? ["engine", v] : ["set", k, v]) })
+                set: { v in
+                    self.settings[k] = v
+                    self.run(k == "engine" ? ["engine", v] : ["set", k, v], quiet: quiet) { _, ok in
+                        if quiet && !ok { self.refresh() }
+                        then?()
+                    }
+                })
     }
     func toggle(_ k: String) -> Binding<Bool> {
         Binding(get: { self.settings[k] == "1" },
@@ -1830,15 +1824,6 @@ struct SettingsPanel: View {
                     Text("게임 메뉴에서 바꾸는 것과 같은 설정 파일(GameUserSettings.ini)의 프레임 제한과 품질 단계만 바꾸고, 해상도·안티에일리어싱·프레임 생성은 그대로 둬요. 게임 프로그램 파일은 건드리지 않아요. 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요. 배터리로 켰다가 전원을 연결하고 다시 켜면 원래 설정으로 돌아가요.")
                 }
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Section {
-                Toggle("HDR 출력 (실험)", isOn: Binding(get: { r.hdrOn }, set: { r.setHDR($0) }))
-                    .disabled(r.busy || r.gameRunning || r.game.isEmpty)
-            } header: {
-                Text(verbatim: "HDR")
-            } footer: {
-                Text("게임 메뉴의 HDR 출력과 같은 설정 파일(GameUserSettings.ini) 값 하나만 바꿔요. HDR 화면과 DXMT 엔진에서만 HDR로 나와요(D3DMetal은 SDR로 보여요). 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("화면") {
                 Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))

@@ -714,6 +714,21 @@ struct StorageSections: View {
         }
 
         Section {
+            Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
+            }
+            Picker("최대 크기", selection: r.binding("log_max_gb", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text(verbatim: "1GB").tag("1"); Text(verbatim: "2GB").tag("2")
+                Text(verbatim: "5GB").tag("5"); Text(verbatim: "10GB").tag("10")
+            }
+        } header: {
+            Text("로그와 문제 보고서 자동 삭제")
+        } footer: {
+            Text("런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+
+        Section {
             Button("런처 제거…", role: .destructive) { askUninstall = true }
                 .disabled(r.maintenanceBlocked)
                 .confirmationDialog("런처를 제거할까요?", isPresented: $askUninstall) {
