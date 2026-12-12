@@ -143,6 +143,7 @@ cmd_set() { # <이름> <값>
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     extra_args) ;;
     runtime_flavor) case "$v" in standard) ;; lite) lite_ready || die "저사양 Wine은 아직 준비 중이에요." ;; *) die "runtime_flavor는 standard 또는 lite" ;; esac ;;
+    game_lang) [ -z "$v" ] || game_lang_index "$v" >/dev/null || die "모르는 언어 코드예요: %s" "$v" ;;
     *) die "모르는 설정이에요: %s" "$k" ;;
   esac
   mkdir -p "$APP_HOME"; touch "$SETTINGS"
@@ -157,6 +158,7 @@ cmd_set() { # <이름> <값>
   # 받는 중이거나 창을 열어 둔 실행기는 표시만 해 두고 다음 게임시작 때 새로 켜요.
   case "$k" in
     launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;;
+    game_lang) game_up || ( game_lang_apply ) 2>/dev/null || true ;;   # 게임 중이면 다음 게임시작 때 맞춰요
     power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)
       if [ "$v" = 0 ] && [ -f "$POWER_MARK" ]; then
         game_up || ( cmd_config_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
@@ -172,7 +174,7 @@ cmd_set() { # <이름> <값>
 }
 cmd_settings() {
   local k
-  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor; do
+  for k in engine metalfx dx metal_hud retina left_cmd_ctrl extra_args game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -589,7 +591,10 @@ cmd_probe() { # [폴더]
 
 cmd_play() { # [--official|--launcher|--direct]
   need_prefix
-  game_up || power_preset || true   # 그래픽을 못 바꿔도 게임은 켜요
+  if ! game_up; then   # 그래픽이나 언어를 못 바꿔도 게임은 켜요
+    power_preset || true
+    game_lang_apply || true
+  fi
   local mode="${1:---auto}" exe args=() log
   # 게임은 공식 실행기가 켤 때 넘기는 일회용 실행 확인 값(-Key, 공유 메모리, 파이프)이 없으면 로그인 화면 전에
   # 스스로 꺼져요 (계정 로그인은 그다음 게임 안에서 해요). 그래서 실행기가 있으면 숨긴 실행기의
@@ -1039,6 +1044,7 @@ cmd_status() {
   echo "home=$APP_HOME"
   if home_missing; then   # 데이터 폴더를 옮겨 둔 디스크가 빠져 있어요
     echo "home_missing=1"; echo "home_real=$(readlink "$APP_HOME")"
+    case "$(readlink "$APP_HOME")" in /Volumes/*) echo "home_disk=$(readlink "$APP_HOME" | cut -d/ -f3)" ;; esac   # 디스크 이름
     echo "runtime=없음"; echo "prefix=없음"; echo "game_running=0"; echo "launcher_running=0"; echo "running=0"
     return 0
   fi
@@ -1193,6 +1199,32 @@ cmd_config_restore() { # <백업 id>
   [ "$n" -gt 0 ] || die "그런 백업이 없어요: %s" "$id"
   rm -f "$POWER_MARK"
   echo "restored=$id"
+}
+# ---------- 게임 언어 ----------
+# 게임 안 설정은 Saved/LocalCache/Common.json 의 GameSetting > LocalCommonSetting 에 숫자 번호로 저장돼요.
+# "140000":{"value":N} (여러 줄) 이 글자 언어로 보여요: N은 공식 실행기 목록 순서(1부터)이고, 한국어 설정인 맥에서 5(ko_KR)였어요.
+# 음성(140001)은 따로 받는 음성 팩이 있어야 해서 건드리지 않아요. 게임이 꺼져 있을 때 그 숫자 하나만 바꾸고 나머지 글자는 그대로 둬요.
+GAME_LANGS="zh_CN zh_TW en_US ja_JP ko_KR th_TH fr_FR de_DE es_LA ru_RU pt_BR id_ID"
+game_lang_index() { # <공식 코드>  1부터 센 번호, 목록에 없으면 실패
+  local c n=0
+  for c in $GAME_LANGS; do n=$((n + 1)); [ "$c" = "$1" ] && { echo "$n"; return 0; }; done
+  return 1
+}
+game_lang_apply() {
+  local code f want cur
+  code="$(setting game_lang)"; [ -n "$code" ] || return 0
+  want="$(game_lang_index "$code")" || return 0
+  f="$(saved_dir)/LocalCache/Common.json"
+  [ -f "$f" ] || return 0   # 게임을 처음 켜기 전에는 파일이 없어요 (게임이 만든 뒤 다음 게임시작 때 맞춰요)
+  # 이 파일은 줄을 나눠 써요 ("140000":{ / "value":5 / }) 그래서 파일 전체를 한 번에 봐요. 딱 한 군데일 때만 바꿔요
+  cur="$(perl -0777 -ne '@m = /"140000":\{\s*"value":\s*(\d+)/g; print $m[0] if @m == 1' "$f")"
+  [ -n "$cur" ] && [ "$cur" != "$want" ] || return 0
+  mkdir -p "$BACKUP_DIR"   # 바꾸기 바로 전 것과, 처음 바꾸기 전 원본을 남겨요
+  [ -f "$BACKUP_DIR/Common.json.original" ] || cp -p "$f" "$BACKUP_DIR/Common.json.original"
+  cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
+  # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
+  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  echo "game_lang_applied=$code"
 }
 on_battery() { pmset -g batt 2>/dev/null | head -1 | grep -q "'Battery Power'"; }
 # 게임시작 직전: 배터리면 ‘조용히’로 바꾸고 원래 설정을 떠 둬요. 전원을 다시 꽂고 켜면 그 설정으로 되돌려요 (power_preset=1)

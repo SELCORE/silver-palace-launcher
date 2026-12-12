@@ -251,7 +251,15 @@ final class Runner: ObservableObject {
 
     func refresh(done: (() -> Void)? = nil) {
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
-        run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out) }
+        run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out); self.syncGameLang() }
+    }
+    /// 게임 글자 언어(silverctl game_lang)를 런처 언어에 맞춰요. 끄면 비워서 게임이 고른 언어를 그대로 둬요.
+    /// 언어를 바꾸면 앱이 다시 열리고 이 refresh에서 맞춰져요 (silverctl은 게임이 꺼져 있을 때 바로, 아니면 다음 게임시작 때 바꿔요).
+    func syncGameLang() {
+        let want = AppLanguage.followsGame ? AppLanguage.current.officialCode : ""
+        guard settings["game_lang"] != want else { return }
+        settings["game_lang"] = want
+        run(["set", "game_lang", want], quiet: true)
     }
 
     // MARK: 상태 읽기
@@ -274,6 +282,8 @@ final class Runner: ObservableObject {
     var gameRunning: Bool { status["game_running"] == "1" }
     var hung: Bool { gameRunning && status["game_hung"] == "1" }
     var homeMissing: Bool { status["home_missing"] == "1" }
+    /// 빠진 디스크 이름 (없으면 데이터 폴더 경로)
+    var homeDisk: String { status["home_disk"] ?? status["home_real"] ?? "" }
     var launcherRunning: Bool { (dl["launcher"] ?? (status["launcher_running"] == "1" ? "running" : "off")) == "running" }
     var launcherShown: Bool { dl["window"] == "shown" }
     /// The official launcher was pre-started for a quick Game Start (setting launcher_warm) and, once its update check
@@ -316,8 +326,13 @@ final class Runner: ObservableObject {
     /// 새 상태를 받을 때마다: 게임이 켜지고 꺼진 순간, 자동 종료 알림, 자동 게임시작
     private func applyStatus(_ s: [String: String]) {
         guard !s.isEmpty else { return }
-        let was = gameRunning, first = !statusLoaded
+        let was = gameRunning, first = !statusLoaded, wasMissing = homeMissing
         status = s
+        // 데이터 폴더를 옮겨 둔 외장 디스크가 빠져 있으면 한 번 알려요 (다시 연결하면 상태 확인에서 저절로 이어져요)
+        if homeMissing && !wasMissing {
+            notice = String(localized: "‘\(homeDisk)’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요.")
+            noticeActions = []
+        }
         statusLoaded = true
         DiscordPresence.shared.update(gameRunning: gameRunning)
         if !first {
@@ -1416,7 +1431,7 @@ struct ContentView: View {
     var subtitle: String {
         switch primary {
         case .loading: return String(localized: "확인하는 중…")
-        case .missing: return String(localized: "데이터 폴더가 있는 디스크를 연결해 주세요: \(r.status["home_real"] ?? "")")
+        case .missing: return String(localized: "데이터 폴더가 있는 디스크를 연결해 주세요: \(r.homeDisk)")
         case .busy: return r.stage.isEmpty ? String(localized: "작업 중이에요") : r.stage
         case .setup: return String(localized: "처음 한 번 실행 환경을 준비해요 (약 295MB)")
         case .install: return r.installer.isEmpty
@@ -1827,16 +1842,23 @@ struct SettingsPanel: View {
     @AppStorage("autoUpdateCheck") var autoUpdateCheck = true
     @AppStorage("discordPresence") var discordPresence = true   // DiscordPresence.enabledKey
     @AppStorage("autoPatchCheck") var autoPatchCheck = true   // Runner.patchCheckKey
+    @AppStorage("gameLanguageFollows") var gameLanguageFollows = true   // AppLanguage.followGameKey
     func seconds(_ k: String) -> Int { Int(r.playtime[k] ?? "") ?? 0 }
 
     var launcherTab: some View {
         Form {
             Section {
                 LanguageSettingRow()
+                Toggle("게임 언어도 같이 바꾸기", isOn: $gameLanguageFollows)
+                    .onChange(of: gameLanguageFollows) { _, _ in r.syncGameLang() }
             } header: {
                 Text("언어")
             } footer: {
-                Text("바꾸면 런처를 다시 열어요.").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("바꾸면 런처를 다시 열어요.")
+                    Text("게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요.")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Picker("게임이 끝나면", selection: $afterGame) {

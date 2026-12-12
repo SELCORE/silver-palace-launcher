@@ -449,3 +449,7 @@
 "runtime_flavor는 standard 또는 lite" = "runtime_flavor muss standard oder lite sein";
 "저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "Die Version für schwache Hardware lässt Teile weg, die das Spiel kaum nutzt, und läuft auf schwächeren Macs leichter. Beim Wechsel wird Wine an Ort und Stelle ersetzt, sobald Spiel und offizieller Launcher geschlossen sind; du kannst jederzeit zu Standard zurück.";
 "종류" = "Art";
+"게임 언어도 같이 바꾸기" = "Spielsprache mitändern";
+"게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Stellt die Textsprache des Spiels auf die Sprache des Launchers. Die Änderung erfolgt bei geschlossenem Spiel; die Sprachausgabe bleibt gleich.";
+"모르는 언어 코드예요: %s" = "Unbekannter Sprachcode: %s";
+"‘%@’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요." = "Die Festplatte „%@“ ist nicht verbunden. Spiel und Wine liegen darauf, daher kannst du das Spiel erst starten oder laden, wenn sie verbunden ist. Schließe sie an, dann erkennt der Launcher sie von selbst und du kannst weitermachen.";

@@ -106,6 +106,10 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         return l != current
     }
 
+    /// Whether the game's text language follows the launcher's (Settings > Launcher, on by default).
+    static let followGameKey = "gameLanguageFollows"
+    static var followsGame: Bool { UserDefaults.standard.object(forKey: followGameKey) as? Bool ?? true }
+
     /// Quits and reopens the launcher (a short-lived shell waits for this process to go away first).
     static func relaunch() {
         let p = Process()
