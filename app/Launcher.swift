@@ -1598,6 +1598,8 @@ struct SettingsPanel: View {
         // 첫 화면이 글자를 흰색으로 정해 두기 때문에, 설정 창에서는 시스템 글자색으로 되돌리고 어두운 모양으로 맞춰요.
         .foregroundStyle(Color(nsColor: .labelColor))
         .environment(\.colorScheme, .dark)
+        // 그룹 폼을 스크롤하면 입력칸의 파란 초점 테두리가 엉뚱한 자리에 남아서, 설정 창에서는 초점 테두리를 그리지 않아요.
+        .focusEffectDisabled()
         .scrollContentBackground(.hidden)
         .background(Color(white: 0.115), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
