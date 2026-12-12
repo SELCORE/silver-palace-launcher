@@ -624,7 +624,8 @@ base() { # run a step of the base script with this build's names
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
   SILVER_PATCH_LIST="$(silver_patch_list | sed "s|^$PATCHES/x64/|       |"
     echo "       misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1"
-    echo "       winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second")" \
+    echo "       winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second"
+    echo "       winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in")" \
   PATCH_REV="$SILVER_REV" VARIANT="" "$BASE_SH" "$@"
 }
 
