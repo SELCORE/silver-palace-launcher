@@ -522,16 +522,16 @@ final class Runner: ObservableObject {
     /// 게임의 HDR 출력을 켜고 꺼요. HDR은 DXMT 엔진에서만 나가서, D3DMetal이면 DXMT로 바꿀지 물어요.
     func setHDR(_ on: Bool) {
         status["hdr"] = on ? "1" : "0"
-        run(["hdr", on ? "on" : "off"]) { _, ok in
-            self.loadBackups(); self.refresh()
-            guard ok, on, (self.settings["engine"] ?? "d3dmetal") != "dxmt" else { return }
+        run(["hdr", on ? "on" : "off"]) { _, ok in   // run이 끝나면 refresh는 알아서 해요
+            self.loadBackups()
+            // 지금 쓰는 엔진(status, D3DMetal이 없으면 DXMT)과 설정 둘 다 DXMT가 아닐 때만 물어요
+            let usesDXMT = self.settings["engine"] == "dxmt" || (self.status["engine"] ?? "").hasPrefix("dxmt")
+            guard ok, on, !usesDXMT else { return }
             self.showNotice(String(localized: "HDR은 DXMT 엔진에서만 나와요. 엔진을 DXMT(DX11)로 바꿀까요?"),
                             action: String(localized: "DXMT로 바꾸기")) {
+                guard !self.busy, !self.gameRunning, self.wineReady else { return }   // 엔진 고르기와 같은 조건
                 self.settings["engine"] = "dxmt"; self.settings["dx"] = "11"
-                self.run(["engine", "dxmt"]) { _, ok in
-                    guard ok else { self.refresh(); return }
-                    self.run(["set", "dx", "11"]) { _, _ in self.refresh() }
-                }
+                self.run(["engine", "dxmt"]) { _, ok in if ok { self.run(["set", "dx", "11"]) } }
             }
         }
     }

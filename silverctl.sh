@@ -28,6 +28,7 @@
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | launcher-window <show|hide|list> | launcher-quit [--warm]
 #   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
+#   ./silverctl.sh hdr <on|off>          게임 HDR 출력 (GameUserSettings.ini 값 하나, DXMT 엔진에서만 나와요, 게임이 꺼져 있을 때)
 #   ./silverctl.sh config-backup [이름] | config-backups | config-restore <id>   게임 설정 파일 백업과 되돌리기
 #   ./silverctl.sh repair                고치기: 남은 Wine 프로세스를 끄고, Wine·Windows 환경 설정·그래픽 파일을 다시 맞춰요
 #                                        (게임 파일은 건드리지 않아요)
@@ -1165,7 +1166,10 @@ cmd_preset() { # <quiet|balanced|performance>
 }
 # HDR: 게임 메뉴의 HDR 출력과 같은 GameUserSettings.ini 값 하나(bUseHDRDisplayOutput)만 바꿔요. DXMT 엔진에서만 화면에
 # HDR로 나가요 (D3DMetal은 SDR로 알려요). 게임이 켜져 있으면 끈 다음에 바꿔요.
-hdr_state() { grep -qi '^bUseHDRDisplayOutput=True' "$(gus_file)" 2>/dev/null && echo 1 || echo 0; }
+hdr_state() { # ini_set이 쓰는 [/Script/Engine.GameUserSettings] 칸의 값만 봐요
+  awk '{ sub(/\r$/, "") } /^\[/ { s = ($0 == "[/Script/Engine.GameUserSettings]") }
+    s && index($0, "bUseHDRDisplayOutput=") == 1 { v = (tolower(substr($0, 22)) == "true") } END { print v ? 1 : 0 }' "$(gus_file)" 2>/dev/null || echo 0
+}
 cmd_hdr() { # <on|off>
   local v f
   case "${1:-}" in on) v=True ;; off) v=False ;; *) die "hdr는 on 또는 off" ;; esac
@@ -1174,6 +1178,10 @@ cmd_hdr() { # <on|off>
   [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
   config_backup auto >/dev/null
   ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
+  # 배터리라서 ‘조용히’로 바꿔 둔 상태면, 전원을 꽂을 때 되돌릴 백업에도 같은 값을 넣어요 (안 그러면 HDR이 다시 바뀌어요)
+  if [ -f "$POWER_MARK" ] && [ -f "$BACKUP_DIR/$(cat "$POWER_MARK")/Config/WindowsClient/GameUserSettings.ini" ]; then
+    ini_set "$BACKUP_DIR/$(cat "$POWER_MARK")/Config/WindowsClient/GameUserSettings.ini" /Script/Engine.GameUserSettings bUseHDRDisplayOutput "$v"
+  fi
   echo "hdr=$([ "$v" = True ] && echo 1 || echo 0)"
 }
 config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
