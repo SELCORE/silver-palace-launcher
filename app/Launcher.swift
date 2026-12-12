@@ -397,6 +397,12 @@ final class Runner: ObservableObject {
         }
     }
 
+    /// 기본/저사양 Wine을 고르면 설정을 바꾸고 그 Wine으로 그 자리에서 바꿔요 (받은 압축 파일이 있으면 그걸 써요)
+    func setRuntimeFlavor(_ f: String) {
+        guard f != (status["runtime_flavor"] ?? "standard") else { return }
+        status["runtime_flavor"] = f
+        run(["set", "runtime_flavor", f]) { _, ok in if ok { self.updateRuntime() } else { self.refresh() } }
+    }
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
     func updateRuntime() {
         let latest = runtimeLatest
@@ -1691,11 +1697,26 @@ struct SettingsPanel: View {
                 if r.runtimeOK && !r.runtimeUpdate {
                     Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.maintenanceBlocked)
                 }
+                LabeledContent("종류") {
+                    Picker("종류", selection: Binding(get: { r.status["runtime_flavor"] ?? "standard" },
+                                                     set: { r.setRuntimeFlavor($0) })) {
+                        Text("기본").tag("standard")
+                        Text("저사양").tag("lite")
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    .disabled(r.maintenanceBlocked || r.status["runtime_lite"] != "1")
+                }
+                if r.status["runtime_lite"] != "1" {
+                    Text("저사양 Wine은 아직 준비 중이에요.").font(.caption).foregroundStyle(.secondary)
+                }
             } header: {
                 Text(verbatim: "Wine")
             } footer: {
-                Text("Wine은 실버 팰리스용으로 빌드한 실버 와인 하나만 써요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 새 판이 나오면 게임과 공식 실행기가 꺼져 있을 때 런처가 그 자리에서 바꿔요.")
-                    .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Wine은 실버 팰리스용으로 빌드한 실버 와인 하나만 써요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 새 판이 나오면 게임과 공식 실행기가 꺼져 있을 때 런처가 그 자리에서 바꿔요.")
+                    Text("저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요.")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             Section("도구") {
                 HStack {

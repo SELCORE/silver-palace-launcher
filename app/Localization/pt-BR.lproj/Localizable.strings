@@ -443,3 +443,9 @@
 "Mac에서 플레이 중" = "Jogando no Mac";
 "디스코드에 ‘플레이 중’ 표시" = "Mostrar “Jogando” no Discord";
 "디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Enquanto o jogo roda e o app do Discord está aberto, seu perfil mostra que você está jogando Silver Palace";
+"기본" = "Padrão";
+"저사양" = "Máquinas modestas";
+"저사양 Wine은 아직 준비 중이에요." = "O Wine para máquinas modestas ainda não está pronto.";
+"runtime_flavor는 standard 또는 lite" = "runtime_flavor deve ser standard ou lite";
+"저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "A versão para máquinas modestas tira as partes que o jogo menos usa e roda mais leve em Macs menos potentes. Ao trocar, o Wine é substituído no lugar quando o jogo e o launcher oficial estiverem fechados, e você pode voltar ao Padrão quando quiser.";
+"종류" = "Tipo";

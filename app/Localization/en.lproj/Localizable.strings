@@ -443,3 +443,9 @@
 "Mac에서 플레이 중" = "Playing on a Mac";
 "디스코드에 ‘플레이 중’ 표시" = "Show ‘Playing’ on Discord";
 "디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "While the game runs and the Discord app is open, your profile shows that you're playing Silver Palace";
+"기본" = "Standard";
+"저사양" = "Low-spec";
+"저사양 Wine은 아직 준비 중이에요." = "Low-spec Wine isn't ready yet.";
+"runtime_flavor는 standard 또는 lite" = "runtime_flavor must be standard or lite";
+"저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "Low-spec is a lighter build with the parts the game uses least taken out, so it runs lighter on lower-end Macs. Switching replaces Wine in place once the game and the official launcher are closed, and you can go back to Standard at any time.";
+"종류" = "Type";
