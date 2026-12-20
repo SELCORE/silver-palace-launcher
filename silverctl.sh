@@ -21,7 +21,8 @@
 #                                        단계를 보여 주고, 걸린 시간은 logs/play-times.log에 남겨요)
 #   ./silverctl.sh launcher-warm [<앱 pid>]   게임시작을 빠르게: 공식 실행기를 숨긴 채 미리 켜 두고, 업데이트 확인이 끝나면
 #                                        멈춰 둬요 (CPU를 쓰지 않아요). 그 앱이 꺼지면 실행기도 꺼요
-#   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
+#   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>] [--prepare|--background|--on-quit]
+#                                        런처 업데이트 (GitHub 릴리스, 미리 받아 두기, 창 없이 다시 열기, 앱을 끌 때 바꾸기)
 #   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
 #   ./silverctl.sh report [--app <앱>]   문제 보고서(영어, 개인 정보 가림)를 logs/report-*.txt로 만들어요
@@ -3700,9 +3701,12 @@ cmd_move_home() { # <옮길 곳(폴더)> | --internal
 # ---------- 런처 업데이트 ----------
 # 이 저장소의 GitHub 릴리스(태그 vX.Y.Z, 첨부 SilverPalaceLauncher.zip)에서 새 런처를 받아 바꿔요.
 #   check-update --app <런처 .app>               update=<새 버전|none|unknown>
-#   self-update --app <런처 .app> [--wait-pid <pid>]
+#   self-update --app <런처 .app> [--wait-pid <pid>] [--prepare | --background | --on-quit]
 # zip은 GitHub가 계산한 sha256(digest)으로 확인하고, 번들 ID·버전·코드 서명을 본 뒤에 바꿔요.
 # --wait-pid가 있으면 런처가 꺼질 때까지 기다렸다가 바꾸고 다시 열어요. 결과는 update-result로 읽어요.
+#   --prepare     받아서 검사만 해 두고(update/ready에 버전) update-prepared=<버전>을 찍어요. 게임 중에도 돼요.
+#   --background  바꾼 뒤 창 없이 다시 열어요 (메뉴 막대에만 있던 런처). 받아 둔 게 있으면 다시 받지 않아요.
+#   --on-quit     네트워크 없이 받아 둔 새 런처로만, 런처가 꺼진 뒤에 바꾸고 다시 열지 않아요 (앱을 끌 때).
 UPDATE_REPO="SELCORE/silver-palace-launcher"
 UPDATE_ASSET="SilverPalaceLauncher.zip"
 LAUNCHER_ID="io.github.selcore.silverpalace-launcher"
@@ -3752,6 +3756,7 @@ write_update_finisher() { # <작업 폴더>
 # 런처가 꺼지길 기다렸다가 같은 폴더 안에서 이름만 바꿔 갈아 끼워요. 실패하면 원래 앱으로 되돌려요.
 #   kind=update: 받은 새 런처로 바꾸고, 지금 런처는 <prev>에 남겨 둬요 (되돌리기용)
 #   kind=back:   <prev>에 남겨 둔 이전 런처로 되돌려요 (지금 런처는 지워요)
+# relaunch: 0 다시 열지 않아요, 1 다시 열어요, 2 창 없이 뒤에서 다시 열어요
 dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5" kind="${6:-update}" prev="${7:-}" from="${8:-}"
 parent="$(dirname "$app")"
 if [ "$kind" = back ]; then new="$prev/Silver Palace Launcher.app"; else new="$dir/new/Silver Palace Launcher.app"; fi
@@ -3775,15 +3780,17 @@ else
   mv "$stage_old" "$app"; undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
 fi
 [ "$relaunch" = 1 ] && open "$app"
+[ "$relaunch" = 2 ] && open -g -j "$app" --args --silver-background
 exit 0
 FINISH
 }
 update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확인해서 UA_APP, UA_PID에 둬요
-  UA_APP="" UA_PID=""
+  UA_APP="" UA_PID="" UA_MODE=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --app) UA_APP="${2:-}"; shift 2 ;;
       --wait-pid) UA_PID="${2:-}"; shift 2 ;;
+      --prepare|--background|--on-quit) UA_MODE="${1#--}"; shift ;;
       *) die "모르는 옵션이에요: %s" "$1" ;;
     esac
   done
@@ -3797,21 +3804,18 @@ update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확�
   esac
   [ "$(plist_get "$UA_APP" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "%s 은 이 런처가 아니에요." "$UA_APP"
   [ -w "$(dirname "$UA_APP")" ] && [ -w "$UA_APP" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
+  [ "$UA_MODE" = prepare ] && return 0   # 받아 두기만 할 때는 게임이 켜져 있어도 돼요
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
   return 0
 }
-cmd_self_update() { # --app <앱> [--wait-pid <pid>]
-  local cur info ver sha url got new zip
-  update_args "$@"
-  cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
-
-  say "새 런처 찾기"
-  info="$(latest_release)" || die "GitHub에서 새 런처를 찾지 못했어요. 잠시 뒤에 다시 해 보세요."
-  read -r ver sha url <<< "$info"
-  [[ "$ver" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] &&
-    [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] || die "GitHub 릴리스 정보가 예상과 달라요."
-  version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
-
+update_prepared() { # <버전>: 받아서 검사해 둔 새 런처(update/new)가 그 버전이고 서명이 멀쩡하면 참
+  local new="$UPDATE_DIR/new/Silver Palace Launcher.app"
+  [ -n "$1" ] && [ "$(cat "$UPDATE_DIR/ready" 2>/dev/null)" = "$1" ] && [ -f "$new/Contents/Info.plist" ] &&
+    [ "$(plist_get "$new" CFBundleIdentifier)" = "$LAUNCHER_ID" ] && [ "$(plist_get "$new" CFBundleShortVersionString)" = "$1" ] &&
+    codesign --verify --deep --strict "$new" 2>/dev/null
+}
+update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받아 검사해서 update/new에 두고 update/ready에 버전을 적어요
+  local ver="$1" sha="$2" url="$3" cur="$4" got new zip
   say "v%s 받기 (지금 v%s)" "$ver" "$cur"
   rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"; zip="$UPDATE_DIR/$UPDATE_ASSET"
   download "$url" "$zip" "새 런처" || die "새 런처를 받지 못했어요."
@@ -3827,11 +3831,34 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>]
     die "zip 안의 앱이 v%s 런처가 아니에요." "$ver"
   codesign --verify --deep --strict "$new" 2>/dev/null || die "새 런처의 코드 서명이 깨져 있어요."
   xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
+  echo "$ver" > "$UPDATE_DIR/ready"
+}
+cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background | --on-quit]
+  local cur info ver sha url relaunch=1
+  update_args "$@"
+  cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
+
+  if [ "$UA_MODE" = on-quit ]; then
+    # 앱이 꺼지는 중이라 네트워크를 타지 않아요. 받아 둔 새 런처가 없으면 조용히 그만둬요.
+    ver="$(cat "$UPDATE_DIR/ready" 2>/dev/null || true)"
+    version_newer "$ver" "${cur:-0}" && update_prepared "$ver" || return 0
+  else
+    say "새 런처 찾기"
+    info="$(latest_release)" || die "GitHub에서 새 런처를 찾지 못했어요. 잠시 뒤에 다시 해 보세요."
+    read -r ver sha url <<< "$info"
+    [[ "$ver" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] &&
+      [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] || die "GitHub 릴리스 정보가 예상과 달라요."
+    version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
+    # 이미 받아 둔 같은 버전이면 다시 받지 않아요 (--prepare로 미리 받아 둔 것)
+    update_prepared "$ver" || update_fetch "$ver" "$sha" "$url" "$cur"
+    if [ "$UA_MODE" = prepare ]; then echo "update-prepared=$ver"; return 0; fi
+  fi
 
   write_update_finisher "$UPDATE_DIR"
+  case "$UA_MODE" in background) relaunch=2 ;; on-quit) relaunch=0 ;; esac
   if [ -n "$UA_PID" ]; then
-    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" 1 update "$PREV_DIR" >/dev/null 2>&1 &
-    echo "런처를 껐다가 v$ver 으로 다시 열어요."
+    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" "$relaunch" update "$PREV_DIR" >/dev/null 2>&1 &
+    [ "$relaunch" = 1 ] && echo "런처를 껐다가 v$ver 으로 다시 열어요."
     echo "update-ready=$ver"
   else
     /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "" 0 update "$PREV_DIR"
@@ -3847,6 +3874,7 @@ cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
   local pv cur pa="$PREV_DIR/Silver Palace Launcher.app"
   if [ "${1:-}" = --check ]; then echo "rollback=$(prev_version || echo none)"; return 0; fi
   update_args "$@"
+  [ "$UA_MODE" != prepare ] || wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."   # --prepare는 Wine 확인을 건너뛰어서
   pv="$(prev_version)" || die "되돌릴 이전 런처가 없어요."
   codesign --verify --deep --strict "$pa" 2>/dev/null || die "이전 런처의 코드 서명이 깨져 있어요."
   cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"

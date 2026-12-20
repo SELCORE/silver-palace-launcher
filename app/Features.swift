@@ -300,6 +300,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         MainActor.assumeIsolated { Runner.shared.start() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Runner.shared.noteWillPowerOff() }
+        }
+    }
+    /// A launcher update downloaded in the background is swapped in after the app is gone (not at logout/shutdown).
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { Runner.shared.installOnQuit() }
     }
     /// Shows our notification (server open) even while the launcher is the app in front
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
