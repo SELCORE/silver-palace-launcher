@@ -764,3 +764,4 @@
 "또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요." = "Si cela se reproduit, essayez de désactiver les réglages ci-dessous. Ils s'appliquent au prochain lancement du jeu.";
 "FSR→MetalFX 끄기" = "Désactiver FSR→MetalFX";
 "FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요." = "FSR→MetalFX est désactivé. Cela s'applique au prochain lancement du jeu.";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "L’environnement Windows est en cours de création. L’interrompre peut l’endommager : patientez 1 à 2 minutes jusqu’à la fin.";

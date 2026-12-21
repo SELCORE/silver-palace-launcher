@@ -50,6 +50,7 @@ final class Runner: ObservableObject {
     var lastErrorKey: String?              // 오류 문장의 틀(번역 전 한국어): 해결 단추를 고르는 데 써요
     private var lastRun: (args: [String], then: ((String, Bool) -> Void)?)?   // 마지막으로 보이게 돌린 명령과 그 뒤처리
     var lastCommand: String? { lastRun?.args.first }
+    private var runStarted = Date.distantPast
     /// ‘다시 시도’: 마지막 명령을 그 뒤처리(업데이트 뒤 다시 열기, 공간 부족 알림 같은)까지 그대로 다시 해요
     func retryLast() { if let l = lastRun { run(l.args, then: l.then) } }
     @Published var settingsTabRequest: Int?   // 이 칸으로 설정 창을 열어 달라는 요청 (알림·오류 단추에서)
@@ -313,7 +314,7 @@ final class Runner: ObservableObject {
 
     func run(_ args: [String], quiet: Bool = false, then: ((String, Bool) -> Void)? = nil) {
         if !quiet {
-            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then)
+            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then); runStarted = Date()
             log += "\n$ silverctl \(args.joined(separator: " "))\n"
         }
         let p = Process()
@@ -644,7 +645,14 @@ final class Runner: ObservableObject {
         run(["launcher-quit", "--warm"], quiet: true) { _, _ in self.poll() }
     }
     /// Stops every Wine process, the game too. No pre-start until the window opens again.
-    func stopWine() { warmBlocked = true; run(["stop"]) }
+    /// 처음 준비가 도는 동안에는 끄지 않아요: Windows 환경을 만들다 끊기면 망가져요 (이슈 #17). 걸렸을 때는 끌 수 있게 15분까지만 막아요
+    func stopWine() {
+        if busy, lastCommand == "setup", Date().timeIntervalSince(runStarted) < 900 {
+            showNotice(String(localized: "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요."), actions: [])
+            return
+        }
+        warmBlocked = true; run(["stop"])
+    }
     /// 고치기: 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 그대로)
     func repair() {
         warmBlocked = true
