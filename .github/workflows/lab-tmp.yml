@@ -1,0 +1,32 @@
+name: setup lab (temp)
+on:
+  push:
+    branches: [claude/project-thread-wkcrmd]
+    paths: [test/lab-tmp.sh, .github/workflows/lab-tmp.yml]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {ver: "942cffb", name: old-a, dbg: "-all", trials: "normal1 timeline stop@1 stop@4 stop@10"}
+          - {ver: "942cffb", name: old-b, dbg: "-all", trials: "kill9@2 kill9@10 term@4 quit@2 install@1 install@4 install@10"}
+          - {ver: "942cffb", name: old-disk, dbg: "err+all,fixme-all", trials: "disk@20 disk@150 disk@400 disk@900"}
+          - {ver: "3d2464f", name: v045, dbg: "-all", trials: "normal1 stop@1 stop@4 stop@10 kill9@10 install@10"}
+          - {ver: "HEAD", name: new-a, dbg: "", trials: "normal1 normal2 stop@1 stop@4 stop@10 install@4"}
+          - {ver: "HEAD", name: new-b, dbg: "", trials: "kill9@2 kill9@10 term@4 disk@20 disk@400"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: |
+          sw_vers; uname -m; arch -x86_64 /usr/bin/true && echo rosetta ok
+          curl -fsSL -o /tmp/w.tar.xz https://github.com/SELCORE/silver-palace-launcher/releases/download/wine-sp15/silver-wine-cx26.3.0-dxmt0.80-sp15.tar.xz
+          shasum -a 256 /tmp/w.tar.xz
+          git show ${{ matrix.ver }}:silverctl.sh > /tmp/ctl.sh
+          [ -z "${{ matrix.dbg }}" ] || export LABDEBUG="${{ matrix.dbg }}"
+          case "${{ matrix.name }}" in new*) export AGAIN=1 ;; esac
+          bash test/lab-tmp.sh /tmp/ctl.sh ${{ matrix.name }} /tmp/w.tar.xz ${{ matrix.trials }}
