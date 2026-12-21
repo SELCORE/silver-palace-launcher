@@ -128,6 +128,13 @@ if [ "$WHAT" = all ] || [ "$WHAT" = basic ]; then
     pkill -f "$W/badcp/ditto" 2>/dev/null; settle; healthy "stopped by $sig"
   done
 
+  echo "== move: the launcher app quits while it copies (nobody reads the output any more)"
+  for how in DEFAULT IGNORE; do
+    printf '#!/bin/bash\n"%s" "$@"; for i in 1 2 3 4 5 6; do dd if=/dev/zero of="$2/slow$i" bs=1048576 count=9 2>/dev/null; sleep 1; done\n' "$R1" > "$W/badcp/ditto"
+    PATH="$W/badcp:$PATH" perl -e '$SIG{PIPE} = shift; pipe(my $r, my $w); if (!fork) { close $r; open(STDOUT, ">&", $w); open(STDERR, ">&", $w); exec @ARGV } close $w; sleep 1; close $r; wait' $how /bin/bash "$W/silverctl.sh" move-home "$D1"
+    check "app quit ($how): copy stopped too" [ -z "$(ps ax -o command= | grep -F "$W/badcp/ditto" | grep -v grep)" ]; settle; check "app quit ($how): still here" [ ! -L "$SILVER_HOME" ]; healthy "app quit ($how)"
+  done
+
   echo "== snapshot: make, break, restore"
   fixture; W32="$SILVER_HOME/prefix/drive_c/windows"
   S snapshot make; check "make" [ $? = 0 ]; ID="$(sed -n 's/^snapshot_made=//p' "$W/out")"; REF="$(sums "$SILVER_HOME")"
