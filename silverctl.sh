@@ -2963,6 +2963,7 @@ MEM_GUARD_PCT=70    # 게임 창이 한 번도 안 뜬 채 Wine 프로세스 모
 MEM_GUARD_CRIT=40   # macOS 메모리 압박이 '위험'(4)이면 이만큼(%)에서 꺼요
 MEM_GUARD_EVERY=5   # 창이 뜨기 전에는 이만큼(초)마다 재요
 MEM_RECORD_SECS=600 # 설정 mem_guard=0이면 아무것도 멈추지 않고 이만큼(초) 동안 적기만 해요 (문제 보고에 실려요)
+GAME_RESPAWN_WAIT=25   # 게임 프로세스가 없어진 뒤 이만큼(초) 다시 뜨는지 봐요 (핫픽스를 받은 게임은 스스로 다시 켜져요: 맥에서 9~11초)
 PERF_EVERY=60       # 게임하는 동안 이만큼(초)마다 성능(게임 메모리, CPU, FPS)을 한 줄 적어요
 PERF_EARLY=5        # 게임 창이 뜬 뒤 이만큼(분)은 '타이틀과 로그인'으로, 그 뒤는 '플레이 중'으로 묶어요 (어디에 있는지는 몰라요)
 
@@ -3705,7 +3706,7 @@ cmd_play_watch() {
   sensors_start
   keep_awake_on -d   # 컨트롤러로만 놀 때 화면 보호기나 화면 꺼짐이 끼어들지 않게 (게임이 꺼지면 이 감시꾼과 함께 끝나요)
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
-  while game_up; do
+  while game_up || game_respawned; do
     sleep 3
     now="$(date +%s)"
     if [ $((now - hb)) -ge 30 ]; then
@@ -3718,7 +3719,10 @@ cmd_play_watch() {
     fi
     pid="$(game_pid)"; [ -n "$pid" ] || continue
     # 게임 프로세스가 바뀌면(공식 실행기가 다시 띄운 경우) 그 pid로 다시 받아요
-    if [ "$pid" != "$glp" ]; then gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_n=0; fi
+    if [ "$pid" != "$glp" ]; then
+      [ -z "$glp" ] || { pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG"; echo "$(date '+%F %T') game restarted itself (pid $glp -> $pid)" >> "$LOG_DIR/play-restarts.log"; }
+      gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_n=0
+    fi
     gpu_live_check "$now"
     if [ $((now - lt)) -ge $LIVE_EVERY ]; then
       lt=$now
@@ -3810,6 +3814,18 @@ cmd_play_watch() {
     if [ -n "$k" ]; then incident_capture "$k"; fi
   fi
   return 0
+}
+# 게임이 핫픽스를 받으면 스스로 꺼졌다가 9~11초 뒤에 새 프로세스로 다시 떠요 (맥 기록 12/15, 12/17, 12/18: 마지막 핫픽스
+# 파일을 쓰고 2~3초 뒤에 꺼짐). 그 틈에 판을 닫으면 새 게임은 멈춤·GPU 감시 없이 돌고 판이 둘로 나뉘어요.
+# Wine이 아직 돌면 GAME_RESPAWN_WAIT초까지 기다려 봐요. Wine이 없어졌으면(강제 종료, 다 꺼짐) 바로 끝내요.
+game_respawned() {
+  local i
+  for i in $(seq "$GAME_RESPAWN_WAIT"); do
+    wine_running || return 1
+    sleep 1
+    game_up && return 0
+  done
+  return 1
 }
 flag_since() { local t; t="$(awk '{print $1; exit}' "$1" 2>/dev/null || true)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$2" ]; }   # <표시 파일> <때>
 # 숨긴 공식 실행기는 게임이 켜진 뒤에도 Qt 스레드 하나가 쉬지 않고 시간을 물어봐서 코어 하나의 절반 넘게 계속 써요
