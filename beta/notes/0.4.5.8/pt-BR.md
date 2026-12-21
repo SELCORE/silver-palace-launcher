@@ -1,0 +1,4 @@
+- Quando o jogo baixa um hotfix ele se fecha sozinho e o launcher oficial abre de novo. Se o launcher já tinha fechado o launcher oficial escondido, o jogo ficava fechado. Agora ele espera o jogo terminar de checar atualizações e, se mesmo assim o jogo ficar fechado depois de uma atualização, o launcher abre de novo.
+- Tempo de jogo e monitoramento de travamento e de GPU continuam quando o jogo reinicia sozinho depois de um hotfix.
+- Wine sp16-beta3: no DXMT o jogo podia ficar como processo depois de fechar. Corrigido.
+- Tudo da 0.4.5.7 continua aqui.
