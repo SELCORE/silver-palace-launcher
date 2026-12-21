@@ -1,0 +1,6 @@
+- Wenn das Spiel fehlerhaft beendet wird, erklärt der Launcher beim nächsten Öffnen in einfachen Worten, warum. Lag es am Raytracing, schaltet ein Knopf es aus.
+- Neu: Im abgesicherten Modus spielen (Einstellungen > Zur Fehlerbehebung). Nur dieser Start läuft ohne Metal 4, Raytracing, MetalFX, FSR-Frame-Erzeugung und eigene Umgebungsvariablen. Nach zwei fehlerhaften Enden an einem Tag bietet der Launcher es von selbst an.
+- Neu: Aufnahmemodus (Einstellungen > Spiel). Ein Schalter für feste Bildrate, Metal-HUD, versteckten Cursor und stumme Launcher-Hinweise.
+- Der erste Start warnt jetzt, dass das Spiel beim Erstellen der Shader ruckeln kann, und zeigt den Fortschritt.
+- Neu: Versionen vergleichen. Klicke auf die durchschnittlichen FPS, um FPS und Speicher je Wine-Version zu vergleichen.
+- Alles aus 0.4.5.9 ist weiter enthalten.

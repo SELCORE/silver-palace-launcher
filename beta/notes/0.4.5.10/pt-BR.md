@@ -1,0 +1,6 @@
+- Quando o jogo fecha de forma errada, o launcher explica o motivo em palavras simples na próxima vez que você abrir. Se foi o ray tracing, um botão desliga.
+- Novo: Jogar no modo de segurança (Ajustes > Para solução de problemas). Só essa partida abre sem Metal 4, ray tracing, MetalFX, geração de quadros FSR e suas variáveis de ambiente. Depois de dois fechamentos errados em um dia o launcher oferece sozinho.
+- Novo: modo de gravação (Ajustes > Jogo). Uma chave para quadros fixos, HUD do Metal, cursor oculto e alertas do launcher desligados.
+- A primeira abertura avisa que o jogo pode travar enquanto cria shaders e mostra o andamento.
+- Novo: comparar versões. Clique no FPS médio para comparar FPS e memória entre versões do Wine.
+- Tudo da 0.4.5.9 continua incluído.

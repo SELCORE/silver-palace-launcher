@@ -1,0 +1,6 @@
+- Saat game tertutup tidak wajar, launcher menjelaskan penyebabnya dengan kata sederhana ketika dibuka lagi. Kalau penyebabnya ray tracing, satu tombol mematikannya.
+- Baru: Main dengan mode aman (Pengaturan > Untuk pemecahan masalah). Hanya sesi itu yang dibuka tanpa Metal 4, ray tracing, MetalFX, pembuatan frame FSR, dan variabel lingkungan buatan sendiri. Setelah dua kali tertutup tidak wajar dalam sehari, launcher menawarkannya sendiri.
+- Baru: mode rekam (Pengaturan > Game). Satu sakelar untuk frame tetap, Metal HUD, kursor tersembunyi, dan pemberitahuan launcher mati.
+- Saat pertama dibuka, launcher memberi tahu bahwa game bisa tersendat selama membuat shader dan menampilkan kemajuannya.
+- Baru: bandingkan versi. Klik FPS rata-rata untuk membandingkan FPS dan memori tiap versi Wine.
+- Semua isi 0.4.5.9 tetap ada.
