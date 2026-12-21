@@ -106,6 +106,13 @@ ok "no home folder path in the report" "$(grep -c "$HOME" "$R")" 0
 rm -f "$T/fail"; ctl repair > "$T/out"; ok "repair fixes it" "$(prefix) $(files)" "있음 50"
 ctl report > "$T/out"; R="$(sed -n 's/^report=//p' "$T/out")"; has "old failure is still in the report" "FAILED: wineboot" "$R"
 
+echo "== disk"
+df_shim() { printf '#!/bin/bash\necho h; echo "/dev/x 9 9 $(cat "%s/kb") 9%% /"\n' "$T" > "$T/bin/df"; chmod +x "$T/bin/df"; }
+df_shim; echo 1000000 > "$T/kb"; fresh; ctl setup > "$T/out"; ok "too little space: says so before starting" "$? $([ -d "$S32" ] && echo started)" "1 "
+has "with the numbers" "3 GB가 필요한데 1 GB" "$T/out"; ctl report > "$T/out"; has "and it is in the report" "공간이 모자라요" "$(sed -n 's/^report=//p' "$T/out")"
+echo 9000000 > "$T/kb"; fresh; touch "$T/fail"; begin; echo 50000 > "$T/kb"; wait $J; has "ran out halfway: says so too" "공간이 모자라요" "$T/out"
+rm -f "$T/fail"; echo 9000000 > "$T/kb"; ctl setup > "$T/out"; ok "works once there is space" "$(prefix) $(files)" "있음 50"; rm -f "$T/bin/df"
+
 echo "== hung wineboot can still be stopped"
 fresh; touch "$T/slow"; begin; sleep 0.5; ctl stop > "$T/out2"; ok "stop refused at first" $? 1
 touch -t 202001010000 "$SILVER_HOME/.prefix-making"; ctl stop > "$T/out2"; ok "stop works after a while" $? 0; wait $J

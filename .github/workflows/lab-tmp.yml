@@ -13,6 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {ver: "942cffb", name: old-c, dbg: "-all", trials: "stop@1 stop@3 stop@6 stop@8 quit@2"}
+          - {ver: "942cffb", name: old-d, dbg: "-all", trials: "term@1 term@4 install@1 install@4 disk@150"}
           - {ver: "HEAD", name: new-c, dbg: "", trials: "normal1 kserver@2 kserver@5"}
           - {ver: "HEAD", name: new-d, dbg: "", trials: "kserver@10 kserver@16 kserver@22 kserver@30"}
     steps:

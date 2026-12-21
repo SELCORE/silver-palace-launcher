@@ -32,7 +32,7 @@ state() {
   tail -8 "$H/logs/setup-history.txt" 2>/dev/null | sed 's/^/  history: /' | tee -a "$OUT"
   sed 's/^/  wineboot.log: /' "$H/logs/wineboot.log" 2>/dev/null | tail -12 | cut -c1-200 | tee -a "$OUT"
   tr -d '\r' < "$H/setup.out" 2>/dev/null | tail -3 | sed 's/^/  setup: /' | tee -a "$OUT"
-  v="$(WINEPREFIX="$H/prefix" WINEDEBUG=-all WINEMSYNC=1 WINEDLLOVERRIDES="mscoree,mshtml=" perl -e 'alarm 60; exec @ARGV' "$H/wine/bin/wine" cmd /c ver 2>&1 | tr -d '\r' | grep . | head -3 | tr '\n' '|')"
+  v="$(WINEPREFIX="$H/prefix" WINEDEBUG=-all WINEMSYNC=1 WINEDLLOVERRIDES="mscoree,mshtml=" perl -e 'alarm 90; exec @ARGV' "$H/wine/bin/wine" cmd /c ver 2>&1 | tr -d '\r' | grep . | grep -vE 'msync|FreeType|TrueType|equal to' | tail -3 | tr '\n' '|')"
   say "  next start: $v"
 }
 again() { "$CTL" setup >"$H/setup.out" 2>&1; say "  -- setup again: rc=$?"; state; }
@@ -51,7 +51,7 @@ trial() {
     kserver@*) fresh; begin; sleep "$n"; WINEPREFIX="$H/prefix" "$H/wine/bin/wineserver" -k; finish; state; again ;;
     install@*) fresh; printf 'MZ' > "$H/x.exe"; begin; sleep "$n"; "$CTL" install "$H/x.exe" >"$H/inst.out" 2>&1; tail -2 "$H/inst.out" | sed 's/^/  install: /' | tee -a "$OUT"; finish; state ;;
     disk@*) # free MB left after the runtime is in place
-      quiet; IMG="$R/d.dmg"; rm -f "$IMG"; local mb=$(( $(du -sm "$TPL" | cut -f1) + n + 40 )) M="$R/mnt"; mkdir -p "$M"
+      quiet; IMG="$R/d.dmg"; rm -f "$IMG"; local mb=$(( ${EXTRA:-0} + $(du -sm "$TPL" | cut -f1) + n + 40 )) M="$R/mnt"; mkdir -p "$M"
       hdiutil create -size ${mb}m -fs APFS -volname sp17 -quiet "$IMG" && hdiutil attach -quiet -nobrowse -mountpoint "$M" "$IMG" || { say "  no image"; return; }
       H="$M/home"; export SILVER_HOME="$H"; cp -R "$TPL" "$H" || say "  runtime copy failed"
       say "  free before: $(df -m "$M" | awk 'NR==2{print $4}') MB"

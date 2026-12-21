@@ -617,21 +617,29 @@ setup_note() {
   mkdir -p "$LOG_DIR" 2>/dev/null || true
   { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$SETUP_LOG"; } 2>/dev/null || true
   # 200줄까지만
-  if [ "$(wc -l < "$SETUP_LOG" 2>/dev/null || echo 0)" -gt 200 ]; then { tail -n 120 "$SETUP_LOG" > "$SETUP_LOG.tmp" && mv "$SETUP_LOG.tmp" "$SETUP_LOG"; } 2>/dev/null || true; fi
+  if [ "$(cat "$SETUP_LOG" 2>/dev/null | wc -l)" -gt 200 ]; then { tail -n 120 "$SETUP_LOG" > "$SETUP_LOG.tmp" && mv "$SETUP_LOG.tmp" "$SETUP_LOG"; } 2>/dev/null || true; fi
   return 0
 }
-file_size() { stat -f%z "$1" 2>/dev/null || echo none; }
 prefix_facts() {
   local w="$DRIVE_C/windows" f; f="$(free_bytes "$APP_HOME")"
-  echo "kernel32=$(file_size "$w/system32/kernel32.dll") system32=$(ls "$w/system32" 2>/dev/null | wc -l | tr -d ' ') files, syswow64=$(ls "$w/syswow64" 2>/dev/null | wc -l | tr -d ' ') files, system.reg=$(file_size "$PREFIX/system.reg"), free=$(( ${f:-0} / 1048576 )) MB, memory pressure=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo '?')"
+  echo "kernel32=$(stat -f%z "$w/system32/kernel32.dll" 2>/dev/null || echo none) system32=$(ls "$w/system32" 2>/dev/null | wc -l | tr -d ' ') files, syswow64=$(ls "$w/syswow64" 2>/dev/null | wc -l | tr -d ' ') files, system.reg=$(stat -f%z "$PREFIX/system.reg" 2>/dev/null || echo none), free=$(( ${f:-0} / 1048576 )) MB, memory pressure=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo '?')"
 }
-setup_note_log() { # wineboot.log의 끝
-  local l; [ -s "$LOG_DIR/wineboot.log" ] || { setup_note "  wineboot log: empty"; return 0; }
-  tail -n 12 "$LOG_DIR/wineboot.log" | tr -d '\r' | LC_ALL=C cut -c1-240 | while IFS= read -r l; do setup_note "  wineboot: $l"; done
+wineboot_log() { grep -av 'trace:wineboot' "$LOG_DIR/wineboot.log" 2>/dev/null | tr -d '\r' | LC_ALL=C cut -c1-240 || true; }
+setup_note_log() { # wineboot.log에서 처음 오류 4줄과 마지막 8줄 (처음 것이 원인일 때가 많아요), 디스크가 찼다는 줄 수
+  local l n; n="$(grep -acE 'error=112|error 112|No space left' "$LOG_DIR/wineboot.log" 2>/dev/null || true)"
+  [ "${n:-0}" = 0 ] || setup_note "  disk full errors in the wineboot log: $n"
+  { wineboot_log | grep -a 'err:' | head -n 4 || true; echo "..."; wineboot_log | tail -n 8; } | while IFS= read -r l; do setup_note "  wineboot: $l"; done
 }
 # wineboot이 끝까지 갔나요: 도중에 Wine이 꺼져도 종료 코드는 0이고 kernel32.dll도 먼저 놓여서(맥 2026-12-22, 806개 중 363개) 둘 다 못 믿어요.
 # 끝에 스스로 찍는 줄을 봐요. 추적 줄이 하나도 없으면(추적을 뺀 Wine) 알 수 없으니 된 걸로 봐요.
 wineboot_done() { ! grep -aq 'trace:wineboot' "$LOG_DIR/wineboot.log" 2>/dev/null || grep -aq 'Operation done' "$LOG_DIR/wineboot.log"; }
+# 환경은 디스크를 1.6GB쯤 써요 (sp15, 맥 2026-12-22). 만들다 디스크가 차면 kernel32.dll이 빠진 환경이 남아서 이슈 #17과 똑같은 오류가
+# 나요: 시작하기 전에 보고, 만들다 찬 경우에도 그렇게 말해 줘요.
+PREFIX_NEED_MB=2500
+prefix_space() { # <이보다 적으면 멈출 MB>
+  local f; f="$(free_bytes "$APP_HOME")"; [[ "$f" =~ ^[0-9]+$ ]] || return 0
+  [ $(( f / 1048576 )) -ge "$1" ] || die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (PREFIX_NEED_MB * 1048576 + 999999999) / 1000000000 ))" "$(( f / 1000000000 ))"
+}
 prefix_make() {
   local rc=0 t0
   mkdir -p "$PREFIX"; : > "$PREFIX/.silver-broken"; echo $$ > "$PREFIX_MAKING"; t0="$(date +%s)"
@@ -658,11 +666,13 @@ cmd_init_prefix() {
     prefix_set_aside || die "덜 만들어진 Windows 환경을 비켜 두지 못했어요."
   fi
   if ! prefix_ok; then
+    prefix_space $PREFIX_NEED_MB
     say "Windows 환경 만들기 (1~2분)"
     prefix_make
   fi
   if ! prefix_ok; then
-    tail -n 15 "$LOG_DIR/wineboot.log" 2>/dev/null | tr -d '\r' | sed 's/^/wineboot: /' >&2 || true
+    wineboot_log | tail -n 15 | sed 's/^/wineboot: /' >&2 || true
+    prefix_space 300
     die "Windows 환경을 만들지 못했어요. 로그: %s/wineboot.log" "$LOG_DIR"
   fi
   prefix_bring_back
