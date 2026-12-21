@@ -504,7 +504,7 @@ cmd_install_rosetta() {
 }
 
 cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
-  local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz"
+  local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz" was=none
   if [ "${1:-}" = --from ]; then from="${2:-}"; [ -f "$from" ] || die "런타임 파일이 없어요: %s" "$from"; fi
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
   mkdir -p "$APP_HOME" "$CACHE_DIR"
@@ -541,7 +541,9 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   else
     prefix_restore || { rm -rf "$tmp"; die "Wine을 바꾸지 못했어요."; }
   fi
+  if runtime_arm64; then was=arm64; elif [ -x "$WINE_DIR/bin/wine" ]; then was=x86_64; fi
   runtime_swap "$tmp/x/wine"
+  arm64_settings "$was" || true   # 엔진을 다시 넣는 runtime_activated보다 먼저
   rm -rf "$tmp" "$KK_CACHE"   # 드라이버가 바뀌면 예전 셰이더 저장분은 못 읽어서 자리만 차지해요
   runtime_activated
   runtime_arm64 || rm -rf "$ARM64_BK"   # 기본 Wine으로 다 돌아왔으면 떠 둔 건 필요 없어요
@@ -579,6 +581,32 @@ prefix_arm64() { # Windows 환경의 시스템 DLL이 arm64인가요 (PE 머리�
   [ -f "$f" ] || return 1
   off="$(od -An -tu4 -j60 -N4 "$f" | tr -d ' ')"
   [ "$(od -An -tx2 -j$((off + 4)) -N2 "$f" | tr -d ' ')" = aa64 ]
+}
+# Wine에 따라 맞는 값이 다른 그래픽 설정: arm64로 바꿀 때 적어 두고, 돌아오면 그 값으로 되돌려요 (arm64에서 고른 dx=12 같은 값이
+# 기본 Wine에 남지 않게). Wine을 바꿔 끼운 다음에만 불러서, 받기에 실패하면 아무것도 안 바뀌어요.
+ARM64_SETTINGS="$APP_HOME/settings-before-arm64"
+ARM64_SETTING_KEYS="engine dx metalfx raytracing fsr_metalfx dxmt_fps"
+arm64_settings() { # <바꾸기 전 Wine: none|arm64|x86_64>
+  local k v low=0
+  [ ! -f "$LOW_SPEC_SAVED" ] || low=1
+  if runtime_arm64; then
+    [ "$1" = x86_64 ] || return 0
+    { echo "low_spec=$low"; for k in $ARM64_SETTING_KEYS; do echo "$k=$(setting "$k")"; done; } > "$ARM64_SETTINGS.tmp" \
+      && mv "$ARM64_SETTINGS.tmp" "$ARM64_SETTINGS"
+    return
+  fi
+  [ -f "$ARM64_SETTINGS" ] || return 0
+  if [ "$1" = arm64 ]; then
+    # 저사양 호환을 쓰는(쓰던) 중이면 그쪽이 맞춘 값은 건드리지 않아요
+    ! grep -qx low_spec=1 "$ARM64_SETTINGS" || low=1
+    while IFS='=' read -r k v; do
+      case " $ARM64_SETTING_KEYS " in *" $k "*) ;; *) continue ;; esac
+      if [ $low = 1 ]; then case " $LOW_SPEC_SET " in *" $k="*) continue ;; esac; fi
+      [ "$v" != "$(setting "$k")" ] || continue
+      ( cmd_set "$k" "$v" ) >/dev/null 2>&1 </dev/null && echo "wine_setting_restored=$k=$v" || true
+    done < "$ARM64_SETTINGS"
+  fi
+  rm -f "$ARM64_SETTINGS"
 }
 clone_dir() { cp -cRp "$1" "$2" 2>/dev/null || { rm -rf "$2"; cp -Rp "$1" "$2"; }; }
 prefix_stop() { { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k && wserver -w; } 2>/dev/null || true; }   # 레지스트리를 다 쓰고 꺼지게 해요
