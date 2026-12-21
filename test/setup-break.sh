@@ -100,7 +100,7 @@ echo "== wineboot fails"
 fresh; touch "$T/fail"; ctl setup > "$T/out"; ok "setup says no" $? 1
 ctl report > "$T/out"; R="$(sed -n 's/^report=//p' "$T/out")"
 has "report: exit code and counts" "FAILED: wineboot exit 1" "$R"; has "report: wine's own words" "out of space" "$R"
-has "report: which step" "setup stopped at 'windows environment'" "$R"; has "report: state line" "Windows environment: HALF MADE" "$R"
+has "report: which step" "setup stopped at 'windows environment'" "$R"; has "report: free space" "Free disk space (data folder): [0-9]" "$R"; has "report: state line" "Windows environment: HALF MADE" "$R"
 ok "evidence comes in the first 6000 characters" "$(head -c 6000 "$R" | grep -q 'FAILED: wineboot' && echo yes)" yes
 ok "no home folder path in the report" "$(grep -c "$HOME" "$R")" 0
 rm -f "$T/fail"; ctl repair > "$T/out"; ok "repair fixes it" "$(prefix) $(files)" "있음 50"
