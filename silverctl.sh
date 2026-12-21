@@ -359,10 +359,13 @@ wine_env() {
   case "$bf" in 0|15|20|30|45|60) extra+=("WINE_SILVER_HIDDEN_FPS=$bf") ;; esac
   # 레이 트레이싱 (설정 raytracing, D3DMetal만): 게임은 레이 트레이싱 항목을 높은 NVIDIA 카드에서만 보여 줘요 (진짜 RTX 5060에서도
   # 안 뜬다는 글이 있어요). 그래서 DXR을 켜고(D3DM_SUPPORT_DXR, Read Me 기본값은 M1/M2 0, M3부터 1) DXGI 어댑터를 RTX 5090으로
-  # 알려요. D3DMetal은 회사/장치 번호를 strtoull(0진법)로 읽어서 0x를 붙이고, 이름은 D3DM_DEVICE_DESCRIPTION이에요. 끄면 아무것도
-  # 넘기지 않아요 (4.0b4는 MetalFX를 켜면 원래 0x10de/0x2684 RTX 4090 번호에 이름 "AMD Compatibility Mode"를 내요).
-  if [ "$(setting raytracing)" = 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64; then   # arm64 Wine엔 D3DMetal이 없어요
-    extra+=(D3DM_SUPPORT_DXR=1 D3DM_VENDOR_ID=0x10de D3DM_DEVICE_ID=0x2b85 "D3DM_DEVICE_DESCRIPTION=NVIDIA GeForce RTX 5090")
+  # 알려요. D3DMetal은 회사/장치 번호를 strtoull(0진법)로 읽어서 0x를 붙이고, 이름은 D3DM_DEVICE_DESCRIPTION이에요.
+  # 끄면 D3DM_SUPPORT_DXR=0을 넘겨요: 안 넘기면 M3부터 DXR이 켜져 있어서, 게임 설정 파일에 레이 트레이싱이 켜진 채 남은 맥은
+  # 1분 안에 튕겼어요 (맥 12/22 04:23-04:29 네 번: "Unknown geometry type 2", CreateStateObject E_INVALIDARG). rt_off_apply도 봐요.
+  if [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64; then   # arm64 Wine엔 D3DMetal이 없어요
+    if [ "$(setting raytracing)" = 1 ]; then
+      extra+=(D3DM_SUPPORT_DXR=1 D3DM_VENDOR_ID=0x10de D3DM_DEVICE_ID=0x2b85 "D3DM_DEVICE_DESCRIPTION=NVIDIA GeForce RTX 5090")
+    else extra+=(D3DM_SUPPORT_DXR=0); fi
   fi
   # 그래픽 메모리 상한 (메모리 16GB 이하 맥, D3DMetal): D3DMetal은 맥이 권하는 GPU 작업 크기(16GB 맥에서 약 10.7GB)를 게임에
   # 그래픽 메모리로 알려 줘요. 게임이 그만큼 채우면 macOS와 Wine이 쓸 메모리가 모자라서, spvram.dylib이 그 값을 줄여요.
@@ -1352,6 +1355,7 @@ cmd_play() { # [--official|--launcher|--direct]
     power_preset || true
     ( display_auto_apply ) || true
     ( dx_apply ) || true
+    ( rt_off_apply ) >/dev/null 2>&1 || true
     ( hdr_off_apply ) >/dev/null 2>&1 || true
     game_lang_apply || true
     pad_icons_apply || true
@@ -2736,6 +2740,16 @@ hdr_off_apply() {
   ( config_backup auto ) >/dev/null 2>&1 || true
   ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput False
   echo "hdr_off_applied=1"
+}
+# 레이 트레이싱을 런처에서 꺼도 게임 설정 파일의 r.RayTracing.EnableinGame=True는 남아요 (게임 메뉴에는 꺼짐으로 보여도요. 맥 12/22).
+# D3DMetal로 켤 때 런처 설정이 꺼짐이면 게임시작 때 이 값도 꺼요. arm64 Wine은 D3DMetal을 안 써서 그대로 둬요.
+rt_off_apply() {
+  local f; f="$(gus_file)"
+  [ -f "$f" ] && [ "$(setting raytracing)" != 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 || return 0
+  case "$(ini_get "$f" RayTracing r.RayTracing.EnableinGame)" in [Tt]rue|1) ;; *) return 0 ;; esac
+  ( config_backup auto ) >/dev/null 2>&1 || true
+  ini_set "$f" RayTracing r.RayTracing.EnableinGame False
+  echo "rt_off_applied=1"
 }
 # 처음 설정에서 고른 그래픽 프리셋: 게임 설정 파일은 게임을 한 번 켜야 생겨서, 그다음 게임시작 때 한 번만 적용하고 지워요
 start_preset_apply() {
