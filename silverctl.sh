@@ -3499,18 +3499,19 @@ session_verdict() { # <판 시작 때> <그 판에서 화면 멈춤을 봤으면
   [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
   mkdir -p "$PLAY_DIR"
   c="$(crash_cause "$1")" || c=""
-  if [ -n "$c" ]; then echo "$now $c" > "$CAUSE_FLAG"; fi
+  # 못 써도(디스크 가득, 폴더 문제) 판을 닫는 나머지 일은 계속해요
+  if [ -n "$c" ]; then { echo "$now $c" > "$CAUSE_FLAG"; } 2>/dev/null || true; fi
   # 잘못 끝난 판: 원인이 잡혔거나, GPU 멈춤(화면 멈춤 포함)이나 멈춤 자동 종료로 끝났어요. 메모리 지킴이는 빼요 (macOS 쪽 일이에요)
   if [ -z "$c" ]; then
     if flag_since "$GPUCRASH_FLAG" "$1" || [ "${2:-0}" = 1 ]; then c=gpu
     elif flag_since "$AUTOQUIT_FLAG" "$1"; then c=hang; fi
   fi
   if [ -n "$c" ]; then
-    echo "$now $c ${SILVER_SAFE:-0}" >> "$BAD_ENDS"
-    tail -n 20 "$BAD_ENDS" > "$BAD_ENDS.tmp" 2>/dev/null && mv -f "$BAD_ENDS.tmp" "$BAD_ENDS" || rm -f "$BAD_ENDS.tmp"
+    { echo "$now $c ${SILVER_SAFE:-0}" >> "$BAD_ENDS"; } 2>/dev/null || true
+    { tail -n 20 "$BAD_ENDS" > "$BAD_ENDS.tmp" && mv -f "$BAD_ENDS.tmp" "$BAD_ENDS"; } 2>/dev/null || rm -f "$BAD_ENDS.tmp" 2>/dev/null || true
   fi
   # 안전 모드 판의 결과: 앱이 '안전 모드로는 괜찮았어요, 이 값으로 계속 쓸까요?'를 물어봐요
-  if [ "${SILVER_SAFE:-0}" = 1 ]; then echo "$now $(( now - $1 )) $([ -n "$c" ] && echo bad || echo ok)" > "$SAFE_RESULT"; fi
+  if [ "${SILVER_SAFE:-0}" = 1 ]; then { echo "$now $(( now - $1 )) $([ -n "$c" ] && echo bad || echo ok)" > "$SAFE_RESULT"; } 2>/dev/null || true; fi
   return 0
 }
 # 원인을 한 번에 고쳐요 (앱의 알림 단추). 게임이 꺼져 있을 때만 게임 설정 파일을 건드려요.
@@ -3561,8 +3562,8 @@ session_stats_line() { # <perf-series 파일> <끝난 때>
 session_stats_add() {
   local l; l="$(session_stats_line "$PERF_SERIES" "$(date +%s)")"
   [ -n "$l" ] || return 0
-  echo "$l" >> "$SESSION_STATS"
-  tail -n 200 "$SESSION_STATS" > "$SESSION_STATS.tmp" 2>/dev/null && mv -f "$SESSION_STATS.tmp" "$SESSION_STATS" || rm -f "$SESSION_STATS.tmp"
+  { echo "$l" >> "$SESSION_STATS"; } 2>/dev/null || return 0
+  { tail -n 200 "$SESSION_STATS" > "$SESSION_STATS.tmp" && mv -f "$SESSION_STATS.tmp" "$SESSION_STATS"; } 2>/dev/null || rm -f "$SESSION_STATS.tmp" 2>/dev/null || true
 }
 # 견주기: 같은 Wine, 엔진, DirectX, 해상도인 판끼리 묶어서, 최근에 한 묶음부터 한 줄씩 찍어요.
 #   cmp=<Wine>|<엔진>|<dx>|<D3DMetal>|<해상도>|<판 수>|<잰 분>|<FPS 평균>|<가장 낮은 1초 평균>|<메모리 평균 MB>|<메모리 최고 MB>|<CPU %>|<마지막 판 때>
@@ -3571,7 +3572,7 @@ cmd_compare() {
   # 이 기능 전에 한 판: 남아 있는 마지막 두 판의 1분 기록으로 한 번만 채워요 (끝난 때는 파일이 마지막으로 바뀐 때)
   if [ ! -f "$SESSION_STATS" ] && [ -d "$PLAY_DIR" ] && ! game_up; then
     local f l
-    : > "$SESSION_STATS"
+    { : > "$SESSION_STATS"; } 2>/dev/null || { echo "compare_games=0"; return 0; }
     for f in "$PERF_SERIES.prev" "$PERF_SERIES"; do
       [ -f "$f" ] || continue
       l="$(session_stats_line "$f" "$(stat -f%m "$f" 2>/dev/null || stat -c%Y "$f" 2>/dev/null || date +%s)")"
@@ -4001,8 +4002,8 @@ cmd_play_watch() {
         sgrow=$(( skb - sq[0] ))
         if [ ${#sq[@]} -ge 7 ] && [ -n "$wt" ] && [ $((now - wt)) -ge 120 ] && [ "$sgrow" -lt $SHADER_QUIET_KB ]; then
           shp=2; shader_built_mark
-          echo "$now settled $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"
-        else echo "$now building $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; fi
+          { echo "$now settled $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; } 2>/dev/null || true
+        else { echo "$now building $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; } 2>/dev/null || true; fi
       fi
     fi
     # 메모리 지킴이: 이번 판에서 게임 창을 볼 때까지만 재요 (mem_guard_check). 게임시작이 기다리다 놓친 창(5분 넘게
