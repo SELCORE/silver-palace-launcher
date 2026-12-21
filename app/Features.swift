@@ -136,6 +136,7 @@ enum GameAlerts {
 
     /// id: same id replaces the earlier banner. reveal: a file to show in Finder when the banner is clicked.
     static func post(_ id: String, title: String, body: String, reveal: String? = nil) {
+        if RecordingMode.quietNow { return }   // 녹화 모드: 영상에 런처 알림이 찍히지 않게 해요
         Task {
             let center = UNUserNotificationCenter.current()
             var st = await center.notificationSettings()
@@ -178,6 +179,9 @@ final class HotKeys {
         installHandler()
         register(1, UInt32(kVK_ANSI_9), UInt32(cmdKey | shiftKey)) { Screenshot.take() }
         register(3, UInt32(kVK_ANSI_0), UInt32(cmdKey | shiftKey)) { Screenshot.openFolder() }
+        if RecordingMode.active && RecordingMode.hideCursor {   // 평소에는 이 키를 다른 앱에서 뺏지 않아요
+            register(4, UInt32(kVK_ANSI_H), UInt32(cmdKey | optionKey | controlKey)) { RecordingMode.toggleCursor() }
+        }
         register(2, UInt32(kVK_ANSI_G), UInt32(cmdKey | optionKey | controlKey)) {
             let r = Runner.shared
             if r.running { r.stopWine() } else { NSSound.beep() }
@@ -404,6 +408,8 @@ struct MenuBarContent: View {
     var body: some View {
         Text(verbatim: r.menuStatusLine)
         if let l = r.liveLine { Text(verbatim: l) }
+        if r.safeRunning { Text("안전 모드") }
+        if let l = r.shaderPrepLine { Text(verbatim: l) }
         if r.hung { Text("게임이 멈춘 것 같아요") }
         Divider()
         Button("런처 열기") { open() }
