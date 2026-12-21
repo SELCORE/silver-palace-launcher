@@ -3239,7 +3239,10 @@ metal4_active() { # D3DMetal 4 이상이 Metal 4로 그려요
 ue_text() { LC_ALL=C tr -d '\000\r' < "$1" 2>/dev/null || true; }
 # CrashContext.runtime-xml 글(ue_text로 한 번 읽은 것)의 칸 하나
 ue_field() { # <글> <칸 이름>
-  printf '%s\n' "$1" | LC_ALL=C sed -n "s:.*<$2>\([^<]*\)</$2>.*:\1:p" | head -n 1 | LC_ALL=C cut -c1-300 || true
+  # 값이 여러 줄이면(오류 문구가 그래요) 줄을 이어 붙여서 봐요
+  printf '%s\n' "$1" | LC_ALL=C awk -v k="$2" 'BEGIN { o = "<" k ">"; c = "</" k ">" }
+    !on { i = index($0, o); if (!i) next; on = 1; $0 = substr($0, i + length(o)) }
+    { j = index($0, c); if (j) { v = v (v == "" ? "" : " ") substr($0, 1, j - 1); print v; exit } v = v (v == "" ? "" : " ") $0 }' | LC_ALL=C cut -c1-300 || true
 }
 # GPU 쪽 멈춤인가요: GPUCrash, 또는 오류 문구나 크래시 로그가 GPU를 말하는 Hang. 게임이 계속 돈 짧은 멈춤 기록
 # (IsStall=true)이나 GPU와 상관없는 게임 스레드 멈춤은 빼요.
@@ -3478,10 +3481,26 @@ CAUSE_FLAG="$PLAY_DIR/crash-cause"
 BAD_ENDS="$PLAY_DIR/bad-ends"   # 잘못 끝난 판마다 "<때> <원인> <안전 모드 0/1>" (최근 20줄): 되풀이되면 앱이 안전 모드를 권해요
 RT_FAULT_RE='Unknown geometry type'
 OOM_RE='out of (video )?memory|ran out of memory|outofmemory|E_OUTOFMEMORY|0x8007000E'
+# 그 판 뒤에 쓰인 기록에 레이 트레이싱 흔적이 있나요: 런처가 뜬 GPU 기록(gpu-crash-*.txt)의 D3DMetal 줄, 또는 게임 크래시
+# 폴더 원본의 CreateStateObject(레이 트레이싱에서만 부르는 D3D12 함수). 12/22 04:29 판은 D3DMetal 줄 없이 이것만 남았어요.
+rt_crash_files() { # <판 시작 때>
+  local f d t
+  for f in "$LOG_DIR"/gpu-crash-*.txt; do
+    [ -f "$f" ] || continue
+    t="$(stat -f%m "$f" 2>/dev/null || echo 0)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$1" ] || continue
+    LC_ALL=C grep -aqE "$RT_FAULT_RE" "$f" 2>/dev/null && return 0
+  done
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    t="$(stat -f%m "$d/CrashContext.runtime-xml" 2>/dev/null || echo 0)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$1" ] || continue
+    ue_text "$d/CrashContext.runtime-xml" | LC_ALL=C grep -aqE "$RT_FAULT_RE|CreateStateObject" && return 0
+  done < <(ue_crash_globs 2>/dev/null || true)
+  return 1
+}
 crash_cause() { # <판 시작 때>  원인 낱말을 찍어요 (없으면 아무것도)
   local rec=""
   [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
-  if LC_ALL=C grep -aqE "$RT_FAULT_RE" "$GPU_LIVE" 2>/dev/null || gpu_queue_errors "$1" | LC_ALL=C grep -aqE "$RT_FAULT_RE"; then echo rt; return 0; fi
+  if LC_ALL=C grep -aqE "$RT_FAULT_RE" "$GPU_LIVE" 2>/dev/null || gpu_queue_errors "$1" | LC_ALL=C grep -aqE "$RT_FAULT_RE" || rt_crash_files "$1"; then echo rt; return 0; fi
   flag_since "$STOP_FLAG" "$1" && return 0
   flag_since "$GPUCRASH_FLAG" "$1" && return 0
   flag_since "$AUTOQUIT_FLAG" "$1" && return 0

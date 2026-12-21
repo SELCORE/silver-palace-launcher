@@ -14,7 +14,8 @@ import SwiftUI
 @MainActor
 enum RecordingMode {
     static let cursorKey = "recCursor", quietKey = "recQuiet"
-    static let shortcutOn = "Silver Palace Recording On", shortcutOff = "Silver Palace Recording Off"
+    nonisolated static let shortcutOn = "Silver Palace Recording On"
+    nonisolated static let shortcutOff = "Silver Palace Recording Off"
     static var hideCursor: Bool { UserDefaults.standard.object(forKey: cursorKey) as? Bool ?? true }
     static var quiet: Bool { UserDefaults.standard.object(forKey: quietKey) as? Bool ?? true }
 
