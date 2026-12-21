@@ -74,6 +74,8 @@ healthy() { # <name>: the data folder is whole and there is exactly one copy of 
 ext() { [ -L "$SILVER_HOME" ] && [ "$(cd "$SILVER_HOME" && pwd -P)" = "$1/Silver Palace Launcher" ]; }
 
 echo "test folder: $W"
+trap 'for d in "$D1" "$D2" "$W/ex fat"; do detach "$d"; done' EXIT   # stopped halfway: leave no disk image behind
+trap 'exit 130' INT TERM HUP
 attach "$W/d1" 300m "$D1" || { echo "cannot make disk 1"; exit 1; }
 attach "$W/d2" 300m "$D2" || { echo "cannot make disk 2"; exit 1; }
 
