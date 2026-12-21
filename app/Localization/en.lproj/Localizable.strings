@@ -1141,6 +1141,7 @@
 "새 자리에서 열어 보기" = "Trying it from the new place";
 "옮긴 자리에서 파일을 읽거나 Wine을 켜지 못해서 원래 자리로 되돌렸어요." = "The files couldn't be read or Wine didn't start from the new place, so everything was put back.";
 "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %@" = "Couldn't empty the old place completely. Delete it in Finder: %@";
+"디스크가 빠져서 예전 자리를 다 비우지 못했어요. 그 디스크를 다시 연결하고 런처를 열면 마저 지워요." = "The disk came out, so the old place isn't fully emptied. Plug that disk back in and open the launcher and it'll finish.";
 "문제가 있을 때" = "If something's wrong";
 "이전 버전으로 되돌리기" = "Go Back to an Earlier Version";
 "게임 찾기" = "Finding the Game";

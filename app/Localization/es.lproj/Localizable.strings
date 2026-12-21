@@ -1141,6 +1141,7 @@
 "새 자리에서 열어 보기" = "Probando desde el nuevo lugar";
 "옮긴 자리에서 파일을 읽거나 Wine을 켜지 못해서 원래 자리로 되돌렸어요." = "No se pudieron leer los archivos o arrancar Wine desde el nuevo lugar, así que todo volvió a su sitio.";
 "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %@" = "No se pudo vaciar del todo el sitio anterior. Bórralo en el Finder: %@";
+"디스크가 빠져서 예전 자리를 다 비우지 못했어요. 그 디스크를 다시 연결하고 런처를 열면 마저 지워요." = "El disco se desconectó y el sitio anterior no quedó vacío del todo. Vuelve a conectarlo y abre el launcher para terminar.";
 "문제가 있을 때" = "Si algo falla";
 "이전 버전으로 되돌리기" = "Volver a una versión anterior";
 "게임 찾기" = "Buscar el juego";

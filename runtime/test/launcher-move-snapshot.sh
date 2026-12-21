@@ -22,8 +22,10 @@ if [ $MAC = 1 ]; then
   detach() { hdiutil detach -quiet -force "$1" 2>/dev/null; }
   reattach() { mkdir -p "$2"; hdiutil attach -quiet -nobrowse -mountpoint "$2" "$1.sparseimage"; }
 else
-  attach() { mkdir -p "$3"; mount -t tmpfs -o size="$2" tmpfs "$3"; echo "$3 ${4:-apfs}" >> "$W/fs"; }
+  # mounted twice, so the files are still there after pulling one of them out
+  attach() { mkdir -p "$3" "$1.disk"; mount -t tmpfs -o size="$2" tmpfs "$1.disk"; mount --bind "$1.disk" "$3"; echo "$3 ${4:-apfs}" >> "$W/fs"; }
   detach() { umount -l "$1" 2>/dev/null; }
+  reattach() { mount --bind "$1.disk" "$2"; }
   printf '#!/bin/bash\nrm -rf "$2.x"; if [ -d "$1" ]; then mkdir -p "$2" && cp -a "$1/." "$2/"; else cp -a "$1" "$2"; fi\n' > "$W/stubs/ditto"
   printf '#!/bin/bash\nif [ "$1" = -f%%z ]; then shift; exec /usr/bin/stat -c %%s "$@"; fi; exec /usr/bin/stat "$@"\n' > "$W/stubs/stat"
   # "dev on /mount (apfs, local)" like macos
@@ -224,7 +226,7 @@ if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = full ]; }; then
   rm -f "${D1:?}/fill" "${D1:?}/fill2"
 fi
 
-if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = yank ]; }; then
+if [ "$WHAT" = all ] || [ "$WHAT" = yank ]; then
   for at in copy verify; do
     echo "== disk pulled out during the $at"
     fixture 120; REF="$(sums "$SILVER_HOME")"
@@ -252,14 +254,26 @@ if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = yank ]; }; then
   done
   echo "== disk pulled out in the middle of deleting the original"
   mkdir -p "$W/slowrm"
-  printf '#!/bin/bash\nfor l; do :; done\ncase "$l" in *_bak|"%s/Silver Palace Launcher") if [ -d "$l" ]; then /bin/rm -rf "$l/wine"; : > "%s/deleting"; sleep 4; fi ;; esac\nexec /bin/rm "$@"\n' "$D1" "$W" > "$W/slowrm/rm"; chmod +x "$W/slowrm/rm"
-  for way in out in; do
+  printf '#!/bin/bash\nfor l; do :; done\ncase "$l" in *_bak|"%s/Silver Palace Launcher"|"%s/Silver Palace Launcher.moving") if [ -d "$l" ]; then /bin/rm -rf "$l/wine"; : > "%s/deleting"; sleep 4; fi ;; esac\nexec /bin/rm "$@"\n' "$D1" "$D1" "$W" > "$W/slowrm/rm"; chmod +x "$W/slowrm/rm"
+  # in: plugged back in / never plugged back in, moves on to another disk / another disk with the same name and folder comes back
+  for way in out in in-other in-lookalike; do
     fixture 20; rm -f "${W:?}/deleting"; T="$D1"; [ $way = out ] || { S move-home "$D1"; T=--internal; }
     REF="$(sums "$SILVER_HOME/")"
     PATH="$W/slowrm:$PATH" /bin/bash "$W/silverctl.sh" move-home "$T" > "$W/out" 2>&1 & P=$!
     for i in $(seq 600); do [ ! -e "$W/deleting" ] || break; sleep 0.1; done
     check "$way: got to the deleting" [ -e "$W/deleting" ]; detach "$D1"; wait $P
     if [ $way = out ]; then S status; check "$way: says the disk is missing" grep -qx 'home_missing=1' "$W/out"; fi
+    case $way in in*)
+      check "$way: says the old place is not empty" grep -q '디스크가 빠져서' "$W/out"; S status; S status; sleep 1
+      check "$way: remembers what is left to delete" [ -e "$SILVER_HOME.move" ]; check "$way: data whole meanwhile" [ "$(sums "$SILVER_HOME/")" = "$REF" ] ;; esac
+    if [ $way = in-other ]; then
+      S move-home "$D2"; check "$way: can move somewhere else" [ $? = 0 ]; check "$way: data whole there" [ "$(sums "$SILVER_HOME/")" = "$REF" ]; ext "$D2" || bad "$way: not on the other disk"
+      S move-home --internal; reattach "$W/d1" "$D1"; S move-home "$D1"; check "$way: old half deleted folder is no trouble later" [ $? = 0 ]; healthy "$way: moved to the first disk again"; continue
+    fi
+    if [ $way = in-lookalike ]; then
+      reattach "$W/d1" "$D1"; mv "$D1/Silver Palace Launcher.moving" "$D1/kept"; mkdir "$D1/Silver Palace Launcher"; echo mine > "$D1/Silver Palace Launcher/file"
+      settle; check "$way: someone else's folder is left alone" grep -qx mine "$D1/Silver Palace Launcher/file"; continue
+    fi
     reattach "$W/d1" "$D1"; settle; healthy "$way: whole after plugging back in"
   done
   echo "== disk pulled out after the move"
@@ -267,7 +281,7 @@ if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = yank ]; }; then
   S status; check "status says missing" grep -qx 'home_missing=1' "$W/out"; S play; check "play refused" [ $? != 0 ]; S snapshot make; check "snapshot refused" [ $? != 0 ]
   check "no new folder made" [ -L "$SILVER_HOME" ]; reattach "$W/d1" "$D1"; healthy "back again"
 fi
-detach "$D1"; detach "$D2"
+detach "$D1"; detach "$D2"; [ $MAC = 1 ] || for m in "$W"/*.disk; do umount -l "$m" 2>/dev/null; done
 case "$W" in */sp-move-test.*) [ $FAIL != 0 ] || rm -rf "${W:?}" ;; esac
 echo "passed $PASS, failed $FAIL"
 [ $FAIL = 0 ]

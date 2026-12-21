@@ -1141,6 +1141,7 @@
 "새 자리에서 열어 보기" = "Mencoba dari tempat baru";
 "옮긴 자리에서 파일을 읽거나 Wine을 켜지 못해서 원래 자리로 되돌렸어요." = "File tidak bisa dibaca atau Wine tidak bisa berjalan dari tempat baru, jadi semuanya dikembalikan.";
 "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %@" = "Tempat lama tidak bisa dikosongkan sepenuhnya. Hapus di Finder: %@";
+"디스크가 빠져서 예전 자리를 다 비우지 못했어요. 그 디스크를 다시 연결하고 런처를 열면 마저 지워요." = "Disk terlepas, jadi tempat lama belum kosong sepenuhnya. Sambungkan lagi disk itu dan buka launcher untuk menyelesaikannya.";
 "문제가 있을 때" = "Jika ada masalah";
 "이전 버전으로 되돌리기" = "Kembali ke versi sebelumnya";
 "게임 찾기" = "Mencari game";

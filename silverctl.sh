@@ -5266,8 +5266,13 @@ MOVE_LOG="$APP_HOME.move"
 MOVE_BAK="${APP_HOME}_bak"
 move_kv() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$MOVE_LOG" 2>/dev/null || true; }
 move_put() { # <단계> <out|in|rename|rename-in> <새 자리> <원본> <복사본>
-  printf 'pid=%s\nstate=%s\nmode=%s\ntarget=%s\nold=%s\ntmp=%s\n' "$$" "$1" "$2" "$3" "$4" "$5" | write_file "$MOVE_LOG"
+  local v i o="$4"
+  v="$(move_kv vol)"; i="$(move_kv ino)"; [ -d "$o" ] || o="$APP_HOME/"   # _bak은 아직 없을 수 있어요
+  [ -n "$v" ] || v="$(mount_of "$(dirname "$4")")"
+  [ -n "$i" ] || i="$(ino_of "$o")"
+  printf 'pid=%s\nstate=%s\nmode=%s\ntarget=%s\nold=%s\ntmp=%s\nvol=%s\nino=%s\n' "$$" "$1" "$2" "$3" "$4" "$5" "$v" "$i" | write_file "$MOVE_LOG"
 }
+ino_of() { perl -e 'my @s = lstat $ARGV[0]; print @s ? $s[1] : $!{ENOENT} ? "none" : "error"' "$1" 2>/dev/null || true; }   # 폴더의 번호: 이름을 바꿔도 그대로예요
 move_live() { # 옮기는 프로세스가 살아 있나요 (맥을 다시 켜서 같은 번호를 다른 프로그램이 쓰는 경우는 빼요)
   local p; p="$(move_kv pid)"
   [[ "$p" =~ ^[0-9]+$ ]] && ps -p "$p" -o command= 2>/dev/null | grep -q 'move-home'
@@ -5290,9 +5295,21 @@ move_rm() { # <경로>  옮기기가 만든 복사본이나 다 옮긴 원본만
   case "$h/" in "$r"/*) return 1 ;; esac
   rm -rf "${1:?}"
 }
-move_rm_later() { # <경로>  몇십 GB라 뒤에서 지우고, 다 지우면 기록을 없애요 (중간에 끊기면 다음 명령이 이어서 지워요)
-  ( trap - EXIT ERR; set +e; move_rm "$1" && rm -f "${MOVE_LOG:?}"; rm -f "${MOVE_LOG:?}.rm" ) >/dev/null 2>&1 &
+move_rm_later() { # <경로> [move_old_rm]  몇십 GB라 뒤에서 지우고, 다 지우면 기록을 없애요 (중간에 끊기면 다음 명령이 이어서 지워요)
+  ( trap - EXIT ERR; set +e; "${2:-move_rm}" "$1" && rm -f "${MOVE_LOG:?}"; rm -f "${MOVE_LOG:?}.rm" ) >/dev/null 2>&1 &
   echo $! > "$MOVE_LOG.rm"
+}
+move_old_rm() { # <원본>  다 옮긴 원본을 지워요. 0 다 지웠어요, 1 못 지웠어요, 2 디스크가 빠졌어요 (기록을 남겨 두면 다시 꽂은 뒤 마저 지워요)
+  local p n ino left=0; ino="$(move_kv ino)"
+  [[ "$ino" =~ ^[0-9]+$ ]] || return 1
+  # 지우다 끊긴 폴더가 멀쩡한 데이터 폴더처럼 보이지 않게 이름부터 바꿔요. 번호가 다르면 다른 폴더라 건드리지 않아요
+  if [ "$1" != "$MOVE_BAK" ] && [ "$(ino_of "$1")" = "$ino" ] && [ ! -e "$1.moving" ]; then ren "$1" "$1.moving" || true; fi
+  for p in "$1" "$1.moving"; do
+    if [ "$(ino_of "$p")" = "$ino" ]; then move_rm "$p" 2>/dev/null || true; fi
+    n="$(ino_of "$p")"; case "$n" in "$ino"|error|"") left=1 ;; esac
+  done
+  [ "$(mount_of "$(dirname "$1")")" = "$(move_kv vol)" ] || return 2
+  return $left
 }
 move_recover() {
   local lock="$MOVE_LOG.lock" i
@@ -5343,7 +5360,7 @@ move_recover_locked() {
     *) rm -f "${MOVE_LOG:?}"; return 0 ;;
   esac
   # 원본 지우기만 남았어요. 새 자리가 붙어 있을 때만 해요 (외장 디스크가 빠져 있으면 원본을 그대로 두고 다음에 봐요)
-  if [ -d "$APP_HOME/prefix" ] && [ -d "$target" ] && [ "$(home_real)" = "$(cd "$target" && pwd -P)" ]; then move_rm_later "$old"; fi
+  if [ -d "$APP_HOME/prefix" ] && [ -d "$target" ] && [ "$(home_real)" = "$(cd "$target" && pwd -P)" ]; then move_rm_later "$old" move_old_rm; fi
 }
 move_guard() { # <명령>  main이 맨 먼저 불러요
   local i
@@ -5432,7 +5449,12 @@ move_cleanup() { # <끝 코드>  옮기다 끝나거나 멈췄을 때 (EXIT)
   silver_report "$1"
 }
 cmd_move_home() { # <옮길 곳(폴더)> | --internal
-  local dest="${1:?옮길 곳(폴더)을 주세요}" real target tmp parent mode=out old
+  local dest="${1:?옮길 곳(폴더)을 주세요}" real target tmp parent mode=out old rc i
+  # 빠진 디스크에 지울 원본이 남아 있다는 기록만 있으면 새로 옮기는 걸 막지 않아요
+  if [ -f "$MOVE_LOG" ] && ! move_live; then
+    for i in $(seq 100); do pid_file_alive "$MOVE_LOG.rm" || break; sleep 0.2; done
+    if [ "$(move_kv state)" = clean ] && ! pid_file_alive "$MOVE_LOG.rm"; then rm -f "${MOVE_LOG:?}"; fi
+  fi
   home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 옮겨 주세요."
   [ -d "$APP_HOME" ] || die "옮길 데이터 폴더가 아직 없어요."
@@ -5510,8 +5532,13 @@ cmd_move_home() { # <옮길 곳(폴더)> | --internal
     # 기록을 clean으로 못 바꾸면 원본을 건드리지 않아요: 끝나면서(move_cleanup) 다시 확인하고 정리해요
     if move_put clean $mode "$target" "$old" "$tmp"; then
       say "예전 자리 비우기"
-      move_rm "$old" || warn "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %s" "$old"
-      rm -f "${MOVE_LOG:?}"
+      rc=0; move_old_rm "$old" || rc=$?
+      case $rc in
+        2) warn "디스크가 빠져서 예전 자리를 다 비우지 못했어요. 그 디스크를 다시 연결하고 런처를 열면 마저 지워요." ;;
+        1) if [ -d "$old.moving" ]; then old="$old.moving"; fi
+           warn "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %s" "$old" ;;
+      esac
+      [ $rc = 2 ] || rm -f "${MOVE_LOG:?}"
     fi
   fi
   progress 100 "데이터 옮기기"
