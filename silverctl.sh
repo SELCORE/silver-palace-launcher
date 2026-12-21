@@ -1924,7 +1924,7 @@ launcher_up() { [ -n "$(launcher_pids)" ]; }
 pid_ours() { # <pid>
   local real; wine_pid_in_prefix "$1" && return 0
   real="$(home_real)/wine/"
-  [ "$(timed 3 lsof -a -p "$1" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ]
+  [ "$(timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$1" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ]
 }
 launcher_ours() { local p; for p in $(launcher_pids); do pid_ours "$p" && return 0; done; return 1; }   # 이 런처의 Wine에서 도는 실행기만
 game_up() { pgrep -f "$GAME_PAT" >/dev/null 2>&1; }
@@ -2098,7 +2098,7 @@ wine_orphans() { # 찍기만 해요 (한 줄에 pid 하나)
   real="$(home_real)/wine/"
   for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
     # grep -q는 첫 줄에서 멈춰서 lsof가 SIGPIPE로 끝나면 pipefail 때문에 거짓이 돼요. 그래서 끝까지 읽고 세요
-    [ "$(timed 3 lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ] \
+    [ "$(timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ] \
       && echo "$p"
   done
   return 0
@@ -3902,7 +3902,7 @@ wine_pids_lsof() { # [both]
 # lsof 전체 검색이 답하지 않았을 때 게임 프로세스를 하나씩 확인하는 데 써요.
 wine_pid_in_prefix() { # <pid>
   local pr; pr="$(home_real)/prefix"
-  timed 3 lsof -a -p "$1" -d cwd -Fn 2>/dev/null | grep -F "n$pr/" >/dev/null
+  timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$1" -d cwd -Fn 2>/dev/null | grep -F "n$pr/" >/dev/null
 }
 # 메모리를 잴 프로세스: 위 목록에 확인된 게임 프로세스를 더한 것. 확인된 게임이 하나도 없으면 (lsof가 답하지 않았어요)
 # 명령줄로 찾은 것을 더해서 게임은 꼭 재요.
@@ -5165,7 +5165,8 @@ wine_running() { # 이 런처의 Wine(wineserver)이 떠 있나요? 데이터 �
   pgrep -f "($a|$b)/(wine\.app/Contents/SharedSupport/wine/)?(lib/wine/\.\./\.\./)?bin/wineserver" >/dev/null 2>&1
 }
 home_missing() { [ -L "$APP_HOME" ] && [ ! -d "$APP_HOME" ]; }
-mount_of() { df -P "$1" 2>/dev/null | awk 'NR == 2 {for (i = 6; i <= NF; i++) printf "%s%s", (i > 6 ? " " : ""), $i}'; }
+# Finder에서 켠 앱에는 LANG이 없고, 그러면 맥의 df와 lsof가 한글 이름을 ?나 \x..로 바꿔 찍어서 경로가 안 맞아요 (맥 2026-12-22)
+mount_of() { LC_ALL=en_US.UTF-8 df -P "$1" 2>/dev/null | awk 'NR == 2 {for (i = 6; i <= NF; i++) printf "%s%s", (i > 6 ? " " : ""), $i}'; }
 fs_type() { # apfs, hfs, exfat, msdos, ...
   local m; m="$(mount_of "$1")"
   /sbin/mount 2>/dev/null | M=" on $m (" awk '{ i = index($0, ENVIRON["M"]); if (i) { s = substr($0, i + length(ENVIRON["M"])); sub(/[,)].*/, "", s); print s; exit } }' || true

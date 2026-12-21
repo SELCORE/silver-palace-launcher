@@ -10,7 +10,7 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/sp-move-test.XXXXXX")"; W="$(cd "$W" && pwd -P)"
 MAC=0; [ "$(uname)" = Darwin ] && MAC=1
 D1="$W/외장 SSD (테스트) 🎮"; D2="$W/second & disk's"; IN="$W/in ternal/앱 (데이터)"
 export SILVER_HOME="$IN/Silver Palace Launcher"
-unset SILVER_UI
+unset SILVER_UI LANG LC_ALL LC_CTYPE   # an app opened from finder has no LANG, and mac df then prints ? for korean names
 export TMPDIR="$W/tmp"; mkdir -p "$TMPDIR" "$W/stubs" "$IN"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); [ -z "${V:-}" ] || echo "  ok: $1"; }
@@ -29,6 +29,7 @@ else
   # "dev on /mount (apfs, local)" like macos
   printf '#!/bin/bash\nawk %s /proc/mounts | grep -vx / | while read -r m; do m="$(printf "%%b" "$m")"; f="$(grep -F "$m " "%s/fs" | tail -1)"; echo "x on $m (${f##* }, local)"; done; echo "x on / (apfs, local)"\n' "'{print \$2}'" "$W" > "$W/stubs/macmount"
   printf '#!/bin/bash\nexit 1\n' > "$W/stubs/pgrep"   # several of these tests run side by side here and must not see each other's fake launcher.exe
+  printf '#!/bin/bash\ncase "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *UTF-8*) exec /usr/bin/df "$@" ;; esac\n/usr/bin/df "$@" | LC_ALL=C sed "s/[^ -~]/?/g"; exit "${PIPESTATUS[0]}"\n' > "$W/stubs/df"   # like the mac one
   chmod +x "$W/stubs"/*; export PATH="$W/stubs:$PATH"; : > "$W/fs"
 fi
 sed "s|/sbin/mount|$([ $MAC = 1 ] && echo /sbin/mount || echo "'$W/stubs/macmount'")|" "${SCRIPT:-$REPO/silverctl.sh}" > "$W/silverctl.sh"
