@@ -116,7 +116,7 @@ Le lanceur n’utilise qu’un seul Wine, compilé pour Silver Palace (sources C
 
 ## Mises à jour du lanceur
 
-Le lanceur cherche une nouvelle version au démarrage puis toutes les 3 heures. S’il y en a une, une bannière affiche **Mettre à jour** et **Voir les nouveautés**. Si **Réglages > Général > Mettre à jour le lanceur automatiquement** est activé (par défaut), il se met à jour dès l’ouverture de sa fenêtre. Pendant une partie, un lancement ou un téléchargement, il attend. Il vérifie la somme de contrôle et la signature du fichier, et garde la version précédente pour pouvoir revenir en arrière dans **Réglages > Général**. Les mises à jour du jeu sont faites par le lanceur officiel.
+Le lanceur cherche une nouvelle version au démarrage puis toutes les 30 minutes. Si **Réglages > Général > Mettre à jour le lanceur automatiquement** est activé (par défaut), il la télécharge à l’avance et l’installe quand sa fenêtre est fermée ou quand vous le quittez. Les petites mises à jour (0.4.5 → 0.4.6) se font sans avis, les changements sont sur la [page des versions](https://github.com/SELCORE/silver-palace-launcher/releases). Pour les grandes, une bannière affiche **Mettre à jour** et **Voir les nouveautés**. Pendant une partie, un lancement ou un téléchargement, il attend. Il vérifie la somme de contrôle et la signature du fichier, et garde la version précédente pour pouvoir revenir en arrière dans **Réglages > Général**. Les mises à jour du jeu sont faites par le lanceur officiel.
 
 ## En cas de problème
 

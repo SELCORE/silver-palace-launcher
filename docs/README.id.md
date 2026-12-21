@@ -116,7 +116,7 @@ Launcher hanya memakai satu Wine, dibuat khusus untuk Silver Palace (sumber Cros
 
 ## Pembaruan launcher
 
-Launcher mengecek versi baru saat dibuka dan setiap 3 jam. Kalau ada, muncul banner dengan **Perbarui** dan **Lihat yang baru**. Kalau **Pengaturan > Umum > Perbarui launcher otomatis** menyala (bawaan), launcher langsung memperbarui diri saat jendelanya dibuka. Saat kamu sedang bermain, memulai game, atau mengunduh, ia menunggu. Checksum dan tanda tangan file diperiksa, dan versi sebelumnya disimpan supaya kamu bisa kembali di **Pengaturan > Umum**. Pembaruan game dilakukan launcher resmi.
+Launcher mengecek versi baru saat dibuka dan setiap 30 menit. Kalau **Pengaturan > Umum > Perbarui launcher otomatis** menyala (bawaan), versi baru diunduh lebih dulu lalu dipasang saat jendelanya tertutup atau saat kamu keluar. Pembaruan kecil (0.4.5 → 0.4.6) masuk tanpa pemberitahuan, perubahannya ada di [halaman rilis](https://github.com/SELCORE/silver-palace-launcher/releases). Untuk pembaruan besar muncul banner dengan **Perbarui** dan **Lihat yang baru**. Saat kamu sedang bermain, memulai game, atau mengunduh, ia menunggu. Checksum dan tanda tangan file diperiksa, dan versi sebelumnya disimpan supaya kamu bisa kembali di **Pengaturan > Umum**. Pembaruan game dilakukan launcher resmi.
 
 ## Jika ada masalah
 

@@ -3700,7 +3700,8 @@ cmd_move_home() { # <옮길 곳(폴더)> | --internal
 
 # ---------- 런처 업데이트 ----------
 # 이 저장소의 GitHub 릴리스(태그 vX.Y.Z, 첨부 SilverPalaceLauncher.zip)에서 새 런처를 받아 바꿔요.
-#   check-update --app <런처 .app>               update=<새 버전|none|unknown>
+#   check-update --app <런처 .app>               update=<새 버전|none|unknown>, 작은 패치면 update_quiet=1 (앱이 알리지 않고 바꿔요)
+#   update-cancel                                바꾸기를 기다리는 중이면 그만둬요 (받아 둔 새 런처는 그대로 둬요)
 #   self-update --app <런처 .app> [--wait-pid <pid>] [--prepare | --background | --on-quit]
 # zip은 GitHub가 계산한 sha256(digest)으로 확인하고, 번들 ID·버전·코드 서명을 본 뒤에 바꿔요.
 # --wait-pid가 있으면 런처가 꺼질 때까지 기다렸다가 바꾸고 다시 열어요. 결과는 update-result로 읽어요.
@@ -3722,6 +3723,13 @@ version_newer() { # <a> <b>: a가 b보다 새 버전이면 참
     [ "$((10#${x:-0}))" -lt "$((10#${y:-0}))" ] && return 1
   done
   return 1
+}
+# 작은 패치인가요? 버전 규칙: 끝자리만 오르면(0.4.5 -> 0.4.6) 조용히, 가운데나 앞자리가 오르면(0.5.0) 알려요.
+# 네 자리 베타 버전(0.4.5.10)은 여기에 안 들어가요 (테스터에게는 늘 알려요).
+version_quiet() { # <지금 버전> <새 버전>
+  local re='^([0-9]+\.[0-9]+)\.[0-9]+$' base
+  [[ "$1" =~ $re ]] || return 1; base="${BASH_REMATCH[1]}"
+  [[ "$2" =~ $re ]] && [ "${BASH_REMATCH[1]}" = "$base" ] && version_newer "$2" "$1"
 }
 plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
 latest_release() { # → "<버전> <sha256> <주소>"
@@ -3749,6 +3757,7 @@ cmd_check_update() { # [--app <앱>]
   info="$(latest_release)" || { echo "update=unknown"; return 0; }
   read -r ver sha url <<< "$info"
   if version_newer "$ver" "${cur:-0}"; then echo "update=$ver"; else echo "update=none"; fi
+  if version_quiet "$cur" "$ver"; then echo "update_quiet=1"; fi
 }
 write_update_finisher() { # <작업 폴더>
   cat > "$1/finish.sh" <<'FINISH'
@@ -3763,7 +3772,18 @@ if [ "$kind" = back ]; then new="$prev/Silver Palace Launcher.app"; else new="$d
 stage_new="$parent/.Silver Palace Launcher.update-new.app" stage_old="$parent/.Silver Palace Launcher.update-old.app"
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
 undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
-if [ -n "$pid" ]; then for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; fi
+trap '' HUP INT TERM   # 앱을 끄고 바로 로그아웃해도 이름을 바꾸는 사이에 끊겨서 앱이 없어지지 않게
+if [ -n "$pid" ]; then
+  for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; [ -f "$dir/cancel" ] && exit 0; sleep 0.1; done
+  # 그만두라고 했거나, 기다리는 사이에 사람이 런처를 다시 열었으면 켜진 앱 밑에서 바꾸지 않아요. 받아 둔 건 다음에 써요.
+  [ -f "$dir/cancel" ] && exit 0
+  if ! kill -0 "$pid" 2>/dev/null && ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; then exit 0; fi
+fi
+# 바꾸는 쪽이 둘이면(업데이트를 누르고 바로 끈 때) 하나만 해요. 서로의 임시 앱을 지우면 앱이 없어질 수 있어요.
+lock="$dir/swap.lock"
+[ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null   # 지난번에 끊겨서 남은 것
+for _ in $(seq 1 50); do mkdir "$lock" 2>/dev/null && { trap 'rmdir "$lock" 2>/dev/null' EXIT; break; }; sleep 0.1; done
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" = "$ver" ] && exit 0   # 다른 쪽이 이미 바꿨어요
 rm -rf "$stage_new" "$stage_old" 2>/dev/null
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
   result "fail 런처가 꺼지지 않아서 업데이트를 그만뒀어요."; relaunch=0
@@ -3854,6 +3874,7 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
     if [ "$UA_MODE" = prepare ]; then echo "update-prepared=$ver"; return 0; fi
   fi
 
+  rm -f "$UPDATE_DIR/cancel"
   write_update_finisher "$UPDATE_DIR"
   case "$UA_MODE" in background) relaunch=2 ;; on-quit) relaunch=0 ;; esac
   if [ -n "$UA_PID" ]; then
@@ -3888,6 +3909,7 @@ cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
     /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$pv" "" 0 back "$PREV_DIR" "$cur"
   fi
 }
+cmd_update_cancel() { [ -d "$UPDATE_DIR" ] || return 0; : > "$UPDATE_DIR/cancel"; }
 cmd_update_result() { local f="$UPDATE_DIR/result"; [ -f "$f" ] || return 0; echo "update_result=$(cat "$f")"; rm -f "$f"; }
 
 # 고른 런타임 종류(runtime_flavor)에 맞춰 RUNTIME_* 를 정해요. 저사양이 아직 없거나 arm64를 못 쓰는 맥이면 기본을 써요.
@@ -3912,7 +3934,7 @@ main() {
   # 데이터 폴더를 외장 디스크로 옮겨 두고 그 디스크를 뺐으면, 고칠 수 있는 명령 말고는 멈춰요
   if home_missing; then
     case "$c" in
-      status|diagnose|home-info|uninstall|check-update|update-result|self-rollback|-h|--help|help) ;;
+      status|diagnose|home-info|uninstall|check-update|update-result|update-cancel|self-rollback|-h|--help|help) ;;
       *) die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")" ;;
     esac
   fi
@@ -3922,7 +3944,7 @@ main() {
     gptk-import) cmd_gptk_import "$@" ;; d3dmetal-license) cmd_d3dmetal_license "$@" ;; get-d3dmetal) cmd_get_d3dmetal "$@" ;; engine) cmd_engine "$@" ;;
     install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game "$@" ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
-    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
+    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; update-cancel) cmd_update_cancel ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; EXES_WHY=find-exes find_exes ;;
     preset) cmd_preset "$@" ;; low-spec) cmd_low_spec "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     shader-cache) cmd_shader_cache "$@" ;; account) cmd_account "$@" ;;

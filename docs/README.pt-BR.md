@@ -116,7 +116,7 @@ O launcher usa um único Wine, compilado para Silver Palace (código do CrossOve
 
 ## Atualizações do launcher
 
-O launcher procura uma versão nova ao abrir e a cada 3 horas. Se houver, aparece um aviso com **Atualizar** e **Ver novidades**. Com **Ajustes > Geral > Atualizar o launcher automaticamente** ligado (padrão), ele se atualiza assim que você abre a janela. Se você estiver jogando, iniciando o jogo ou baixando, ele espera. Ele confere o checksum e a assinatura do arquivo e guarda a versão anterior, para você poder voltar em **Ajustes > Geral**. As atualizações do jogo são feitas pelo launcher oficial.
+O launcher procura uma versão nova ao abrir e a cada 30 minutos. Com **Ajustes > Geral > Atualizar o launcher automaticamente** ligado (padrão), ele baixa antes e instala com a janela fechada ou quando você sai. Atualizações pequenas (0.4.5 → 0.4.6) entram sem aviso e as mudanças ficam na [página de versões](https://github.com/SELCORE/silver-palace-launcher/releases). Nas grandes aparece um aviso com **Atualizar** e **Ver novidades**. Se você estiver jogando, iniciando o jogo ou baixando, ele espera. Ele confere o checksum e a assinatura do arquivo e guarda a versão anterior, para você poder voltar em **Ajustes > Geral**. As atualizações do jogo são feitas pelo launcher oficial.
 
 ## Se algo der errado
 
