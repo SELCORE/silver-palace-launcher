@@ -1827,7 +1827,7 @@ launcher_after_game() { # [win]  win: 게임 창이 뜬 걸 이미 봤어요
   if [ "$(setting launcher_close)" = 1 ]; then
     case "$(dl_state)" in
       downloading|installing) ;;
-      *) if [ "$(game_age)" -ge "$LAUNCHER_CLOSE_MIN_UP" ] && { [ "${1:-}" = win ] || spwin /gamewin >/dev/null; }; then launcher_stop; fi ;;
+      *) if [ "$(game_age)" -ge "$LAUNCHER_CLOSE_MIN_UP" ] && ! game_patching 1 && { [ "${1:-}" = win ] || spwin /gamewin >/dev/null; }; then launcher_stop; fi ;;
     esac
     echo 0
   else
@@ -3813,6 +3813,7 @@ cmd_play_watch() {
     elif flag_since "$MEMQUIT_FLAG" "$start"; then k=memory; fi
     if [ -n "$k" ]; then incident_capture "$k"; fi
   fi
+  if [ $warm = 0 ]; then update_restart_maybe "$start" || true; fi
   return 0
 }
 # 게임이 핫픽스를 받으면 스스로 꺼졌다가 9~11초 뒤에 새 프로세스로 다시 떠요 (맥 기록 12/15, 12/17, 12/18: 마지막 핫픽스
@@ -3826,6 +3827,36 @@ game_respawned() {
     game_up && return 0
   done
   return 1
+}
+# 게임은 안에서 업데이트(핫픽스·패치 파일)를 받으면 스스로 꺼지고, 공식 실행기가 다시 켜요. 받는 동안 실행기를 끄면
+# 게임이 다시 안 떠요 (맥 복제본에서 재현 12/21: 144초에 실행기를 끄고 174초에 게임이 꺼진 뒤 돌아오지 않음).
+game_patch_dirs() {
+  local d
+  for d in "$(game_dir)/SilverPalace/Saved/Paks" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Paks; do [ -d "$d" ] && echo "$d"; done
+  return 0
+}
+game_patching() { # <분>  그 안에 게임이 받은 업데이트 파일이 있어요
+  local d
+  while IFS= read -r d; do
+    [ -n "$(find "$d" -type f -mmin "-$1" 2>/dev/null | head -1)" ] && return 0
+  done < <(game_patch_dirs)
+  return 1
+}
+UPDATE_RESTART="$PLAY_DIR/update-restart"   # 업데이트로 꺼진 게임을 런처가 다시 켠 때 (10분에 한 번까지)
+# 판이 끝났는데 게임이 방금 업데이트를 받았고, 실행기가 없어서 아무도 다시 켜지 않으면 게임시작을 다시 해요
+update_restart_maybe() { # <판 시작 때>
+  game_up && return 1
+  launcher_up && return 1
+  game_patching 2 || return 1
+  flag_since "$CRASH_FLAG" "$1" && return 1
+  flag_since "$GPUCRASH_FLAG" "$1" && return 1
+  flag_since "$AUTOQUIT_FLAG" "$1" && return 1
+  flag_since "$MEMQUIT_FLAG" "$1" && return 1
+  flag_since "$UPDATE_RESTART" "$(( $(date +%s) - 600 ))" && return 1
+  echo "$(date +%s)" > "$UPDATE_RESTART"
+  echo "$(date '+%F %T') game quit right after downloading an update and no official launcher was left to start it again: starting the game again" >> "$LOG_DIR/play-restarts.log"
+  SILVER_UI=0 nohup /bin/bash "${BASH_SOURCE[0]}" play >/dev/null 2>&1 &
+  return 0
 }
 flag_since() { local t; t="$(awk '{print $1; exit}' "$1" 2>/dev/null || true)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$2" ]; }   # <표시 파일> <때>
 # 숨긴 공식 실행기는 게임이 켜진 뒤에도 Qt 스레드 하나가 쉬지 않고 시간을 물어봐서 코어 하나의 절반 넘게 계속 써요
