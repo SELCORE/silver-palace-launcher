@@ -30,7 +30,10 @@
 #   ./silverctl.sh diagnose              한 번에 점검: Wine, 게임 파일, 남은 공간, 공식 실행기 상태 (check=항목|ok/warn/fail|값)
 #   ./silverctl.sh logs-prune            로그와 보고서 자동 삭제 (log_keep_days일, log_max_gb GB 넘으면 오래된 것부터)
 #   ./silverctl.sh uninstall --keep-game|--all   런처 데이터 지우기 (게임은 두거나 함께)
-#   ./silverctl.sh home-info | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 다른 디스크로 옮기거나 되돌려요
+#   ./silverctl.sh home-info | move-check <폴더> | move-home <폴더>|--internal   데이터 폴더(게임 포함)를 외장 SSD(APFS)로 옮기거나 되돌려요
+#                                        (검사, 복사, 내용 대조, 링크, 확인 뒤 원본 삭제. 끊기면 다음 명령이 마무리해요)
+#   ./silverctl.sh snapshots | snapshot make | snapshot restore <id> | snapshot delete <id>
+#                                        업데이트 전 Windows 폴더와 설정 (게임 파일은 빼요). 공식 실행기를 켜거나 Wine을 바꾸기 전에 저절로 떠요
 #   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | download-resume | launcher-window <show|hide|list> | launcher-quit [--warm]
 #   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
@@ -271,6 +274,7 @@ cmd_set() { # <이름> <값>
     die "설정 파일을 쓸 수 없어요: %s" "$SETTINGS"
   fi
   rmdir "$SETTINGS.lock" 2>/dev/null || true
+  [ "$k" != engine ] || rm -f "${ENGINE_AUTO:?}"
   [ "$k" != dx ] || touch "$DX_CHOSEN"   # 0.3.27부터 고른 DirectX는 진짜로 게임에 적용돼요 (dx_apply)
   # 게임 모드 강제는 게임이 켜져 있으면 바로 바꿔요
   if [ "$k" = game_mode_force ]; then
@@ -533,6 +537,7 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   fi
   echo "$name" > "$tmp/x/wine/.silver-runtime"
   echo dxmt > "$tmp/x/wine/.silver-engine"
+  ( snap_before_wine ) >/dev/null 2>&1 || true   # 바꾼 뒤 안 켜지면 Windows 환경도 되돌릴 수 있게
   if grep -qx 'arch=arm64' "$tmp/x/wine/.silver-wine" 2>/dev/null; then
     prefix_save || { rm -rf "$tmp" "$ARM64_BK.new"; die "Windows 환경 설정을 백업하지 못해서 Wine을 바꾸지 않았어요."; }
   else
@@ -661,6 +666,7 @@ cmd_runtime_rollback() { # [--check]
   cur="$(runtime_active)"
   say "Wine을 %s(으)로 되돌려요 (지금 %s)" "$pv" "$cur"
   prefix_stop
+  ( snap_before_wine ) >/dev/null 2>&1 || true
   rm -rf "$tmp"
   mv "$WINE_DIR" "$tmp" || die "Wine을 바꾸지 못했어요."
   if ! mv "$WINE_PREV" "$WINE_DIR"; then mv "$tmp" "$WINE_DIR"; die "Wine을 바꾸지 못했어요."; fi
@@ -671,6 +677,232 @@ cmd_runtime_rollback() { # [--check]
   runtime_activated
   [ ! -d "$DRIVE_C" ] || { WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -u >/dev/null 2>&1 || true; wserver -w 2>/dev/null || true; }
   echo "runtime_rolled=$pv"
+}
+# ---------- 업데이트 전 스냅샷 ----------
+# 게임이나 Wine이 업데이트되기 전에 Windows 폴더, 레지스트리, 런처 설정, 게임 설정 파일을 떠 두고, 업데이트 뒤에 안 켜지면 되돌려요.
+# 게임 파일은 넣지 않아요 (서버가 최신 판을 요구해요). APFS에서는 복제라 바뀐 만큼만 자리를 써요 (맥 12/22: 2.2GB를 0.7초에).
+#   snapshots/<때>-<종류>/  windows/ reg/ state/ game/ meta(맨 끝에 써요: 없으면 만들다 만 것)
+#   종류: patch(공식 실행기를 켜기 전), wine(Wine을 바꾸기 전), manual(직접), undo(되돌리기 직전 상태)
+# 되돌리는 중에 끊기면 SNAP_JOURNAL이 남고, 다음 명령이 파일 바꾸기를 처음부터 다시 해서 끝내요 (몇 번을 다시 해도 결과가 같아요).
+SNAP_DIR="$APP_HOME/snapshots"
+SNAP_JOURNAL="$APP_HOME/.snapshot-restoring"   # "<pid> <id>"
+SNAP_REGS="system.reg user.reg userdef.reg .silver-applied"
+# 설정과 짝인 표시 파일들: settings.conf만 되돌리면 짝이 안 맞아서 같이 떠 둬요
+SNAP_STATE="settings.conf low-spec.saved low-spec.fsrmark .fsr-fg-applied .web-gpu-applied .dx-applied .dx-chosen .preset-battery .engine-auto"
+SNAP_DAY=86400
+snap_load() { # <id>  meta를 SM_* 변수로 (상태 확인이 자주 불러서 프로그램을 안 띄워요)
+  local k v
+  SM_kind="" SM_when=0 SM_game="" SM_wine="" SM_arch="" SM_ok=0
+  while IFS='=' read -r k v; do
+    case "$k" in kind) SM_kind="$v" ;; when) SM_when="$v" ;; game) SM_game="$v" ;; wine) SM_wine="$v" ;; arch) SM_arch="$v" ;; ok) SM_ok="$v" ;; esac
+  done 2>/dev/null < "$SNAP_DIR/$1/meta" || return 1
+  [[ "$SM_when" =~ ^[0-9]+$ ]] || SM_when=0
+  SM_key="$SM_game|$SM_wine"
+}
+snap_ids() { # [종류]  다 만들어진 것만, 새것부터
+  local d n
+  for d in "$SNAP_DIR"/[0-9]*/; do
+    [ -f "$d/meta" ] || continue
+    n="${d%/}"; n="${n##*/}"
+    [ -z "${1:-}" ] || [ "${n##*-}" = "$1" ] || continue
+    echo "$n"
+  done | sort -r
+}
+runtime_arch() { if runtime_arm64; then echo arm64; else echo x86_64; fi; }
+snap_usable() { # <id> <지금 Wine의 종류>  snap_load 뒤에. arm64와 기본 Wine은 시스템 DLL이 달라서 섞을 수 없어요
+  [ "$SM_ok" = 1 ] && [ "$SM_arch" = "$2" ] && [ -s "$SNAP_DIR/$1/windows/system32/kernel32.dll" ]
+}
+snap_key() { echo "$(game_version)|$(runtime_active)"; }
+snap_make() { # <종류>  Wine이 꺼져 있을 때만 불러요. 만든 id를 찍어요 (2: 공간 부족)
+  local kind="$1" id tmp ok=0 fb i arch=x86_64
+  [ -d "$DRIVE_C/windows" ] || return 1
+  if prefix_ok; then ok=1; elif [ "$kind" != undo ]; then return 1; fi   # 망가진 환경은 되돌리기 직전 것만 떠요
+  if prefix_arm64; then arch=arm64; fi
+  fb="$(free_bytes "$APP_HOME" 2>/dev/null || echo 0)"; [[ "$fb" =~ ^[0-9]+$ ]] || fb=0
+  [ "$fb" -gt 2147483648 ] || return 2
+  mkdir -p "$SNAP_DIR" 2>/dev/null || return 1
+  for i in 1 2 3 4 5; do   # 같은 초에 두 번이면 1초 기다려요
+    id="$(date +%Y%m%d-%H%M%S)-$kind"; tmp="$SNAP_DIR/.part-$id"
+    if [ ! -e "$SNAP_DIR/$id" ] && mkdir "$tmp" 2>/dev/null; then break; fi
+    [ "$i" -lt 5 ] || return 1
+    sleep 1
+  done
+  echo "$$" > "$tmp/pid"
+  if snap_fill "$tmp" && printf 'kind=%s\nwhen=%s\ngame=%s\nwine=%s\nengine=%s\narch=%s\nok=%s\n' "$kind" "$(date +%s)" "$(game_version)" \
+       "$(runtime_active)" "$(engine_current)" "$arch" "$ok" > "$tmp/meta" 2>/dev/null \
+     && mv "$tmp" "$SNAP_DIR/$id"; then echo "$id"; return 0; fi
+  rm -rf "${SNAP_DIR:?}/.part-${id:?}"; return 1
+}
+snap_fill() { # <만드는 폴더>
+  local t="$1" f src
+  chmod 700 "$t"   # 레지스트리에 로그인 흔적이 있을 수 있어요
+  mkdir -p "$t/reg" "$t/state" "$t/game" || return 1
+  clone_dir "$DRIVE_C/windows" "$t/windows" 2>/dev/null || return 1
+  for f in $SNAP_REGS; do [ ! -f "$PREFIX/$f" ] || cp -p "$PREFIX/$f" "$t/reg/$f" 2>/dev/null || return 1; done
+  for f in $SNAP_STATE; do [ ! -f "$APP_HOME/$f" ] || cp -p "$APP_HOME/$f" "$t/state/$f" 2>/dev/null || return 1; done
+  src="$(saved_dir)"
+  for f in $CONFIG_FILES; do
+    [ -f "$src/$f" ] || continue
+    { mkdir -p "$t/game/$(dirname "$f")" && cp -p "$src/$f" "$t/game/$f"; } 2>/dev/null || return 1
+  done
+}
+snap_drop() { # <id>  이름부터 바꿔서 반쯤 지워진 것이 목록에 남지 않게
+  mv "${SNAP_DIR:?}/${1:?}" "${SNAP_DIR:?}/.drop-${1:?}" 2>/dev/null || return 1
+  rm -rf "${SNAP_DIR:?}/.drop-${1:?}"
+}
+snap_prune() { # [지우지 않을 id] [업데이트 전 것 가운데 남길 새것 수, 기본 3]
+  local id k seen=$'\n' n=0 kinds=0 keep="${1:-}" top="${2:-3}"
+  # 업데이트 전 것: 새것 3개, 그리고 그보다 오래됐어도 게임·Wine 판이 다른 것은 판마다 가장 새것 하나씩 (판 네 가지까지)
+  while IFS= read -r id; do
+    { [ -n "$id" ] && snap_load "$id"; } || continue
+    n=$((n + 1))
+    case "$seen" in
+      *$'\n'"$SM_key"$'\n'*) [ $n -le "$top" ] || [ "$id" = "$keep" ] || snap_drop "$id" || true ;;
+      *) kinds=$((kinds + 1)); seen="$seen$SM_key"$'\n'; [ $n -le "$top" ] || [ $kinds -le $((top + 1)) ] || [ "$id" = "$keep" ] || snap_drop "$id" || true ;;
+    esac
+  done < <(snap_ids patch)
+  for k in wine undo; do
+    n=0
+    while IFS= read -r id; do [ -n "$id" ] || continue; n=$((n + 1)); [ $n -le 2 ] || [ "$id" = "$keep" ] || snap_drop "$id" || true; done < <(snap_ids "$k")
+  done
+  # 만들다 끊긴 것과 지우다 끊긴 것
+  for k in "$SNAP_DIR"/.part-* "$SNAP_DIR"/.drop-*; do
+    [ -d "$k" ] || continue
+    pid_file_alive "$k/pid" || rm -rf "${SNAP_DIR:?}/$(basename "${k:?}")"
+  done
+  return 0
+}
+# 공식 실행기를 켜기 직전에 불러요: 게임이나 Wine 판이 바뀌었거나 하루가 지났으면 하나 떠요. 실패해도 게임은 켜요.
+snap_auto() {
+  local last age
+  { [ -d "$DRIVE_C/windows" ] && [ -n "$(game_version)" ]; } || return 0   # 게임을 받기 전에는 지킬 게 없어요
+  if wine_running || game_up || launcher_up; then return 0; fi        # 레지스트리를 쓰는 중일 수 있어요
+  last="$(snap_ids patch | head -1 || true)"
+  if [ -n "$last" ] && snap_load "$last" && [ "$SM_key" = "$(snap_key)" ]; then
+    age=$(( $(date +%s) - SM_when ))
+    if [ "$age" -ge 0 ] && [ "$age" -lt $SNAP_DAY ]; then return 0; fi
+    [ "$(fs_type "$APP_HOME")" = apfs ] || return 0   # 복제가 안 되는 디스크에서는 판이 바뀔 때만 떠요 (통째로 복사돼요)
+  fi
+  snap_make patch >/dev/null || return 0
+  snap_prune
+}
+snap_before_wine() { # Wine을 바꾸기 직전에
+  { [ -d "$DRIVE_C/windows" ] && prefix_ok; } || return 0
+  prefix_stop
+  snap_make wine >/dev/null || return 0
+  snap_prune
+}
+snap_check_id() {
+  case "$1" in ""|*[!0-9a-z-]*) die "스냅샷 이름이 올바르지 않아요: %s" "$1" ;; esac
+  [ -f "$SNAP_DIR/$1/meta" ] || die "그런 스냅샷이 없어요: %s" "$1"
+}
+snap_put() { # <id>  파일만 바꿔요 (Wine은 안 켜요). 중간에 끊겨도 다시 부르면 끝나요
+  local s="$SNAP_DIR/$1" f dst fl
+  { [ -d "$DRIVE_C" ] && [ -d "$s/windows" ]; } || return 1
+  # 먼저 새 파일을 모두 옆에 만들어요: 자리가 모자라면 여기서 멈추고, 쓰던 것은 하나도 안 바뀌어요
+  rm -rf "${DRIVE_C:?}/windows.snap-new"
+  clone_dir "$s/windows" "${DRIVE_C:?}/windows.snap-new" 2>/dev/null || { rm -rf "${DRIVE_C:?}/windows.snap-new"; return 1; }
+  for f in $SNAP_REGS; do
+    rm -f "${PREFIX:?}/${f:?}.snap-new"
+    if [ -f "$s/reg/$f" ] && ! cp -p "$s/reg/$f" "$PREFIX/$f.snap-new" 2>/dev/null; then rm -rf "${DRIVE_C:?}/windows.snap-new"; return 1; fi
+  done
+  if [ -d "$DRIVE_C/windows" ]; then
+    rm -rf "${DRIVE_C:?}/windows.snap-old"; mv "$DRIVE_C/windows" "$DRIVE_C/windows.snap-old" || return 1
+  fi
+  mv "$DRIVE_C/windows.snap-new" "$DRIVE_C/windows" || { mv "$DRIVE_C/windows.snap-old" "$DRIVE_C/windows" 2>/dev/null; return 1; }
+  for f in $SNAP_REGS; do
+    if [ -f "$PREFIX/$f.snap-new" ]; then mv -f "$PREFIX/$f.snap-new" "$PREFIX/$f" || return 1; else rm -f "${PREFIX:?}/${f:?}"; fi
+  done
+  rm -f "${PREFIX:?}/.update-timestamp" "${PREFIX:?}/.silver-broken"   # wineboot이 환경을 지금 Wine에 다시 맞춰요
+  rm -rf "${DRIVE_C:?}/windows.snap-old"
+  # 런처 설정: Wine 종류는 지금 깔린 Wine과 짝이라 지금 값을 둬요
+  fl="$(setting runtime_flavor)"
+  for f in $SNAP_STATE; do
+    if [ "$f" = settings.conf ] && [ -f "$s/state/$f" ]; then
+      { grep -v '^runtime_flavor=' "$s/state/$f" || true; printf 'runtime_flavor=%s\n' "$fl"; } | write_file "$APP_HOME/$f" || return 1
+    elif [ -f "$s/state/$f" ]; then
+      { cp -p "$s/state/$f" "$APP_HOME/$f.snap-new" && mv -f "$APP_HOME/$f.snap-new" "$APP_HOME/$f"; } 2>/dev/null || return 1
+    else rm -f "${APP_HOME:?}/${f:?}"; fi
+  done
+  dst="$(saved_dir)"
+  [ -d "$dst" ] || return 0
+  for f in $CONFIG_FILES; do
+    [ -f "$s/game/$f" ] || continue
+    { mkdir -p "$dst/$(dirname "$f")" && cp -p "$s/game/$f" "$dst/$f.snap-new" && mv -f "$dst/$f.snap-new" "$dst/$f"; } 2>/dev/null || return 1
+  done
+}
+snap_guard() { # <명령>  main이 불러요: 되돌리는 중이면 게임을 켜지 않게 하고, 되돌리다 끊겼으면 끝내요
+  local pid="" id="" lock="$SNAP_JOURNAL.lock" i
+  [ -f "$SNAP_JOURNAL" ] || return 0
+  read -r pid id < "$SNAP_JOURNAL" || true
+  if [[ "$pid" =~ ^[0-9]+$ ]] && ps -p "$pid" -o command= 2>/dev/null | grep -q 'snapshot'; then
+    case "$1" in play|launcher-warm|game-update|get-game|install-all|install-runtime|runtime-rollback|repair|setup|init-prefix|engine|set|snapshot|move-home)
+      die "스냅샷으로 되돌리는 중이에요. 끝난 뒤에 다시 해 주세요." ;; esac
+    return 0
+  fi
+  if ! mkdir "$lock" 2>/dev/null; then   # 앱이 여러 명령을 한꺼번에 불러요: 하나만 고치고 나머지는 기다려요
+    for i in $(seq 100); do [ -d "$lock" ] || return 0; sleep 0.2; done
+    rmdir "$lock" 2>/dev/null || true; return 0
+  fi
+  if [ -z "$id" ] || [ ! -f "$SNAP_DIR/$id/meta" ]; then rm -f "${SNAP_JOURNAL:?}"
+  elif ! wine_running && ( snap_put "$id" ) >/dev/null 2>&1; then rm -f "${SNAP_JOURNAL:?}"; fi
+  rmdir "$lock" 2>/dev/null || true
+  return 0
+}
+cmd_snapshots() { # 목록: snapshot=<id>|<종류>|<때>|<게임 판>|<Wine>|<되돌릴 수 있으면 1>
+  local id arch; arch="$(runtime_arch)"
+  while IFS= read -r id; do
+    { [ -n "$id" ] && snap_load "$id"; } || continue
+    echo "snapshot=$id|$SM_kind|$SM_when|$SM_game|$SM_wine|$(snap_usable "$id" "$arch" && echo 1 || echo 0)"
+  done < <(snap_ids)
+}
+snap_before() { # 지금과 게임이나 Wine 판이 다른 가장 새 스냅샷 "<id> <때>" (업데이트 전 상태). 없으면 빈칸
+  local id now arch
+  [ -d "$SNAP_DIR" ] || return 0
+  now="$(snap_key)"; arch="$(runtime_arch)"
+  while IFS= read -r id; do
+    { [ -n "$id" ] && [ "${id##*-}" != undo ] && snap_load "$id"; } || continue
+    if [ "$SM_key" != "$now" ] && snap_usable "$id" "$arch"; then echo "$id $SM_when"; return 0; fi
+  done < <(snap_ids)
+}
+cmd_snapshot() { # make | restore <id> | delete <id>
+  local id rc=0 undo eng
+  case "${1:-}" in
+    make)
+      need_prefix
+      wine_idle || die "게임과 공식 실행기를 끈 뒤에 해 주세요."
+      prefix_ok || die "Windows 환경이 망가져 있어서 스냅샷을 만들지 않았어요. ‘자동으로 고치기’를 눌러 주세요."
+      id="$(snap_make manual)" || rc=$?
+      [ $rc != 2 ] || die "공간이 모자라서 스냅샷을 만들지 못했어요 (2GB는 비어 있어야 해요)."
+      [ $rc = 0 ] || die "스냅샷을 만들지 못했어요."
+      snap_prune; echo "snapshot_made=$id" ;;
+    delete) snap_check_id "${2:-}"; snap_drop "$2" || die "스냅샷을 지우지 못했어요."; echo "snapshot_deleted=$2" ;;
+    restore)
+      id="${2:-}"; snap_check_id "$id"; need_wine
+      wine_idle || die "게임과 공식 실행기를 끈 뒤에 해 주세요."
+      snap_load "$id"; snap_usable "$id" "$(runtime_arch)" || die "지금 깔린 Wine과 맞지 않거나 덜 만들어진 스냅샷이라 되돌릴 수 없어요."
+      say "Windows 환경과 설정을 스냅샷으로 되돌리기"
+      undo="$(snap_make undo)" || die "지금 상태를 먼저 떠 두지 못해서 되돌리지 않았어요. 저장 공간을 확인해 주세요."
+      snap_prune "$id"
+      echo "$$ $id" | write_file "$SNAP_JOURNAL" || die "스냅샷으로 되돌리지 못했어요. 원래 상태는 그대로예요."
+      if ! snap_put "$id"; then
+        echo "$$ $undo" | write_file "$SNAP_JOURNAL" || true
+        if snap_put "$undo"; then rm -f "${SNAP_JOURNAL:?}"; die "스냅샷으로 되돌리지 못했어요. 원래 상태는 그대로예요."; fi
+        die "스냅샷으로 되돌리지 못했어요. 저장 공간을 비우고 런처를 다시 열면 마저 정리해요."
+      fi
+      rm -f "${SNAP_JOURNAL:?}" "${LAUNCHER_STALE:?}"
+      say "Windows 환경 다시 맞추기"
+      prefix_wow || true
+      eng="$(setting engine)"
+      if [ "$eng" = d3dmetal ] && ! runtime_arm64 && [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then eng=dxmt; engine_auto_dxmt; fi
+      if [ "$eng" = d3dmetal ] && [ -d "$GFX_BK" ]; then engine_apply d3dmetal force
+      else engine_apply "$eng"; WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -u >/dev/null 2>&1 || true; fi
+      apply_settings
+      wserver -w 2>/dev/null || true
+      prefix_ok || die "되돌린 Windows 환경이 켜지지 않아요. ‘자동으로 고치기’를 눌러 주세요."
+      echo "snapshot_restored=$id"; echo "snapshot_undo=$undo" ;;
+    *) die "snapshot 뒤에 make, restore, delete 가운데 하나를 주세요." ;;
+  esac
 }
 runtime_activated() {
   prefix_wow || true
@@ -948,6 +1180,17 @@ d3dmetal_hint() { # <버전>
   [[ "$M" =~ ^[0-9]+$ ]] && [ "$M" -ge $D3DMETAL_MIN_MACOS ] || return 0
   [[ "${1%%.*}" =~ ^[0-9]+$ ]] && [ "${1%%.*}" -lt 4 ] || return 0
   warn "D3DMetal 4.0 베타를 권해요. Apple에서 4.0 베타를 받아 다시 가져와 주세요."
+}
+# 고른 게 아니라 D3DMetal 파일이 없어서 런처가 DXMT로 바꾼 표시 (앱이 배너로 알려요). 엔진을 직접 고르면 지워요.
+ENGINE_AUTO="$APP_HOME/.engine-auto"
+engine_auto_dxmt() { cmd_set engine dxmt >/dev/null; date +%s > "$ENGINE_AUTO" 2>/dev/null || true; }
+# 게임이 DXMT로 그려질 까닭: auto(D3DMetal이 없어서 런처가 바꿈) missing(설정은 D3DMetal인데 파일이 없음) chosen(직접 고름)
+# arm64(이 Wine은 늘 DXMT). D3DMetal로 그려지거나 다음 게임시작 때 저절로 맞춰지면 빈칸
+dxmt_why() {
+  [ -x "$WINE_DIR/bin/wine" ] || return 0
+  if runtime_arm64; then echo arm64
+  elif [ "$(setting engine)" = dxmt ]; then if [ -f "$ENGINE_AUTO" ]; then echo auto; else echo chosen; fi
+  elif [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then echo missing; fi
 }
 engine_current() { cat "$WINE_DIR/.silver-engine" 2>/dev/null || echo none; }
 # 가져와 둔 D3DMetal(engines/)과 Wine에 넣은 것이 다른가요: 새 판을 다시 가져오면 엔진 이름은 같아도 파일을 다시 넣어야 해요
@@ -1518,7 +1761,7 @@ cmd_repair() {
   eng="$(setting engine)"
   if [ "$eng" = d3dmetal ] && [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then
     warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."
-    eng=dxmt; cmd_set engine dxmt >/dev/null
+    eng=dxmt; engine_auto_dxmt
   fi
   say "그래픽 파일 다시 넣기"
   # D3DMetal은 가져온 파일로 늘 다시 덮어써요. DXMT는 런타임 원래 파일이라 바꿔 둔 적이 있을 때만 되돌려요.
@@ -2214,6 +2457,7 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
   else
     rm -f "$PAUSED_FLAG"
     say "공식 실행기를 뒤에서 켜요"
+    ( snap_auto ) >/dev/null 2>&1 || true   # 실행기가 게임을 패치하기 전에 Windows 폴더와 설정을 떠 둬요
     apply_settings
     # 뒤에 남는 셸이 이 스크립트의 출력을 물려받으면 안 돼요: 진단 기록을 켜면 그 셸이 실행기가 꺼질 때까지 남아서(기록을
     # 받아 적느라), 출력이 닫히기를 기다리는 앱에서 '패치 확인'과 '다운로드'가 "공식 실행기를 뒤에서 켜요"에서 멈춰 있었어요
@@ -2257,6 +2501,9 @@ cmd_status() {
   echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
   echo "runtime_rollback=$(prev_runtime || true)"   # 되돌릴 수 있는 이전 Wine (설정 > 일반 > 업데이트 되돌리기)
   echo "runtime_held=$(runtime_held && echo 1 || echo 0)"
+  echo "dxmt_why=$(dxmt_why)"
+  echo "snapshot_before=$(snap_before)"   # "<id> <때>": 게임이나 Wine이 업데이트되기 전 스냅샷 (없으면 빈칸)
+  echo "moving=$([ -f "$MOVE_LOG" ] && move_live && echo 1 || echo 0)"
   echo "runtime_updated_at=$(cat "$RUNTIME_UPDATED" 2>/dev/null || echo 0)"
   echo "prefix=$(prefix_ok && [ ! -f "$PREFIX_PENDING" ] && echo 있음 || echo 없음)"   # drive_c만 있고 시스템 파일이 없으면 없음: 준비 시작이 다시 만들어요 (이슈 #17)
   if [ -s "$APP_HOME/exes.conf" ] && grep -E '^(game|launcher)=' "$APP_HOME/exes.conf"; then :; else echo "game="; echo "launcher="; fi
@@ -2406,7 +2653,7 @@ cmd_setup() {
   [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
   cmd_init_prefix
   if [ ! -d "$ENGINE_DIR/d3dmetal" ] && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
-  [ -d "$ENGINE_DIR/d3dmetal" ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; cmd_set engine dxmt >/dev/null; }
+  [ -d "$ENGINE_DIR/d3dmetal" ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; engine_auto_dxmt; }
   engine_apply "$(setting engine)"
   note "엔진: %s" "$(engine_current)"
   [ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
@@ -4600,7 +4847,7 @@ cmd_uninstall() { # --keep-game | --all
     home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
     rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
       "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$WARM_FLAG" "$PAUSED_FLAG" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" \
-      "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups"   # 저장한 로그인은 게임과 같이 남기지 않아요
+      "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups" "${SNAP_DIR:?}" "${SNAP_JOURNAL:?}" "${ENGINE_AUTO:?}"   # 저장한 로그인은 게임과 같이 남기지 않아요
     note "게임과 공식 실행기는 여기에 남겨 뒀어요: %s" "$PREFIX"
     echo "uninstalled=keep-game"
   fi
@@ -4650,69 +4897,320 @@ cmd_home_info() {
   echo "home_volume=$(vol_name "$real")"
   echo "home_fs=$(fs_type "$real")"
 }
-tree_sig() { # <폴더> → "<파일 수> <링크 수> <파일 크기 합>"
-  local files links bytes
-  files="$(find "$1" -type f 2>/dev/null | wc -l | tr -d ' ')"
-  links="$(find "$1" -type l 2>/dev/null | wc -l | tr -d ' ')"
-  bytes="$(find "$1" -type f -print0 2>/dev/null | xargs -0 stat -f%z 2>/dev/null | awk '{s += $1} END {printf "%.0f", s}')"
-  echo "$files $links $bytes"
+# <원본> <대상> <다른 파일 목록을 쓸 곳> [quick]  두 폴더가 같은지 봐요: 파일 내용(바이트까지), 링크가 가리키는 곳, 빠진 것과 남는 것.
+# quick이면 내용 대신 크기와 고친 때만 봐요. 진행은 "p <0~100>" 줄로 찍어요. 다르면 1로 끝나고(못 읽으면 2) 목록은 NUL로 나눠 적어요.
+# F_NOCACHE(48)로 읽어서 큰 폴더가 메모리 캐시를 밀어내지 않고, 되도록 디스크에 실제로 적힌 것을 읽어요.
+tree_diff() {
+  perl -e '
+    use strict; use warnings; use Fcntl ":mode";
+    $SIG{__DIE__} = sub { print STDERR @_; exit 2 };
+    my ($src, $dst, $out, $quick) = @ARGV; $quick ||= "";
+    my (@files, @bad); my ($total, $done, $last, $ns, $nd) = (0, 0, -1, 0, 0);
+    $| = 1;
+    sub walk { my ($top, $cb) = @_; my @q = ("");
+      while (@q) { my $r = shift @q; my $d = $top . ($r eq "" ? "" : "/$r");
+        opendir(my $h, $d) or die "opendir: $!\n"; my @n = grep { $_ ne "." && $_ ne ".." } readdir $h; closedir $h;
+        for my $n (@n) { my $p = $r eq "" ? $n : "$r/$n"; my @s = lstat("$top/$p"); next if !@s;
+          next if S_ISSOCK($s[2]) || S_ISFIFO($s[2]);
+          $cb->($p, \@s); push @q, $p if S_ISDIR($s[2]); } } }
+    walk($src, sub { my ($p, $s) = @_; my $m = $s->[2];
+      $ns++; my @t = lstat("$dst/$p");
+      if (!@t || S_IFMT($t[2]) != S_IFMT($m)) { push @bad, $p; }
+      elsif (S_ISLNK($m)) { push @bad, $p if readlink("$src/$p") ne readlink("$dst/$p"); }
+      elsif (S_ISREG($m)) {
+        if ($t[7] != $s->[7] || ($m & 0111) != ($t[2] & 0111)) { push @bad, $p; }
+        elsif ($quick) { push @bad, $p if int($t[9]) != int($s->[9]); }
+        else { push @files, [$p, $s->[7]]; $total += $s->[7]; } } });
+    my @extra;
+    walk($dst, sub { my ($p, $s) = @_; $nd++; my @t = lstat("$src/$p"); push @extra, $p if !@t; });
+    push @bad, @extra;
+    push @bad, "." if !@bad && $nd != $ns;   # 이름이 대소문자만 다른 파일이 하나로 합쳐진 경우
+    for my $f (@files) { my ($p, $sz) = @$f; my $ok = 0;
+      if (open(my $a, "<:raw", "$src/$p") and open(my $b, "<:raw", "$dst/$p")) {
+        if ($^O eq "darwin") { my $r = fcntl($a, 48, 1); $r = fcntl($b, 48, 1); }
+        my ($x, $y); my $got = 0; $ok = 1;
+        while (1) { my $n = sysread($a, $x, 4194304); my $k = sysread($b, $y, 4194304);
+          if (!defined $n || !defined $k || $n != $k || $x ne $y) { $ok = 0; last; }
+          last if !$n; $got += $n; $done += $n;
+          my $pc = $total ? int($done * 100 / $total) : 100; if ($pc != $last) { print "p $pc\n"; $last = $pc; } }
+        $ok = 0 if $got != $sz; }
+      push @bad, $p if !$ok; }
+    open(my $o, ">:raw", $out) or die "out: $!\n"; print $o map { "$_\0" } @bad; close $o or die "out: $!\n";
+    exit(@bad ? 1 : 0);
+  ' "$@"
 }
+COPY_PID=""
 copy_progress() { # <원본> <대상> <원본 KB>
-  local pid u0 u pct last=-1 total="$3" vol
-  vol="$(dirname "$2")"; u0="$(used_kb "$vol")"
-  ditto "$1" "$2" & pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
+  local u0 u pct last=-1 total="$3" vol rc=0
+  vol="$(dirname "$2")"; u0="$(used_kb "$vol")"; u0="${u0:-0}"
+  ditto "$1" "$2" & COPY_PID=$!
+  while kill -0 "$COPY_PID" 2>/dev/null; do
     sleep 2
-    u="$(used_kb "$vol")"; pct=$(( (u - u0) * 100 / (total > 0 ? total : 1) ))
+    u="$(used_kb "$vol")"; u="${u:-$u0}"; pct=$(( (u - u0) * 100 / (total > 0 ? total : 1) ))
     [ $pct -gt 99 ] && pct=99; [ $pct -lt 0 ] && pct=0
     if [ "$pct" != "$last" ]; then
       progress "$pct" "데이터 옮기기 (%s/%s GB)" "$(( (u - u0) / 1048576 ))" "$(( total / 1048576 + 1 ))"; last=$pct
     fi
   done
-  wait "$pid"
+  wait "$COPY_PID" || rc=$?
+  COPY_PID=""; return $rc
+}
+# ---- 옮기기의 단계 기록 ----
+# 데이터 폴더 옆의 <데이터 폴더>.move에 지금 어디까지 했는지 적어요. 전원이 나가거나 런처가 꺼져도 다음 명령이 이어서 마무리해요.
+#   copy    복사와 대조 중: 원본은 그대로예요 → 만들다 만 복사본을 지워요
+#   switch  대조가 끝나서 이름과 링크를 바꾸는 중: 원본(_bak)이 온전해요 → 새 자리가 있으면 잇고, 없으면 원본을 제자리로 돌려요
+#   clean   새 자리로 읽고 쓰고 Wine이 켜지는 것까지 봤어요 → 원본만 지우면 끝이에요
+MOVE_LOG="$APP_HOME.move"
+MOVE_BAK="${APP_HOME}_bak"
+move_kv() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$MOVE_LOG" 2>/dev/null || true; }
+move_put() { # <단계> <out|in|rename|rename-in> <새 자리> <원본> <복사본>
+  printf 'pid=%s\nstate=%s\nmode=%s\ntarget=%s\nold=%s\ntmp=%s\n' "$$" "$1" "$2" "$3" "$4" "$5" | write_file "$MOVE_LOG"
+}
+move_live() { # 옮기는 프로세스가 살아 있나요 (맥을 다시 켜서 같은 번호를 다른 프로그램이 쓰는 경우는 빼요)
+  local p; p="$(move_kv pid)"
+  [[ "$p" =~ ^[0-9]+$ ]] && ps -p "$p" -o command= 2>/dev/null | grep -q 'move-home'
+}
+ren() { perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2" 2>/dev/null; }   # mv와 달리 대상이 폴더여도 그 안으로 들어가지 않아요
+link_home() { # <대상>  링크를 옆에 만든 다음 이름을 바꿔 넣어요 (데이터 폴더 자리에 진짜 폴더가 있으면 실패해요)
+  rm -f "${APP_HOME:?}.link"
+  { ln -s "$1" "$APP_HOME.link" && ren "$APP_HOME.link" "$APP_HOME"; } || { rm -f "${APP_HOME:?}.link"; return 1; }
+}
+home_gone() { [ ! -e "$APP_HOME" ] && [ ! -L "$APP_HOME" ]; }
+move_rm() { # <경로>  옮기기가 만든 복사본이나 다 옮긴 원본만 지워요: 지금 쓰는 데이터 폴더(와 그 윗 폴더)는 절대 지우지 않아요
+  local r h
+  { [ -n "${1:-}" ] && [ -d "$1" ] && [ ! -L "$1" ]; } || return 0
+  case "$(basename "$1")" in
+    "$APP_HOME_NAME"|"$APP_HOME_NAME.moving"|"$(basename "$APP_HOME")"|"$(basename "$APP_HOME").moving"|"$(basename "$MOVE_BAK")") ;;
+    *) return 1 ;;
+  esac
+  r="$(cd "$1" && pwd -P)" || return 1
+  h="$(home_real)"
+  case "$h/" in "$r"/*) return 1 ;; esac
+  rm -rf "${1:?}"
+}
+move_rm_later() { # <경로>  몇십 GB라 뒤에서 지우고, 다 지우면 기록을 없애요 (중간에 끊기면 다음 명령이 이어서 지워요)
+  ( trap - EXIT ERR; set +e; move_rm "$1" && rm -f "${MOVE_LOG:?}"; rm -f "${MOVE_LOG:?}.rm" ) >/dev/null 2>&1 &
+  echo $! > "$MOVE_LOG.rm"
+}
+move_recover() {
+  local lock="$MOVE_LOG.lock" i
+  pid_file_alive "$MOVE_LOG.rm" && return 0   # 이미 뒤에서 지우는 중이에요
+  if ! mkdir "$lock" 2>/dev/null; then
+    for i in $(seq 100); do [ -d "$lock" ] || return 0; sleep 0.2; done
+    rmdir "$lock" 2>/dev/null || true; return 0   # 고치다 죽은 자물쇠: 다음 명령이 다시 해요
+  fi
+  move_recover_locked || true
+  rmdir "$lock" 2>/dev/null || true
+  return 0
+}
+move_recover_locked() {
+  local st mode target old tmp
+  st="$(move_kv state)"; mode="$(move_kv mode)"; target="$(move_kv target)"; old="$(move_kv old)"; tmp="$(move_kv tmp)"
+  case "$st:$mode" in
+    copy:*)   # 디스크가 빠져 있으면 복사본이 거기 남아요: 다음에 같은 곳으로 옮길 때 지워요
+      move_rm_later "$tmp"; return 0 ;;
+    switch:rename)
+      if [ ! -d "$APP_HOME" ]; then
+        if [ -d "$target" ]; then link_home "$target"; elif [ -d "$old" ]; then link_home "$old"; fi || return 1
+      fi
+      [ ! -d "$APP_HOME" ] || rm -f "${MOVE_LOG:?}"; return 0 ;;
+    switch:rename-in)
+      if home_gone; then ren "$old" "$APP_HOME" || return 1; fi
+      [ ! -d "$APP_HOME" ] || rm -f "${MOVE_LOG:?}"; return 0 ;;
+    switch:in)
+      if home_gone; then ren "$tmp" "$APP_HOME" || { [ -d "$old" ] && link_home "$old"; } || return 1; fi
+      if [ -L "$APP_HOME" ]; then move_put copy "$mode" "$target" "$old" "$tmp"; move_rm_later "$tmp"; return 0; fi   # 아직 안 바꿨어요: 복사본만 치워요
+      if ! move_access "$old"; then rm -f "${MOVE_LOG:?}"; return 0; fi   # 확인이 안 되면 원본은 지우지 않고 남겨 둬요
+      move_put clean "$mode" "$target" "$old" "$tmp" ;;
+    switch:out)
+      if [ -d "$APP_HOME" ] && [ ! -L "$APP_HOME" ]; then   # 쓰던 폴더가 아직 제자리예요: 새 자리에 만든 것만 치워요
+        if [ -d "$target" ]; then tmp="$target"; fi
+        move_put copy "$mode" "$target" "$old" "$tmp"; move_rm_later "$tmp"; return 0
+      fi
+      if [ -d "$target" ] && link_home "$target" && move_access "$old"; then move_put clean "$mode" "$target" "$old" "$tmp"
+      else   # 새 자리를 쓸 수 없어요(디스크가 빠졌거나 못 읽어요): 원본으로 돌아가요
+        [ -d "$old" ] || return 1
+        if [ "$old" = "$MOVE_BAK" ]; then
+          if [ -L "$APP_HOME" ]; then rm -f "${APP_HOME:?}"; fi
+          ren "$old" "$APP_HOME" || return 1
+        else link_home "$old" || return 1; fi
+        if [ -d "$target" ]; then tmp="$target"; fi
+        move_put copy "$mode" "$target" "$old" "$tmp"; move_rm_later "$tmp"; return 0
+      fi ;;
+    clean:*) ;;
+    *) rm -f "${MOVE_LOG:?}"; return 0 ;;
+  esac
+  # 원본 지우기만 남았어요. 새 자리가 붙어 있을 때만 해요 (외장 디스크가 빠져 있으면 원본을 그대로 두고 다음에 봐요)
+  if [ -d "$APP_HOME/prefix" ] && [ -d "$target" ] && [ "$(home_real)" = "$(cd "$target" && pwd -P)" ]; then move_rm_later "$old"; fi
+}
+move_guard() { # <명령>  main이 맨 먼저 불러요
+  local i
+  [ -f "$MOVE_LOG" ] || return 0
+  if ! move_live; then move_recover; return 0; fi
+  case "$1" in
+    status|settings|get|home-info|playtime|check-update|update-result|download-status|diagnose|snapshots|-h|--help|help)
+      # 이름과 링크를 바꾸는 짧은 순간에는 데이터 폴더가 없어 보여요: 끝날 때까지 기다려요
+      for i in $(seq 300); do [ "$(move_kv state)" = switch ] || break; sleep 0.1; done ;;
+    *) die "데이터 폴더를 옮기는 중이에요. 끝난 뒤에 다시 해 주세요." ;;
+  esac
+}
+move_access() { # <원본>  새 자리로 읽기, 쓰기, Wine 실행이 되나요 (원본을 지우기 전 마지막 확인)
+  local o="$1" t="$APP_HOME/.move-test.$$" f
+  [ -d "$APP_HOME/" ] || return 1
+  { echo ok > "$t" && [ "$(cat "$t")" = ok ]; } 2>/dev/null || return 1
+  rm -f "${t:?}"
+  for f in settings.conf exes.conf prefix/system.reg prefix/user.reg prefix/drive_c/windows/system32/kernel32.dll wine/.silver-runtime; do
+    if [ -f "$o/$f" ]; then cmp -s "$o/$f" "$APP_HOME/$f" || return 1; fi
+  done
+  f="$(exe_of game 2>/dev/null || true)"; f="${f#"$APP_HOME"/}"
+  if [ -n "$f" ] && [ -f "$o/$f" ]; then cmp -s "$o/$f" "$APP_HOME/$f" || return 1; fi
+  if [ -x "$o/wine/bin/wine" ]; then w --version >/dev/null 2>&1 || return 1; fi
+  return 0
+}
+MOVE_FS="" MOVE_FREE=0 MOVE_NEED=0 MOVE_BYTES=0 MOVE_STATE=""
+move_target_check() { # <폴더 | --internal>  MOVE_STATE(ok fs write same_disk space)와 MOVE_* 값을 채워요
+  local parent="$1" kb
+  if [ "$1" = --internal ]; then parent="$(dirname "$APP_HOME")"; fi
+  MOVE_FS="$(fs_type "$parent")"
+  kb="$(kb_of "$(home_real)")"; MOVE_BYTES=$((kb * 1024))
+  MOVE_NEED=$(( kb * 11 / 10 * 1024 ))   # 원본의 1.1배
+  MOVE_FREE="$(free_bytes "$parent")"; MOVE_FREE="${MOVE_FREE:-0}"
+  if [ "$MOVE_FS" != apfs ]; then MOVE_STATE=fs
+  elif [ ! -w "$parent" ]; then MOVE_STATE=write
+  elif [ "$(mount_of "$(home_real)")" = "$(mount_of "$parent")" ]; then MOVE_STATE=same_disk
+  elif [ "$MOVE_FREE" -lt "$MOVE_NEED" ]; then MOVE_STATE=space
+  else MOVE_STATE=ok; fi
+}
+cmd_move_check() { # <폴더>  옮기기 전에 앱이 보여 줄 값 (읽기만 해요)
+  local dest="${1:?옮길 곳(폴더)을 주세요}" info
+  [ -d "$dest" ] || die "폴더가 없어요: %s" "$dest"
+  dest="$(cd "$dest" && pwd -P)"
+  move_target_check "$dest"
+  case "$dest/" in "$(home_real)"/*) MOVE_STATE=inside ;; esac
+  if [ -e "${dest%/}/$APP_HOME_NAME" ]; then MOVE_STATE=exists; fi
+  echo "move_state=$MOVE_STATE"; echo "move_fs=$MOVE_FS"; echo "move_volume=$(vol_name "$dest")"
+  echo "move_bytes=$MOVE_BYTES"; echo "move_need=$MOVE_NEED"; echo "move_free=$MOVE_FREE"
+  info="$(diskutil info "$(mount_of "$dest")" 2>/dev/null || true)"
+  echo "move_bus=$(printf '%s\n' "$info" | awk -F': +' '/^ *Protocol:/ {print $2; exit}')"
+  echo "move_ssd=$(printf '%s\n' "$info" | awk -F': +' '/^ *Solid State:/ {print ($2 ~ /^Yes/) ? 1 : 0; exit}')"
+}
+move_fix() { # <원본> <복사본> <다른 파일 목록>  다른 것만 다시 복사해요
+  local rel n=0
+  while IFS= read -r -d '' rel; do
+    n=$((n + 1))
+    { [ "$rel" != . ] && [ $n -le 2000 ]; } || return 1   # 이만큼 다르면 디스크가 이상한 거예요
+    rm -rf "${2:?}/${rel:?}" || return 1
+    if [ -d "$1/$rel" ] && [ ! -L "$1/$rel" ]; then ditto "$1/$rel" "$2/$rel" || return 1
+    elif [ -e "$1/$rel" ] || [ -L "$1/$rel" ]; then
+      { mkdir -p "$(dirname "$2/$rel")" && cp -pP "$1/$rel" "$2/$rel"; } || [ ! -e "$1/$rel" ] || return 1
+    fi
+  done < "$3"
+}
+move_verify() { # <원본> <복사본> [quick]  대조하고, 그사이 바뀐 파일(런처 로그 같은)은 다시 복사해서 맞춘 뒤 처음부터 다시 봐요
+  local list line rc=1 try
+  list="$(mktemp "${TMPDIR:-/tmp}/silver-move.XXXXXX")" || return 1
+  sync 2>/dev/null || true
+  for try in 1 2 3; do
+    rc=2
+    while IFS= read -r line; do
+      case "$line" in p\ *) progress "${line#p }" "옮긴 내용 확인 (%s%%)" "${line#p }" ;; rc=*) rc="${line#rc=}" ;; esac
+    done < <(r=0; tree_diff "$1" "$2" "$list" "${3:-}" 2>/dev/null || r=$?; echo "rc=$r")
+    { [ "$rc" = 1 ] && [ $try -lt 3 ] && move_fix "$1" "$2" "$list" 2>/dev/null; } || break
+  done
+  rm -f "${list:?}"
+  [ "$rc" = 0 ]
+}
+move_cleanup() { # <끝 코드>  옮기다 끝나거나 멈췄을 때 (EXIT)
+  trap '' HUP INT TERM PIPE
+  if [ -n "$COPY_PID" ]; then kill "$COPY_PID" 2>/dev/null || true; wait "$COPY_PID" 2>/dev/null || true; fi
+  keep_awake_off
+  if [ -f "$MOVE_LOG" ] && [ "$(move_kv pid)" = $$ ]; then
+    if [ -z "$(move_kv state)" ]; then rm -f "${MOVE_LOG:?}"; else move_recover >/dev/null 2>&1 || true; fi
+  fi
+  silver_report "$1"
 }
 cmd_move_home() { # <옮길 곳(폴더)> | --internal
-  local dest="${1:?옮길 곳(폴더)을 주세요}" real target tmp parent fs need free old
+  local dest="${1:?옮길 곳(폴더)을 주세요}" real target tmp parent mode=out old
   home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 옮겨 주세요."
   [ -d "$APP_HOME" ] || die "옮길 데이터 폴더가 아직 없어요."
   real="$(home_real)"
   if [ "$dest" = --internal ]; then
     [ -L "$APP_HOME" ] || { note "이미 이 맥 안에 있어요."; echo "moved=$APP_HOME"; return 0; }
-    target="$APP_HOME"; parent="$(dirname "$APP_HOME")"; tmp="$APP_HOME.moving"
+    target="$APP_HOME"; parent="$(dirname "$APP_HOME")"; tmp="$APP_HOME.moving"; mode=in
   else
     [ -d "$dest" ] || die "폴더가 없어요: %s" "$dest"
     dest="$(cd "$dest" && pwd -P)"
-    target="$dest/$APP_HOME_NAME"; parent="$dest"; tmp="$target.moving"
+    target="${dest%/}/$APP_HOME_NAME"; parent="$dest"; tmp="$target.moving"
     [ "$target" != "$real" ] || { note "이미 그곳에 있어요."; echo "moved=$target"; return 0; }
     case "$dest/" in "$real"/*) die "데이터 폴더 안으로는 옮길 수 없어요." ;; esac
-    [ ! -e "$target" ] || die "그곳에 이미 '%s' 폴더가 있어요. 치우거나 다른 곳을 골라 주세요." "$APP_HOME_NAME"
+    { [ ! -e "$target" ] && [ ! -L "$target" ]; } || die "그곳에 이미 '%s' 폴더가 있어요. 치우거나 다른 곳을 골라 주세요." "$APP_HOME_NAME"
   fi
-  fs="$(fs_type "$parent")"
-  case "$fs" in apfs|hfs) ;; *) die "이 디스크(%s)로는 옮길 수 없어요. APFS나 Mac OS 확장으로 포맷한 디스크를 골라 주세요." "${fs:-?}" ;; esac
-  [ -w "$parent" ] || die "그곳에 쓸 수 없어요: %s" "$parent"
-  if [ "$(mount_of "$real")" = "$(mount_of "$parent")" ]; then
-    # 같은 디스크면 이름만 바꿔요
+  { [ ! -e "$MOVE_BAK" ] && [ ! -L "$MOVE_BAK" ]; } || die "지난번에 남은 원본 폴더가 있어요. 확인하고 치운 뒤 다시 해 주세요: %s" "$MOVE_BAK"
+  # 1. 사전 검증: APFS, 쓰기, 원본의 1.1배 공간, 잠자기 막기
+  say "옮길 디스크 확인"
+  move_target_check "$dest"
+  case "$MOVE_STATE" in
+    fs) die "이 디스크(%s)로는 옮길 수 없어요. 디스크 유틸리티에서 APFS로 포맷한 디스크를 골라 주세요 (포맷하면 그 디스크의 내용이 모두 지워져요)." "${MOVE_FS:-?}" ;;
+    write) die "그곳에 쓸 수 없어요: %s" "$parent" ;;
+    space) die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( MOVE_NEED / 1073741824 + 1 ))" "$((MOVE_FREE / 1073741824))" ;;
+  esac
+  ( set -C; echo "pid=$$" > "$MOVE_LOG" ) 2>/dev/null || die "데이터 폴더를 옮기는 중이에요. 끝난 뒤에 다시 해 주세요."
+  trap 'move_cleanup $?' EXIT
+  keep_awake_on -i
+  if [ "$MOVE_STATE" = same_disk ]; then   # 같은 디스크면 이름만 바꿔요
     say "데이터 폴더 옮기기"
-    if [ "$dest" = --internal ]; then rm -f "$APP_HOME"; mv "$real" "$APP_HOME"
-    else mv "$real" "$target"; [ -L "$APP_HOME" ] && rm -f "$APP_HOME"; ln -s "$target" "$APP_HOME"; fi
-  else
-    need="$(kb_of "$real")"; free="$(free_bytes "$parent")"; free=$(( ${free:-0} / 1024 ))
-    [ "$free" -gt $((need + 1048576)) ] || die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 1048576) / 1048576 + 1 ))" "$((free / 1048576))"
-    say "데이터 폴더 옮기기"
-    rm -rf "$tmp"
-    copy_progress "$real" "$tmp" "$need" || { rm -rf "$tmp"; die "복사하지 못했어요. 원래 자리는 그대로예요."; }
-    say "옮긴 내용 확인"
-    [ "$(tree_sig "$real")" = "$(tree_sig "$tmp")" ] || { rm -rf "$tmp"; die "복사한 내용이 원본과 달라서 그만뒀어요. 원래 자리는 그대로예요."; }
-    if [ "$dest" = --internal ]; then
-      rm -f "$APP_HOME"; mv "$tmp" "$APP_HOME"; old="$real"
+    if [ $mode = in ]; then
+      move_put switch rename-in "$target" "$real" "" || die "옮기기 기록을 쓰지 못했어요. 원래 자리는 그대로예요."
+      rm -f "${APP_HOME:?}"; ren "$real" "$APP_HOME" || die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."
     else
-      mv "$tmp" "$target"
-      if [ -L "$APP_HOME" ]; then rm -f "$APP_HOME"; old="$real"; else mv "$APP_HOME" "$APP_HOME.old"; old="$APP_HOME.old"; fi
-      ln -s "$target" "$APP_HOME"
+      move_put switch rename "$target" "$real" "" || die "옮기기 기록을 쓰지 못했어요. 원래 자리는 그대로예요."
+      ren "$real" "$target" || die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."
+      link_home "$target" || { ren "$target" "$real" || true; die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."; }
     fi
-    say "예전 자리 비우기"
-    rm -rf "$old"
+    rm -f "${MOVE_LOG:?}"
+  else
+    # 2. 복사와 대조
+    old="$real"; [ $mode = in ] || [ -L "$APP_HOME" ] || old="$MOVE_BAK"
+    move_put copy $mode "$target" "$old" "$tmp" || die "옮기기 기록을 쓰지 못했어요. 원래 자리는 그대로예요."
+    move_rm "$tmp" || true
+    [ ! -e "$tmp" ] || die "예전에 옮기다 만 폴더를 지우지 못했어요: %s" "$tmp"
+    ( snap_prune "" 1 ) >/dev/null 2>&1 || true   # 다른 디스크로 가면 스냅샷 복제가 풀려서 하나에 2GB쯤 돼요: 판마다 하나만 가져가요
+    say "데이터 폴더 옮기기"
+    copy_progress "$real" "$tmp" "$((MOVE_BYTES / 1024))" || die "복사하지 못했어요. 원래 자리는 그대로예요."
+    say "옮긴 내용 확인"
+    move_verify "$real" "$tmp" || die "복사한 내용이 원본과 달라서 그만뒀어요. 원래 자리는 그대로예요."
+    # 3. 바꿔 끼우기: 그사이 크기나 고친 때가 달라진 파일을 한 번 더 맞추고, 원본은 _bak으로 두고 링크를 걸어요
+    say "새 자리로 연결하기"
+    if wine_running || game_up || launcher_up; then die "게임과 공식 실행기를 끈 뒤에 옮겨 주세요."; fi
+    move_verify "$real" "$tmp" quick || die "복사한 내용이 원본과 달라서 그만뒀어요. 원래 자리는 그대로예요."
+    move_put switch $mode "$target" "$old" "$tmp" || die "옮기기 기록을 쓰지 못했어요. 원래 자리는 그대로예요."
+    if [ $mode = in ]; then
+      rm -f "${APP_HOME:?}"; ren "$tmp" "$APP_HOME" || die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."
+    else
+      ren "$tmp" "$target" || die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."
+      if [ "$old" = "$MOVE_BAK" ]; then ren "$APP_HOME" "$MOVE_BAK" || die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."; fi
+      link_home "$target" || die "데이터 폴더를 옮기지 못했어요. 원래 자리로 되돌려요."
+    fi
+    # 4. 새 자리로 정말 되는지 본 다음에만 원본을 지워요
+    say "새 자리에서 열어 보기"
+    if ! move_access "$old"; then
+      if [ $mode = in ]; then { ren "$APP_HOME" "$tmp" && link_home "$old"; } || true
+      else
+        rm -f "${APP_HOME:?}"
+        if [ "$old" = "$MOVE_BAK" ]; then ren "$MOVE_BAK" "$APP_HOME" || true; else link_home "$old" || true; fi
+        ren "$target" "$tmp" || true
+      fi
+      if [ -d "$APP_HOME" ]; then move_put copy $mode "$target" "$old" "$tmp" || true; fi   # 끝나면서 복사본을 지워요
+      die "옮긴 자리에서 파일을 읽거나 Wine을 켜지 못해서 원래 자리로 되돌렸어요."
+    fi
+    sync 2>/dev/null || true
+    # 기록을 clean으로 못 바꾸면 원본을 건드리지 않아요: 끝나면서(move_cleanup) 다시 확인하고 정리해요
+    if move_put clean $mode "$target" "$old" "$tmp"; then
+      say "예전 자리 비우기"
+      move_rm "$old" || warn "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %s" "$old"
+      rm -f "${MOVE_LOG:?}"
+    fi
   fi
   progress 100 "데이터 옮기기"
   echo "moved=$(home_real)"
@@ -4997,6 +5495,7 @@ beta_home_seed() {
   [ "$CHANNEL" = beta ] && [ -z "${SILVER_HOME:-}" ] || return 0
   local mark="$APP_HOME/.beta-seeded-from"
   [ -f "$mark" ] && return 0
+  [ ! -L "$APP_HOME" ] || return 0   # 외장 디스크로 옮겨 둔 베타 폴더인데 디스크가 빠져 있어요: 새로 복제하지 않아요
   # 마커 없이 prefix가 있으면 이미 쓰는 베타 폴더예요 (복제를 안 하고 새로 깐 경우): 건드리지 않아요
   if [ -d "$APP_HOME/prefix" ]; then echo "$(date +%s) none" > "$mark"; return 0; fi
   local src="$HOME/Library/Application Support/$STABLE_HOME_NAME" tmp="$APP_HOME.seeding" lock="$APP_HOME.seed-lock"
@@ -5048,6 +5547,7 @@ beta_home_seed() {
 
 main() {
   local c="${1:-status}"; shift || true
+  move_guard "$c"   # 맨 먼저: 옮기다 끊긴 데이터 폴더를 되살린 다음에 봐야, 베타 앱이 빈 줄 알고 새로 복제하지 않아요
   beta_home_seed
   runtime_select
   # 데이터 폴더를 외장 디스크로 옮겨 두고 그 디스크를 뺐으면, 고칠 수 있는 명령 말고는 멈춰요
@@ -5057,6 +5557,7 @@ main() {
       *) die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")" ;;
     esac
   fi
+  home_missing || snap_guard "$c"
   runtime_migrate
   settings_migrate
   case "$c" in
@@ -5075,7 +5576,8 @@ main() {
     launcher-warm) cmd_launcher_warm "$@" ;; launcher-close-soon) cmd_launcher_close_soon ;;
     settings) cmd_settings ;; set) cmd_set "$@" ;; get) setting "${1:?}" ;;
     play-watch) cmd_play_watch ;; playtime) cmd_playtime ;; report) cmd_report "$@" ;; report-upload) cmd_report_upload "$@" ;; memory) cmd_memory ;; gfx-probe) cmd_gfx_probe ;;
-    cleanup) cmd_cleanup "$@" ;; logs-prune) logs_prune ;; diagnose) cmd_diagnose ;; uninstall) cmd_uninstall "$@" ;; home-info) cmd_home_info ;; move-home) cmd_move_home "$@" ;;
+    cleanup) cmd_cleanup "$@" ;; logs-prune) logs_prune ;; diagnose) cmd_diagnose ;; uninstall) cmd_uninstall "$@" ;; home-info) cmd_home_info ;; move-home) cmd_move_home "$@" ;; move-check) cmd_move_check "$@" ;;
+    snapshots) cmd_snapshots ;; snapshot) cmd_snapshot "$@" ;;
     wine-terminal) cmd_wine_terminal ;; winecfg) need_prefix; w winecfg ;;
     -h|--help|help) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0" ;;
     *) die "모르는 명령이에요: %s (./silverctl.sh help)" "$c" ;;
