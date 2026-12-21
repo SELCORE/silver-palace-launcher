@@ -13,12 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {ver: "942cffb", name: old-a, dbg: "-all", trials: "normal1 timeline stop@1 stop@4 stop@10"}
-          - {ver: "942cffb", name: old-b, dbg: "-all", trials: "kill9@2 kill9@10 term@4 quit@2 install@1 install@4 install@10"}
-          - {ver: "942cffb", name: old-disk, dbg: "err+all,fixme-all", trials: "disk@20 disk@150 disk@400 disk@900"}
-          - {ver: "3d2464f", name: v045, dbg: "-all", trials: "normal1 stop@1 stop@4 stop@10 kill9@10 install@10"}
-          - {ver: "HEAD", name: new-a, dbg: "", trials: "normal1 normal2 stop@1 stop@4 stop@10 install@4"}
-          - {ver: "HEAD", name: new-b, dbg: "", trials: "kill9@2 kill9@10 term@4 disk@20 disk@400"}
+          - {ver: "HEAD", name: new-c, dbg: "", trials: "normal1 kserver@2 kserver@5"}
+          - {ver: "HEAD", name: new-d, dbg: "", trials: "kserver@10 kserver@16 kserver@22 kserver@30"}
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0}

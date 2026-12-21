@@ -30,7 +30,7 @@ state() {
   k="$(stat -f%z "$s/kernel32.dll" 2>/dev/null || echo none)"
   say "  state: kernel32=$k files=$(ls "$s" 2>/dev/null | wc -l | tr -d ' ') system.reg=$(stat -f%z "$H/prefix/system.reg" 2>/dev/null || echo none) userdef.reg=$([ -f "$H/prefix/userdef.reg" ] && echo yes || echo no) timestamp=$([ -f "$H/prefix/.update-timestamp" ] && echo yes || echo no) $(cat "$H/logs/wineboot.rc" 2>/dev/null) status_prefix=$("$CTL" status 2>/dev/null | sed -n 's/^prefix=//p') engine=$("$CTL" settings 2>/dev/null | sed -n 's/^engine=//p')"
   tail -8 "$H/logs/setup-history.txt" 2>/dev/null | sed 's/^/  history: /' | tee -a "$OUT"
-  sed 's/^/  wineboot.log: /' "$H/logs/wineboot.log" 2>/dev/null | tail -6 | tee -a "$OUT"
+  sed 's/^/  wineboot.log: /' "$H/logs/wineboot.log" 2>/dev/null | tail -12 | cut -c1-200 | tee -a "$OUT"
   tr -d '\r' < "$H/setup.out" 2>/dev/null | tail -3 | sed 's/^/  setup: /' | tee -a "$OUT"
   v="$(WINEPREFIX="$H/prefix" WINEDEBUG=-all WINEMSYNC=1 WINEDLLOVERRIDES="mscoree,mshtml=" perl -e 'alarm 60; exec @ARGV' "$H/wine/bin/wine" cmd /c ver 2>&1 | tr -d '\r' | grep . | head -3 | tr '\n' '|')"
   say "  next start: $v"
@@ -48,6 +48,7 @@ trial() {
     kill9@*) fresh; begin; sleep "$n"; kill -9 $S; for p in $(pids); do kill -9 "$p" 2>/dev/null; done; wait $S 2>/dev/null; sleep 1; state; [ -z "${AGAIN:-}" ] || again ;;
     term@*) fresh; begin; sleep "$n"; kill -TERM $S; for p in $(pids); do kill -TERM "$p" 2>/dev/null; done; wait $S 2>/dev/null; sleep 3; state; [ -z "${AGAIN:-}" ] || again ;;   # logging out
     quit@*) fresh; begin; sleep "$n"; kill -TERM $S; wait $S 2>/dev/null; for i in $(seq 90); do [ -z "$(pids)" ] && break; sleep 1; done; say "  wine went on for $i s"; state ;;
+    kserver@*) fresh; begin; sleep "$n"; WINEPREFIX="$H/prefix" "$H/wine/bin/wineserver" -k; finish; state; again ;;
     install@*) fresh; printf 'MZ' > "$H/x.exe"; begin; sleep "$n"; "$CTL" install "$H/x.exe" >"$H/inst.out" 2>&1; tail -2 "$H/inst.out" | sed 's/^/  install: /' | tee -a "$OUT"; finish; state ;;
     disk@*) # free MB left after the runtime is in place
       quiet; IMG="$R/d.dmg"; rm -f "$IMG"; local mb=$(( $(du -sm "$TPL" | cut -f1) + n + 40 )) M="$R/mnt"; mkdir -p "$M"

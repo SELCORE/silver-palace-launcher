@@ -629,19 +629,22 @@ setup_note_log() { # wineboot.log의 끝
   local l; [ -s "$LOG_DIR/wineboot.log" ] || { setup_note "  wineboot log: empty"; return 0; }
   tail -n 12 "$LOG_DIR/wineboot.log" | tr -d '\r' | LC_ALL=C cut -c1-240 | while IFS= read -r l; do setup_note "  wineboot: $l"; done
 }
+# wineboot이 끝까지 갔나요: 도중에 Wine이 꺼져도 종료 코드는 0이고 kernel32.dll도 먼저 놓여서(맥 2026-12-22, 806개 중 363개) 둘 다 못 믿어요.
+# 끝에 스스로 찍는 줄을 봐요. 추적 줄이 하나도 없으면(추적을 뺀 Wine) 알 수 없으니 된 걸로 봐요.
+wineboot_done() { ! grep -aq 'trace:wineboot' "$LOG_DIR/wineboot.log" 2>/dev/null || grep -aq 'Operation done' "$LOG_DIR/wineboot.log"; }
 prefix_make() {
   local rc=0 t0
   mkdir -p "$PREFIX"; : > "$PREFIX/.silver-broken"; echo $$ > "$PREFIX_MAKING"; t0="$(date +%s)"
   setup_note "making the Windows environment: $(runtime_active), $(prefix_facts)"
   # 오류 줄은 켜 둬요 (보통은 -all): 실패하면 이게 이유를 알려 줘요
-  WINEDEBUG="${WINEDEBUG:-err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -i >"$LOG_DIR/wineboot.log" 2>&1 || rc=$?
+  WINEDEBUG="err+all,fixme-all,trace+wineboot" WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -i >"$LOG_DIR/wineboot.log" 2>&1 || rc=$?
   wserver -w || true
   rm -f "$PREFIX_MAKING"
-  if [ "$rc" = 0 ] && [ -s "$DRIVE_C/windows/system32/kernel32.dll" ]; then
+  if [ -s "$DRIVE_C/windows/system32/kernel32.dll" ] && wineboot_done; then
     rm -f "$PREFIX/.silver-broken"
     setup_note "made: wineboot exit $rc after $(( $(date +%s) - t0 )) s, $(prefix_facts)"
   else
-    setup_note "FAILED: wineboot exit $rc after $(( $(date +%s) - t0 )) s, $(prefix_facts)"; setup_note_log
+    setup_note "FAILED: wineboot exit $rc ($(wineboot_done && echo finished || echo 'never finished')) after $(( $(date +%s) - t0 )) s, $(prefix_facts)"; setup_note_log
   fi
 }
 cmd_init_prefix() {

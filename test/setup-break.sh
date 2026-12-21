@@ -48,12 +48,14 @@ s="$WINEPREFIX/drive_c/windows/system32"
 [ "$1" = --version ] && { echo wine-fake; exit; }
 if [ "$1" = wineboot ] && [ ! -f "$WINEPREFIX/system.reg" ]; then
   mkdir -p "$s"; "$(dirname "$0")/wineserver" run & p=$!; echo $p > "$WINEPREFIX/.server"
+  echo "0024:trace:wineboot:wmain starting" >&2
   n=2; [ -f "$T/slow" ] && n=30
   # kernel32.dll lands early, the rest much later
-  for i in $(seq $((n * 10))); do kill -0 $p 2>/dev/null || { echo "wine client error: server gone" >&2; exit 1; }; [ $i = 10 ] && echo dll > "$s/kernel32.dll"; sleep 0.1; done
+  for i in $(seq $((n * 10))); do kill -0 $p 2>/dev/null || { echo "wine client error: server gone" >&2; exit 0; }; [ $i = 10 ] && echo dll > "$s/kernel32.dll"; sleep 0.1; done
   [ -f "$T/fail" ] && { rm -f "$s/kernel32.dll"; echo "err:setupapi:do_file_copyW out of space" >&2; }
   for i in $(seq 50); do echo x > "$s/f$i.dll"; done
   echo reg > "$WINEPREFIX/system.reg"; kill $p; rm -f "$WINEPREFIX/.server"
+  echo "0024:trace:wineboot:wmain Operation done" >&2
   [ ! -f "$T/fail" ]; exit
 fi
 [ -s "$s/kernel32.dll" ] || { echo "wine: could not load kernel32.dll, status c0000135" >&2; exit 53; }
@@ -87,6 +89,12 @@ for at in 0.3 1.5; do
   ctl setup > "$T/out"; ok "second setup works" "$? $(prefix) $(files)" "0 있음 50"
   has "history has the cut" "cut off in the middle" "$H"
 done
+
+echo "== something else kills wine after kernel32.dll is there"
+fresh; begin; sleep 1.5; WINEPREFIX="$P" "$W/bin/wineserver" -k; wait $J; ok "setup says no" $? 1; ok "not called ready" "$(prefix)" 없음
+has "history says it never finished" "never finished" "$H"; ctl setup > "$T/out"; ok "second setup works" "$(prefix) $(files)" "있음 50"
+echo "== a wine without trace lines"
+fresh; sed -i.bak '/trace:wineboot/d' "$W/bin/wine"; ctl setup > "$T/out"; ok "setup works" "$? $(prefix)" "0 있음"
 
 echo "== wineboot fails"
 fresh; touch "$T/fail"; ctl setup > "$T/out"; ok "setup says no" $? 1
