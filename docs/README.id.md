@@ -15,7 +15,7 @@ Proyek tidak resmi dan tidak berafiliasi dengan Elementa Games, Apple, atau Code
 | macOS | Disarankan 27. Game terbukti bisa dibuka di 26.6 atau yang lebih baru. Di macOS 26.2 jendela game tidak pernah muncul dan memorinya terus bertambah ([#6](https://github.com/SELCORE/silver-palace-launcher/issues/6)); Mac yang sama bisa membuka game setelah diperbarui ke macOS 27. 26.3 sampai 26.5 belum diuji. Launcher sendiri bisa dibuka mulai 14 Sonoma dan, di bawah 27, menyarankan pembaruan sekali sebelum main |
 | Rosetta 2 | Wajib. Di Terminal: `softwareupdate --install-rosetta --agree-to-license` |
 | Ruang disk | 115 GB untuk game (persyaratan resmi PC, sekitar 124 GB menurut hitungan macOS) dan sekitar 1 GB untuk Wine. Launcher memeriksa ruang kosong sebelum mengunduh game |
-| Apple GPTK | Disarankan (lihat [D3DMetal](#d3dmetal-apple-gptk) di bawah) |
+| Apple GPTK | Launcher mengunduh dan memasang D3DMetal untukmu (lihat [D3DMetal](#d3dmetal-apple-gptk) di bawah) |
 
 ### Perkiraan spesifikasi Mac (estimasi)
 
@@ -57,50 +57,70 @@ Belum ada laporan: macOS 26.3 sampai 26.5, Mac dengan 8 GB, chip M1 dan M2 stand
 
 ## Memulai
 
-Saat pertama kali dibuka, launcher akan menanyakan bahasa. Anda bisa memilih dari 12 bahasa yang didukung game dan menggantinya nanti di **Pengaturan > Umum**.
+Saat pertama dibuka, launcher menanyakan bahasa. Kamu bisa memilih salah satu dari 12 bahasa game (bahasa Mac-mu sudah terpilih) dan menggantinya nanti di **Pengaturan > Umum**, sekalian bahasa teks di dalam game kalau mau.
 
-Tombol besar di kanan bawah menunjukkan langkah berikutnya. Cukup tekan sesuai urutan.
+Tombol besar di kanan bawah menunjukkan langkah berikutnya. Tinggal klik berurutan:
 
-1. **Siapkan**: mengunduh Wine yang dibuat untuk Silver Palace (Silver Wine) dan membuat lingkungan Windows.
-2. **Unduh**: mengunduh penginstal PC dari [situs resmi](https://silverpalace.elementagames.com), menjalankannya di Wine untuk memasang launcher resmi, lalu langsung lanjut ke langkah 3. Ikuti sendiri langkah-langkah di jendela penginstal, termasuk menyetujui ketentuan.
-3. **Unduh game**: launcher resmi mengunduh game (sekitar 42 GB) di latar belakang dengan jendela tersembunyi. Progresnya tampil di kartu sebelah kiri.
-4. **Main**: launcher resmi yang tersembunyi menjalankan game. Game hanya bisa berjalan jika dijalankan oleh launcher resmi, jadi launcher ini menekan tombol mulai milik launcher resmi untuk Anda. Login akun dilakukan di dalam game.
+1. **Siapkan**: mengunduh Wine yang dibuat khusus untuk Silver Palace (Silver Wine, sekitar 295 MB) dan membuat lingkungan Windows.
+2. **Unduh**: mengunduh installer PC dari [situs resmi](https://silverpalace.elementagames.com), menjalankannya di Wine untuk memasang launcher resmi, lalu langsung lanjut ke langkah 3. Ikuti sendiri jendela installer dan setujui ketentuannya.
+3. **Unduh game**: launcher resmi mengunduh game (sekitar 42 GB) di latar belakang dengan jendela tersembunyi. Progresnya terlihat di kartu kiri.
+4. **Main**: launcher resmi yang tersembunyi membuka game. Game hanya jalan kalau dibuka oleh launcher resmi, jadi launcher ini menekan tombol mulainya untukmu. Kalau launcher resmi atau game tidak muncul, tombol ditekan lagi setelah 5, 10, dan 20 detik. Login akun dilakukan di dalam game.
 
-Pembaruan game juga dilakukan oleh launcher resmi di latar belakang. Untuk melihat layarnya, tekan **Tampilkan launcher**.
+Pembaruan game juga dilakukan launcher resmi di latar belakang. Untuk melihat jendelanya, klik **Tampilkan launcher**.
+
+Layar utama menampilkan **Pengumuman** dan **Catatan patch** resmi, **Waktu bermain** di Mac ini, dan **FPS rata-rata** sesi terakhir. Latarnya gambar dari launcher resmi, dan di **Pengaturan > Umum** bisa diganti dengan video dari situs resmi. Gambar dan video hanya disimpan di Mac ini.
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace adalah game Unreal Engine 5, jadi mesin grafis bawaannya adalah D3DMetal yang mendukung DirectX 12. D3DMetal tidak boleh didistribusikan ulang, jadi Anda perlu mengunduhnya sendiri: di [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games), unduh "Evaluation environment for Windows games" dengan akun Apple Anda lalu impor di **Pengaturan > Grafis**. Tanpa itu, game berjalan dalam mode DirectX 11 dengan DXMT.
+Silver Palace adalah game Unreal Engine 5 dengan DX11 dan DX12. Mesin grafis bawaan adalah D3DMetal dari Apple GPTK, yang bisa keduanya. DXMT hanya bisa DX11.
+
+- Di **Pengaturan > Grafis > Dapatkan D3DMetal…**, setujui lisensi Apple dan launcher akan mengunduh dan memasangnya: D3DMetal 4 (GPTK 4.0 beta) di macOS 27, dan 3.0 di versi yang lebih lama. Checksum dan tanda tangan Apple diperiksa sebelum dipasang.
+- Kalau gambar membeku atau game tidak mau jalan dengan 4.0 beta, ganti ke 3.0 di tempat yang sama.
+- Kamu juga bisa mengunduh sendiri "Evaluation environment for Windows games" dari developer.apple.com lalu mengimpornya.
+- Tanpa D3DMetal, game dibuka dalam mode DX11 dengan DXMT.
 
 ## Pengaturan (⌘,)
 
-- **Game**: game dan launcher resmi yang terpasang, pemeriksaan folder game, DirectX (otomatis/DX11/DX12), argumen game
-- **Wine**: Wine yang sedang dipakai, winecfg, terminal Wine, drive C
-- **Grafis**: D3DMetal/DXMT, MetalFX, impor D3DMetal, Retina, Metal HUD, Mode Game macOS
-- **Launcher**: bahasa, tindakan setelah game selesai, ikon di bar menu dan pintasan, waktu bermain, latar belakang, pembaruan
-- **Lanjutan**: input, pemecahan masalah, anti-cheat, folder data, pembersihan, pencopotan
+Tab sehari-hari:
 
-**Kompatibilitas tpshell** di **Lanjutan > Anti-cheat** mati pada instalasi baru (sejak 0.3.27; pengaturan yang sudah ada tidak berubah). Fitur ini memberi shell pelindung Tencent pengganti untuk dua fungsi ntdll; jika anti-cheat menganggapnya sebagai perusakan, akun bisa diblokir.
+- **Umum**: bahasa, apa yang terjadi setelah game ditutup, jendela launcher dan ikon bar menu, video latar, pembaruan launcher dan kembali ke versi sebelumnya, pintasan
+- **Grafis**: mesin grafis (D3DMetal/DXMT), DirectX, ambil D3DMetal, MetalFX (DLSS), tingkat grafis game (**Senyap**, **Seimbang**, **Performa**) dan cadangannya, senyap saat pakai baterai, Retina, Metal HUD, batas frame DX11, refresh rate monitor
+- **Game**: game terpasang dan launcher resmi, impor folder game, folder data (pindah ke disk eksternal), pembersihan, input teks, controller
+
+Tab **Untuk pemecahan masalah** (biasanya tidak perlu diubah):
+
+- **Lanjutan**: Mode spesifikasi rendah, tutup otomatis game yang macet, log diagnostik, perbaiki launcher, laporkan masalah, pemeriksaan, Wine (standar/ringan), cari game, cache shader, variabel lingkungan dan proxy, mulai game dan launcher resmi, Mode Game macOS, batas memori grafis di Mac 16 GB, hapus log otomatis, copot launcher
+- **Eksperimental**: fitur yang belum banyak diuji atau bisa membuat akun diblokir: kompatibilitas tpshell, Metal 4, ray tracing, frame generation FSR lewat MetalFX, Wine arm64 (tanpa Rosetta), ganti akun. Nyalakan hanya kalau kamu tahu fungsinya.
 
 ## Fitur praktis
 
-- **Ikon di bar menu**: status dan waktu bermain hari ini, Main, tangkapan layar, paksa keluar, laporkan masalah
-- **Pintasan**: ⌘⇧9 menangkap jendela game (disimpan di Gambar > Silver Palace), ⌃⌥⌘G memaksa keluar game, launcher resmi, dan Wine
-- **Saat bermain**: jendela launcher turun ke Dock dan muncul lagi saat game selesai (bisa diubah)
-- **Waktu bermain**: hari ini, 7 hari terakhir, dan total. Hanya disimpan di Mac ini
-- **Deteksi macet**: memberi tahu jika jendela game tidak merespons lebih dari 30 detik, dan jika Anda mau, menutup game setelah satu menit lagi
-- **Penjaga memori**: sampai jendela game muncul, launcher menjumlahkan memori semua proses Wine yang dijalankannya (game, launcher resmi, layanan Wine), dihitung seperti di Monitor Aktivitas. Jika melewati 70% memori Mac (40% saat tekanan memori kritis) dan game masih belum punya jendela, launcher menjeda game, menyimpan laporan memori untuk laporan masalah, lalu menutup game sebelum macOS mulai menjeda aplikasi. Game yang sudah menampilkan jendelanya tidak pernah ditutup karena pemakaian memorinya
-- **Log diagnostik dan pemeriksaan grafis**: jika jendela game tidak pernah muncul, aktifkan Pengaturan > Lanjutan > Log diagnostik lalu tekan Main sekali. Launcher mencatat apa yang dilakukan Wine dan mesin grafis (galat, fitur yang belum ada, DLL yang dimuat, exception) dalam log yang ukurannya dibatasi. Setiap laporan masalah juga menjalankan pemeriksaan grafis singkat tanpa game (apakah jam GPU menjawab, apa yang dilaporkan mesin grafis) dan diawali ringkasan baris-baris terpenting, agar tetap ada saat laporan dipendekkan untuk tautan GitHub. File game tidak disentuh.
-- **Laporkan masalah**: membuat laporan berbahasa Inggris dengan data pribadi disembunyikan untuk dikirim sebagai issue GitHub. Deskripsinya boleh ditulis dalam bahasa Indonesia
-- **Perbaikan input teks**: mencegah teks Korea, Jepang, dan Tionghoa yang diketik di game terpecah
-- **Penyimpanan**: memindahkan folder data (Wine, lingkungan Windows, game) ke SSD eksternal, membersihkan, atau mencopot pemasangan
+- **Ikon bar menu**: status dan waktu main hari ini, main, tangkapan layar, paksa keluar, laporkan masalah. Dengan ikon menyala, launcher tetap ada di bar menu walau jendelanya ditutup
+- **Pintasan** (saat game di depan): ⌘⇧9 memotret jendela game (disimpan di Gambar > Silver Palace), ⌃⌥⌘G memaksa keluar game, launcher resmi, dan Wine
+- **Saat bermain**: jendela launcher turun ke Dock dan muncul lagi setelah game selesai (bisa diubah)
+- **Waktu main**: hari ini, 7 hari terakhir, total. Hanya disimpan di Mac ini
+- **Tingkat grafis game**: hanya mengubah batas frame dan kualitas di file pengaturan game. Pengaturan sebelumnya dicadangkan, dan setelah dibuka dalam mode "senyap" saat pakai baterai, pengaturan kembali saat Mac dicolok ke listrik
+- **Deteksi macet**: memberi tahu kalau jendela game tidak merespons lebih dari 30 detik dan, kalau kamu mau, menutup game semenit kemudian
+- **Penjaga memori**: kalau sebelum jendela game muncul proses Wine memakai lebih dari 70% memori Mac (40% saat tekanan memori kritis), ia menyimpan laporan memori dan menutup game. Game yang jendelanya sudah muncul tidak pernah ditutup karena memori
+- **Pengelolaan launcher resmi**: selama jendela launcher terbuka, launcher resmi dijalankan lebih dulu secara tersembunyi lalu dijeda, jadi game mulai lebih cepat. Dua menit setelah jendela game muncul, launcher resmi ditutup karena kalau tidak ia terus memakai satu inti CPU (**Lanjutan > Mulai game dan launcher resmi**)
+- **Ikon tombol controller**: game juga mengenali DualSense sebagai controller Xbox. Pilih PlayStation di **Game > Kontroler** untuk ikon PS5
+- **Halaman web di dalam game**: agar pusat pengguna atau jendela login tidak menutup game, akselerasi GPU untuk halaman itu dimatikan di file pengaturan game (Engine.ini). File game tidak diubah
+- **Perbaikan input teks**: mencegah huruf Korea, Jepang, dan Tionghoa terpecah di dalam game
+- **Mode Game macOS**: bisa tetap menyala selama bermain (butuh `gamepolicyctl` dari Xcode)
+- **Penyimpanan**: pindahkan folder data (Wine, lingkungan Windows, game) ke SSD eksternal, bersihkan log dan file sementara, atau copot semuanya dengan atau tanpa game
+
+## Silver Wine
+
+Launcher hanya memakai satu Wine, dibuat khusus untuk Silver Palace (sumber CrossOver 26.3 + DXMT, dengan patch ACE). Saat ada versi baru, launcher menggantinya di tempat begitu game dan launcher resmi sudah tertutup. Di **Lanjutan > Wine** kamu bisa memilih versi standar atau ringan (unduhan lebih kecil dan hemat ruang disk). Wine arm64, yang berjalan tanpa Rosetta, adalah versi uji coba di **Eksperimental** (macOS 27 ke atas).
 
 ## Pembaruan launcher
 
-Saat dibuka, launcher memeriksa versi baru; jika ada, launcher menampilkan perubahannya lalu memperbarui diri. File yang diunduh diperiksa checksum dan tanda tangannya, dan versi sebelumnya disimpan sehingga bisa dikembalikan di **Pengaturan > Umum**.
+Launcher mengecek versi baru saat dibuka dan setiap 3 jam. Kalau ada, muncul banner dengan **Perbarui** dan **Lihat yang baru**. Kalau **Pengaturan > Umum > Perbarui launcher otomatis** menyala (bawaan), launcher langsung memperbarui diri saat jendelanya dibuka. Saat kamu sedang bermain, memulai game, atau mengunduh, ia menunggu. Checksum dan tanda tangan file diperiksa, dan versi sebelumnya disimpan supaya kamu bisa kembali di **Pengaturan > Umum**. Pembaruan game dilakukan launcher resmi.
 
 ## Jika ada masalah
 
-- Jika layar game hitam atau tampak macet, klik jendela game untuk membawanya ke depan. Saat tertutup jendela lain, game berhenti menggambar.
-- Jika masih bermasalah, kirim laporan lewat **Pengaturan > Lanjutan > Laporkan masalah…**
-- Detail teknis (baris perintah, build, runtime Wine) ada di [README bahasa Inggris](../README.md).
+- Kalau layar game hitam atau terlihat macet, klik jendela game supaya ada di depan. Kalau tertutup jendela lain, game berhenti menggambar.
+- **Lanjutan > Pemeriksaan > Periksa Semua** hanya memeriksa Wine, lingkungan Windows, file game, ruang kosong, launcher resmi, dan koneksi internet, lalu menampilkan tombol perbaikan kalau ada.
+- Kalau belum beres, coba **Lanjutan > Perbaiki Launcher**. Ini menutup proses Wine yang tersisa dan menyiapkan ulang Wine, lingkungan Windows, dan file grafis (tanpa menyentuh file game).
+- Kalau game macet di cutscene atau grafisnya rusak, nyalakan **Lanjutan > Mode spesifikasi rendah**.
+- Kalau masih bermasalah, kirim lewat **Laporkan masalah…** laporan berbahasa Inggris tanpa data pribadi sebagai issue GitHub. Deskripsinya boleh pakai bahasa Indonesia. Kalau semuanya lancar, kabari kami lewat **Berjalan: bagikan hasil Mac saya**.
+- Pertanyaan umum ada di [FAQ](FAQ.id.md), detail teknis (baris perintah, build, runtime Wine) ada di [README bahasa Inggris](../README.md).

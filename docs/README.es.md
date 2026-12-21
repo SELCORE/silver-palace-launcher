@@ -15,7 +15,7 @@ Es un proyecto no oficial, sin relación con Elementa Games, Apple ni CodeWeaver
 | macOS | Se recomienda 27. Se ha comprobado que el juego abre en 26.6 o posterior. En macOS 26.2 la ventana del juego nunca aparece y su memoria no deja de crecer ([#6](https://github.com/SELCORE/silver-palace-launcher/issues/6)); el mismo Mac abre el juego tras actualizar a macOS 27. 26.3 a 26.5 no se han probado. El lanzador en sí se abre desde 14 Sonoma y, por debajo de 27, sugiere actualizar una vez antes de jugar |
 | Rosetta 2 | Necesario. En Terminal: `softwareupdate --install-rosetta --agree-to-license` |
 | Espacio en disco | 115 GB para el juego (requisito oficial para PC, unos 124 GB según el cálculo de macOS) y alrededor de 1 GB para Wine. El lanzador comprueba el espacio libre antes de descargar el juego |
-| Apple GPTK | Recomendado (consulta [D3DMetal](#d3dmetal-apple-gptk) más abajo) |
+| Apple GPTK | El launcher descarga e instala D3DMetal por ti (consulta [D3DMetal](#d3dmetal-apple-gptk) más abajo) |
 
 ### Especificaciones de Mac esperadas (estimaciones)
 
@@ -57,50 +57,70 @@ Aún sin informes: macOS 26.3 a 26.5, Mac con 8 GB, chips M1 y M2 básicos, y FP
 
 ## Primeros pasos
 
-La primera vez que lo abres, el lanzador te pregunta el idioma. Puedes elegir entre los 12 idiomas del juego y cambiarlo después en **Configuración > General**.
+La primera vez que lo abres, el launcher te pregunta el idioma. Puedes elegir entre los 12 idiomas del juego (el de tu Mac ya viene marcado) y cambiarlo después en **Configuración > General**, también junto con el idioma de los textos del juego.
 
-El botón grande de abajo a la derecha muestra el siguiente paso. Solo tienes que pulsarlo en orden.
+El botón grande de abajo a la derecha muestra el siguiente paso. Solo tienes que pulsarlo en orden:
 
-1. **Preparar**: descarga el Wine compilado para Silver Palace (Silver Wine) y crea el entorno de Windows.
-2. **Descargar**: descarga el instalador para PC del [sitio oficial](https://silverpalace.elementagames.com), lo ejecuta en Wine para instalar el lanzador oficial y pasa directamente al paso 3. Sigue tú mismo los pasos del instalador, incluida la aceptación de los términos.
-3. **Descargar juego**: el lanzador oficial descarga el juego (unos 42 GB) en segundo plano, con su ventana oculta. El progreso aparece en la tarjeta de la izquierda.
-4. **Jugar**: el lanzador oficial oculto inicia el juego. El juego solo funciona si lo inicia el lanzador oficial, así que este lanzador pulsa por ti su botón de inicio. El inicio de sesión en la cuenta se hace dentro del juego.
+1. **Preparar**: descarga el Wine compilado para Silver Palace (Silver Wine, unos 295 MB) y crea el entorno de Windows.
+2. **Descargar**: descarga el instalador de PC del [sitio oficial](https://silverpalace.elementagames.com), lo ejecuta en Wine para instalar el launcher oficial y pasa directamente al paso 3. Sigue tú la ventana del instalador y acepta los términos.
+3. **Descargar juego**: el launcher oficial descarga el juego (unos 42 GB) en segundo plano, con la ventana oculta. El progreso aparece en la tarjeta de la izquierda.
+4. **Jugar**: el launcher oficial oculto abre el juego. El juego solo arranca si lo abre el launcher oficial, así que este launcher pulsa su botón de inicio por ti. Si el launcher oficial o el juego no aparecen, vuelve a pulsarlo a los 5, 10 y 20 segundos. El inicio de sesión de la cuenta se hace dentro del juego.
 
-Las actualizaciones del juego también las hace el lanzador oficial en segundo plano. Para ver su pantalla, pulsa **Mostrar lanzador**.
+Las actualizaciones del juego también las hace el launcher oficial en segundo plano. Para ver su ventana, pulsa **Mostrar lanzador**.
+
+La pantalla principal muestra los **Avisos** y **Notas del parche** oficiales, tu **Tiempo de juego** en este Mac y el **FPS promedio** de la última partida. El fondo es la imagen del launcher oficial y en **Configuración > General** puedes cambiarlo por el vídeo del sitio oficial. La imagen y el vídeo solo se guardan en este Mac.
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace es un juego de Unreal Engine 5, así que el motor gráfico predeterminado es D3DMetal, compatible con DirectX 12. D3DMetal no se puede redistribuir, por lo que debes descargarlo tú: en [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) descarga «Evaluation environment for Windows games» con tu cuenta de Apple e impórtalo en **Configuración > Gráficos**. Sin él, el juego se inicia en modo DirectX 11 con DXMT.
+Silver Palace es un juego de Unreal Engine 5 con DX11 y DX12. El motor gráfico por defecto es D3DMetal, del GPTK de Apple, que hace los dos. DXMT solo hace DX11.
+
+- En **Configuración > Gráficos > Obtener D3DMetal…** aceptas la licencia de Apple y el launcher lo descarga e instala: D3DMetal 4 (GPTK 4.0 beta) en macOS 27 y la 3.0 en versiones anteriores. Comprueba la suma de verificación y la firma de Apple antes de instalar.
+- Si con la 4.0 beta la imagen se congela o el juego no arranca, cambia a la 3.0 en el mismo sitio.
+- También puedes descargar tú mismo "Evaluation environment for Windows games" desde developer.apple.com e importarlo.
+- Sin D3DMetal, el juego arranca en modo DX11 con DXMT.
 
 ## Configuración (⌘,)
 
-- **Juego**: juego y lanzador oficial instalados, análisis de la carpeta del juego, DirectX (automático/DX11/DX12), argumentos del juego
-- **Wine**: el Wine en uso, winecfg, terminal de Wine, unidad C
-- **Gráficos**: D3DMetal/DXMT, MetalFX, importar D3DMetal, Retina, HUD de Metal, modo de juego de macOS
-- **Lanzador**: idioma, qué hacer al terminar el juego, icono en la barra de menús y atajos, tiempo de juego, fondo, actualizaciones
-- **Avanzado**: entrada, solución de problemas, antitrampas, carpeta de datos, limpieza, desinstalación
+Pestañas de uso diario:
 
-La **compatibilidad con tpshell** de **Avanzado > Antitrampas** viene desactivada en instalaciones nuevas (desde 0.3.27; los ajustes existentes no cambian). Entrega al shell de protección de Tencent sustitutos para dos funciones de ntdll; si el antitrampas lo considera una manipulación, la cuenta podría ser suspendida.
+- **General**: idioma, qué pasa al terminar el juego, ventana del launcher e icono de la barra de menús, vídeo de fondo, actualizaciones del launcher y volver atrás, atajos
+- **Gráficos**: motor gráfico (D3DMetal/DXMT), DirectX, obtener D3DMetal, MetalFX (DLSS), niveles gráficos del juego (**Silencioso**, **Equilibrado**, **Rendimiento**) con copia de seguridad, silencioso con batería, Retina, Metal HUD, límite de fotogramas DX11, frecuencia del monitor
+- **Juego**: juego instalado y launcher oficial, importar una carpeta del juego, carpeta de datos (moverla a un disco externo), limpieza, escritura de texto, mando
+
+Pestañas **Para solucionar problemas** (normalmente no hace falta tocarlas):
+
+- **Avanzado**: Modo para equipos modestos, cerrar automáticamente un juego congelado, registro de diagnóstico, reparar el launcher, informar de un problema, revisión, Wine (estándar/bajos recursos), búsqueda del juego, caché de shaders, variables de entorno y proxy, inicio del juego y launcher oficial, modo Juego de macOS, límite de memoria gráfica en Macs de 16 GB, borrado automático de registros, desinstalar
+- **Experimental**: funciones poco probadas o que pueden hacer que te bloqueen la cuenta: compatibilidad tpshell, Metal 4, trazado de rayos, generación de fotogramas FSR con MetalFX, Wine arm64 (sin Rosetta), cambio de cuenta. Actívalas solo si sabes lo que hacen.
 
 ## Funciones útiles
 
-- **Icono en la barra de menús**: estado y tiempo de juego de hoy, Jugar, captura de pantalla, forzar cierre, informar de un problema
-- **Atajos**: ⌘⇧9 hace una captura de la ventana del juego (se guarda en Imágenes > Silver Palace), ⌃⌥⌘G fuerza el cierre del juego, el lanzador oficial y Wine
-- **Mientras juegas**: la ventana del lanzador baja al Dock y vuelve cuando termina el juego (se puede cambiar)
-- **Tiempo de juego**: hoy, los últimos 7 días y el total. Se guarda solo en este Mac
-- **Detección de bloqueos**: avisa cuando la ventana del juego no responde durante más de 30 segundos y, si quieres, cierra el juego tras un minuto más
-- **Guardián de memoria**: hasta que aparece la ventana del juego, el lanzador suma la memoria de todos los procesos de Wine que inició (el juego, el lanzador oficial, los servicios de Wine), contada como en Monitor de Actividad. Si supera el 70 % de la memoria del Mac (40 % con presión de memoria crítica) y el juego sigue sin ventana, pausa el juego, guarda un informe de memoria para el informe de problemas y cierra el juego antes de que macOS empiece a pausar apps. Un juego que ya mostró su ventana nunca se cierra por su uso de memoria
-- **Registro de diagnóstico y comprobación gráfica**: si la ventana del juego nunca aparece, activa Configuración > Avanzado > Registro de diagnóstico y pulsa Jugar una vez. El lanzador anota lo que hacían Wine y el motor gráfico (errores, funciones que faltan, DLL cargadas, excepciones) en un registro de tamaño limitado. Cada informe de problema ejecuta además una breve comprobación gráfica sin el juego (si el reloj de la GPU responde, qué informa el motor gráfico) y empieza con un resumen de las líneas más reveladoras, para que se conserven cuando el informe se acorta para el enlace de GitHub. No se tocan los archivos del juego.
-- **Informar de un problema**: crea un informe en inglés con tus datos personales ocultos para enviarlo como issue de GitHub. Puedes escribir la descripción en español
-- **Corrección de escritura**: evita que el coreano, el japonés o el chino que escribes en el juego se descompongan
-- **Almacenamiento**: mover la carpeta de datos (Wine, entorno de Windows, juego) a un SSD externo, limpiar o desinstalar
+- **Icono de la barra de menús**: estado y tiempo de juego de hoy, jugar, captura de pantalla, forzar salida, informar de un problema. Con el icono activado, el launcher se queda en la barra de menús aunque cierres la ventana
+- **Atajos** (con el juego delante): ⌘⇧9 captura la ventana del juego (se guarda en Imágenes > Silver Palace), ⌃⌥⌘G fuerza la salida del juego, del launcher oficial y de Wine
+- **Mientras juegas**: la ventana del launcher se va al Dock y vuelve cuando termina el juego (se puede cambiar)
+- **Tiempo de juego**: hoy, últimos 7 días y total. Solo se guarda en este Mac
+- **Niveles gráficos del juego**: solo cambian el límite de fotogramas y la calidad en el archivo de configuración del juego. La configuración anterior se guarda, y tras abrir en "silencioso" con batería, vuelve cuando conectas el Mac a la corriente
+- **Detección de bloqueos**: avisa si la ventana del juego lleva más de 30 segundos sin responder y, si quieres, cierra el juego un minuto después
+- **Guardián de memoria**: si antes de que aparezca la ventana del juego los procesos de Wine pasan del 70 % de la memoria del Mac (40 % con presión de memoria crítica), guarda un informe de memoria y cierra el juego. Un juego cuya ventana ya apareció nunca se cierra por memoria
+- **Gestión del launcher oficial**: mientras la ventana del launcher está abierta, el launcher oficial se inicia oculto por adelantado y se pausa, así el juego arranca antes. Dos minutos después de que aparezca la ventana del juego, se cierra el launcher oficial, que si no ocupa un núcleo de CPU todo el rato (**Avanzado > Inicio del juego y lanzador oficial**)
+- **Iconos de botones del mando**: el juego también ve el DualSense como un mando de Xbox. Elige PlayStation en **Juego > Mando** para ver los iconos de PS5
+- **Páginas web dentro del juego**: para que el centro de usuario o la ventana de inicio de sesión no cierren el juego, se desactiva la aceleración por GPU de esas páginas en el archivo de configuración del juego (Engine.ini). Los archivos del juego no se tocan
+- **Corrección de escritura**: evita que los caracteres coreanos, japoneses y chinos se separen dentro del juego
+- **Modo Juego de macOS**: puede quedarse activado mientras juegas (necesita `gamepolicyctl`, que viene con Xcode)
+- **Almacenamiento**: mover la carpeta de datos (Wine, entorno de Windows, juego) a un SSD externo, limpiar registros y archivos temporales, o desinstalar todo con o sin el juego
+
+## Silver Wine
+
+El launcher usa un solo Wine, compilado para Silver Palace (fuentes de CrossOver 26.3 + DXMT, con los parches de ACE). Cuando sale una versión nueva, el launcher la cambia en su sitio en cuanto el juego y el launcher oficial están cerrados. En **Avanzado > Wine** puedes elegir entre la versión estándar y la de bajos recursos (descarga más pequeña y menos espacio en disco). El Wine arm64, que funciona sin Rosetta, es una versión de prueba en **Experimental** (macOS 27 o posterior).
 
 ## Actualizaciones del lanzador
 
-Al iniciarse, el lanzador busca una versión nueva; si la hay, muestra las novedades y se actualiza. Comprueba la suma de verificación y la firma del archivo descargado y conserva la versión anterior, que puedes restaurar en **Configuración > General**.
+El launcher busca una versión nueva al abrirse y cada 3 horas. Si hay una, aparece un aviso con **Actualizar** y **Ver novedades**. Si **Configuración > General > Actualizar el lanzador automáticamente** está activado (por defecto), se actualiza al abrir su ventana. Si estás jugando, iniciando el juego o descargando, espera. Comprueba la suma de verificación y la firma del archivo, y guarda la versión anterior para que puedas volver a ella en **Configuración > General**. Las actualizaciones del juego las hace el launcher oficial.
 
 ## Si algo falla
 
-- Si la pantalla del juego está negra o parece congelada, haz clic en la ventana del juego para traerla al frente. Cuando otras ventanas la tapan, el juego deja de dibujar.
-- Si sigue sin funcionar, envía un informe desde **Configuración > Avanzado > Informar de un problema…**
-- Los detalles técnicos (línea de comandos, compilación, runtime de Wine) están en el [README en inglés](../README.md).
+- Si la pantalla del juego está negra o parece congelada, haz clic en la ventana del juego para traerla al frente. Si otras ventanas la tapan, el juego deja de dibujar.
+- **Avanzado > Revisión > Comprobar todo** revisa Wine, el entorno de Windows, los archivos del juego, el espacio libre, el launcher oficial y la conexión a Internet sin cambiar nada, y muestra un botón para arreglar lo que se pueda.
+- Si no basta, prueba **Avanzado > Reparar el lanzador**. Cierra los procesos de Wine que queden y vuelve a dejar bien Wine, el entorno de Windows y los archivos gráficos (sin tocar los archivos del juego).
+- Si el juego se congela en las cinemáticas o los gráficos salen rotos, activa **Avanzado > Modo para equipos modestos**.
+- Si sigue sin funcionar, envía con **Informar de un problema…** un informe en inglés, sin datos personales, como issue de GitHub. Puedes escribir la descripción en español. Si todo va bien, cuéntanoslo con **Funciona: compartir los resultados de mi Mac**.
+- Preguntas frecuentes: [FAQ](FAQ.es.md). Detalles técnicos (línea de comandos, compilación, runtime de Wine): [README en inglés](../README.md).
