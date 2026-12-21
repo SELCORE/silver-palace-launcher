@@ -448,6 +448,10 @@ final class Runner: ObservableObject {
     var runtimeLatest: String { status["runtime_latest"] ?? "" }
     var gameRunning: Bool { status["game_running"] == "1" }
     var hung: Bool { gameRunning && status["game_hung"] == "1" }
+    /// macOS가 게임의 GPU 작업을 계속 버리고 있어요: 소리는 나도 화면은 더 바뀌지 않아요 (silverctl gpu_live_check)
+    var gpuStalled: Bool { gameRunning && status["gpu_stall"] == "1" }
+    /// 판 시작 뒤 이만큼(초) 안에 멈추면 저절로 다시 켜요 (게임 창까지 20-100초, 그 뒤 타이틀과 로그인)
+    static let gpuRestartWithin = 300
     var homeMissing: Bool { status["home_missing"] == "1" }
     /// 빠진 디스크 이름 (없으면 데이터 폴더 경로)
     var homeDisk: String { status["home_disk"] ?? status["home_real"] ?? "" }
@@ -519,6 +523,21 @@ final class Runner: ObservableObject {
         if !first {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
+        }
+        // 타이틀·로그인 단계(판 시작 GPU_RESTART_WITHIN초 안)에서 그래픽이 멈추면 저절로 끄고 다시 켜요: 아직 잃을 진행이 없고,
+        // 다시 켜면 풀려요 (12/20 제보: 경고 화면에서 소리만 나고 멈춤). 되풀이되지 않게 10분에 한 번만 해요.
+        if gameRunning, s["gpu_stall"] == "1", let after = Int(s["gpu_stall_after"] ?? ""), after >= 0, after <= Self.gpuRestartWithin,
+           Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: "gpuAutoRestartAt") > 600 {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gpuAutoRestartAt")
+            var text = String(localized: "게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요.")
+            logLine(text)
+            let fixes = gpuStallFixes()
+            if !fixes.isEmpty { text += " " + String(localized: "또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요.") }
+            showNotice(text, actions: fixes)
+            // 끈 뒤 감시꾼이 남기는 GPU 멈춤 기록(gpu_crash)으로 같은 알림을 또 띄우지 않게 해요
+            UserDefaults.standard.set(Date().timeIntervalSince1970 + 120, forKey: "gpuCrashSeen")
+            warmBlocked = true
+            run(["stop"]) { _, _ in self.play() }
         }
         if let t = Double(s["auto_quit_at"] ?? ""), t > UserDefaults.standard.double(forKey: "autoQuitSeen") {
             UserDefaults.standard.set(t, forKey: "autoQuitSeen")
@@ -1165,6 +1184,20 @@ final class Runner: ObservableObject {
                     }
                 })
     }
+    /// 그래픽 멈춤 뒤에 권하는 설정 끄기 단추: 지금 켜져 있는 것만, 멈춤과 엮인 순서대로 (Metal 4, MetalFX, FSR→MetalFX)
+    func gpuStallFixes() -> [(title: String, run: () -> Void)] {
+        var a: [(title: String, run: () -> Void)] = []
+        if settings["metal4"] == "1" {
+            a.append((title: String(localized: "Metal 4 끄기"), run: { self.turnOff("metal4", String(localized: "Metal 4를 껐어요. 다음 게임시작부터 Metal 3 방식으로 그려요.")) }))
+        }
+        if settings["metalfx"] != "0" {
+            a.append((title: String(localized: "MetalFX 끄기"), run: { self.turnOff("metalfx", String(localized: "MetalFX를 껐어요. 다음에 게임을 켜면 게임 설정에서 안티에일리어싱을 TSR이나 FSR로 골라 주세요.")) }))
+        }
+        if settings["fsr_metalfx"] == "1" {
+            a.append((title: String(localized: "FSR→MetalFX 끄기"), run: { self.turnOff("fsr_metalfx", String(localized: "FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요.")) }))
+        }
+        return a
+    }
     /// 설정 하나를 끄고, 되면 알려요 (GPU 멈춤 알림의 단추)
     func turnOff(_ k: String, _ done: String) {
         settings[k] = "0"
@@ -1761,7 +1794,7 @@ struct ContentView: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.white.opacity(0.14), in: Capsule())
                 HStack(spacing: 6) {
-                    Circle().fill(r.hung ? Ink.waiting : r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
+                    Circle().fill(r.hung || r.gpuStalled ? Ink.waiting : r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
                         .frame(width: 7, height: 7)
                     Text(verbatim: stateText).font(.system(size: 12, weight: .medium))
                 }
@@ -1795,7 +1828,17 @@ struct ContentView: View {
 
     /// 그림 왼쪽 아래에 쌓이는 띠들: 멈춤, 서버 오픈, 실시간 로그, 다시 시도, 런처 업데이트, 오류
     @ViewBuilder var heroBanners: some View {
-            if r.hung {
+            if r.gpuStalled {
+                banner {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
+                    Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
+                        .font(.system(size: 12, weight: .medium))
+                    Button("강제 종료") { r.stopWine() }
+                    // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
+                    ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
+                    Button("문제 보고…") { r.makeReport() }
+                }
+            } else if r.hung {
                 banner {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
                     Text(r.settings["auto_quit"] == "1"

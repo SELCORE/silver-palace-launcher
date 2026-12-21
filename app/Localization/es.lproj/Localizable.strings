@@ -759,3 +759,8 @@
 "Windows 환경이 덜 만들어져 있어서 다시 만들어요." = "El entorno de Windows quedó a medias, así que se vuelve a crear.";
 "덜 만들어진 Windows 환경을 비켜 두지 못했어요." = "No se pudo apartar el entorno de Windows incompleto.";
 "Wine이 설치 프로그램을 켜지 못했어요 (kernel32.dll). 고치기를 누른 뒤 다시 해 주세요. 로그: %@" = "Wine no pudo abrir el instalador (kernel32.dll). Pulsa Reparar y vuelve a intentarlo. Registro: %@";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요." = "La pantalla del juego se congeló: los gráficos dejaron de responder (GPU bloqueada). Puede que siga sonando, pero esperar no lo arregla. Fuerza el cierre y vuelve a abrir el juego.";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요." = "La pantalla del juego se congeló porque los gráficos dejaron de responder (GPU bloqueada), así que se cierra y se vuelve a abrir el juego.";
+"또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요." = "Si vuelve a pasar, prueba a desactivar los ajustes de abajo. Se aplican desde el próximo inicio del juego.";
+"FSR→MetalFX 끄기" = "Desactivar FSR→MetalFX";
+"FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요." = "FSR→MetalFX está desactivado. Se aplica desde el próximo inicio del juego.";

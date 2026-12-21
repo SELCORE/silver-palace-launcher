@@ -759,3 +759,8 @@
 "Windows 환경이 덜 만들어져 있어서 다시 만들어요." = "The Windows environment was only half made, so it's being made again.";
 "덜 만들어진 Windows 환경을 비켜 두지 못했어요." = "Couldn't move the half-made Windows environment aside.";
 "Wine이 설치 프로그램을 켜지 못했어요 (kernel32.dll). 고치기를 누른 뒤 다시 해 주세요. 로그: %@" = "Wine couldn't start the installer (kernel32.dll). Press Repair, then try again. Log: %@";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요." = "The game screen froze: the graphics stopped responding (GPU hang). Sound may keep playing, but waiting won't fix it. Force quit and start the game again.";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요." = "The game screen froze because the graphics stopped responding (GPU hang), so the launcher is restarting the game.";
+"또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요." = "If it keeps happening, try turning off the settings below. They apply from the next Game Start.";
+"FSR→MetalFX 끄기" = "Turn off FSR→MetalFX";
+"FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요." = "FSR→MetalFX is off. It applies from the next Game Start.";
