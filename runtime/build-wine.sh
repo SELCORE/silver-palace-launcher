@@ -162,6 +162,7 @@ silver_dxmt_timestamp|DXMT d3d11: a TIMESTAMP query's value is ready once an eve
 silver_dxmt_getdata|DXMT d3d11: a thread spinning on one not-ready query waits for the GPU's next signal on DXMT's shared event (at most 1 ms a time) instead of polling on (WINE_SILVER_DXMT_POLL_WAIT_MS=0 turns it off)
 silver_dxmt_vram|DXMT dxgi: on unified memory one value from the RAM size is the adapter's video memory and the local budget; the non-local budget is 0
 silver_dxmt_encoder_hold|DXMT winemetal: every Metal command encoder is held until endEncoding, so a thread Wine ends from outside (force quit) no longer takes the whole process down (Metal: command encoder released without endEncoding)
+silver_dxmt_exit|DXMT: when the whole process ends, its DLLs skip their C++ clean-up, which could wait for ever on a thread that is already gone (game stays behind after it quits)
 "
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
@@ -1880,6 +1881,92 @@ if makers != holds:
     sys.exit('ERROR: %s makes %d encoders but this edit holds %d' % (path, makers, holds))
 with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
+print('applied ' + mark)
+PY
+}
+
+silver_dxmt_exit() { # <DXMT source directory>
+  python3 -I - "$1" <<'PY'
+import os
+import sys
+src = sys.argv[1] + '/src/'
+mark = 'silver-dxmt-exit v1'
+
+
+def read(p):
+    with open(src + p, encoding='utf-8') as f:
+        return f.read()
+
+
+if os.path.exists(src + 'util/silver_dll_entry.c'):
+    if mark in read('util/silver_dll_entry.c'):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: another silver_dll_entry.c is there: build DXMT from a new clone')
+out = {'util/silver_dll_entry.c': '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + """.
+ * When the whole process ends, Windows has already ended every other thread, wherever it was, and
+ * the DLLs are told with a non-null third argument. The C++ clean-up then has nothing to give back
+ * and can wait for ever: libstdc++ keeps std::atomic's waiters in static condition variables, and
+ * winpthreads' pthread_cond_destroy waits for a thread that was ended inside such a wait. The
+ * process stayed behind without a window. So DllMain still runs, the C++ clean-up does not. */
+#include <windows.h>
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved);
+BOOL WINAPI DllMainCRTStartup(HINSTANCE instance, DWORD reason, LPVOID reserved);
+
+BOOL WINAPI silver_dll_entry(HINSTANCE instance, DWORD reason, LPVOID reserved) {
+  if (reason == DLL_PROCESS_DETACH && reserved)
+    return DllMain(instance, reason, reserved);
+  return DllMainCRTStartup(instance, reason, reserved);
+}
+"""}
+
+
+def edit(p, pairs):
+    s = out.get(p) or read(p)
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: %s is not as this edit expects it (%s)' % (p, old.strip().splitlines()[-1].strip()))
+        s = s.replace(old, new)
+    out[p] = s
+
+
+# built with MinGW (GCC, x86 and x86_64) only: LLVM's C++ library waits another way, and ARM64EC
+# has other names for entry points
+edit('util/meson.build', [("util_lib = static_library(", """if dxmt_crossbuild
+  util_src += files(['silver_dll_entry.c']) # """ + mark + """
+endif
+
+util_lib = static_library(""")])
+for name, d in (('d3d11', 'd3d11'), ('dxgi', 'dxgi'), ('d3d10', 'd3d10'), ('nvngx', 'nvngx'), ('d3d12', 'd3d12')):
+    p = d + '/meson.build'
+    if not os.path.exists(src + p):
+        continue
+    line = name + '_link_depends = []\n'
+    edit(p, [(line, line + """if dxmt_crossbuild and cpp.get_id() == 'gcc' # """ + mark + """
+  """ + name + """_ld_args += ['-Wl,-e,' + (cpu_family == 'x86' ? '_silver_dll_entry@12' : 'silver_dll_entry')]
+endif
+""")])
+# what the DLL logged is still written out, as the clean-up did (never waiting for the log's lock)
+for p, old in (('d3d11/d3d11.cpp', "LPVOID reserved) {  \n  if (reason != DLL_PROCESS_ATTACH)\n    return TRUE;\n"),
+               ('dxgi/dxgi.cpp', "LPVOID reserved) {\n  if (reason != DLL_PROCESS_ATTACH)\n    return TRUE;\n")):
+    edit(p, [(old, old.split('\n')[0] + '\n  if (reason == DLL_PROCESS_DETACH && reserved)\n    dxmt::Logger::flushAtExit(); /* ' + mark + ' */\n'
+              + old.split('\n', 1)[1])])
+edit('util/log/log.hpp', [("  static void log(LogLevel level, const std::string &message);\n",
+     "  static void log(LogLevel level, const std::string &message);\n\n  static void flushAtExit(); /* " + mark + " */\n")])
+edit('util/log/log.cpp', [("void Logger::emitMsg(", """/* """ + mark + """: the process ends and a thread may have been ended inside emitMsg */
+void Logger::flushAtExit() {
+  if (!s_instance.m_mutex.try_lock())
+    return;
+  if (s_instance.m_fileStream)
+    s_instance.m_fileStream.flush();
+  s_instance.m_mutex.unlock();
+}
+
+void Logger::emitMsg(""")])
+for p, s in out.items():
+    with open(src + p, 'w', encoding='utf-8') as f:
+        f.write(s)
 print('applied ' + mark)
 PY
 }
