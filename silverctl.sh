@@ -1750,11 +1750,19 @@ launcher_stop() {
 launcher_signal() { local p s; for p in $(launcher_pids); do pid_ours "$p" || continue; for s in "$@"; do kill -"$s" "$p" 2>/dev/null || true; done; done; }
 # 멈춰 둔 실행기는 끄라는 신호를 받은 다음 깨워야 꺼져요. 5초 안에 안 꺼지면 KILL로 꺼요: wineserver가 먼저 없어진
 # 실행기는 TERM을 받고도 끝내지 못하고 남았어요 (맥에서 2026-12-12에 본 일, 부모 없는 실행기와 explorer.exe)
+# 기다리기도 이 런처의 실행기만 봐요: 정식 앱과 베타 앱의 실행기가 함께 떠 있으면 남의 실행기를 기다리느라 5초씩 걸렸어요
 launcher_kill() {
-  local i
-  launcher_signal TERM CONT; rm -f "$PAUSED_FLAG"
-  for i in 1 2 3 4 5 6 7 8 9 10; do launcher_up || return 0; sleep 0.5; done
-  launcher_signal KILL
+  local i p ours="" alive
+  for p in $(launcher_pids); do pid_ours "$p" && ours="$ours $p"; done
+  rm -f "$PAUSED_FLAG"
+  [ -n "$ours" ] || return 0
+  for p in $ours; do kill -TERM "$p" 2>/dev/null || true; kill -CONT "$p" 2>/dev/null || true; done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    alive=0; for p in $ours; do kill -0 "$p" 2>/dev/null && alive=1; done
+    [ $alive = 1 ] || return 0
+    sleep 0.5
+  done
+  for p in $ours; do kill -KILL "$p" 2>/dev/null || true; done
   wine_running || wine_orphans_kill
 }
 # wineserver가 없는데 남은 이 런처의 Wine 프로세스(explorer.exe 같은)를 꺼요. 다른 Wine(CrossOver 등)은 건드리지 않게
@@ -3052,7 +3060,8 @@ ue_crash_globs() { # UE 크래시 폴더들 (정리의 crashes 항목도 써요)
   ls -d "$(game_dir)"/SilverPalace/Saved/Crashes/* "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Crashes/* 2>/dev/null || true
 }
 # 저전력 모드(배터리 설정)면 GPU와 CPU가 느려져요: 게임을 켤 때 알리고 보고서에 적어요
-low_power_on() { pmset -g 2>/dev/null | awk '$1 == "lowpowermode" && $2 == 1 { f = 1 } END { exit !f }'; }
+# 예전 macOS는 lowpowermode 1, 요즘 macOS는 powermode 1 (0 자동, 1 저전력, 2 고성능)로 보여요
+low_power_on() { pmset -g 2>/dev/null | awk '($1 == "lowpowermode" || $1 == "powermode") && $2 == 1 { f = 1 } END { exit !f }'; }
 # 잠자기 막기 (caffeinate): 이 스크립트가 끝나면 함께 끝나요. -i 쉬는 동안 잠자기, -d 화면 꺼짐까지. 덮개를 닫으면 맥은 그래도 자요
 AWAKE_PID=""
 keep_awake_on() { # <caffeinate 옵션>
