@@ -183,6 +183,7 @@ write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
 }
 sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
+note() { printf '%s\n' "$(fmt "$@")"; }   # 그냥 알리는 한 줄 (앱에서는 런처 언어로 보여요)
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null || echo "$(date +%s)000"; }   # 시간 재기용 (밀리초)
 
 # 받으면서 진행률을 찍어요: download <url> <저장할 곳> <설명>
@@ -510,7 +511,7 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   if [ -n "$from" ]; then
     cp "$from" "$tmp/rt.tar.xz"
   elif [ -f "$cached" ] && [ "$(sha_of "$cached")" = "$RUNTIME_SHA256" ]; then
-    echo "받아 둔 런타임을 써요."; cp -c "$cached" "$tmp/rt.tar.xz" 2>/dev/null || cp "$cached" "$tmp/rt.tar.xz"
+    note "받아 둔 런타임을 써요."; cp -c "$cached" "$tmp/rt.tar.xz" 2>/dev/null || cp "$cached" "$tmp/rt.tar.xz"
   else
     runtime_sha_ready || { rm -rf "$tmp"; die "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요."; }
     say "Wine 런타임 받기 (약 %sMB)" "$RUNTIME_MB"
@@ -673,7 +674,7 @@ cmd_runtime_rollback() { # [--check]
 }
 runtime_activated() {
   prefix_wow || true
-  echo "Wine: $(runtime_active) ($(w --version 2>/dev/null || echo '버전 확인 실패'))"
+  note "Wine: %s (%s)" "$(runtime_active)" "$(w --version 2>/dev/null || echo '버전 확인 실패')"
   # 새 런타임은 DXMT 그대로예요. D3DMetal을 쓰는 설정이면 바로 다시 넣어요 (그때 Windows 환경도 맞춰요).
   # (arm64 Wine에는 D3DMetal을 넣을 수 없어서 Windows 환경만 맞춰요)
   if ! runtime_arm64 && [ "$(setting engine)" = d3dmetal ] && [ -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then
@@ -766,7 +767,7 @@ cmd_init_prefix() {
   reg_add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win10
   apply_settings
   mkdir -p "$GAME_ROOT"
-  echo "Windows 환경: $PREFIX"
+  note "Windows 환경: %s" "$PREFIX"
 }
 
 # 레지스트리 값 하나를 써요. 바뀐 때만 써요 (reg는 Wine을 띄우느라 한 번에 1~2초 걸려요).
@@ -872,11 +873,11 @@ cmd_gptk_import() { # [dmg | 볼륨 | 폴더]
       fi
       launcher_up || engine_apply d3dmetal
     fi
-    echo "D3DMetal $ver 를 가져왔어요."
+    note "D3DMetal %s 를 가져왔어요." "$ver"
     d3dmetal_hint "$ver"
     return 0
   fi
-  echo "D3DMetal $ver 를 가져왔어요. 지금 엔진: $(engine_current) → ./silverctl.sh engine d3dmetal"
+  note "D3DMetal %s 를 가져왔어요. 지금 엔진: %s → ./silverctl.sh engine d3dmetal" "$ver" "$(engine_current)"
   d3dmetal_hint "$ver"
 }
 # D3DMetal 4(GPTK 4.0 베타)가 기본이에요. macOS 27부터 돌아서, 그 맥에서 3을 가져오면 알려요.
@@ -924,7 +925,7 @@ cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이�
   mkdir -p "$APP_HOME" "$CACHE_DIR"; rm -rf "$APP_HOME"/.d3dmetal-new.*
   tmp="$(mktemp -d "$APP_HOME/.d3dmetal-new.XXXXXX")"
   if [ -f "$cached" ] && [ "$(sha_of "$cached")" = "$D3DMETAL_SHA256" ]; then
-    echo "받아 둔 D3DMetal을 써요."
+    note "받아 둔 D3DMetal을 써요."
   else
     say "D3DMetal 받기 (약 %sMB)" "$D3DMETAL_MB"
     download "$D3DMETAL_URL" "$tmp/d.tar.xz" "D3DMetal" || { rm -rf "$tmp"; die "D3DMetal을 받지 못했어요."; }
@@ -1019,7 +1020,7 @@ engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일
 cmd_engine() {
   need_wine
   if [ -z "${1:-}" ]; then echo "engine=$(engine_current) (설정: $(setting engine))"; return; fi
-  engine_apply "$1"; cmd_set engine "$1" >/dev/null; echo "엔진: $1"
+  engine_apply "$1"; cmd_set engine "$1" >/dev/null; note "엔진: %s" "$1"
 }
 
 # ---------- 게임 ----------
@@ -1136,7 +1137,7 @@ cmd_get_installer() {
   [[ "$name" =~ ^[A-Za-z0-9._-]+\.exe$ ]] || name="SilverPalace-installer.exe"
   for f in "$INSTALLER_DIR/$name"; do
     if [ -f "$f" ] && [ "$(stat -f%z "$f" 2>/dev/null || echo 0)" = "$total" ] && [ "$(head -c2 "$f")" = MZ ]; then
-      echo "받아 둔 설치 파일을 써요."; INSTALLER_GOT="$f"; echo "installer=$f"; return 0
+      note "받아 둔 설치 파일을 써요."; INSTALLER_GOT="$f"; echo "installer=$f"; return 0
     fi
   done
   part="$INSTALLER_DIR/$name.part"; rm -f "$part"
@@ -1228,7 +1229,7 @@ cmd_link_game() { # <게임 폴더>
     rm -rf "$GAME_ROOT"
     die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
   fi
-  echo "가져왔어요: C:\\Games\\SilverPalace"
+  note "가져왔어요: %s" 'C:\Games\SilverPalace'
   EXES_WHY=link-game find_exes
 }
 # 실행기와 게임 exe를 찾아 기록해요. 게임은 공식 실행기가 켜는 맨 위 SilverPalaceClient.exe를 먼저 써요.
@@ -1244,12 +1245,12 @@ find_exes() {
      -not -iname '*helper*' -not -iname '*client*' -not -iname '*-Win64-Shipping.exe' 2>/dev/null \
      | awk '{ n=tolower($0); sub(/.*\//, "", n); print (n=="launcher.exe" ? 0 : 1) "\t" $0 }' | sort -s -n -k1,1 | head -1 | cut -f2-)"
   if [ -z "$game$launcher" ] && grep -q '^manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
-    echo "직접 정한 실행 파일을 그대로 둬요."; return 0
+    note "직접 정한 실행 파일을 그대로 둬요."; return 0
   fi
   exes_note "${EXES_WHY:-find}" "$game" "$launcher"
   { echo "game=$game"; echo "launcher=$launcher"; } | write_file "$APP_HOME/exes.conf" \
     || warn "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
-  echo "게임: ${game:-못 찾음}"; echo "실행기: ${launcher:-못 찾음}"
+  note "게임: %s" "${game:-못 찾음}"; note "실행기: %s" "${launcher:-못 찾음}"
 }
 # 실행 파일 찾기 기록 (문제 보고에 실려요): "<때> <까닭> 전 game=… launcher=… -> 후 game=… launcher=…", 50줄까지.
 # 로그 정리에 지워지지 않게 데이터 폴더에 둬요. 이슈 #11처럼 게임을 못 찾게 된 때와 그 전 경로를 보려는 거예요.
@@ -1380,7 +1381,7 @@ cmd_play() { # [--official|--launcher|--direct]
     case "$(setting dx)" in 11) args+=(-dx11) ;; 12) args+=(-dx12) ;; esac
   fi
   say "실행: %s %s (엔진: %s, Wine: %s)" "$(basename "$exe")" "${args[*]:-}" "$(engine_current)" "$(runtime_active)"
-  echo "기록: $log"
+  note "기록: %s" "$log"
   cd "$(dirname "$exe")"
   w "$exe" ${args[@]+"${args[@]}"} >"$log" 2>&1 &
   echo "pid=$!"
@@ -1400,7 +1401,7 @@ PLAY_TIMES="$LOG_DIR/play-times.log"   # 게임시작마다 단계별 걸린 시
 # 단계는 앱의 진행 막대에 보이고, 게임 창이 뜨면 끝나요. 미리 켜 둔 실행기가 있으면 깨워서 바로 눌러요.
 cmd_play_official() {
   local i t0 from=cold line ms tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0 e log
-  game_up && { echo "게임이 이미 켜져 있어요."; return 0; }
+  game_up && { note "게임이 이미 켜져 있어요."; return 0; }
   t0="$(now_ms)"
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   # 켜는 동안에는 숨김 지기가 미리 켜 둔 실행기를 멈추거나 끄지 않아요
@@ -1458,9 +1459,9 @@ cmd_play_official() {
       # 게임 창이 뜨고 조금 뒤에 숨긴 공식 실행기를 꺼요 (실행기는 쉬지 않고 CPU 코어 하나를 써요)
       nohup /bin/bash "${BASH_SOURCE[0]}" launcher-close-soon >/dev/null 2>&1 &
       return 0 ;;
-    nogamewin) echo "$(fmt "게임은 켜졌는데 창이 아직 안 보여요. 처음 켤 때는 더 걸릴 수 있어요.")"; return 0 ;;
-    download) echo "$(fmt "업데이트를 받는 중이에요. 다 받으면 게임시작을 다시 눌러 주세요.")"; return 0 ;;
-    memory) echo "$(fmt "게임 창이 뜨기 전에 메모리를 너무 많이 써서 게임을 껐어요.")"; return 0 ;;
+    nogamewin) note "게임은 켜졌는데 창이 아직 안 보여요. 처음 켤 때는 더 걸릴 수 있어요."; return 0 ;;
+    download) note "업데이트를 받는 중이에요. 다 받으면 게임시작을 다시 눌러 주세요."; return 0 ;;
+    memory) note "게임 창이 뜨기 전에 메모리를 너무 많이 써서 게임을 껐어요."; return 0 ;;
     gameexit) die "게임이 켜졌다가 창이 뜨기 전에 꺼졌어요. ‘기록’에서 자세한 내용을 볼 수 있어요." ;;
     nowindow) die "공식 실행기 창이 뜨지 않았어요. ‘실행기 보기’로 실행기를 확인해 주세요." ;;
     *) die "게임이 켜지지 않았어요. ‘실행기 보기’로 실행기 화면을 확인해 주세요." ;;
@@ -1485,7 +1486,7 @@ cmd_stop() {
   launcher_up && launcher_signal KILL
   wine_orphans_kill
   rm -f "$PAUSED_FLAG"
-  echo "Wine 프로세스를 모두 껐어요."
+  note "Wine 프로세스를 모두 껐어요."
 }
 # 고치기 단추: 런처 쪽 상태만 처음처럼 맞춰요. 게임 파일은 건드리지 않아요 (게임 파일 검사는 공식 실행기 몫이에요).
 #   남은 Wine 프로세스와 표시 파일 정리 → Wine이 안 돌면 다시 깔기 → 레지스트리 설정 다시 쓰기 → 그래픽 파일 다시 넣기
@@ -1738,7 +1739,7 @@ cmd_launcher_quit() { # [--warm]  --warm: 미리 켜 둔 실행기만 꺼요 (�
   fi
   rm -f "$SHOW_FLAG"
   launcher_stop
-  echo "공식 실행기를 껐어요."
+  note "공식 실행기를 껐어요."
 }
 # 공식 실행기(와 숨김 지기)만 꺼요. 게임 프로세스는 명령줄이 실행기 이름과 겹쳐도 건드리지 않아요 (launcher_pids).
 launcher_stop() {
@@ -2222,8 +2223,8 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
     [ "$1" = 1 ] || play_starting || (spwin /wait 60 >/dev/null 2>&1 &)
   fi
   keeper_ensure
-  echo "받기와 패치는 공식 실행기가 뒤에서 해요. 진행은 런처 화면에 보여요."
-  echo "실행기 화면을 확인하려면 ‘실행기 보기’를 눌러요."
+  note "받기와 패치는 공식 실행기가 뒤에서 해요. 진행은 런처 화면에 보여요."
+  note "실행기 화면을 확인하려면 ‘실행기 보기’를 눌러요."
 }
 
 cmd_status() {
@@ -2406,7 +2407,7 @@ cmd_setup() {
   if [ ! -d "$ENGINE_DIR/d3dmetal" ] && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
   [ -d "$ENGINE_DIR/d3dmetal" ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; cmd_set engine dxmt >/dev/null; }
   engine_apply "$(setting engine)"
-  echo "엔진: $(engine_current)"
+  note "엔진: %s" "$(engine_current)"
   [ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 }
 # 처음 설치를 단추 한 번으로 (앱의 ‘설치 시작’): 공간 확인 → 게임 실행 도구 준비(setup) → 공식 실행기 설치 → 게임 받기.
@@ -2751,10 +2752,10 @@ power_preset() {
     [ -f "$POWER_MARK" ] && return 0
     local id; id="$( (config_backup battery) 2>/dev/null | sed -n 's/^backup=//p')" || id=""
     [ -n "$id" ] || return 0
-    preset_write quiet && echo "$id" > "$POWER_MARK" && echo "$(fmt "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요.")"
+    preset_write quiet && echo "$id" > "$POWER_MARK" && note "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요."
   elif [ -f "$POWER_MARK" ]; then
     local id; id="$(cat "$POWER_MARK")"
-    if ( preset_restore "$id" ) >/dev/null 2>&1; then echo "$(fmt "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요.")"; fi
+    if ( preset_restore "$id" ) >/dev/null 2>&1; then note "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요."; fi
     rm -f "$POWER_MARK"
   fi
   return 0
@@ -4532,7 +4533,7 @@ cmd_uninstall() { # --keep-game | --all
     rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
       "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$WARM_FLAG" "$PAUSED_FLAG" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" \
       "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups"   # 저장한 로그인은 게임과 같이 남기지 않아요
-    echo "게임과 공식 실행기는 여기에 남겨 뒀어요: $PREFIX"
+    note "게임과 공식 실행기는 여기에 남겨 뒀어요: %s" "$PREFIX"
     echo "uninstalled=keep-game"
   fi
 }
@@ -4609,13 +4610,13 @@ cmd_move_home() { # <옮길 곳(폴더)> | --internal
   [ -d "$APP_HOME" ] || die "옮길 데이터 폴더가 아직 없어요."
   real="$(home_real)"
   if [ "$dest" = --internal ]; then
-    [ -L "$APP_HOME" ] || { echo "이미 이 맥 안에 있어요."; echo "moved=$APP_HOME"; return 0; }
+    [ -L "$APP_HOME" ] || { note "이미 이 맥 안에 있어요."; echo "moved=$APP_HOME"; return 0; }
     target="$APP_HOME"; parent="$(dirname "$APP_HOME")"; tmp="$APP_HOME.moving"
   else
     [ -d "$dest" ] || die "폴더가 없어요: %s" "$dest"
     dest="$(cd "$dest" && pwd -P)"
     target="$dest/$APP_HOME_NAME"; parent="$dest"; tmp="$target.moving"
-    [ "$target" != "$real" ] || { echo "이미 그곳에 있어요."; echo "moved=$target"; return 0; }
+    [ "$target" != "$real" ] || { note "이미 그곳에 있어요."; echo "moved=$target"; return 0; }
     case "$dest/" in "$real"/*) die "데이터 폴더 안으로는 옮길 수 없어요." ;; esac
     [ ! -e "$target" ] || die "그곳에 이미 '%s' 폴더가 있어요. 치우거나 다른 곳을 골라 주세요." "$APP_HOME_NAME"
   fi
@@ -4805,7 +4806,7 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
     [[ "$ver" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] &&
       { [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] ||
         { [ "$CHANNEL" = beta ] && [ "$url" = "$BETA_API/v1/file/BetaSilverPalaceLauncher-$ver.zip" ]; }; } || die "GitHub 릴리스 정보가 예상과 달라요."
-    version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
+    version_newer "$ver" "${cur:-0}" || { note "이미 최신이에요 (v%s)." "$cur"; return 0; }
     # 이미 받아 둔 같은 버전이면 다시 받지 않아요 (--prepare로 미리 받아 둔 것)
     update_prepared "$ver" || update_fetch "$ver" "$sha" "$url" "$cur"
     if [ "$UA_MODE" = prepare ]; then echo "update-prepared=$ver"; return 0; fi
@@ -4815,7 +4816,7 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
   case "$UA_MODE" in background) relaunch=2 ;; on-quit) relaunch=0 ;; esac
   if [ -n "$UA_PID" ]; then
     nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" "$relaunch" update "$PREV_DIR" "" "$APP_BUNDLE" >/dev/null 2>&1 &
-    [ "$relaunch" = 1 ] && echo "런처를 껐다가 v$ver 으로 다시 열어요."
+    [ "$relaunch" = 1 ] && note "런처를 껐다가 v%s 으로 다시 열어요." "$ver"
     echo "update-ready=$ver"
   else
     /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "" 0 update "$PREV_DIR" "" "$APP_BUNDLE"
