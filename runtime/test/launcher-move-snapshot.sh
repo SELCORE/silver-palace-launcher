@@ -18,7 +18,7 @@ bad() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; [ ! -f "$W/out" ] || tail -5 "$W/
 check() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 if [ $MAC = 1 ]; then
   attach() { # <image> <size> <mount point> [fs]
-    mkdir -p "$3"; hdiutil create -quiet -size "$2" -fs "${4:-APFS}" -volname "$(basename "$3" | cut -c1-20)" -type SPARSE "$1" && hdiutil attach -quiet -nobrowse -mountpoint "$3" "$1.sparseimage"; }
+    mkdir -p "$3"; hdiutil create -quiet -size "$2" -fs "${4:-APFS}" -volname "$(basename "$3")" -type SPARSE "$1" && hdiutil attach -quiet -nobrowse -mountpoint "$3" "$1.sparseimage"; }
   detach() { hdiutil detach -quiet -force "$1" 2>/dev/null; }
   reattach() { mkdir -p "$2"; hdiutil attach -quiet -nobrowse -mountpoint "$2" "$1.sparseimage"; }
 else
@@ -217,7 +217,9 @@ if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = full ]; }; then
   dd if=/dev/zero of="$D1/fill" bs=65536 2>/dev/null; dd if=/dev/zero of="$D1/fill2" bs=512 2>/dev/null
   S snapshot make; check "snapshot refused" [ $? != 0 ]; check "says no space" grep -q '공간이' "$W/out"
   check "nothing half-made" [ -z "$(ls -A "$SILVER_HOME/snapshots" 2>/dev/null)" ]
-  S status; check "status works" [ $? = 0 ]; S move-home --internal; check "can still move back" [ $? = 0 ]; healthy "full disk, moved back"
+  S status; check "status works" [ $? = 0 ]
+  cp "$SILVER_HOME/settings.conf" "$W/conf"; S set retina 0; check "settings survive a failed write" [ -s "$SILVER_HOME/settings.conf" ]; cp "$W/conf" "$SILVER_HOME/settings.conf" 2>/dev/null
+  S move-home --internal; check "can still move back" [ $? = 0 ]; healthy "full disk, moved back"
   rm -f "${D1:?}/fill" "${D1:?}/fill2"
 fi
 
@@ -247,7 +249,19 @@ if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = yank ]; }; then
       S move-home --internal
     done
   done
-  echo "== disk pulled out after the move, and in the middle of deleting the original"
+  echo "== disk pulled out in the middle of deleting the original"
+  mkdir -p "$W/slowrm"
+  printf '#!/bin/bash\nfor l; do :; done\ncase "$l" in *_bak|"%s/Silver Palace Launcher") if [ -d "$l" ]; then /bin/rm -rf "$l/wine"; : > "%s/deleting"; sleep 4; fi ;; esac\nexec /bin/rm "$@"\n' "$D1" "$W" > "$W/slowrm/rm"; chmod +x "$W/slowrm/rm"
+  for way in out in; do
+    fixture 20; rm -f "${W:?}/deleting"; T="$D1"; [ $way = out ] || { S move-home "$D1"; T=--internal; }
+    REF="$(sums "$SILVER_HOME/")"
+    PATH="$W/slowrm:$PATH" /bin/bash "$W/silverctl.sh" move-home "$T" > "$W/out" 2>&1 & P=$!
+    for i in $(seq 600); do [ ! -e "$W/deleting" ] || break; sleep 0.1; done
+    check "$way: got to the deleting" [ -e "$W/deleting" ]; detach "$D1"; wait $P
+    if [ $way = out ]; then S status; check "$way: says the disk is missing" grep -qx 'home_missing=1' "$W/out"; fi
+    reattach "$W/d1" "$D1"; settle; healthy "$way: whole after plugging back in"
+  done
+  echo "== disk pulled out after the move"
   fixture 5; S move-home "$D1"; REF="$(sums "$SILVER_HOME/")"; detach "$D1"
   S status; check "status says missing" grep -qx 'home_missing=1' "$W/out"; S play; check "play refused" [ $? != 0 ]; S snapshot make; check "snapshot refused" [ $? != 0 ]
   check "no new folder made" [ -L "$SILVER_HOME" ]; reattach "$W/d1" "$D1"; healthy "back again"
