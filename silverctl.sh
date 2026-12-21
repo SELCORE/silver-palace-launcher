@@ -1056,6 +1056,7 @@ reg_set() { # <키> <이름> <y|n 같은 문자열 값>
   local id="$1\\$2"
   grep -qxF "$id=$3" "$APPLIED" 2>/dev/null && return 0
   reg_add "$1" /v "$2" /t REG_SZ /d "$3"
+  [ "${REG_NOTE:-1}" = 1 ] || return 0
   { grep -vF "$id=" "$APPLIED" 2>/dev/null || true; printf '%s=%s\n' "$id" "$3"; } > "$APPLIED.tmp" && mv "$APPLIED.tmp" "$APPLIED"
 }
 yn() { [ "$(setting "$1")" = 1 ] && echo y || echo n; }
@@ -1077,8 +1078,11 @@ retina_yn() {
 # 떠 있는 Wine이 지금과 다른 Retina 모드로 켜졌나요? Wine은 이 값을 프로세스가 켜질 때만 읽어요
 retina_stale() { local cur; cur="$(retina_applied)"; [ -n "$cur" ] && [ "$cur" != "$(retina_yn)" ]; }
 apply_settings() {
-  local exe
-  reg_set 'HKCU\Software\Wine\Mac Driver' RetinaMode "$(retina_yn)"
+  local exe f REG_NOTE=1 ry; ry="$(retina_yn)"   # 적어 둔 값을 지우기 전에 봐요
+  # 가득 찬 디스크에서는 쓴 값이 사라질 수 있어서, 썼다고 적어 두지 않고 다음에 모두 다시 써요
+  f="$(free_bytes "$APP_HOME" 2>/dev/null || true)"
+  if [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -lt 104857600 ]; then REG_NOTE=0; rm -f "$APPLIED"; fi
+  reg_set 'HKCU\Software\Wine\Mac Driver' RetinaMode "$ry"
   reg_set 'HKCU\Software\Wine\Mac Driver' LeftCommandIsCtrl "$(yn left_cmd_ctrl)"
   # 게임 안 한글 입력: 게임이 자기 창의 IME를 꺼 두면 맥 한글 입력기가 조합을 못 해서 자모가 풀려 나와요.
   # 런타임의 ImeFallback(아주르 런처 패치, 실버 와인에도 있어요)이 그 창의 키를 먼저 입력기에 보내 완성된 글자로 넘겨요.
@@ -1108,6 +1112,7 @@ reg_dword() { # <키> <이름> <숫자>
   local id="$1\\$2"
   grep -qxF "$id=dword:$3" "$APPLIED" 2>/dev/null && return 0
   reg_add "$1" /v "$2" /t REG_DWORD /d "$3"
+  [ "${REG_NOTE:-1}" = 1 ] || return 0
   { grep -vF "$id=" "$APPLIED" 2>/dev/null || true; printf '%s=dword:%s\n' "$id" "$3"; } > "$APPLIED.tmp" && mv "$APPLIED.tmp" "$APPLIED"
 }
 
@@ -1647,6 +1652,13 @@ cmd_safe_keep() {
   for k in $SAFE_KEEP_KEYS; do [ "$(setting "$k")" = 0 ] || cmd_set "$k" 0 >/dev/null; done
   rm -f "$SAFE_RESULT"; echo "safe_keep=done"
 }
+# 디스크가 가득 차면 Wine은 계속 돌지만 레지스트리 저장이 오류 없이 사라져요 (맥 2026-12-22: reg add는 성공이라고 하고 3번 중 3번 사라짐)
+disk_low_warn() {
+  local f; f="$(free_bytes "$APP_HOME" 2>/dev/null || true)"
+  if [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -lt 1073741824 ]; then
+    warn "데이터 폴더가 있는 디스크에 공간이 %s MB밖에 없어요. 가득 차면 게임과 Wine 설정이 저장되지 않을 수 있어요. 공간을 비워 주세요." "$((f / 1048576))"
+  fi
+}
 cmd_play() { # [--safe] [--official|--launcher|--direct]
   local a safe=0 rest=()
   for a in "$@"; do if [ "$a" = --safe ]; then safe=1; else rest+=("$a"); fi; done
@@ -1664,6 +1676,7 @@ cmd_play() { # [--safe] [--official|--launcher|--direct]
     rm -f "$SAFE_RUN"
     if launcher_up; then touch "$LAUNCHER_STALE"; fi   # 안전 모드 값으로 켜진 실행기가 남아 있으면 새로 켜요
   fi
+  disk_low_warn
   if low_power_on; then warn "저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요."; fi
   ( crash_prune ) >/dev/null 2>&1 || true
   if macos_old; then warn "macOS 26.2에서는 게임 창이 뜨지 않고 메모리만 늘어난다는 보고가 있어요. 26.6과 27에서는 게임이 켜졌어요. 게임이 안 켜지면 macOS를 업데이트해 주세요."; fi
@@ -2797,7 +2810,12 @@ ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 
     line ~ /^\[/ { flush(); insec = (line == sec) }
     insec && index(line, key "=") == 1 { if (!done) print key "=" val cr; done = 1; next }
     { print }
-    END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$f" | write_file "$f"
+}
+keep_original() { # <설정 파일> <백업 이름>  처음 바꾸기 전 원본을 한 번만 떠 둬요. 못 뜨면(디스크가 가득 차면) 실패하고 반쪽은 남기지 않아요
+  { [ ! -f "$BACKUP_DIR/$2" ] && [ -f "$1" ]; } || return 0
+  mkdir -p "$BACKUP_DIR" && cp -p "$1" "$BACKUP_DIR/$2.tmp" 2>/dev/null && mv -f "$BACKUP_DIR/$2.tmp" "$BACKUP_DIR/$2" && return 0
+  rm -f "$BACKUP_DIR/$2.tmp"; return 1
 }
 ini_get() { # <파일> <섹션> <키>  그 섹션의 값을 찍어요 (없으면 빈 줄). 줄 끝 CR은 떼요
   awk -v sec="[$2]" -v key="$3" '{ sub(/\r$/, "") } /^\[/ { s = ($0 == sec) }
@@ -2952,10 +2970,10 @@ game_lang_apply() {
   cur="$(perl -0777 -ne '@m = /"140000":\{\s*"value":\s*(\d+)/g; print $m[0] if @m == 1' "$f")"
   [ -n "$cur" ] && [ "$cur" != "$want" ] || return 0
   mkdir -p "$BACKUP_DIR"   # 바꾸기 바로 전 것과, 처음 바꾸기 전 원본을 남겨요
-  [ -f "$BACKUP_DIR/Common.json.original" ] || cp -p "$f" "$BACKUP_DIR/Common.json.original"
+  keep_original "$f" Common.json.original || return 1
   cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
   # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
-  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" | write_file "$f" || return 1
   echo "game_lang_applied=$code"
 }
 # ---------- 컨트롤러 버튼 그림 ----------
@@ -2966,7 +2984,7 @@ game_lang_apply() {
 PAD_ICON_KEY="SP.KeyIcon.ForceDeviceSet"
 ini_del() { # <파일> <섹션> <키>  그 섹션에서 그 키의 줄을 지워요
   awk -v sec="[$2]" -v key="$3" '{ line = $0; sub(/\r$/, "", line) } line ~ /^\[/ { s = (line == sec) }
-    s && index(line, key "=") == 1 { next } { print }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+    s && index(line, key "=") == 1 { next } { print }' "$1" | write_file "$1"
 }
 pad_icons_apply() {
   local f want cur
@@ -2976,7 +2994,7 @@ pad_icons_apply() {
   cur="$(ini_get "$f" SystemSettings "$PAD_ICON_KEY")"
   [ "$cur" != "$want" ] || return 0
   mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
-  [ -f "$BACKUP_DIR/Engine.ini.original" ] || [ ! -f "$f" ] || cp -p "$f" "$BACKUP_DIR/Engine.ini.original"
+  keep_original "$f" Engine.ini.original || return 1
   if [ -z "$want" ]; then ini_del "$f" SystemSettings "$PAD_ICON_KEY"
   else [ -f "$f" ] || : > "$f"; ini_set "$f" SystemSettings "$PAD_ICON_KEY" "$want"; fi
   echo "pad_icons_applied=$(setting pad_icons)"
@@ -2997,7 +3015,7 @@ web_gpu_apply() {
   fi
   [ "$(ini_get "$f" SystemSettings "$WEB_GPU_KEY")" != 0 ] || return 0
   mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
-  [ -f "$BACKUP_DIR/Engine.ini.original" ] || [ ! -f "$f" ] || cp -p "$f" "$BACKUP_DIR/Engine.ini.original"
+  keep_original "$f" Engine.ini.original || return 1
   [ -f "$f" ] || : > "$f"
   ini_set "$f" SystemSettings "$WEB_GPU_KEY" 0
   touch "$WEB_GPU_MARK"; echo "web_gpu_applied=0"
@@ -3031,7 +3049,7 @@ fsr_fg_apply() {
       old="$(ini_get "$f" "$sec" "$k")"
       [ "$old" != "$v" ] || continue
       mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
-      [ -f "$BACKUP_DIR/Engine.ini.original" ] || cp -p "$f" "$BACKUP_DIR/Engine.ini.original"
+      keep_original "$f" Engine.ini.original || return 1
       grep -qF "$sec|$k|" "$FSR_FG_MARK" 2>/dev/null || printf '%s|%s|%s\n' "$sec" "$k" "$old" >> "$FSR_FG_MARK"
       ini_set "$f" "$sec" "$k" "$v"
     done < <(ini_sections_of "$f" "$k")

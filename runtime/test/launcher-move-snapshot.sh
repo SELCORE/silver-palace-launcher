@@ -215,16 +215,31 @@ if [ -z "${NOSNAP:-}" ] && { [ "$WHAT" = all ] || [ "$WHAT" = kill ]; }; then
   done; echo "  $n steps"
 fi
 
-if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = full ]; }; then
+if [ "$WHAT" = all ] || [ "$WHAT" = full ]; then
   echo "== full disk: data folder on a disk with 0 bytes left"
   fixture 5; S move-home "$D1"; REF="$(sums "$SILVER_HOME/")"
+  C="$SILVER_HOME/prefix/drive_c/Program Files/SilverPalaceLauncherGlobal/Silver Palace/SilverPalace/Saved/Config/WindowsClient"
+  { printf '[SystemSettings]\n'; seq -f 'my.setting%g=1' 20000; } | tee "$C/Engine.ini" > "$W/engine.ini"
   dd if=/dev/zero of="$D1/fill" bs=65536 2>/dev/null; dd if=/dev/zero of="$D1/fill2" bs=512 2>/dev/null
   S snapshot make; check "snapshot refused" [ $? != 0 ]; check "says no space" grep -q '공간이' "$W/out"
   check "nothing half-made" [ -z "$(ls -A "$SILVER_HOME/snapshots" 2>/dev/null)" ]
   S status; check "status works" [ $? = 0 ]
+  S play --none; check "play warns about the space" grep -q '밖에 없어요' "$W/out"
+  check "game config not cut short" cmp -s "$W/engine.ini" "$C/Engine.ini"
+  check "no cut short backup" [ ! -e "$SILVER_HOME/backups/Engine.ini.original" ]; check "no half written files" [ -z "$(find "$C" -name '*.tmp*')" ]
+  REF="$(sums "$SILVER_HOME/")"
   cp "$SILVER_HOME/settings.conf" "$W/conf"; S set retina 0; check "settings survive a failed write" [ -s "$SILVER_HOME/settings.conf" ]; cp "$W/conf" "$SILVER_HOME/settings.conf" 2>/dev/null
   S move-home --internal; check "can still move back" [ $? = 0 ]; healthy "full disk, moved back"
   rm -f "${D1:?}/fill" "${D1:?}/fill2"
+  echo "== settings written while the disk is nearly full are written again later"
+  sed '/^main "\$@"$/d' "$W/silverctl.sh" > "$W/lib.sh"; M="$SILVER_HOME/prefix/.silver-applied"
+  F="$W/free"; low() { echo "$1" > "$F"; bash -c '. "$1"; free_bytes() { cat "'"$F"'"; }; reg_add() { echo "$*" >> "'"$W"'/regs"; }; '"$2" _ "$W/lib.sh" > "$W/out" 2>&1; }
+  fixture; : > "$W/regs"; low 50000000000 apply_settings; A=$(wc -l < "$W/regs"); check "written once" [ "$A" -gt 0 ]
+  low 50000000000 apply_settings; check "not again with room" [ "$(wc -l < "$W/regs")" = "$A" ]
+  low 1000000 apply_settings; check "nearly full: not trusted" [ ! -e "$M" ]; : > "$W/regs"
+  low 50000000000 apply_settings; check "room again: all written again" [ "$(wc -l < "$W/regs")" = "$A" ]; check "and remembered" [ -s "$M" ]
+  for f in 1073741823 0; do low $f disk_low_warn; check "$f bytes: warns" grep -q '밖에 없어요' "$W/out"; done
+  for f in 1073741824 "" junk; do low "$f" disk_low_warn; check "'$f' bytes: quiet" [ ! -s "$W/out" ]; done
 fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = yank ]; then

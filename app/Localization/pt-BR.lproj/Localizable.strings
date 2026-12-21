@@ -982,6 +982,7 @@
 "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %@" = "Não foi possível trazer a pasta do jogo. Verifique o espaço livre e a pasta original: %@";
 "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)." = "Não foi possível restaurar os ajustes (o disco pode estar sem espaço).";
 "저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요." = "O Modo de Pouca Energia está ativado. O jogo pode ficar lento ou travar. Você pode desativá-lo em Ajustes do Sistema > Bateria.";
+"데이터 폴더가 있는 디스크에 공간이 %@ MB밖에 없어요. 가득 차면 게임과 Wine 설정이 저장되지 않을 수 있어요. 공간을 비워 주세요." = "Restam só %@ MB no disco da pasta de dados. Se ele encher, as configurações do jogo e do Wine podem não ser salvas. Libere espaço.";
 "맥이 이 폴더를 읽지 못하게 막았어요. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 Silver Palace Launcher를 허용해 주세요: %@" = "O macOS bloqueou a leitura desta pasta. Permita o Silver Palace Launcher em Ajustes do Sistema > Privacidade e Segurança > Arquivos e Pastas: %@";
 "받아 둔 런타임을 써요." = "Usando o runtime já baixado.";
 "버전 확인 실패" = "falha ao verificar a versão";

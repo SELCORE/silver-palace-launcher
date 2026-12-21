@@ -7,4 +7,5 @@
 - Mover para um SSD externo ficou mais seguro (Ajustes > Espaço). Primeiro confere o formato e o espaço livre, compara toda a cópia com o original e só apaga o original depois que o Wine abre no novo local. Se o disco desconectar no meio, o original continua lá. Só discos APFS.
 - Se faltar o D3DMetal e o jogo for desenhado com DXMT, a tela principal avisa e dá para obter o D3DMetal ali mesmo.
 - Os ajustes foram organizados. Espaço e Solução de problemas são abas novas, e todos os valores continuam iguais.
+- Agora aparece um aviso ao abrir o jogo com menos de 1 GB livre, porque com o disco cheio as configurações podem não ser salvas.
 - Tudo da 0.4.5.9 continua incluído.

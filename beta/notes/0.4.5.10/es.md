@@ -7,4 +7,5 @@
 - Mover a un SSD externo es más seguro (Ajustes > Espacio). Primero comprueba el formato y el espacio libre, compara toda la copia con el original y solo borra el original cuando Wine arranca desde el nuevo lugar. Si el disco se desconecta a medias, el original sigue ahí. Solo discos APFS.
 - Si falta D3DMetal y el juego se dibuja con DXMT, la pantalla principal te avisa y puedes obtener D3DMetal ahí mismo.
 - Los ajustes están más ordenados. Espacio y Solución de problemas son pestañas nuevas, y todos tus valores se conservan.
+- Ahora avisa al abrir el juego si quedan menos de 1 GB, porque con el disco lleno puede que no se guarden los ajustes.
 - Todo lo de la 0.4.5.9 sigue incluido.

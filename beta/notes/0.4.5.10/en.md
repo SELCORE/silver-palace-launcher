@@ -7,4 +7,5 @@
 - Moving to an external SSD is safer (Settings > Storage). It checks the format and free space first, compares the whole copy with the original, and deletes the original only after Wine starts from the new place. If the disk gets unplugged halfway, the original is still there. APFS disks only.
 - If D3DMetal is missing and the game is drawn with DXMT, the main screen says so and you can get D3DMetal right there.
 - Settings are tidied up. Storage and Troubleshooting are new tabs, and all your settings keep their values.
+- You now get a warning when you start the game with less than 1 GB free, because settings may not be saved on a full disk.
 - Everything from 0.4.5.9 is still in.

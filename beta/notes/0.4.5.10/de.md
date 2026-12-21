@@ -7,4 +7,5 @@
 - Das Verschieben auf eine externe SSD ist sicherer (Einstellungen > Speicher). Zuerst werden Format und freier Platz geprüft, dann wird die ganze Kopie mit dem Original verglichen, und erst wenn Wine vom neuen Ort startet, wird das Original gelöscht. Wird das Laufwerk mittendrin getrennt, ist das Original noch da. Nur APFS-Laufwerke.
 - Fehlt D3DMetal und das Spiel wird mit DXMT gezeichnet, sagt es der Hauptbildschirm, und du kannst D3DMetal gleich dort laden.
 - Die Einstellungen sind aufgeräumt. Speicher und Fehlerbehebung sind neue Tabs, alle Werte bleiben, wie sie waren.
+- Beim Start des Spiels kommt jetzt ein Hinweis, wenn weniger als 1 GB frei ist, weil Einstellungen auf einem vollen Laufwerk eventuell nicht gespeichert werden.
 - Alles aus 0.4.5.9 ist weiter enthalten.

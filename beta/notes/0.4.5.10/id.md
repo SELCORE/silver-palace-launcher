@@ -7,4 +7,5 @@
 - Pindah ke SSD eksternal jadi lebih aman (Pengaturan > Ruang). Format dan ruang kosong dicek dulu, seluruh salinan dibandingkan dengan aslinya, dan aslinya baru dihapus setelah Wine bisa berjalan dari tempat baru. Kalau disk terlepas di tengah jalan, aslinya masih ada. Hanya disk APFS.
 - Kalau D3DMetal tidak ada dan game digambar dengan DXMT, layar utama memberi tahu dan D3DMetal bisa langsung didapatkan di situ.
 - Pengaturan sudah dirapikan. Ruang dan Pemecahan masalah adalah tab baru, dan semua nilai pengaturan tetap sama.
+- Sekarang ada peringatan saat membuka game dengan ruang kosong kurang dari 1 GB, karena pengaturan mungkin tidak tersimpan di disk yang penuh.
 - Semua isi 0.4.5.9 tetap ada.

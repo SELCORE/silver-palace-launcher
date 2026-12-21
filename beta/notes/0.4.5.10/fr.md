@@ -7,4 +7,5 @@
 - Le déplacement vers un SSD externe est plus sûr (Réglages > Stockage). Il vérifie d'abord le format et l'espace libre, compare toute la copie avec l'original et ne supprime l'original qu'une fois Wine démarré depuis le nouvel endroit. Si le disque est débranché en cours de route, l'original est toujours là. Disques APFS uniquement.
 - Si D3DMetal est absent et que le jeu est rendu avec DXMT, l'écran principal le dit et tu peux obtenir D3DMetal sur place.
 - Les réglages sont mieux rangés. Stockage et Dépannage sont de nouveaux onglets, et toutes tes valeurs sont conservées.
+- Un avertissement s'affiche au lancement du jeu s'il reste moins de 1 Go, car les réglages peuvent ne pas être enregistrés sur un disque plein.
 - Tout ce qui était dans la 0.4.5.9 est toujours là.
