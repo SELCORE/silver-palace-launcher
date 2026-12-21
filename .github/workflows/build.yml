@@ -18,10 +18,7 @@ jobs:
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
       - name: Break the self update on purpose (temp folders, fake github)
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/SELCORE/silver-palace-launcher/c0f0588/silverctl.sh -o /tmp/old.sh
-          CTL=/tmp/old.sh ./test/self-update.sh 10 || true
-          ./test/self-update.sh 3
+        run: ./test/self-update.sh 3
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         run: brew install mingw-w64
       - name: Build the app

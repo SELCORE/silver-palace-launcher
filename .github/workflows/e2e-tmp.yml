@@ -1,0 +1,12 @@
+name: e2e-tmp
+on: { push: { branches: ["claude/project-thread-dl476x"] } }
+permissions: { contents: read }
+jobs:
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { s: [quit, loud, menubar, killed, stuck] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: VERSION=0.4.5 ./build-app.sh
+      - run: CHOSEN=launcherLanguage bash test/e2e-tmp.sh ${{ matrix.s }}
