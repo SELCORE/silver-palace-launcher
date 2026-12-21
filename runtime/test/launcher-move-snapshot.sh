@@ -107,6 +107,9 @@ if [ "$WHAT" = all ] || [ "$WHAT" = basic ]; then
   printf '#!/bin/bash\n/bin/cp "$@" || exit 1\nfor l; do :; done; case "$l" in *.pak) printf X | dd of="$l" bs=1 seek=1000 conv=notrunc 2>/dev/null ;; esac\n' > "$W/badcp/cp"; chmod +x "$W/badcp/"*
   PATH="$W/badcp:$PATH" S move-home "$D1"; check "bad disk refused" [ $? != 0 ]; check "bad disk: says so" grep -q '원본과 달라서' "$W/out"; settle; healthy "bad disk"
   rm -f "${W:?}/badcp/cp"; PATH="$W/badcp:$PATH" S move-home "$D1"; check "one bad file: fixed by copying it again" [ $? = 0 ]; healthy "one bad file"; S move-home --internal
+  echo "== move: something else fills the disk while it copies"
+  printf '#!/bin/bash\ndd if=/dev/zero of="%s/fill" bs=1048576 2>/dev/null; exec "%s" "$@"\n' "$D1" "$R1" > "$W/badcp/ditto"
+  PATH="$W/badcp:$PATH" S move-home "$D1"; check "filled up: refused" [ $? != 0 ]; check "filled up: has an error line" grep -q '^오류: ' "$W/out"; rm -f "${D1:?}/fill"; settle; healthy "filled up"
   echo "== move: wine does not start from the new place"
   fixture 5; printf '#!/bin/bash\ncase "$(cd "$(dirname "$0")" && pwd -P)" in "%s"/*) exit 1 ;; esac\necho wine-11\n' "$D1" > "$SILVER_HOME/wine/bin/wine"; REF="$(sums "$SILVER_HOME")"
   S move-home "$D1"; check "rolled back" [ $? != 0 ]; settle; check "still internal" [ ! -L "$SILVER_HOME" ]; healthy "rolled back"
@@ -155,6 +158,16 @@ if [ "$WHAT" = all ] || [ "$WHAT" = basic ]; then
   done
   N="$(ls "$SILVER_HOME/snapshots" | wc -l | tr -d ' ')"; check "4 kept (3 new + the one before the patch), got $N" [ "$N" = 4 ]
   S status; O="$(sed -n 's/^snapshot_before=//p' "$W/out" | cut -d' ' -f1)"; check "before-patch one offered" grep -qx 'game=1.0' "$SILVER_HOME/snapshots/$O/meta"
+  echo "== why the game draws with dxmt"
+  why() { S status; sed -n 's/^dxmt_why=//p' "$W/out"; }
+  fixture; check "picked by hand: chosen" [ "$(why)" = chosen ]
+  S set engine d3dmetal; check "d3dmetal set but not there: missing" [ "$(why)" = missing ]
+  bash -c '. "$1"; engine_auto_dxmt' _ "$W/lib.sh" >/dev/null 2>&1; check "launcher fell back: auto" [ "$(why)" = auto ]
+  R="$W/redist"; mkdir -p "$R/lib/external/D3DMetal.framework/Versions/A/Resources" "$R/lib/wine/x86_64-windows" "$R/lib/wine/x86_64-unix" "$W/signed"; echo x > "$R/lib/external/libd3dshared.dylib"
+  printf '#!/bin/bash\nexit 0\n' > "$W/signed/codesign"; chmod +x "$W/signed/codesign"
+  PATH="$W/signed:$PATH" S gptk-import "$R"; check "d3dmetal brought in" [ $? = 0 ]; check "fell back before: d3dmetal again" [ -z "$(why)" ]; check "engine setting back" grep -qx engine=d3dmetal "$SILVER_HOME/settings.conf"
+  S set engine dxmt; PATH="$W/signed:$PATH" S gptk-import "$R"; check "picked dxmt by hand: left alone" [ "$(why)" = chosen ]
+  echo arch=arm64 > "$SILVER_HOME/wine/.silver-wine"; check "arm64 wine: arm64" [ "$(why)" = arm64 ]
   mkdir -p "$SILVER_HOME/snapshots/.part-dead"; bash -c '. "$1"; snap_prune' _ "$W/lib.sh"; check "half-made one swept" [ ! -e "$SILVER_HOME/snapshots/.part-dead" ]
 fi
 
@@ -208,6 +221,22 @@ if [ $MAC = 1 ] && { [ "$WHAT" = all ] || [ "$WHAT" = yank ]; }; then
     detach "$D1"; wait $P; check "$at: reports failure" [ $? != 0 ]; check "$at: has an error line" grep -q '^오류: ' "$W/out"
     settle; check "$at: internal copy whole" [ "$(sums "$SILVER_HOME")" = "$REF" ]; check "$at: still a real folder" [ ! -L "$SILVER_HOME" ]
     reattach "$W/d1" "$D1"; S move-home "$D1"; check "$at: works after plugging back in" [ $? = 0 ]; healthy "$at: plugged back in"; S move-home --internal
+  done
+  for at in make restore; do
+    echo "== disk pulled out during snapshot $at"
+    for d in 0 0.05 0.15 0.3 0.6 1; do
+      fixture 5; for i in $(seq 400); do echo "$i" > "$SILVER_HOME/prefix/drive_c/windows/system32/f$i.dll"; done
+      S move-home "$D1"; S snapshot make; ID="$(sed -n 's/^snapshot_made=//p' "$W/out")"; REF="$(sums "$SILVER_HOME/")"
+      [ $at = make ] || echo changed > "$SILVER_HOME/prefix/drive_c/windows/system32/f1.dll"
+      BADREF="$(sums "$SILVER_HOME/")"
+      /bin/bash "$W/silverctl.sh" snapshot $at $([ $at = make ] || echo "$ID") > "$W/out" 2>&1 & P=$!
+      sleep $d; detach "$D1"; wait $P; R=$?; reattach "$W/d1" "$D1"; S status; S status
+      X="$(sums "$SILVER_HOME/")"
+      if [ -e "$SILVER_HOME/.snapshot-restoring" ] || [ -n "$(find "$SILVER_HOME/" -name '*.snap-*' -not -path '*/snapshots/*')" ]; then bad "$at after ${d}s (exit $R): unfinished"
+      elif [ "$X" = "$REF" ] || [ "$X" = "$BADREF" ]; then ok "$at after ${d}s"; else bad "$at after ${d}s (exit $R): half and half"; diff <(echo "$REF") <(echo "$X") | head -4; fi
+      S snapshots; check "$at after ${d}s: every listed one can be used" [ -z "$(grep '^snapshot=' "$W/out" | grep -v '|1$')" ]
+      S move-home --internal
+    done
   done
   echo "== disk pulled out after the move, and in the middle of deleting the original"
   fixture 5; S move-home "$D1"; REF="$(sums "$SILVER_HOME/")"; detach "$D1"

@@ -389,6 +389,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
     }
+    /// 데이터 폴더를 옮기거나 스냅샷으로 되돌리는 중이면 한 번 더 물어요 (그래도 끄면 다음에 켤 때 silverctl이 정리해요)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let why = MainActor.assumeIsolated({ Runner.shared.quitWarning }) else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = String(localized: "아직 하는 일이 있어요")
+        a.informativeText = why
+        a.addButton(withTitle: String(localized: "계속하기"))
+        a.addButton(withTitle: String(localized: "그래도 끄기"))
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
     /// With the menu bar icon on, closing the window keeps the launcher running there.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !(UserDefaults.standard.object(forKey: "menuBarIcon") as? Bool ?? true)
@@ -896,7 +906,6 @@ struct StorageSections: View {
     var part: Part
     @State private var selected: Set<String> = []
     @State private var askUninstall = false
-    @State private var moveTarget: String?
 
     var moved: Bool { r.homeInfo["home_moved"] == "1" }
 
@@ -920,7 +929,7 @@ struct StorageSections: View {
                 }
             }
             HStack {
-                Button("다른 디스크로 옮기기…") { pickTarget() }
+                Button("외장 SSD로 옮기기…") { pickTarget() }
                 if moved { Button("이 Mac으로 되돌리기") { r.moveHome("--internal") } }
                 Button("Finder에서 보기") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.homeInfo["home_real"] ?? r.status["home"] ?? "")])
@@ -930,15 +939,10 @@ struct StorageSections: View {
         } header: {
             Text("데이터 폴더")
         } footer: {
-            Text("Wine, Windows 환경, 게임(약 42GB)이 모두 이 폴더에 있어요. 외장 SSD로 옮기면 원래 자리에는 링크만 남아요. APFS나 Mac OS 확장으로 포맷한 디스크만 쓸 수 있고, 게임할 때는 그 디스크를 연결해 둬야 해요.")
+            Text("Wine, Windows 환경, 게임(약 42GB)이 모두 이 폴더에 있어요. 외장 SSD로 옮기면 원래 자리에는 링크만 남아요. APFS로 포맷한 디스크만 쓸 수 있고, 게임할 때는 그 디스크를 연결해 둬야 해요.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .alert("데이터 폴더를 옮길까요?", isPresented: Binding(get: { moveTarget != nil }, set: { if !$0 { moveTarget = nil } })) {
-            Button("옮기기") { if let t = moveTarget { r.moveHome(t) }; moveTarget = nil }
-            Button("취소", role: .cancel) { moveTarget = nil }
-        } message: {
-            Text("\(moveTarget ?? "") 안에 ‘Silver Palace Launcher’ 폴더를 만들어 옮겨요. 게임이 들어 있어서 몇 분 걸릴 수 있어요. 끝날 때까지 런처를 끄지 마세요.")
-        }
+        .sheet(item: $r.moveCheck) { c in MoveSheet(r: r, check: c) }
 
         Section {
             if r.cleanItems.isEmpty { Text("확인하는 중…").foregroundStyle(.secondary) }
@@ -1003,7 +1007,7 @@ struct StorageSections: View {
         panel.canCreateDirectories = true
         panel.message = String(localized: "데이터 폴더를 옮길 곳 (외장 SSD 등)")
         panel.directoryURL = URL(fileURLWithPath: "/Volumes")
-        if panel.runModal() == .OK, let p = panel.url?.path { moveTarget = p }
+        if panel.runModal() == .OK, let p = panel.url?.path { r.checkMove(p) }
     }
 }
 

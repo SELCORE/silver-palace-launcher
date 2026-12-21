@@ -67,6 +67,8 @@ final class Runner: ObservableObject {
     @Published var diagnosing = false
     @Published var configBackups: [String] = []   // 게임 설정 백업 id, 새것부터 ("20261212-095600-auto")
     @Published var cleanItems: [CleanItem] = []
+    @Published var snapshots: [SnapshotItem] = []   // Windows 환경 스냅샷, 새것부터 (silverctl snapshots)
+    @Published var moveCheck: MoveCheck?   // 데이터 폴더를 옮길 자리를 검사한 결과 (MoveSheet)
     @Published var rollbackVersion: String?
     @Published var report: ReportDraft?
     @Published var releaseNotes: String?
@@ -135,7 +137,7 @@ final class Runner: ObservableObject {
     @Published var preparedUpdate: String? // 받아서 검사까지 해 둔 새 버전 (바꾸기만 하면 돼요)
     private var preparingUpdate = false
     private var updating = false           // 새 런처로 바꾸려고 앱을 끄는 중 (끌 때 또 바꾸지 않게)
-    private var poweringOff = false        // 로그아웃·재시동·시스템 종료로 꺼지는 중 (그때는 바꾸지 않아요)
+    private(set) var poweringOff = false        // 로그아웃·재시동·시스템 종료로 꺼지는 중 (그때는 바꾸지 않아요)
     /// Reopened without a window after a menu bar update (--silver-background): the first window is closed again
     /// until the user opens it.
     let startHidden = CommandLine.arguments.contains("--silver-background")
@@ -438,7 +440,7 @@ final class Runner: ObservableObject {
     /// decides: a hidden official launcher that only waits (pre-started, done with a patch check, left after the game)
     /// doesn't count, it quits that one first and the app pre-starts it again afterwards.
     var wineBusy: Bool { status["wine_busy"] == "1" }
-    var maintenanceBlocked: Bool { busy || wineBusy }
+    var maintenanceBlocked: Bool { busy || wineBusy || movingElsewhere }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled", "scheduled"].contains(dlState) }
     /// 정해 둔 시간(설정 dl_hours)이 아니라서 런처가 받기를 멈춰 뒀어요
@@ -450,7 +452,7 @@ final class Runner: ObservableObject {
     /// 새 버전 패치를 받는 중이면 그 버전 (Downloading/<지금>_<새 버전>)
     var dlTarget: String { dl["target"] ?? "" }
     func resumeDownload() { warmBlocked = false; run(["download-resume"]) { _, _ in self.poll() } }
-    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy }
+    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy && !movingElsewhere }
     var playedToday: Int { Int(status["playtime_today"] ?? "") ?? 0 }
     var playedTotal: Int { Int(status["playtime_total"] ?? "") ?? 0 }
     var playedWeek: Int { Int(status["playtime_week"] ?? "") ?? 0 }
@@ -757,8 +759,8 @@ final class Runner: ObservableObject {
     /// The user is looking at the official launcher (they may close it with its own button), quit it, or stopped
     /// Wine: no pre-start, so it doesn't come back behind their back. Hiding it again, Game Start or reopening the
     /// window lifts this.
-    private var warmBlocked = false
-    private var warmTried = Date.distantPast
+    var warmBlocked = false
+    var warmTried = Date.distantPast
     /// While the window is open, keeps the hidden official launcher pre-started so Game Start only has to press its
     /// Start button (setting launcher_warm). Checked on every poll: it starts one when none runs and the game could
     /// start right now, at most once a minute. silverctl pauses it once its update check is done, and quits it when
@@ -1159,6 +1161,9 @@ final class Runner: ObservableObject {
         if let v = rollbackVersion, now - UserDefaults.standard.double(forKey: "launcherUpdatedAt") < recent {
             actions.append((title: String(localized: "런처 v\(v)로 되돌리기"), run: { self.rollback() })); any = true
         }
+        if let s = snapshotBefore, now - s.when.timeIntervalSince1970 < recent {
+            actions.append((title: String(localized: "업데이트 전 Windows 환경으로 되돌리기"), run: { self.askRestoreSnapshot(s.id, s.when) })); any = true
+        }
         if any { text += " " + String(localized: "최근 업데이트 뒤에 생긴 일이면 이전 버전으로 되돌려 볼 수 있어요.") }
     }
 
@@ -1553,9 +1558,18 @@ final class Runner: ObservableObject {
             self.warmTried = .distantPast   // 그동안 꺼 둔 공식 실행기를 바로 다시 미리 켜요
         }
     }
+    /// 고른 자리의 포맷, 남은 공간, SSD인지를 먼저 봐요 (읽기만 해요). 결과는 MoveSheet가 보여 줘요
+    func checkMove(_ path: String) {
+        run(["move-check", path], quiet: true) { out, _ in self.moveCheck = MoveCheck(path: path, v: Runner.parse(out)) }
+    }
     func moveHome(_ target: String) {
+        warmBlocked = true
         run(["move-home", target]) { _, ok in
-            if ok { self.showNotice(String(localized: "데이터 폴더를 옮겼어요.")) }
+            self.warmBlocked = false
+            if ok {
+                self.showNotice(target == "--internal" ? String(localized: "데이터 폴더를 이 맥으로 되돌렸어요.")
+                    : String(localized: "데이터 폴더를 옮겼어요. 게임할 때는 이 디스크를 연결해 두고, 뺄 때는 게임과 런처를 끈 뒤에 추출해 주세요."))
+            }
             self.loadStorage()
             self.warmTried = .distantPast   // 그동안 꺼 둔 공식 실행기를 바로 다시 미리 켜요
         }
@@ -1579,7 +1593,7 @@ final class Runner: ObservableObject {
             let n = (Runner.parse(out)["space_short"] ?? "").split(separator: "|").map(String.init)
             guard n.count == 3 else { return }
             self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요."),
-                            actions: [(String(localized: "다른 디스크로 옮기기…"), { self.settingsTabRequest = SettingsPanel.game }),
+                            actions: [(String(localized: "외장 SSD로 옮기기…"), { self.settingsTabRequest = SettingsPanel.game }),
                                       (String(localized: "그래도 받기"), { self.runDownload(args + ["--force"], then: then) })])
         }
     }
@@ -2455,6 +2469,13 @@ struct ContentView: View {
                     Button("문제 보고…") { r.makeReport() }
                 }
             }
+            if r.movingElsewhere {
+                banner {
+                    ProgressView().controlSize(.small)
+                    Text("데이터 폴더를 옮기는 중이에요. 끝나면 게임을 켤 수 있어요.").font(.system(size: 12, weight: .medium))
+                }
+            }
+            DXMTBanner(r: r) { openSettings(tab: SettingsPanel.graphics) }
             if r.safeRunning {
                 banner {
                     Image(systemName: "cross.case.fill")
@@ -2569,7 +2590,7 @@ struct ContentView: View {
         guard let fix = r.lastErrorKey.flatMap({ ErrorFix(key: $0) }) else {
             // 따로 고칠 길을 모르는 게임시작 오류는 고치기를 권해요
             // 따로 고칠 길을 모르는 오류는 점검하고 고칠 수 있는 걸 다 고치는 자동으로 고치기를 권해요
-            if r.lastCommand == "diagnose" { return nil }
+            if ["diagnose", "move-home", "snapshot"].contains(r.lastCommand ?? "") { return nil }
             return ("자동으로 고치기", { r.autoFix() })
         }
         switch fix {
@@ -2578,7 +2599,7 @@ struct ContentView: View {
         case .stop: return ("종료", { r.stopWine() })
         case .showLauncher: return ("실행기 보기", { r.launcherWindow(true) })
         case .log: return ("기록", { showLog = true })
-        case .moveDisk: return ("다른 디스크로 옮기기…", { openSettings(tab: SettingsPanel.game) })
+        case .moveDisk: return ("외장 SSD로 옮기기…", { openSettings(tab: SettingsPanel.game) })
         case .graphics: return ("그래픽 설정 열기", { openSettings(tab: SettingsPanel.graphics) })
         case .retry:
             if r.lastCommand == nil { return nil }
@@ -3588,6 +3609,7 @@ struct SettingsPanel: View {
                                  "게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 자동으로 고치기는 먼저 점검하고, 빠진 것은 설치하고, 꺼지지 않은 프로그램을 끄고, 설정과 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)."])
             }
             DiagnosisSection(r: r)
+            SnapshotSection(r: r)
             Section {
                 LabeledContent("사용 중") {
                     Text(verbatim: r.runtimeOK ? (r.status["runtime"] ?? "") : String(localized: "없음"))

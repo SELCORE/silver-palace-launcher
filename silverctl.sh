@@ -735,7 +735,7 @@ SNAP_DIR="$APP_HOME/snapshots"
 SNAP_JOURNAL="$APP_HOME/.snapshot-restoring"   # "<pid> <id>"
 SNAP_REGS="system.reg user.reg userdef.reg .silver-applied"
 # 설정과 짝인 표시 파일들: settings.conf만 되돌리면 짝이 안 맞아서 같이 떠 둬요
-SNAP_STATE="settings.conf low-spec.saved low-spec.fsrmark .fsr-fg-applied .web-gpu-applied .dx-applied .dx-chosen .preset-battery .engine-auto"
+SNAP_STATE="settings.conf low-spec.saved low-spec.fsrmark .fsr-fg-applied .web-gpu-applied .dx-applied .dx-chosen .preset-battery .engine-auto .rec-fps"
 SNAP_DAY=86400
 snap_load() { # <id>  meta를 SM_* 변수로 (상태 확인이 자주 불러서 프로그램을 안 띄워요)
   local k v
@@ -840,7 +840,7 @@ snap_before_wine() { # Wine을 바꾸기 직전에
   snap_prune
 }
 snap_check_id() {
-  case "$1" in ""|*[!0-9a-z-]*) die "스냅샷 이름이 올바르지 않아요: %s" "$1" ;; esac
+  case "$1" in ""|*[!0-9a-z-]*) die "그런 스냅샷이 없어요: %s" "$1" ;; esac
   [ -f "$SNAP_DIR/$1/meta" ] || die "그런 스냅샷이 없어요: %s" "$1"
 }
 snap_put() { # <id>  파일만 바꿔요 (Wine은 안 켜요). 중간에 끊겨도 다시 부르면 끝나요
@@ -948,7 +948,7 @@ cmd_snapshot() { # make | restore <id> | delete <id>
       wserver -w 2>/dev/null || true
       prefix_ok || die "되돌린 Windows 환경이 켜지지 않아요. ‘자동으로 고치기’를 눌러 주세요."
       echo "snapshot_restored=$id"; echo "snapshot_undo=$undo" ;;
-    *) die "snapshot 뒤에 make, restore, delete 가운데 하나를 주세요." ;;
+    *) die "모르는 명령이에요: %s (./silverctl.sh help)" "snapshot ${1:-}" ;;
   esac
 }
 runtime_activated() {
@@ -1156,7 +1156,9 @@ cmd_gptk_import() { # [dmg | 볼륨 | 폴더]
     d3dmetal_hint "$ver"
     return 0
   fi
-  note "D3DMetal %s 를 가져왔어요. 지금 엔진: %s → ./silverctl.sh engine d3dmetal" "$ver" "$(engine_current)"
+  # D3DMetal이 없어서 런처가 DXMT로 바꿔 뒀던 거면 D3DMetal로 되돌려요. 파일은 다음 게임시작 때 engine_apply가 넣어요.
+  if [ -f "$ENGINE_AUTO" ] && [ "$(setting engine)" = dxmt ]; then cmd_set engine d3dmetal >/dev/null; note "D3DMetal %s 를 가져왔어요." "$ver"
+  else note "D3DMetal %s 를 가져왔어요. 지금 엔진: %s → ./silverctl.sh engine d3dmetal" "$ver" "$(engine_current)"; fi
   d3dmetal_hint "$ver"
 }
 # D3DMetal 4(GPTK 4.0 베타)가 기본이에요. macOS 27부터 돌아서, 그 맥에서 3을 가져오면 알려요.
