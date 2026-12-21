@@ -1,0 +1,2 @@
+- El registro en directo y el historial siguen ahora el idioma del launcher. Algunas líneas como «Se cerró el lanzador oficial» o «Ya está actualizado» salían en coreano con cualquier idioma, ya está arreglado.
+- Todo lo de 0.4.5.6 sigue incluido.
