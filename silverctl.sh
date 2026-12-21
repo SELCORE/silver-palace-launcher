@@ -17,6 +17,9 @@
 #   ./silverctl.sh set-exe <game|launcher> <파일>   실행할 .exe를 직접 정해요
 #   ./silverctl.sh link-game <폴더>      다른 곳(윈도우 PC, 외장 SSD)에 받아 둔 게임 폴더를 가져와요 (APFS면 복제)
 #   ./silverctl.sh probe [폴더]          게임 폴더를 검사해요: 엔진, DX11/DX12, 안티치트, 실행 파일
+#   ./silverctl.sh play --safe           안전 모드: 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 다리, 직접 넣은 환경 변수 없이 켜요
+#   ./silverctl.sh crash-fix <원인>      지난 판이 꺼진 원인(status의 crash_cause)을 한 번에 고쳐요 | safe-keep  안전 모드 값을 설정으로 굳혀요
+#   ./silverctl.sh compare               Wine 판마다 FPS와 메모리 (판이 끝날 때 적어 둔 기록)
 #   ./silverctl.sh play [--official|--launcher|--direct]   게임을 켜요 (기본: 숨긴 공식 실행기가 켜요. 게임 창이 뜰 때까지
 #                                        단계를 보여 주고, 걸린 시간은 logs/play-times.log에 남겨요)
 #   ./silverctl.sh launcher-warm [<앱 pid>]   게임시작을 빠르게: 공식 실행기를 숨긴 채 미리 켜 두고, 업데이트 확인이 끝나면
@@ -64,6 +67,8 @@
 #       bg_fps(auto/0/15/20/30/45/60, 기본 30. 게임 창이 안 보일 때(가려짐, 최소화, 다른 데스크톱, 화면 잠금) 1초에 그리는 프레임 상한.
 #              실버 와인의 WINE_SILVER_HIDDEN_FPS로 넘겨요. auto는 Wine 기본값(기본 60, 저사양 30), 0은 끔)
 #       display_auto(0/1, 기본 1. 게임을 켤 때 주 화면이 바뀌었으면 게임 해상도를 그 화면에 맞추고, 화면마다 마지막 해상도를 기억해요)
+#       rec_mode(0/1, 녹화 모드: 켜 둔 동안 게임을 켤 때 Metal HUD를 보이게 하고(rec_hud 0/1, 기본 1) 프레임을 rec_fps(off/30/60/120, 기본 60)로 묶어요.
+#                끄면 프레임 제한은 원래 값으로 돌아가요. 커서 숨기기와 알림 끄기는 앱이 해요)
 #       wine_log(0/1/2, 진단 기록: 게임을 켤 때 Wine과 DXMT가 하는 일을 실행기 로그에 적어요. 2는 1과 같아요. 느려져요)
 set -euo pipefail
 # 다른 Wine(CrossOver, Whisky, Homebrew wine)이 남긴 환경 값이 이 런처의 Wine에 섞이지 않게 지워요. 쓰는 값은 wine_env가
@@ -218,12 +223,17 @@ download() { # <주소> <파일> <이름> [보낼 머리줄 파일 (베타 코�
 # ---------- 설정 ----------
 setting_default() {
   case "$1" in
-    engine) echo d3dmetal ;; dx) echo auto ;; dxmt_fps|fsr_fps) echo off ;; refresh_hz) echo 0 ;; runtime_flavor) echo standard ;; pad_icons) echo game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl) echo 0 ;;
-    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm|mem_guard) echo 1 ;; record) echo full ;; metalfx) echo "$METALFX_DEFAULT" ;; metal4) echo 0 ;; log_keep_days|log_max_gb|dl_limit) echo 0 ;; shader_warm) echo ask ;; bg_fps) echo 30 ;; display_auto) echo 1 ;; *) echo "" ;;
+    engine) echo d3dmetal ;; dx) echo auto ;; dxmt_fps|fsr_fps) echo off ;; refresh_hz) echo 0 ;; runtime_flavor) echo standard ;; pad_icons) echo game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|rec_mode) echo 0 ;;
+    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm|mem_guard|rec_hud) echo 1 ;; rec_fps) echo 60 ;; record) echo full ;; metalfx) echo "$METALFX_DEFAULT" ;; metal4) echo 0 ;; log_keep_days|log_max_gb|dl_limit) echo 0 ;; shader_warm) echo ask ;; bg_fps) echo 30 ;; display_auto) echo 1 ;; *) echo "" ;;
   esac
 }
+# 한 판만 다른 값으로 켜기 (안전 모드): SILVER_OVERRIDE="이름=값 이름=값"에 있는 설정은 설정 파일 대신 그 값을 써요.
+# 게임을 켜는 silverctl과 거기서 뜨는 감시꾼만 이 값을 물려받고, 설정 파일은 그대로예요.
 setting() { # <이름>
   local v=""
+  if [ -n "${SILVER_OVERRIDE:-}" ]; then
+    case " $SILVER_OVERRIDE " in *" $1="*) v=" $SILVER_OVERRIDE "; v="${v#* "$1"=}"; echo "${v%% *}"; return 0 ;; esac
+  fi
   [ -f "$SETTINGS" ] && v="$(awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$SETTINGS")"
   if [ -n "$v" ]; then echo "$v"; else setting_default "$1"; fi
 }
@@ -232,9 +242,10 @@ cmd_set() { # <이름> <값>
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) die "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) die "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset|mem_guard|web_gpu|metal4|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|display_auto)
+    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset|mem_guard|web_gpu|metal4|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|display_auto|rec_mode|rec_hud)
       case "$v" in 0|1) ;; *) die "%s는 0 또는 1" "$k" ;; esac ;;
     bg_fps) case "$v" in auto|0|15|20|30|45|60) ;; *) die "bg_fps는 auto, 0, 15, 20, 30, 45, 60" ;; esac ;;
+    rec_fps) case "$v" in off|30|60|120) ;; *) die "rec_fps는 off, 30, 60, 120" ;; esac ;;
     extra_args) ;;
     env_vars) env_vars_check "$v" ;;
     dxmt_fps) case "$v" in off|auto|30|40|60|90|120) ;; *) die "dxmt_fps는 off, auto, 30, 40, 60, 90, 120" ;; esac ;;
@@ -296,7 +307,7 @@ cmd_set() { # <이름> <값>
         ( preset_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
         rm -f "$POWER_MARK"
       fi ;;
-    dx|metalfx|metal4|raytracing|vram_cap|fsr_metalfx|tpshell|metal_hud|record|engine|wine_log|retina|env_vars|proxy|dxmt_fps|fsr_fps|refresh_hz|pad_sdl|bg_fps)
+    dx|metalfx|metal4|raytracing|vram_cap|fsr_metalfx|tpshell|metal_hud|record|engine|wine_log|retina|env_vars|proxy|dxmt_fps|fsr_fps|refresh_hz|pad_sdl|bg_fps|rec_mode|rec_hud|rec_fps)
       # dx는 arm64 Wine에서만: 그때 MetalFX(nvext) 값이 dx를 따라가고, 게임은 그걸 공식 실행기한테서 물려받아요
       if [ "$k" = dx ] && ! runtime_arm64; then :; else
       rm -f "$LAUNCHER_STALE"
@@ -331,7 +342,7 @@ env_vars_list() { # 설정 env_vars를 한 줄에 하나씩 (확인을 거친 �
 }
 cmd_settings() {
   local k
-  for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto; do
+  for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps; do
     echo "$k=$(setting "$k")"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
@@ -341,11 +352,14 @@ cmd_settings() {
 # ---------- Wine ----------
 wine_env() {
   local hud=0 extra=(); [ "$(setting metal_hud)" = 1 ] && hud=1
+  if rec_on && [ "$(setting rec_hud)" = 1 ]; then hud=1; fi   # 녹화 모드: 영상에 FPS가 보이게 HUD를 띄워요
   # Metal HUD를 켜면 1초에 한 줄씩 프레임 기록(metal-HUD: …)도 남겨요. 게임은 공식 실행기의 자식이라 실행기 로그에
   # 찍히고, 감시꾼이 그걸 읽어 판마다 FPS를 적어요 (perf_sample). 기록은 HUD가 있어야 해서 (Apple), HUD를 끈 채
   # 기록 수준(record)이 full이면 HUD를 투명하게(MTL_HUD_OPACITY=0) 띄우고 메뉴 막대의 Metal HUD 메뉴도 빼요.
   # 메인 화면의 평균 FPS가 이 기록에서 나와요. (0.4.3부터 늘 full이에요: 최소 기록 설정은 성능 차이가 거의 없어서 뺐어요)
-  if [ $hud = 1 ]; then extra+=(MTL_HUD_LOG_ENABLED=1)
+  # 안전 모드에서는 HUD를 아예 안 띄워요 (그 판은 FPS 기록이 없어요): 덜 끼워 넣을수록 원인을 가리기 쉬워요
+  if [ "${SILVER_SAFE:-0}" = 1 ]; then hud=0
+  elif [ $hud = 1 ]; then extra+=(MTL_HUD_LOG_ENABLED=1)
   else hud=1; extra+=(MTL_HUD_LOG_ENABLED=1 MTL_HUD_OPACITY=0 MTL_HUD_DISABLE_MENU_BAR=1); fi
   # 실버 와인의 tpshell 우회(텐센트 보호 모듈): 설정 값을 늘 그대로 넘겨요 (1 켬, 0 끔). 값이 없을 때 sp1은 켜고
   # sp2부터는 꺼서, 꼭 적어 보내야 어느 판에서나 똑같이 움직여요. 다른 런타임은 이 값을 무시해요.
@@ -363,10 +377,13 @@ wine_env() {
   case "$bf" in 0|15|20|30|45|60) extra+=("WINE_SILVER_HIDDEN_FPS=$bf") ;; esac
   # 레이 트레이싱 (설정 raytracing, D3DMetal만): 게임은 레이 트레이싱 항목을 높은 NVIDIA 카드에서만 보여 줘요 (진짜 RTX 5060에서도
   # 안 뜬다는 글이 있어요). 그래서 DXR을 켜고(D3DM_SUPPORT_DXR, Read Me 기본값은 M1/M2 0, M3부터 1) DXGI 어댑터를 RTX 5090으로
-  # 알려요. D3DMetal은 회사/장치 번호를 strtoull(0진법)로 읽어서 0x를 붙이고, 이름은 D3DM_DEVICE_DESCRIPTION이에요. 끄면 아무것도
-  # 넘기지 않아요 (4.0b4는 MetalFX를 켜면 원래 0x10de/0x2684 RTX 4090 번호에 이름 "AMD Compatibility Mode"를 내요).
-  if [ "$(setting raytracing)" = 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64; then   # arm64 Wine엔 D3DMetal이 없어요
-    extra+=(D3DM_SUPPORT_DXR=1 D3DM_VENDOR_ID=0x10de D3DM_DEVICE_ID=0x2b85 "D3DM_DEVICE_DESCRIPTION=NVIDIA GeForce RTX 5090")
+  # 알려요. D3DMetal은 회사/장치 번호를 strtoull(0진법)로 읽어서 0x를 붙이고, 이름은 D3DM_DEVICE_DESCRIPTION이에요.
+  # 끄면 D3DM_SUPPORT_DXR=0을 넘겨요: 안 넘기면 M3부터 DXR이 켜져 있어서, 게임 설정 파일에 레이 트레이싱이 켜진 채 남은 맥은
+  # 1분 안에 튕겼어요 (맥 12/22 04:23-04:29 네 번: "Unknown geometry type 2", CreateStateObject E_INVALIDARG). rt_off_apply도 봐요.
+  if [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64; then   # arm64 Wine엔 D3DMetal이 없어요
+    if [ "$(setting raytracing)" = 1 ]; then
+      extra+=(D3DM_SUPPORT_DXR=1 D3DM_VENDOR_ID=0x10de D3DM_DEVICE_ID=0x2b85 "D3DM_DEVICE_DESCRIPTION=NVIDIA GeForce RTX 5090")
+    else extra+=(D3DM_SUPPORT_DXR=0); fi
   fi
   # 그래픽 메모리 상한 (메모리 16GB 이하 맥, D3DMetal): D3DMetal은 맥이 권하는 GPU 작업 크기(16GB 맥에서 약 10.7GB)를 게임에
   # 그래픽 메모리로 알려 줘요. 게임이 그만큼 채우면 macOS와 Wine이 쓸 메모리가 모자라서, spvram.dylib이 그 값을 줄여요.
@@ -382,6 +399,7 @@ wine_env() {
     # 프레임 생성 프레임 제한 (설정 fsr_fps): 프레임 생성을 켜면 게임이 자기 프레임 제한을 잠가서, 다리가 화면에 보이는 프레임을 묶어요
     # 제한이 화면 주사율을 나눠 떨어뜨리면 (120Hz에 60, 40, 30) 프레임마다 그만큼의 화면 갱신을 기다리게 해서 간격을 화면에 맞춰요
     local ff fr; ff="$(setting fsr_fps)"
+    if rec_on; then case "$(setting rec_fps)" in 30|60|120) ff="$(setting rec_fps)" ;; esac; fi   # 녹화 모드의 프레임 고정이 먼저예요
     case "$ff" in 30|40|60|90|120)
       extra+=("FSRMFX_MAX_FPS=$ff")
       fr="$(setting refresh_hz)"; [ "$fr" != 0 ] || fr="${SILVER_REFRESH:-0}"
@@ -421,7 +439,7 @@ wine_env() {
     extra+=("$uv")
     # Metal HUD를 직접 켰으면 기록용 투명 HUD 값(MTL_HUD_OPACITY=0)을 덮어서 보이게 해요
     if [ "$uv" = MTL_HUD_ENABLED=1 ]; then extra+=(MTL_HUD_OPACITY=1); fi
-  done < <(env_vars_list)
+  done < <(env_vars_list)   # 안전 모드에서는 env_vars가 빈 값으로 덮여서 아무것도 안 들어가요
   # ROSETTA_ADVERTISE_AVX=1: Rosetta can run AVX/AVX2 but hides them (and OSXSAVE/XCR0) from CPUID by default.
   # The game's network plugin uses libsodium AES-256-GCM, which needs AVX; without it the client refuses to
   # connect ("AES-256-GCM is unavailable") and Start on the title screen does nothing.
@@ -437,6 +455,7 @@ wine_env() {
 dxmt_fps_value() {
   local v r h; v="$(setting dxmt_fps)"; h="$(setting refresh_hz)"
   [ "$(engine_current)" = dxmt ] || { echo 0; return; }
+  if rec_on; then case "$(setting rec_fps)" in 30|60|120) v="$(setting rec_fps)" ;; esac; fi   # 녹화 모드의 프레임 고정
   # 모니터 주사율 직접 입력 (refresh_hz, YAAGL과 같은 설정): 맥이 알려 주는 주사율이 틀려서 (외장 모니터 등) DXMT가
   # 144Hz 화면에서 48 FPS 같은 값에 묶일 때, 사용자가 넣은 주사율로 ‘화면에 맞춤’을 계산해요. 넣으면 제한이 꺼져 있어도 맞춤으로 걸어요
   [ "$h" = 0 ] || [ "$v" != off ] || v=auto
@@ -505,7 +524,7 @@ cmd_install_rosetta() {
 }
 
 cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
-  local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz"
+  local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz" was=none
   if [ "${1:-}" = --from ]; then from="${2:-}"; [ -f "$from" ] || die "런타임 파일이 없어요: %s" "$from"; fi
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
   mkdir -p "$APP_HOME" "$CACHE_DIR"
@@ -543,7 +562,9 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   else
     prefix_restore || { rm -rf "$tmp"; die "Wine을 바꾸지 못했어요."; }
   fi
+  if runtime_arm64; then was=arm64; elif [ -x "$WINE_DIR/bin/wine" ]; then was=x86_64; fi
   runtime_swap "$tmp/x/wine"
+  arm64_settings "$was" || true   # 엔진을 다시 넣는 runtime_activated보다 먼저
   rm -rf "$tmp" "$KK_CACHE"   # 드라이버가 바뀌면 예전 셰이더 저장분은 못 읽어서 자리만 차지해요
   runtime_activated
   runtime_arm64 || rm -rf "$ARM64_BK"   # 기본 Wine으로 다 돌아왔으면 떠 둔 건 필요 없어요
@@ -581,6 +602,32 @@ prefix_arm64() { # Windows 환경의 시스템 DLL이 arm64인가요 (PE 머리�
   [ -f "$f" ] || return 1
   off="$(od -An -tu4 -j60 -N4 "$f" | tr -d ' ')"
   [ "$(od -An -tx2 -j$((off + 4)) -N2 "$f" | tr -d ' ')" = aa64 ]
+}
+# Wine에 따라 맞는 값이 다른 그래픽 설정: arm64로 바꿀 때 적어 두고, 돌아오면 그 값으로 되돌려요 (arm64에서 고른 dx=12 같은 값이
+# 기본 Wine에 남지 않게). Wine을 바꿔 끼운 다음에만 불러서, 받기에 실패하면 아무것도 안 바뀌어요.
+ARM64_SETTINGS="$APP_HOME/settings-before-arm64"
+ARM64_SETTING_KEYS="engine dx metalfx raytracing fsr_metalfx dxmt_fps"
+arm64_settings() { # <바꾸기 전 Wine: none|arm64|x86_64>
+  local k v low=0
+  [ ! -f "$LOW_SPEC_SAVED" ] || low=1
+  if runtime_arm64; then
+    [ "$1" = x86_64 ] || return 0
+    { echo "low_spec=$low"; for k in $ARM64_SETTING_KEYS; do echo "$k=$(setting "$k")"; done; } > "$ARM64_SETTINGS.tmp" \
+      && mv "$ARM64_SETTINGS.tmp" "$ARM64_SETTINGS"
+    return
+  fi
+  [ -f "$ARM64_SETTINGS" ] || return 0
+  if [ "$1" = arm64 ]; then
+    # 저사양 호환을 쓰는(쓰던) 중이면 그쪽이 맞춘 값은 건드리지 않아요
+    ! grep -qx low_spec=1 "$ARM64_SETTINGS" || low=1
+    while IFS='=' read -r k v; do
+      case " $ARM64_SETTING_KEYS " in *" $k "*) ;; *) continue ;; esac
+      if [ $low = 1 ]; then case " $LOW_SPEC_SET " in *" $k="*) continue ;; esac; fi
+      [ "$v" != "$(setting "$k")" ] || continue
+      ( cmd_set "$k" "$v" ) >/dev/null 2>&1 </dev/null && echo "wine_setting_restored=$k=$v" || true
+    done < "$ARM64_SETTINGS"
+  fi
+  rm -f "$ARM64_SETTINGS"
 }
 clone_dir() { cp -cRp "$1" "$2" 2>/dev/null || { rm -rf "$2"; cp -Rp "$1" "$2"; }; }
 prefix_stop() { { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k && wserver -w; } 2>/dev/null || true; }   # 레지스트리를 다 쓰고 꺼지게 해요
@@ -1585,8 +1632,36 @@ cmd_probe() { # [폴더]
   echo "probe verdict=$verdict dx11=$dx11 dx12=$dx12"
 }
 
-cmd_play() { # [--official|--launcher|--direct]
+# 안전 모드 (play --safe): 계속 튕길 때 한 판만, 튕김과 엮였던 것들을 다 빼고 켜 봐요. 설정 파일은 그대로 두고 이 판에만 덮어요.
+#   Metal 4 끔(Metal 3 방식), 레이 트레이싱 끔(D3DM_SUPPORT_DXR=0, 게임 설정 파일의 값도 꺼요), MetalFX 끔, FSR 프레임 생성 다리 끔,
+#   고급 탭에 직접 넣은 환경 변수 빼기, 진단 기록 끔, Metal HUD(FPS 기록) 안 띄움. 엔진, DirectX, Wine, 해상도는 그대로예요.
+# 게임은 숨긴 공식 실행기의 환경 값을 물려받아서, 떠 있는 실행기는 끄고 이 값으로 새로 켜요. 다음 보통 게임시작 때도 새로 켜요.
+SAFE_OVERRIDE="metal4=0 raytracing=0 metalfx=0 fsr_metalfx=0 metal_hud=0 rec_mode=0 wine_log=0 env_vars="
+SAFE_KEEP_KEYS="metal4 raytracing metalfx fsr_metalfx"   # 안전 모드가 괜찮았을 때 설정으로 굳히는 값 (safe-keep)
+SAFE_RUN="$APP_HOME/.safe-run"          # "<때>": 마지막 게임시작이 안전 모드였어요 (다음 보통 게임시작이 실행기를 새로 켜요)
+SAFE_RESULT="$APP_HOME/.safe-result"    # "<끝난 때> <논 초> <ok|bad>": 안전 모드 판이 어떻게 끝났나요
+cmd_safe_keep() {
+  local k
+  for k in $SAFE_KEEP_KEYS; do [ "$(setting "$k")" = 0 ] || cmd_set "$k" 0 >/dev/null; done
+  rm -f "$SAFE_RESULT"; echo "safe_keep=done"
+}
+cmd_play() { # [--safe] [--official|--launcher|--direct]
+  local a safe=0 rest=()
+  for a in "$@"; do if [ "$a" = --safe ]; then safe=1; else rest+=("$a"); fi; done
+  [ "${SILVER_SAFE:-0}" != 1 ] || safe=1   # 안전 모드 판이 업데이트로 꺼져서 감시꾼이 다시 켜는 게임도 안전 모드예요
+  set -- ${rest[@]+"${rest[@]}"}
   need_prefix
+  if [ $safe = 1 ]; then
+    game_up && die "게임이 켜져 있어요."
+    launcher_downloading && die "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요."
+    export SILVER_OVERRIDE="$SAFE_OVERRIDE" SILVER_SAFE=1
+    { date +%s > "$SAFE_RUN"; } 2>/dev/null || true; rm -f "$SAFE_RESULT"
+    if launcher_up; then touch "$LAUNCHER_STALE"; fi
+    note "안전 모드로 켜요: 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성 없이 켜요. 설정은 그대로예요."
+  elif [ -f "$SAFE_RUN" ] && ! game_up; then
+    rm -f "$SAFE_RUN"
+    if launcher_up; then touch "$LAUNCHER_STALE"; fi   # 안전 모드 값으로 켜진 실행기가 남아 있으면 새로 켜요
+  fi
   if low_power_on; then warn "저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요."; fi
   ( crash_prune ) >/dev/null 2>&1 || true
   if macos_old; then warn "macOS 26.2에서는 게임 창이 뜨지 않고 메모리만 늘어난다는 보고가 있어요. 26.6과 27에서는 게임이 켜졌어요. 게임이 안 켜지면 macOS를 업데이트해 주세요."; fi
@@ -1595,11 +1670,13 @@ cmd_play() { # [--official|--launcher|--direct]
     power_preset || true
     ( display_auto_apply ) || true
     ( dx_apply ) || true
+    ( rt_off_apply ) >/dev/null 2>&1 || true
     ( hdr_off_apply ) >/dev/null 2>&1 || true
     game_lang_apply || true
     pad_icons_apply || true
     ( web_gpu_apply ) >/dev/null 2>&1 || true
     ( fsr_fg_apply ) >/dev/null 2>&1 || true
+    ( rec_apply ) >/dev/null 2>&1 || true
   fi
   local mode="${1:---auto}" exe args=() log
   ( logs_prune ) >/dev/null 2>&1 || true   # 오래된 로그와 보고서 자동 삭제 (설정에 따라)
@@ -2540,6 +2617,19 @@ cmd_status() {
   local crt=""
   if [ -f "$CRASH_FLAG" ]; then read -r crt _ < "$CRASH_FLAG" || true; fi
   echo "crash=${crt}"   # "<때>": 마지막으로 크래시 기록이 남은 판
+  # "<때> <원인>": 지난 판이 꺼진 원인 (앱이 한 번 알리고 고치는 단추를 보여요). 2주 지난 건 내보내지 않아요
+  echo "crash_cause=$(awk -v t0="$(( $(date +%s) - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"
+  # 최근 24시간에 잘못 끝난 판 "<때>:<원인>:<안전 0/1>,..." (보통 판에서 되풀이되면 앱이 안전 모드를 권해요)
+  echo "bad_ends=$(awk -v t0="$(( $(date +%s) - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"
+  echo "safe_run=$([ -f "$SAFE_RUN" ] && game_up && echo 1 || echo 0)"   # 지금 켜진 게임이 안전 모드예요
+  echo "safe_result=$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"   # "<끝난 때> <논 초> <ok|bad>"
+  local spl=""
+  if game_up && [ -f "$SHADER_PREP" ]; then
+    spl="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && ($2 == "building" || $2 == "settled") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9]+$/ && $5 ~ /^-?[0-9]+$/ { print $1, $2, $3, $4, $5 }' "$SHADER_PREP" 2>/dev/null || true)"
+    [ -n "$spl" ] && [ $(( $(date +%s) - ${spl%% *} )) -le 60 ] || spl=""
+  fi
+  echo "shader_prep=${spl#* }"   # "<building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분 KB>" (셰이더를 새로 만드는 판에서만)
+  echo "rec_fps_applied=$(awk 'NR == 1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { sub(/\..*/, "", $1); print $1 }' "$REC_MARK" 2>/dev/null || true)"   # 녹화 모드가 게임 설정에 넣어 둔 프레임 제한
   echo "game_mode_forced=$([ -f "$GM_FORCED" ] && echo 1 || echo 0)"
   echo "incident=$(incident_latest)"
   local lv=""
@@ -2984,6 +3074,46 @@ hdr_off_apply() {
   ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput False
   echo "hdr_off_applied=1"
 }
+# 레이 트레이싱을 런처에서 꺼도 게임 설정 파일의 r.RayTracing.EnableinGame=True는 남아요 (게임 메뉴에는 꺼짐으로 보여도요. 맥 12/22).
+# D3DMetal로 켤 때 런처 설정이 꺼짐이면 게임시작 때 이 값도 꺼요. arm64 Wine은 D3DMetal을 안 써서 그대로 둬요.
+rt_off_apply() {
+  local f; f="$(gus_file)"
+  [ -f "$f" ] && [ "$(setting raytracing)" != 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 || return 0
+  case "$(ini_get "$f" RayTracing r.RayTracing.EnableinGame)" in [Tt]rue|1) ;; *) return 0 ;; esac
+  ( config_backup auto ) >/dev/null 2>&1 || true
+  ini_set "$f" RayTracing r.RayTracing.EnableinGame False
+  echo "rt_off_applied=1"
+}
+# 녹화 모드 (설정 rec_mode): 영상을 찍을 때 쓰는 값을 한 번에. 안전 모드 판에서는 쉬어요.
+#   - Metal HUD를 보이게 (rec_hud, wine_env)
+#   - 프레임 고정 (rec_fps): 게임 설정 파일의 프레임 제한(FrameRateLimit)을 그 값으로 바꾸고, DXMT면 DXMT의 프레임 제한,
+#     FSR 프레임 생성 다리를 쓰면 다리의 제한도 같은 값으로 맞춰요. 녹화 모드를 끄면 다음 게임시작 때 바꾸기 전 값으로 돌려요
+#     (그 사이 게임 안에서 프레임 제한을 직접 바꿨으면 그 값을 그대로 둬요).
+#   - 커서 숨기기와 알림은 앱이 해요 (silverctl은 창이나 다른 앱을 건드리지 않아요)
+REC_MARK="$APP_HOME/.rec-fps"   # "<우리가 넣은 값> <넣기 전 값>"
+rec_on() { [ "$(setting rec_mode)" = 1 ] && [ "${SILVER_SAFE:-0}" != 1 ]; }
+rec_apply() {
+  local f want="" cur ours="" was=""; f="$(gus_file)"
+  [ -f "$f" ] || return 0
+  if rec_on; then case "$(setting rec_fps)" in 30|60|120) want="$(setting rec_fps).000000" ;; esac; fi
+  cur="$(ini_get "$f" /Script/Engine.GameUserSettings FrameRateLimit)"
+  if [ -f "$REC_MARK" ]; then read -r ours was < "$REC_MARK" || true; fi
+  if [ -n "$want" ]; then
+    # 표시가 없거나, 표시를 남긴 뒤 사용자가 게임 안에서 값을 바꿨으면 지금 값이 돌아갈 값이에요
+    if [ -z "$ours" ] || [ "$cur" != "$ours" ]; then was="$cur"; fi
+    if [ "$cur" != "$want" ]; then
+      ( config_backup auto ) >/dev/null 2>&1 || true
+      ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$want"
+    fi
+    echo "$want $was" > "$REC_MARK"; echo "rec_fps_applied=${want%%.*}"
+  elif [ -n "$ours" ]; then
+    if [ "$cur" = "$ours" ] && [ "$was" != "$ours" ]; then   # 넣기 전에 줄이 없었으면 우리가 넣은 줄을 지워요
+      if [ -n "$was" ]; then ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$was"; else ini_del "$f" /Script/Engine.GameUserSettings FrameRateLimit; fi
+      echo "rec_fps_restored=${was%%.*}"
+    fi
+    rm -f "$REC_MARK"
+  else rm -f "$REC_MARK"; fi
+}
 # 처음 설정에서 고른 그래픽 프리셋: 게임 설정 파일은 게임을 한 번 켜야 생겨서, 그다음 게임시작 때 한 번만 적용하고 지워요
 start_preset_apply() {
   local p; p="$(setting start_preset)"
@@ -3261,8 +3391,10 @@ play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감�
   watch_alive && return 0
   if game_up; then watch_start; else
     ( st="$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null)"
-      gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st" ) >/dev/null 2>&1 &
-    play_session_close; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; gpu_live_stop; game_mode_force_end
+      gs=0; [ ! -f "$GPUSTALL_FLAG" ] || gs=1
+      gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
+      rm -f "$GPUSTALL_FLAG" ) >/dev/null 2>&1 &
+    play_session_close; rm -f "$HUNG_FLAG" "$SHADER_PREP"; gpu_live_stop; game_mode_force_end
   fi
   return 0
 }
@@ -3354,7 +3486,10 @@ metal4_active() { # D3DMetal 4 이상이 Metal 4로 그려요
 ue_text() { LC_ALL=C tr -d '\000\r' < "$1" 2>/dev/null || true; }
 # CrashContext.runtime-xml 글(ue_text로 한 번 읽은 것)의 칸 하나
 ue_field() { # <글> <칸 이름>
-  printf '%s\n' "$1" | LC_ALL=C sed -n "s:.*<$2>\([^<]*\)</$2>.*:\1:p" | head -n 1 | LC_ALL=C cut -c1-300 || true
+  # 값이 여러 줄이면(오류 문구가 그래요) 줄을 이어 붙여서 봐요
+  printf '%s\n' "$1" | LC_ALL=C awk -v k="$2" 'BEGIN { o = "<" k ">"; c = "</" k ">" }
+    !on { i = index($0, o); if (!i) next; on = 1; $0 = substr($0, i + length(o)) }
+    { j = index($0, c); if (j) { v = v (v == "" ? "" : " ") substr($0, 1, j - 1); print v; exit } v = v (v == "" ? "" : " ") $0 }' | LC_ALL=C cut -c1-300 || true
 }
 # GPU 쪽 멈춤인가요: GPUCrash, 또는 오류 문구나 크래시 로그가 GPU를 말하는 Hang. 게임이 계속 돈 짧은 멈춤 기록
 # (IsStall=true)이나 GPU와 상관없는 게임 스레드 멈춤은 빼요.
@@ -3580,6 +3715,153 @@ crash_scan() { # <판 시작 시각> [wait]
   } 2>/dev/null | redact > "$out"
   echo "$(date +%s) $out" > "$CRASH_FLAG"
 }
+# ---------- 꺼진 원인 (다음에 런처를 볼 때 알려요) ----------
+# 판이 끝나면 그 판의 기록에서 꺼진 원인을 한 낱말로 골라 CAUSE_FLAG에 "<때> <원인>"으로 남겨요 (status의 crash_cause).
+# 앱이 그 낱말에 맞는 설명과 한 번에 고치는 단추(crash-fix)를 보여 줘요. 원인 낱말:
+#   rt      D3DMetal이 "Unknown geometry type"을 남겼어요 = 레이 트레이싱 (맥 12/20 16:35 화면 멈춤, 12/22 04:23-04:29 네 번 튕김)
+#   oom     UE 크래시 기록의 오류 문구가 메모리(그래픽 메모리) 부족이에요 (문구로만 봐요. 이 게임에서 본 적은 아직 없어요)
+#   wine    macOS 크래시 보고서가 남았어요 (Wine 쪽이 죽음), 원인은 몰라요
+#   game    UE 크래시 폴더만 남았어요 (게임 쪽이 죽음), 원인은 몰라요
+# 남기지 않는 판: 사용자가 강제 종료한 판(그때 남는 크래시 기록은 끄는 중에 생긴 거예요. rt는 그래도 남겨요), GPU 멈춤으로 꺼진 판
+# (gpu_crash 알림이 따로 있어요), 멈춤 자동 종료와 메모리 지킴이가 끈 판 (각자 알림이 있어요).
+CAUSE_FLAG="$PLAY_DIR/crash-cause"
+BAD_ENDS="$PLAY_DIR/bad-ends"   # 잘못 끝난 판마다 "<때> <원인> <안전 모드 0/1>" (최근 20줄): 되풀이되면 앱이 안전 모드를 권해요
+RT_FAULT_RE='Unknown geometry type'
+OOM_RE='out of (video )?memory|ran out of memory|outofmemory|E_OUTOFMEMORY|0x8007000E'
+# 그 판 뒤에 쓰인 기록에 레이 트레이싱 흔적이 있나요: 런처가 뜬 GPU 기록(gpu-crash-*.txt)의 D3DMetal 줄, 또는 게임 크래시
+# 폴더 원본의 CreateStateObject(레이 트레이싱에서만 부르는 D3D12 함수). 12/22 04:29 판은 D3DMetal 줄 없이 이것만 남았어요.
+rt_crash_files() { # <판 시작 때>
+  local f d t
+  for f in "$LOG_DIR"/gpu-crash-*.txt; do
+    [ -f "$f" ] || continue
+    t="$(stat -f%m "$f" 2>/dev/null || echo 0)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$1" ] || continue
+    LC_ALL=C grep -aqE "$RT_FAULT_RE" "$f" 2>/dev/null && return 0
+  done
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    t="$(stat -f%m "$d/CrashContext.runtime-xml" 2>/dev/null || echo 0)"; [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$1" ] || continue
+    ue_text "$d/CrashContext.runtime-xml" | LC_ALL=C grep -aqE "$RT_FAULT_RE|CreateStateObject" && return 0
+  done < <(ue_crash_globs 2>/dev/null || true)
+  return 1
+}
+crash_cause() { # <판 시작 때>  원인 낱말을 찍어요 (없으면 아무것도)
+  local rec=""
+  [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
+  if LC_ALL=C grep -aqE "$RT_FAULT_RE" "$GPU_LIVE" 2>/dev/null || gpu_queue_errors "$1" | LC_ALL=C grep -aqE "$RT_FAULT_RE" || rt_crash_files "$1"; then echo rt; return 0; fi
+  flag_since "$STOP_FLAG" "$1" && return 0
+  flag_since "$GPUCRASH_FLAG" "$1" && return 0
+  flag_since "$AUTOQUIT_FLAG" "$1" && return 0
+  flag_since "$MEMQUIT_FLAG" "$1" && return 0
+  flag_since "$CRASH_FLAG" "$1" || return 0
+  rec="$(awk '{ $1 = ""; sub(/^ /, ""); print; exit }' "$CRASH_FLAG" 2>/dev/null || true)"
+  [ -f "$rec" ] || { echo game; return 0; }
+  if LC_ALL=C grep -aiE '^ErrorMessage:' "$rec" | LC_ALL=C grep -aiqE "$OOM_RE"; then echo oom
+  elif LC_ALL=C grep -aq '^macOS crash report:' "$rec"; then echo wine
+  else echo game; fi
+}
+# 판이 끝날 때 한 번 (감시꾼, 그리고 감시꾼 없이 닫는 판): 원인을 남기고, 잘못 끝난 판을 세요
+session_verdict() { # <판 시작 때> <그 판에서 화면 멈춤을 봤으면 1>
+  local c="" now; now="$(date +%s)"
+  [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
+  mkdir -p "$PLAY_DIR"
+  c="$(crash_cause "$1")" || c=""
+  # 못 써도(디스크 가득, 폴더 문제) 판을 닫는 나머지 일은 계속해요
+  if [ -n "$c" ]; then { echo "$now $c" > "$CAUSE_FLAG"; } 2>/dev/null || true; fi
+  # 잘못 끝난 판: 원인이 잡혔거나, GPU 멈춤(화면 멈춤 포함)이나 멈춤 자동 종료로 끝났어요. 메모리 지킴이는 빼요 (macOS 쪽 일이에요)
+  if [ -z "$c" ]; then
+    if flag_since "$GPUCRASH_FLAG" "$1" || [ "${2:-0}" = 1 ]; then c=gpu
+    elif flag_since "$AUTOQUIT_FLAG" "$1"; then c=hang; fi
+  fi
+  if [ -n "$c" ]; then
+    { echo "$now $c ${SILVER_SAFE:-0}" >> "$BAD_ENDS"; } 2>/dev/null || true
+    { tail -n 20 "$BAD_ENDS" > "$BAD_ENDS.tmp" && mv -f "$BAD_ENDS.tmp" "$BAD_ENDS"; } 2>/dev/null || rm -f "$BAD_ENDS.tmp" 2>/dev/null || true
+  fi
+  # 안전 모드 판의 결과: 앱이 '안전 모드로는 괜찮았어요, 이 값으로 계속 쓸까요?'를 물어봐요
+  if [ "${SILVER_SAFE:-0}" = 1 ]; then { echo "$now $(( now - $1 )) $([ -n "$c" ] && echo bad || echo ok)" > "$SAFE_RESULT"; } 2>/dev/null || true; fi
+  return 0
+}
+# 원인을 한 번에 고쳐요 (앱의 알림 단추). 게임이 꺼져 있을 때만 게임 설정 파일을 건드려요.
+cmd_crash_fix() { # <원인>
+  case "${1:-}" in
+    rt)
+      [ "$(setting raytracing)" = 0 ] || cmd_set raytracing 0 >/dev/null
+      if game_up; then echo "crash_fix=rt later"; else ( rt_off_apply ) >/dev/null 2>&1 || true; echo "crash_fix=rt"; fi ;;
+    *) die "모르는 원인이에요: %s" "${1:-}" ;;
+  esac
+  rm -f "$CAUSE_FLAG"
+}
+
+# ---------- 셰이더 준비 (처음 켜는 판, 업데이트 뒤 첫 판) ----------
+# 게임을 처음 켜거나 게임·Wine·그래픽 변환기·macOS가 바뀐 뒤 첫 판은 셰이더를 다시 만드느라 몇 분 동안 끊겨요. 고장으로 보이지 않게
+# 그 판 동안 셰이더 저장분(macOS 캐시 폴더의 d3dm/dxmt, arm64 Wine의 KosmicKrisp)이 얼마나 커지는지 10초마다 재서 앱에 알려요.
+# 다 만들었는지는 알 수 없어서 퍼센트는 없어요: 지난 1분 동안 SHADER_QUIET_KB보다 덜 커지면 '잦아들었다'고 봐요 (창이 뜨고 2분 뒤부터).
+SHADER_BUILT="$APP_HOME/shader-built"   # 셰이더를 만들어 둔 때의 shader_warm_key
+SHADER_PREP="$PLAY_DIR/shader-prep"     # "<때> <building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분에 늘어난 KB>"
+SHADER_QUIET_KB=1024
+shader_kb() {
+  local c r d=(); c="$(shader_cache_root)"
+  if [ -n "$c" ]; then for r in $SHADER_RELS; do [ -d "$c/$r" ] && d+=("$c/$r"); done; fi
+  [ ! -d "$KK_CACHE" ] || d+=("$KK_CACHE")
+  if [ ${#d[@]} -gt 0 ]; then kb_of "${d[@]}"; else echo 0; fi
+}
+shader_prep_due() { # 이번 판에 셰이더를 새로 만들 것 같나요
+  local k; k="$(shader_warm_key)"
+  # 이 기능이 생기기 전부터 하던 사람: 이미 논 기록이 있고 데우기 쪽 기록이 지금 값이면 만들어 둔 걸로 봐요
+  if [ ! -f "$SHADER_BUILT" ] && [ -s "$PLAY_LOG" ] && [ "$(cat "$SHADER_WARM_FILE" 2>/dev/null)" = "$k" ]; then echo "$k" > "$SHADER_BUILT"; fi
+  [ "$(cat "$SHADER_BUILT" 2>/dev/null)" != "$k" ]
+}
+shader_built_mark() { shader_warm_key > "$SHADER_BUILT" 2>/dev/null || true; }
+
+# ---------- 판별 기록 (Wine 판마다 FPS와 메모리 견주기) ----------
+# 판이 끝날 때마다 SESSION_STATS에 한 줄: "<끝난 때>|<Wine>|<엔진>|<dx>|<D3DMetal>|<해상도>|<잰 분>|<FPS 평균>|<가장 낮은 1초의 평균>|<메모리 평균 MB>|<메모리 최고 MB>|<CPU %>|<안전 0/1>"
+# 평균 FPS와 같은 분만 세요: 창이 뜨고 PERF_EARLY분 뒤, 게임이 맨 앞이던 분. 그런 분이 없는 판은 적지 않아요. 최근 200판.
+SESSION_STATS="$PLAY_DIR/session-stats"
+session_stats_line() { # <perf-series 파일> <끝난 때>
+  local h res
+  h="$(head -n 1 "$1" 2>/dev/null || true)"; [[ "$h" == "# "* ]] || return 0
+  res="$(sed -n '2s/^# in game: resolution \([0-9]*x[0-9]*\).*/\1/p' "$1" 2>/dev/null || true)"
+  LC_ALL=C awk -v t="$2" -v h="$h" -v res="${res:--}" -v safe="${SILVER_SAFE:-0}" '
+    function field(k,   i, n, a) { n = split(h, a, " "); for (i = 1; i <= n; i++) if (index(a[i], k "=") == 1) return substr(a[i], length(k) + 2); return "-" }
+    !/^#/ && NF >= 9 && $3 == 2 && $4 == "y" && $7 ~ /^[0-9]+$/ { n++; f += $7; lo += $8; m += $5; if ($5 + 0 > mx) mx = $5 + 0; c += $6 }
+    END { if (n) printf "%s|%s|%s|%s|%s|%s|%d|%.0f|%.0f|%.0f|%d|%.0f|%s\n", t, field("runtime"), field("engine"), field("dx"), field("d3dmetal"), res, n, f / n, lo / n, m / n, mx, c / n, safe }' "$1" 2>/dev/null || true
+}
+session_stats_add() {
+  local l; l="$(session_stats_line "$PERF_SERIES" "$(date +%s)")"
+  [ -n "$l" ] || return 0
+  { echo "$l" >> "$SESSION_STATS"; } 2>/dev/null || return 0
+  { tail -n 200 "$SESSION_STATS" > "$SESSION_STATS.tmp" && mv -f "$SESSION_STATS.tmp" "$SESSION_STATS"; } 2>/dev/null || rm -f "$SESSION_STATS.tmp" 2>/dev/null || true
+}
+# 견주기: 같은 Wine, 엔진, DirectX, 해상도인 판끼리 묶어서, 최근에 한 묶음부터 한 줄씩 찍어요.
+#   cmp=<Wine>|<엔진>|<dx>|<D3DMetal>|<해상도>|<판 수>|<잰 분>|<FPS 평균>|<가장 낮은 1초 평균>|<메모리 평균 MB>|<메모리 최고 MB>|<CPU %>|<마지막 판 때>
+# 평균은 잰 분만큼 무게를 둬요. 그리고 최근 30판을 game= 줄로 그대로 (새것부터).
+cmd_compare() {
+  # 이 기능 전에 한 판: 남아 있는 마지막 두 판의 1분 기록으로 한 번만 채워요 (끝난 때는 파일이 마지막으로 바뀐 때)
+  if [ ! -f "$SESSION_STATS" ] && [ -d "$PLAY_DIR" ] && ! game_up; then
+    local f l
+    { : > "$SESSION_STATS"; } 2>/dev/null || { echo "compare_games=0"; return 0; }
+    for f in "$PERF_SERIES.prev" "$PERF_SERIES"; do
+      [ -f "$f" ] || continue
+      l="$(session_stats_line "$f" "$(stat -f%m "$f" 2>/dev/null || stat -c%Y "$f" 2>/dev/null || date +%s)")"
+      [ -z "$l" ] || echo "$l" >> "$SESSION_STATS"
+    done
+  fi
+  [ -s "$SESSION_STATS" ] || { echo "compare_games=0"; return 0; }
+  LC_ALL=C awk -F'|' 'NF >= 13 && $7 > 0 {
+      k = $2 "|" $3 "|" $4 "|" $5 "|" $6
+      if (!(k in n)) order[++cnt] = k
+      n[k]++; mn[k] += $7; f[k] += $8 * $7; lo[k] += $9 * $7; m[k] += $10 * $7; if ($11 + 0 > mx[k]) mx[k] = $11 + 0; c[k] += $12 * $7; if ($1 + 0 > last[k]) last[k] = $1 + 0
+      g[++games] = $0 }
+    END {
+      print "compare_games=" games + 0
+      # 마지막 판이 최근인 묶음부터
+      for (i = 1; i <= cnt; i++) idx[i] = order[i]
+      for (i = 1; i <= cnt; i++) for (j = i + 1; j <= cnt; j++) if (last[idx[j]] > last[idx[i]]) { t = idx[i]; idx[i] = idx[j]; idx[j] = t }
+      for (i = 1; i <= cnt; i++) { k = idx[i]
+        printf "cmp=%s|%d|%d|%.0f|%.0f|%.0f|%d|%.0f|%d\n", k, n[k], mn[k], f[k] / mn[k], lo[k] / mn[k], m[k] / mn[k], mx[k], c[k] / mn[k], last[k] }
+      for (i = games; i >= 1 && i > games - 30; i--) print "game=" g[i]
+    }' "$SESSION_STATS" 2>/dev/null || echo "compare_games=0"
+}
+
 # ---------- 메모리 지킴이 (이슈 #5) ----------
 # 게임 창이 뜨기 전에 메모리가 끝없이 늘면 macOS가 앱을 멈추고 강제로 끄기 전에 게임을 꺼요. 감시꾼(play-watch)이 게임 창을
 # 볼 때까지 MEM_GUARD_EVERY초마다 재요. 재는 것은 이 런처의 Wine으로 도는 프로세스 모두(게임, 공식 실행기, wineserver,
@@ -3842,7 +4124,7 @@ file_size() { local n; n="$(wc -c < "$1" 2>/dev/null | tr -d ' ')"; echo "${n:-0
 perf_begin() { # 새 판: 앞 판 기록(3분 넘게 적힌 것)은 .prev로 남기고, 맨 위에 이번 판의 설정을 적어요
   if [ "$(perf_lines "$PERF_SERIES")" -ge 3 ]; then mv -f "$PERF_SERIES" "$PERF_SERIES.prev"; fi
   {
-    echo "# $(date '+%Y-%m-%d %H:%M %z') engine=$(engine_current) dx=$(setting dx) metalfx=$(setting metalfx) metal_hud=$(setting metal_hud) retina=$(setting retina) runtime=$(runtime_active) game=$(game_version) display=${SILVER_DISPLAY:-unknown}"
+    echo "# $(date '+%Y-%m-%d %H:%M %z') engine=$(engine_current) dx=$(setting dx) metalfx=$(setting metalfx) metal_hud=$(setting metal_hud) retina=$(setting retina) runtime=$(runtime_active) game=$(game_version) display=${SILVER_DISPLAY:-unknown} d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo -) safe=${SILVER_SAFE:-0}"
     echo "# in game: $(game_gfx_summary)"
   } 2>/dev/null > "$PERF_SERIES" || true
 }
@@ -3929,6 +4211,7 @@ cmd_play_watch() {
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
   local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
+  local shp=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp=""
   gls_first=""; gls_n=0   # gpu_live_check
   mkdir -p "$PLAY_DIR"
@@ -3952,6 +4235,8 @@ cmd_play_watch() {
   : > "$MEM_SERIES"; w0="$(date +%s)"
   rec=full   # 기록 수준 설정은 0.4.3에서 뺐어요 (늘 전체)
   perf_begin
+  rm -f "$SHADER_PREP"
+  if [ $warm = 0 ] && shader_prep_due; then shp=1; sk0="$(shader_kb)"; fi
   sensors_start
   keep_awake_on -d   # 컨트롤러로만 놀 때 화면 보호기나 화면 꺼짐이 끼어들지 않게 (게임이 꺼지면 이 감시꾼과 함께 끝나요)
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
@@ -3977,6 +4262,15 @@ cmd_play_watch() {
       lt=$now
       if [ -z "$lhl" ]; then lhl="$(hud_log_now)"; [ -z "$lhl" ] || loff="$(file_size "$lhl")"; fi   # 처음에는 기준만 잡아요
       live_sample "$pid"
+      # 셰이더 준비 판: 저장분 크기를 재요. 지난 1분(여섯 번)의 크기를 sq에 두고, 창이 뜨고 2분 뒤부터 1분 동안 거의 안 커졌으면 잦아든 거예요
+      if [ $shp = 1 ]; then
+        skb="$(shader_kb)"; sq+=("$skb"); [ ${#sq[@]} -le 7 ] || sq=("${sq[@]:1}")
+        sgrow=$(( skb - sq[0] ))
+        if [ ${#sq[@]} -ge 7 ] && [ -n "$wt" ] && [ $((now - wt)) -ge 120 ] && [ "$sgrow" -lt $SHADER_QUIET_KB ]; then
+          shp=2; shader_built_mark
+          { echo "$now settled $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; } 2>/dev/null || true
+        else { echo "$now building $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; } 2>/dev/null || true; fi
+      fi
     fi
     # 메모리 지킴이: 이번 판에서 게임 창을 볼 때까지만 재요 (mem_guard_check). 게임시작이 기다리다 놓친 창(5분 넘게
     # 걸린 첫 실행, 공식 실행기 창에서 직접 켠 게임)은 30초마다 뒤에서 찾아봐요. 찾으면 표시를 남기고 지킴이는 물러나요.
@@ -4038,10 +4332,14 @@ cmd_play_watch() {
     fi
   done
   if [ -n "$sp" ]; then kill "$sp" 2>/dev/null || true; fi
-  rm -f "$LIVE_FILE"
+  rm -f "$LIVE_FILE" "$SHADER_PREP"
+  [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
   if [ $warm = 1 ]; then rm -f "$PLAY_OPEN"; else
     echo "$start $(date +%s)" > "$PLAY_OPEN"; play_session_close
     fps_history_add
+    session_stats_add || true
+    # 창까지 켜고 3분 넘게 논 판은 셰이더를 만들어 둔 걸로 봐요 (다음 판은 안내하지 않아요)
+    if [ $shp = 1 ] && [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_built_mark; fi
     # 게임 창까지 켜고 몇 분 논 판은 그 자체로 셰이더를 채웠어요: 데우기를 다시 묻지 않게 지금 값을 적어 둬요
     if [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_warm_mark 2>/dev/null || true; fi
   fi
@@ -4052,6 +4350,7 @@ cmd_play_watch() {
   rm -f "$WATCH_PID"
   gpu_crash_scan "$start" "$mfx" "$mtl4" wait || true
   crash_scan "$start" wait || true
+  if [ $warm = 0 ]; then session_verdict "$start" "$gstall" || true; fi
   # 판이 멈춤이나 크래시로 끝났으면 그 순간의 보고서와 로그를 logs/incidents/에 떠 둬요 (자동 삭제가 지우지 않아요).
   # 판 중간에 이미 떴으면(화면 멈춤, 멈춤 감지) 또 뜨지 않아요.
   if [ $inc_done = 0 ]; then
@@ -4802,7 +5101,7 @@ cmd_shader_warm() { # [--skip]  --skip: 이번 업데이트는 데우지 않고 
     for i in $(seq 40); do game_up || break; sleep 1; done
     if game_up; then cmd_stop >/dev/null 2>&1 || true; fi
   fi
-  shader_warm_mark
+  shader_warm_mark; shader_built_mark
   echo "shader_warm=done"
 }
 kb_of() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
@@ -5570,6 +5869,7 @@ main() {
     preset) cmd_preset "$@" ;; low-spec) cmd_low_spec "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     shader-cache) cmd_shader_cache "$@" ;; shader-warm) cmd_shader_warm "$@" ;; profile) cmd_profile "$@" ;; account) cmd_account "$@" ;; beta-code) cmd_beta_code "$@" ;;
     power-switch) cmd_power_switch ;; game-check) cmd_game_check ;; mac-check) cmd_mac_check "$@" ;;
+    crash-fix) cmd_crash_fix "$@" ;; safe-keep) cmd_safe_keep ;; compare) cmd_compare ;;
     probe) cmd_probe "$@" ;; play) cmd_play "$@" ;; stop) cmd_stop ;; repair) cmd_repair ;; status) cmd_status ;; logs) cmd_logs ;;
     download-status) cmd_download_status ;; download-resume) cmd_download_resume ;; game-update) cmd_game_update "$@" ;; launcher-keeper) cmd_launcher_keeper ;; dl-govern) cmd_dl_govern ;; dl-now) cmd_dl_now ;;
     launcher-window) cmd_launcher_window "$@" ;; launcher-quit) cmd_launcher_quit "$@" ;;

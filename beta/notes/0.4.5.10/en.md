@@ -1,0 +1,6 @@
+- When the game ends badly, the launcher tells you why in plain words the next time you open it. If it was ray tracing, one button turns it off.
+- New: Play in safe mode (Settings > For troubleshooting). Just that run starts without Metal 4, ray tracing, MetalFX, FSR frame generation and your own environment variables. After two bad ends in a day the launcher offers it by itself.
+- New: recording mode (Settings > Game). One switch for a fixed frame rate, the Metal HUD, hiding the cursor and silencing launcher alerts.
+- The first start now warns that the game can stutter while it builds shaders, and shows how far along it is.
+- New: compare builds. Click the average FPS to compare FPS and memory across Wine builds.
+- Everything from 0.4.5.9 is still in.

@@ -1,0 +1,6 @@
+- Quand le jeu se ferme mal, le lanceur explique pourquoi en mots simples à la prochaine ouverture. Si c'était le ray tracing, un bouton suffit pour le désactiver.
+- Nouveau : Jouer en mode sans échec (Réglages > Pour le dépannage). Cette partie seulement démarre sans Metal 4, ray tracing, MetalFX, génération d'images FSR ni vos variables d'environnement. Après deux fermetures anormales en une journée, le lanceur le propose de lui-même.
+- Nouveau : mode enregistrement (Réglages > Jeu). Un seul interrupteur pour les images fixes, le HUD Metal, le curseur masqué et les alertes du lanceur coupées.
+- Le premier lancement prévient que le jeu peut saccader pendant la fabrication des shaders et affiche la progression.
+- Nouveau : comparer les versions. Cliquez sur les FPS moyens pour comparer FPS et mémoire selon la version de Wine.
+- Tout ce qui était dans la 0.4.5.9 est toujours là.

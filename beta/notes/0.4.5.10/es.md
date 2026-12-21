@@ -1,0 +1,6 @@
+- Cuando el juego se cierra mal, el launcher te dice el motivo con palabras sencillas la próxima vez que lo abres. Si fue el trazado de rayos, un botón lo desactiva.
+- Nuevo: Jugar en modo seguro (Configuración > Para solucionar problemas). Solo esa partida arranca sin Metal 4, trazado de rayos, MetalFX, generación de fotogramas FSR ni tus variables de entorno. Tras dos cierres anómalos en un día el launcher lo propone solo.
+- Nuevo: modo grabación (Configuración > Juego). Un interruptor para fotogramas fijos, HUD de Metal, cursor oculto y avisos del launcher apagados.
+- El primer arranque avisa de que el juego puede ir a tirones mientras crea shaders y muestra el progreso.
+- Nuevo: comparar versiones. Haz clic en los FPS medios para comparar FPS y memoria entre versiones de Wine.
+- Todo lo de la 0.4.5.9 sigue incluido.

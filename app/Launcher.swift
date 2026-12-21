@@ -694,6 +694,11 @@ final class Runner: ObservableObject {
             logLine(text)
             showNotice(text, actions: actions)
         }
+        // 원인이 잡힌 판은 그 원인을 먼저 알려요 (레이 트레이싱 같은): 아래 두 알림(GPU 멈춤, 갑자기 꺼짐)을 대신해요
+        noteCrashCause(s)
+        noteSafeResult(s)
+        noteShaderPrep()
+        RecordingMode.sync(on: gameRunning && recMode && !shaderWarming && !safeRunning)   // 런처를 나중에 열어도 맞춰요
         // 게임이 GPU 멈춤으로 꺼졌으면 한 번 알려요 (gpu_crash="<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"). 그때 켜져 있었고
         // 지금도 켜져 있는 것을 끄는 버튼을 같이 보여요: 멈춤 기록이 모두 Metal 4였어서 Metal 4가 먼저예요. 끌지는 사용자가 골라요.
         let gc = (s["gpu_crash"] ?? "").split(separator: " ")
@@ -903,6 +908,25 @@ final class Runner: ObservableObject {
             ])
             return
         }
+        // 최근 하루 동안 두 번 넘게 잘못 꺼졌으면 안전 모드를 한 번 권해요
+        if let n = safeOfferCount {
+            let ack = { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "safeOfferAck") }
+            showNotice(String(localized: "최근 하루 동안 게임이 \(String(n))번 잘못 꺼졌어요. 안전 모드로 한 번 켜 볼까요? 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수 없이 켜요. 설정은 바뀌지 않아요."), actions: [
+                (title: String(localized: "안전 모드로 게임시작"), run: { ack(); self.playSafe() }),
+                (title: String(localized: "그대로 게임시작"), run: { ack(); self.play() }),
+            ])
+            return
+        }
+        // 처음 켜는 사람에게 한 번: 첫 판은 셰이더를 만드느라 끊겨요
+        if playedGames == 0, !UserDefaults.standard.bool(forKey: "firstShaderAck") {
+            showNotice(String(localized: "처음 켜면 게임이 셰이더(그림 그리는 방법)를 만드느라 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요. 런처가 진행 상황을 알려 주고, 한 번 만들어 두면 다음부터는 덜 끊겨요."), actions: [
+                (title: String(localized: "게임시작"), run: {
+                    UserDefaults.standard.set(true, forKey: "firstShaderAck")
+                    self.play()
+                }),
+            ])
+            return
+        }
         cancelPlayRetry()
         playAttempt(0)
     }
@@ -925,6 +949,164 @@ final class Runner: ObservableObject {
         guard let k = keys.first else { then(); return }
         settings[k] = "0"
         run(["set", k, "0"], quiet: true) { _, _ in self.turnOffForHangs(Array(keys.dropFirst()), then: then) }
+    }
+
+    // MARK: 꺼진 원인, 안전 모드, 녹화 모드, 셰이더 준비, 판별 비교
+    /// 지난 판이 꺼진 원인 (silverctl crash_cause "<때> <원인>")을 한 번 알리고, 고칠 수 있으면 단추 하나로 고치게 해요.
+    /// 런처가 닫혀 있던 동안의 일도 다음에 열 때 알려요 (사흘 안의 것만).
+    private func noteCrashCause(_ s: [String: String]) {
+        let f = (s["crash_cause"] ?? "").split(separator: " ").map(String.init)
+        let d = UserDefaults.standard
+        guard f.count == 2, let t = Double(f[0]), t > d.double(forKey: "crashCauseSeen") else { return }
+        d.set(t, forKey: "crashCauseSeen")
+        // 같은 판을 두고 예전 알림(갑자기 꺼졌어요, GPU 멈춤)이 또 뜨지 않게 해요
+        d.set(max(t, d.double(forKey: "crashSeen")), forKey: "crashSeen")
+        d.set(max(t, d.double(forKey: "gpuCrashSeen")), forKey: "gpuCrashSeen")
+        guard Date().timeIntervalSince1970 - t < 3 * 86400 else { return }
+        cancelPlayRetry()
+        var text: String
+        var actions: [(title: String, run: () -> Void)] = []
+        let report: (title: String, run: () -> Void) = (title: String(localized: "진단 보내기…"), run: { self.makeReport() })
+        switch f[1] {
+        case "rt":
+            text = String(localized: "지난 게임은 레이 트레이싱 때문에 꺼졌어요. 그래픽 변환기(D3DMetal)가 레이 트레이싱 장면을 그리지 못하고 멈췄어요. 레이 트레이싱을 끌까요? 런처 설정과 게임 설정 파일에서 같이 꺼요.")
+            actions = [(title: String(localized: "레이 트레이싱 끄기"), run: { self.crashFix("rt") }), report]
+        case "oom":
+            text = String(localized: "지난 게임은 메모리가 모자라서 꺼진 것 같아요. 다른 앱을 닫고 켜거나, 게임 안 그래픽 설정에서 해상도와 텍스처 품질을 낮춰 보세요.")
+            actions = [(title: String(localized: "그래픽 설정 열기"), run: { self.settingsTabRequest = SettingsPanel.graphics }), report]
+        default:
+            text = String(localized: "지난 게임이 갑자기 꺼졌어요. 남은 기록만으로는 원인을 알 수 없었어요. 또 꺼지면 안전 모드로 한 번 켜 보세요. 그 순간의 보고서는 런처가 떠 뒀어요.")
+            actions = [(title: String(localized: "안전 모드로 게임시작"), run: { self.playSafe() }), report]
+            addRollbackOffer(&text, &actions)
+        }
+        logLine(text)
+        showNotice(text, actions: actions)
+    }
+    /// 원인을 한 번에 고쳐요 (silverctl crash-fix)
+    func crashFix(_ cause: String) {
+        run(["crash-fix", cause], quiet: true) { out, ok in
+            self.refresh()
+            guard ok else { return }
+            let later = (Runner.parse(out)["crash_fix"] ?? "").hasSuffix("later")   // 게임이 켜져 있어서 게임 설정 파일은 다음 게임시작 때 꺼요
+            self.showNotice(later ? String(localized: "레이 트레이싱을 껐어요. 다음 게임시작부터 적용돼요.")
+                                  : String(localized: "레이 트레이싱을 런처 설정과 게임 설정 파일에서 껐어요. 이제 게임시작을 눌러도 돼요."))
+        }
+    }
+    /// 안전 모드가 평소와 다르게 끄는 것 가운데 지금 켜져 있는 것의 이름 (없으면 빈 목록: 안전 모드로 켜도 달라질 게 거의 없어요)
+    var safeModeDiff: [String] {
+        var a: [String] = []
+        if settings["metal4"] == "1" && d3dmetalMajor >= 4 { a.append("Metal 4") }
+        if settings["raytracing"] == "1" { a.append(String(localized: "레이 트레이싱")) }
+        if (settings["metalfx"] ?? "1") != "0" { a.append("MetalFX") }
+        if settings["fsr_metalfx"] == "1" { a.append(String(localized: "FSR 프레임 생성")) }
+        if !(settings["env_vars"] ?? "").isEmpty { a.append(String(localized: "직접 넣은 환경 변수")) }
+        return a
+    }
+    var safeRunning: Bool { gameRunning && status["safe_run"] == "1" }
+    /// 안전 모드로 게임시작: 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수 없이 켜요 (설정은 그대로)
+    func playSafe() {
+        guard canPlay else { return }
+        cancelPlayRetry()
+        warmBlocked = false
+        run(["play", "--safe"]) { out, ok in
+            let res = Runner.parse(out)["play_result"] ?? ""
+            if ok && (res == "ok" || res == "nogamewin") { self.startGameWatch() }
+            self.refresh()
+        }
+    }
+    /// 최근 하루 동안 보통 판이 두 번 넘게 잘못 끝났으면 (지난번에 고른 뒤로 센 것만) 그 횟수. 게임시작 때 안전 모드를 한 번 권해요
+    var safeOfferCount: Int? {
+        let ack = UserDefaults.standard.double(forKey: "safeOfferAck")
+        let n = (status["bad_ends"] ?? "").split(separator: ",").filter { e in
+            let f = e.split(separator: ":")
+            guard f.count == 3, let t = Double(f[0]) else { return false }
+            return t > ack && f[2] == "0"
+        }.count
+        return n >= 2 ? n : nil
+    }
+    /// 안전 모드 판이 끝났으면 한 번: 괜찮았으면 끈 채로 계속 쓸지 묻고, 그래도 꺼졌으면 그래픽 옵션 탓이 아닐 수 있다고 알려요
+    private func noteSafeResult(_ s: [String: String]) {
+        let f = (s["safe_result"] ?? "").split(separator: " ").map(String.init)
+        let d = UserDefaults.standard
+        guard f.count == 3, let t = Double(f[0]), let secs = Int(f[1]), t > d.double(forKey: "safeResultSeen") else { return }
+        d.set(t, forKey: "safeResultSeen")
+        guard Date().timeIntervalSince1970 - t < 86400 else { return }
+        if f[2] == "bad" {
+            // 같은 판의 꺼진 원인 알림이 이미 떴을 수 있어서 덮지 않고 기록에만 남겨요
+            let text = String(localized: "안전 모드에서도 게임이 잘못 꺼졌어요. 그래픽 옵션(Metal 4, 레이 트레이싱, MetalFX) 때문이 아닐 가능성이 커요. 진단을 보내 주면 원인을 찾는 데 도움이 돼요.")
+            logLine(text)
+            if notice == nil { showNotice(text, action: String(localized: "진단 보내기…")) { self.makeReport() } }
+            return
+        }
+        let diff = safeModeDiff
+        guard secs >= 180, !diff.isEmpty else { return }
+        let names = diff.joined(separator: ", ")
+        let text = String(localized: "안전 모드로는 \(Fmt.duration(secs)) 동안 문제없이 됐어요. 평소에 켜 둔 것(\(names)) 가운데 하나가 원인일 수 있어요. 이것들을 끈 채로 계속 쓸까요? 설정에서 언제든 다시 켤 수 있어요.")
+        logLine(text)
+        showNotice(text, actions: [
+            (title: String(localized: "끈 채로 쓰기"), run: {
+                self.run(["safe-keep"], quiet: true) { _, ok in
+                    self.refresh()
+                    if ok { self.showNotice(String(localized: "안전 모드의 그래픽 값을 설정에 넣었어요. 직접 넣은 환경 변수는 그대로 뒀어요.")) }
+                }
+            }),
+            (title: String(localized: "원래대로 쓰기"), run: {}),
+        ])
+    }
+
+    /// 셰이더를 새로 만드는 판 (처음, 업데이트 뒤 첫 판): silverctl이 10초마다 재는 저장분 크기 (status shader_prep)
+    var shaderPrep: (settled: Bool, totalMB: Int, grownMB: Int, lastMinMB: Int)? {
+        guard gameRunning else { return nil }
+        let f = (status["shader_prep"] ?? "").split(separator: " ").map(String.init)
+        guard f.count == 4, let kb = Int(f[1]), let g = Int(f[2]), let m = Int(f[3]) else { return nil }
+        return (f[0] == "settled", kb / 1024, max(0, g) / 1024, max(0, m) / 1024)
+    }
+    var shaderPrepLine: String? {
+        guard let p = shaderPrep else { return nil }
+        return p.settled ? String(localized: "셰이더 준비가 잦아들었어요 (이번 판에 \(String(p.grownMB)) MB)")
+                         : String(localized: "셰이더 만드는 중 · 이번 판에 \(String(p.grownMB)) MB, 지난 1분 \(String(p.lastMinMB)) MB")
+    }
+    private var shaderPrepNoted = 0   // 0 아직, 1 시작을 알림, 2 잦아든 것도 알림 (판마다 다시 0)
+    private func noteShaderPrep() {
+        guard let p = shaderPrep else { if !gameRunning { shaderPrepNoted = 0 }; return }
+        if shaderPrepNoted == 0 {
+            shaderPrepNoted = 1
+            let body = String(localized: "처음 몇 분은 화면이 끊길 수 있어요. 고장이 아니에요. 한 번 만들어 두면 다음부터는 덜 끊겨요.")
+            logLine(String(localized: "셰이더를 만드는 중이에요") + ": " + body)
+            if !RecordingMode.quietNow { GameAlerts.post("shader-prep", title: String(localized: "셰이더를 만드는 중이에요"), body: body) }
+        }
+        if p.settled && shaderPrepNoted == 1 {
+            shaderPrepNoted = 2
+            let body = String(localized: "지난 1분 동안 새로 만든 셰이더가 거의 없어요. 이제 덜 끊길 거예요. 새 지역에 가면 잠깐 다시 끊길 수 있어요.")
+            logLine(String(localized: "셰이더 준비가 잦아들었어요") + ": " + body)
+            if !RecordingMode.quietNow { GameAlerts.post("shader-prep", title: String(localized: "셰이더 준비가 잦아들었어요"), body: body) }
+        }
+    }
+
+    /// 녹화 모드 (설정 rec_mode): 게임을 켤 때 HUD와 프레임 고정은 silverctl이, 커서 숨기기와 알림은 앱이 해요
+    var recMode: Bool { settings["rec_mode"] == "1" }
+    var recSummary: String {
+        var a: [String] = []
+        if let f = Int(settings["rec_fps"] ?? "60") { a.append(String(localized: "\(String(f)) FPS 고정")) }
+        if (settings["rec_hud"] ?? "1") == "1" { a.append(String(localized: "HUD 보임")) }
+        if RecordingMode.hideCursor { a.append(String(localized: "커서 숨김")) }
+        if RecordingMode.quiet { a.append(String(localized: "알림 끔")) }
+        return a.joined(separator: " · ")
+    }
+
+    /// 판별 비교 (silverctl compare): Wine 판마다 묶은 줄과 최근 판들
+    @Published var compareGroups: [CompareRow] = []
+    @Published var compareGames: [CompareRow] = []
+    @Published var showCompare = false
+    func loadCompare() {
+        run(["compare"], quiet: true) { out, _ in
+            var g: [CompareRow] = [], s: [CompareRow] = []
+            for line in out.split(separator: "\n") {
+                if line.hasPrefix("cmp="), let r = CompareRow(group: String(line.dropFirst(4))) { g.append(r) }
+                if line.hasPrefix("game="), let r = CompareRow(game: String(line.dropFirst(5))) { s.append(r) }
+            }
+            self.compareGroups = g; self.compareGames = s
+        }
     }
 
     // MARK: 셰이더 미리 데우기
@@ -1204,7 +1386,9 @@ final class Runner: ObservableObject {
         playRetry = nil
     }
 
-    private func gameStarted() { if !shaderWarming { bringGameForward(tries: 45) } }
+    private func gameStarted() {
+        if !shaderWarming { bringGameForward(tries: 45) }
+    }
     /// The hidden official launcher starts the game, so macOS may open the game window behind other windows, where
     /// the game stops drawing and looks black or frozen. While the launcher is the active app, it hands the focus
     /// to the game once the game window is on screen (checks every second, about 45 s), and only then moves its own
@@ -2134,6 +2318,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showLog) { LogSheet(r: r) }
+        .sheet(isPresented: $r.showCompare) { CompareSheet(r: r) }
         .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r, art: official.background) }
         .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
         .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $askExe) {
@@ -2268,6 +2453,32 @@ struct ContentView: View {
                         .font(.system(size: 12, weight: .medium))
                     Button("강제 종료") { r.stopWine() }
                     Button("문제 보고…") { r.makeReport() }
+                }
+            }
+            if r.safeRunning {
+                banner {
+                    Image(systemName: "cross.case.fill")
+                    Text("안전 모드로 켠 게임이에요. 이번 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성 없이 돌아요.")
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+            if let line = r.shaderPrepLine {
+                banner {
+                    if r.shaderPrep?.settled == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Ink.ready) }
+                    else { ProgressView().controlSize(.small) }
+                    Text(verbatim: line).font(.system(size: 12, weight: .medium)).monospacedDigit()
+                    if r.shaderPrep?.settled != true {
+                        Text("처음엔 끊길 수 있어요. 고장이 아니에요.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+            }
+            if r.recMode && !r.safeRunning {
+                banner {
+                    Image(systemName: "record.circle").foregroundStyle(Ink.danger)
+                    Text(verbatim: String(localized: "녹화 모드") + (r.recSummary.isEmpty ? "" : " · " + r.recSummary))
+                        .font(.system(size: 12, weight: .medium))
+                    Button("녹화 모드 끄기") { r.toggle("rec_mode").wrappedValue = false }
+                    Button("설정") { openSettings(tab: SettingsPanel.game) }.buttonStyle(.link).tint(.white.opacity(0.8))
                 }
             }
             if !serverOpened {
@@ -2578,6 +2789,9 @@ struct ContentView: View {
             }
         }
         .frame(width: 147, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { r.showCompare = true }
+        .help("누르면 Wine 판마다 FPS와 메모리를 견줘 볼 수 있어요.")
         .help("게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요. 기록 수준은 설정 > 고급에서 바꿔요.")
     }
     /// 실시간 로그를 숨겨 두었으면 다시 켜는 작은 단추
@@ -3080,6 +3294,7 @@ struct SettingsPanel: View {
                 LabeledContent("게임 스크린샷") { Text(verbatim: "⌘⇧9").foregroundStyle(.secondary) }
                 LabeledContent("스크린샷 폴더 열기") { Text(verbatim: "⌘⇧0").foregroundStyle(.secondary) }
                 LabeledContent("게임 강제 종료") { Text(verbatim: "⌃⌥⌘G").foregroundStyle(.secondary) }
+                LabeledContent("녹화 모드에서 커서 보이기·숨기기") { Text(verbatim: "⌃⌥⌘H").foregroundStyle(.secondary) }
                 LabeledContent("저장 폴더") {
                     HStack {
                         Text(verbatim: (Screenshot.folder.path as NSString).abbreviatingWithTildeInPath)
@@ -3272,6 +3487,7 @@ struct SettingsPanel: View {
                 FoldNote(lines: ["검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요.",
                                  "복구는 공식 실행기가 해요: 실행기 창을 열면 메뉴의 ‘복구’로 파일을 모두 검사하고 깨진 파일만 다시 받아요. 런처는 게임 파일을 직접 지우거나 받지 않아요 (안티치트·약관 때문이에요)."])
             }
+            RecordingSection(r: r)
             Section {
                 Toggle("게임 안 글자 입력 보정 (한글·일본어·중국어)", isOn: r.toggle("game_hangul"))
                 Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
@@ -3359,12 +3575,15 @@ struct SettingsPanel: View {
                 Toggle("진단 기록 (게임이 느려져요)", isOn: r.toggle("wine_log"))
                 HStack {
                     Button("자동으로 고치기") { r.autoFix() }.disabled(r.busy || r.fixing || r.gameRunning)
+                    Button("안전 모드로 게임시작") { close(); r.playSafe() }.disabled(!r.canPlay)
+                    Button("판별 비교…") { close(); r.showCompare = true }
                     Button("문제 보고…") { r.makeReport() }
                 }
             } header: {
                 Text("문제 해결")
             } footer: {
-                FoldNote(lines: ["저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요.",
+                FoldNote(lines: ["안전 모드는 게임이 계속 튕길 때 한 판만 켜 보는 방법이에요. 설정은 그대로 두고 그 판에서만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수, Metal HUD를 빼요. 그 판은 FPS가 기록되지 않아요. 안전 모드에서 괜찮으면 끈 채로 계속 쓸지 물어봐요.",
+                                 "저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요.",
                                  "진단 기록을 켜면 다음 게임시작부터 Wine과 그래픽 엔진이 하는 일을 로그에 적어요. 게임이 켜지지 않을 때만 켜고, 문제 보고를 보낸 뒤에는 꺼 주세요.",
                                  "게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 자동으로 고치기는 먼저 점검하고, 빠진 것은 설치하고, 꺼지지 않은 프로그램을 끄고, 설정과 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)."])
             }
