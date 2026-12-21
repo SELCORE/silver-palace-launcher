@@ -188,6 +188,12 @@ Wähl **Grafik > Spielgrafik > Leise** (60 FPS, niedrigere Qualität) und schalt
 
 Drück **Sofort beenden** (oder **Alle Wine-Prozesse beenden**). Wenn das oft passiert, schick einen Bericht.
 
+## Über diesen Launcher
+
+### 44. Ich versteh das alles nicht, mach es einfach für mich heil
+
+Ehrlich gesagt, dann spiel einfach auf einem Windows-PC. Das ist ein inoffizieller Mac-Launcher ohne offiziellen Support, der ein Windows-Spiel über Wine laufen lässt, also geht ab und zu was kaputt. Damit wir was reparieren können, musst du uns sagen, was passiert ist, und **Erweitert > Fehlerbehebung > Problem melden …** schicken. Wenn dir das zu viel ist, ist Windows viel einfacher und die richtige Wahl.
+
 ## Immer noch nicht gelöst?
 
 - Schalte **Erweitert > Fehlerbehebung > Diagnoseprotokoll (macht das Spiel langsamer)** ein, lass den Fehler einmal passieren, schick dann **Erweitert > Fehlerbehebung > Problem melden …** (jede Sprache ist okay) und schalte das Protokoll danach wieder aus.

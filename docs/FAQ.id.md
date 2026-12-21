@@ -188,6 +188,12 @@ Pilih **Grafis > Grafis game > Senyap** (60 FPS, kualitas lebih rendah) dan nyal
 
 Tekan **Paksa keluar** (atau **Tutup semua Wine**). Kalau sering terjadi, kirim laporan.
 
+## Tentang launcher ini
+
+### 44. Aku nggak ngerti apa-apa, tolong benerin aja
+
+Jujur, kalau gitu main di PC Windows aja. Ini launcher Mac tidak resmi tanpa dukungan resmi, yang menjalankan game Windows lewat Wine, jadi kadang pasti ada yang rusak. Supaya bisa dibenerin, kami perlu kamu cerita apa yang terjadi dan kirim **Lanjutan > Pemecahan masalah > Laporkan masalah…**. Kalau itu terlalu ribet, Windows jauh lebih gampang dan itu pilihan yang tepat.
+
 ## Masih belum beres?
 
 - Nyalakan **Lanjutan > Pemecahan masalah > Log diagnostik (game jadi lebih lambat)**, ulangi masalahnya sekali, kirim **Lanjutan > Pemecahan masalah > Laporkan masalah…** (bahasa apa saja boleh), lalu matikan lagi log-nya.

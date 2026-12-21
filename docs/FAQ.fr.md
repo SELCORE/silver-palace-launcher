@@ -188,6 +188,12 @@ Choisis **Graphismes > Graphismes du jeu > Silencieux** (60 FPS, qualité plus b
 
 Appuie sur **Forcer à quitter** (ou **Quitter tous les Wine**). Si ça arrive souvent, envoie un rapport.
 
+## À propos de ce launcher
+
+### 44. Je n'y comprends rien, réparez-le pour moi
+
+Franchement, dans ce cas jouez sur un PC Windows. C'est un launcher Mac non officiel, sans support officiel, qui fait tourner un jeu Windows avec Wine, donc des trucs vont casser de temps en temps. Pour corriger quoi que ce soit, il faut nous dire ce qui s'est passé et envoyer **Avancé > Dépannage > Signaler un problème…**. Si c'est trop pénible, Windows est bien plus simple et c'est le bon choix.
+
 ## Toujours pas réglé ?
 
 - Active **Avancé > Dépannage > Journal de diagnostic (ralentit le jeu)**, reproduis le problème une fois, puis envoie **Avancé > Dépannage > Signaler un problème…** (n'importe quelle langue), puis désactive le journal.
