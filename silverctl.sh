@@ -1475,6 +1475,7 @@ winpath() { local p="$1"; case "$p" in "$DRIVE_C"/*) p="C:${p#"$DRIVE_C"}" ;; *)
 # (멈춘 게임, wineserver가 먼저 없어진 뒤 남은 .exe)은 이 런처의 Wine으로 확인된 것만 KILL로 꺼요. 다른 Wine은 건드리지 않아요.
 cmd_stop() {
   local i p lw
+  { mkdir -p "$PLAY_DIR" && date +%s > "$STOP_FLAG"; } 2>/dev/null || true
   launcher_resume; rm -f "$WARM_FLAG"
   [ -x "$WINE_DIR/bin/wineserver" ] && { wserver -k 2>/dev/null || true; }
   for i in 1 2 3 4 5 6 7 8 9 10; do { wine_running || game_up || launcher_up; } || break; sleep 0.5; done
@@ -1827,7 +1828,7 @@ launcher_after_game() { # [win]  win: 게임 창이 뜬 걸 이미 봤어요
   if [ "$(setting launcher_close)" = 1 ]; then
     case "$(dl_state)" in
       downloading|installing) ;;
-      *) if [ "$(game_age)" -ge "$LAUNCHER_CLOSE_MIN_UP" ] && ! game_patching 1 && { [ "${1:-}" = win ] || spwin /gamewin >/dev/null; }; then launcher_stop; fi ;;
+      *) if [ "$(game_age)" -ge "$LAUNCHER_CLOSE_MIN_UP" ] && update_settled && { [ "${1:-}" = win ] || spwin /gamewin >/dev/null; }; then launcher_stop; fi ;;
     esac
     echo 0
   else
@@ -2942,6 +2943,7 @@ PLAY_OPEN="$PLAY_DIR/open"
 HUNG_FLAG="$PLAY_DIR/hung"
 AUTOQUIT_FLAG="$PLAY_DIR/auto-quit"
 MEMQUIT_FLAG="$PLAY_DIR/mem-quit"
+STOP_FLAG="$PLAY_DIR/stopped"   # "<때>": 사용자가 강제 종료를 눌렀어요
 GPUCRASH_FLAG="$PLAY_DIR/gpu-crash"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1> <보고서>": 게임이 GPU 멈춤으로 꺼졌어요
 CRASH_FLAG="$PLAY_DIR/crash"          # "<때> <보고서>": 판이 끝날 때 새 크래시 기록(macOS 크래시 보고서나 UE 크래시 폴더)이 있었어요
 GAMEWIN_FLAG="$PLAY_DIR/gamewin"
@@ -3828,26 +3830,45 @@ game_respawned() {
   done
   return 1
 }
-# 게임은 안에서 업데이트(핫픽스·패치 파일)를 받으면 스스로 꺼지고, 공식 실행기가 다시 켜요. 받는 동안 실행기를 끄면
-# 게임이 다시 안 떠요 (맥 복제본에서 재현 12/21: 144초에 실행기를 끄고 174초에 게임이 꺼진 뒤 돌아오지 않음).
-game_patch_dirs() {
+# 게임은 켤 때마다 버전을 확인하고, 업데이트(핫픽스)가 있으면 받은 뒤 스스로 꺼져요. 다시 켜 주는 건 공식 실행기예요.
+# 그 전에 실행기를 끄면 게임이 돌아오지 않아요 (맥 복제본에서 12/21: 144초와 34초에 실행기를 끈 판은 두 번 다 안 돌아왔고,
+# 켜 둔 판은 3초 만에 다시 떴어요). 받은 파일은 Saved/PersistentDownloadDir에, 끝나기 직전 몇 개만 Saved/Paks에 놓여요.
+UPDATE_QUIET=600   # 켜고(또는 마지막 파일을 받고) 이만큼(초) 지나면 다시 켜질 일이 없다고 봐요
+game_saved_dirs() {
   local d
-  for d in "$(game_dir)/SilverPalace/Saved/Paks" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Paks; do [ -d "$d" ] && echo "$d"; done
+  for d in "$(game_dir)/SilverPalace/Saved" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved; do [ -d "$d" ] && echo "$d"; done
   return 0
 }
-game_patching() { # <분>  그 안에 게임이 받은 업데이트 파일이 있어요
-  local d
-  while IFS= read -r d; do
-    [ -n "$(find "$d" -type f -mmin "-$1" 2>/dev/null | head -1)" ] && return 0
-  done < <(game_patch_dirs)
+game_patching() { # <초>  그 안에 게임이 받은 업데이트 파일이 있어요
+  local s d
+  while IFS= read -r s; do
+    for d in PersistentDownloadDir StartupDownloadDir Paks; do
+      [ -z "$(find "$s/$d" -type f -mtime "-${1}s" -print -quit 2>/dev/null)" ] || return 0
+    done
+  done < <(game_saved_dirs)
   return 1
+}
+# 지금 켜져 있는 게임의 버전 확인이 끝났고 받은 업데이트도 없나요? 그래야 공식 실행기를 꺼도 돼요.
+# 확인이 끝나면 게임이 Version.txt를 새로 써요 (켜고 40~70초 뒤, 받을 게 있으면 받기 시작할 때도 써서 20초 더 지켜봐요).
+update_settled() {
+  local age s v f=0; age="$(game_age)"
+  [ "$age" -gt 0 ] || return 1
+  if game_patching "$(( age < UPDATE_QUIET ? age : UPDATE_QUIET ))"; then return 1; fi
+  [ "$age" -lt "$UPDATE_QUIET" ] || return 0
+  while IFS= read -r s; do
+    v="$s/Version/Version.txt"; [ -f "$v" ] || continue
+    f=1; v=$(( $(date +%s) - $(stat -f %m "$v") ))
+    if [ "$v" -lt "$age" ] && [ "$v" -ge 20 ]; then return 0; fi
+  done < <(game_saved_dirs)
+  [ $f = 0 ]   # 버전 파일이 없는 게임이면 예전처럼 시간만 봐요
 }
 UPDATE_RESTART="$PLAY_DIR/update-restart"   # 업데이트로 꺼진 게임을 런처가 다시 켠 때 (10분에 한 번까지)
 # 판이 끝났는데 게임이 방금 업데이트를 받았고, 실행기가 없어서 아무도 다시 켜지 않으면 게임시작을 다시 해요
 update_restart_maybe() { # <판 시작 때>
   game_up && return 1
   launcher_up && return 1
-  game_patching 2 || return 1
+  game_patching 120 || return 1
+  flag_since "$STOP_FLAG" "$1" && return 1   # 강제 종료로 끈 판
   flag_since "$CRASH_FLAG" "$1" && return 1
   flag_since "$GPUCRASH_FLAG" "$1" && return 1
   flag_since "$AUTOQUIT_FLAG" "$1" && return 1
