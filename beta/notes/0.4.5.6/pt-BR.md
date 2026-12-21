@@ -1,0 +1,10 @@
+- Falhas não param mais em silêncio: se uma tarefa termina sem mensagem de erro, aparece "Parou por um problema inesperado" com o botão Corrigir automaticamente, e o ponto da falha vai para o log. Se o disco estiver cheio, ele avisa.
+- Disco cheio não deixa mais o arquivo de ajustes gravado pela metade ou apagado, e a verificação de status continua funcionando.
+- Corrigido: escolher a própria pasta do jogo do launcher em Trazer pasta do jogo apagava o original. Agora é recusado antes de apagar qualquer coisa. Se o macOS bloquear a leitura da pasta, você vê onde permitir.
+- Arquivos de registro quebrados do ambiente Windows são detectados, e o botão de preparar pode recriá-lo.
+- Valores de ambiente deixados por outros Wine como CrossOver ou Whisky não vazam mais.
+- Você recebe um aviso ao jogar quando o Modo de Pouca Energia está ativado.
+- O Mac não dorme enquanto baixa, e durante o jogo o protetor de tela não entra mesmo jogando só no controle.
+- Só os 10 crash dumps mais recentes são mantidos.
+- Corrigido: mudar um ajuste levava uns 10 s quando os launchers oficiais do app normal e do beta rodavam juntos.
+- Tudo do 0.4.5.5 continua aqui.

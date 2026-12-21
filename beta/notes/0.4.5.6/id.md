@@ -1,0 +1,10 @@
+- Kegagalan tidak diam lagi: kalau tugas berhenti tanpa pesan galat, muncul "Berhenti karena masalah tak terduga" dengan tombol Perbaiki otomatis, dan titik gagalnya dicatat di log. Kalau penyimpanan penuh, langsung dibilang.
+- Penyimpanan penuh tidak lagi bikin file pengaturan tertulis setengah atau terhapus, dan cek status tetap jalan.
+- Diperbaiki: memilih folder game milik launcher sendiri di Ambil folder game malah menghapus aslinya. Sekarang ditolak sebelum ada yang dihapus. Kalau macOS memblokir pembacaan folder, kamu dikasih tahu tempat mengizinkannya.
+- File registry lingkungan Windows yang rusak terdeteksi, dan tombol siapkan bisa membuatnya ulang.
+- Nilai lingkungan sisa Wine lain seperti CrossOver atau Whisky tidak ikut tercampur lagi.
+- Ada pemberitahuan saat Main kalau Mode Daya Rendah aktif.
+- Mac tidak tidur selama mengunduh, dan saat main screensaver tidak muncul walau cuma pakai controller.
+- Hanya 10 crash dump terbaru yang disimpan.
+- Diperbaiki: ganti pengaturan butuh sekitar 10 detik saat launcher resmi app biasa dan app beta jalan bersamaan.
+- Semua dari 0.4.5.5 masih ada.
