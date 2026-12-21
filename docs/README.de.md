@@ -2,6 +2,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [ไทย](README.th.md) · [Français](README.fr.md) · **Deutsch** · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md)
 
+👉 **[Hier anfangen](START.de.md)** · [Installation in 4 Schritten](START.de.md) · [Spiel startet nicht?](START.de.md#spiel-startet-nicht) · [FAQ](FAQ.de.md)
+
 Fragen und Probleme: komm in die [Discord-Community](https://discord.gg/y9mxJv2ctT).
 
 Ein Launcher, der die PC-Version von Silver Palace auf Macs mit Apple Chip mit Wine und D3DMetal (Apple GPTK) ausführt.

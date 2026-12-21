@@ -2,6 +2,8 @@
 
 **English** · [한국어](docs/README.ko.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-Hans.md) · [繁體中文](docs/README.zh-Hant.md) · [ไทย](docs/README.th.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Русский](docs/README.ru.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Bahasa Indonesia](docs/README.id.md)
 
+👉 **[Start here](docs/START.en.md)** · [Install in 4 steps](docs/START.en.md) · [Game won't start?](docs/START.en.md#game-wont-start) · [FAQ](docs/FAQ.en.md)
+
 questions / problems -> [discord](https://discord.gg/y9mxJv2ctT)
 
 runs the pc version of silver palace on apple silicon macs, with wine + D3DMetal (apple's GPTK).

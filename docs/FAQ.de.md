@@ -8,7 +8,7 @@ Häufige Probleme, was du tun kannst und welche Einstellung dafür da ist. Die E
 
 ### 1. macOS öffnet die App beim ersten Mal nicht
 
-Öffne sie aus dem Programme-Ordner. Die App ist nicht notarisiert, deshalb blockiert macOS den ersten Start: Geh zu **Systemeinstellungen > Datenschutz & Sicherheit** und klick einmal auf **Trotzdem öffnen**.
+Öffne sie aus dem Programme-Ordner. Die App ist nicht notarisiert, deshalb blockiert macOS den ersten Start: Geh zu **Systemeinstellungen > Datenschutz & Sicherheit** und klick einmal auf **Dennoch öffnen**.
 
 ### 2. Der Download hängt bei „Offizielles Installationsprogramm wird geprüft“
 

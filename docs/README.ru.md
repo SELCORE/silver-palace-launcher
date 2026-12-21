@@ -2,6 +2,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [ไทย](README.th.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Русский** · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md)
 
+👉 **[Начните отсюда](START.ru.md)** · [Установка за 4 шага](START.ru.md) · [Игра не запускается?](START.ru.md#игра-не-запускается) · [FAQ](FAQ.ru.md)
+
 Вопросы и проблемы: присоединяйтесь к [сообществу в Discord](https://discord.gg/y9mxJv2ctT).
 
 Лаунчер, который запускает PC-версию Silver Palace на Mac с чипом Apple с помощью Wine и D3DMetal (Apple GPTK).
@@ -53,7 +55,7 @@
 
 1. Скачайте `SilverPalaceLauncher.dmg` со страницы [Releases](https://github.com/SELCORE/silver-palace-launcher/releases/latest).
 2. Откройте образ диска и перетащите **Silver Palace Launcher** в папку **Программы**.
-3. Откройте его из папки «Программы». Приложение не заверено Apple (не нотаризовано), поэтому macOS блокирует первый запуск: откройте **Системные настройки > Конфиденциальность и безопасность** и один раз нажмите **Всё равно открыть** (Open Anyway).
+3. Откройте его из папки «Программы». Приложение не заверено Apple (не нотаризовано), поэтому macOS блокирует первый запуск: откройте **Системные настройки > Конфиденциальность и безопасность** и один раз нажмите **Все равно открыть** (Open Anyway).
 
 ## Начало работы
 

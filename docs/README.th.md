@@ -2,6 +2,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · **ไทย** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md)
 
+👉 **[เริ่มที่นี่](START.th.md)** · [ติดตั้งใน 4 ขั้นตอน](START.th.md) · [เกมไม่เปิด?](START.th.md#เกมไม่เปิด) · [FAQ](FAQ.th.md)
+
 คำถามและการแก้ปัญหา: เข้าร่วม [ชุมชน Discord](https://discord.gg/y9mxJv2ctT)
 
 ลันเชอร์สำหรับเล่น Silver Palace เวอร์ชัน PC บน Mac ที่ใช้ชิป Apple ด้วย Wine และ D3DMetal (Apple GPTK)
@@ -53,7 +55,7 @@
 
 1. ดาวน์โหลด `SilverPalaceLauncher.dmg` จาก [Releases](https://github.com/SELCORE/silver-palace-launcher/releases/latest)
 2. เปิดไฟล์ดิสก์อิมเมจ แล้วลาก **Silver Palace Launcher** ไปไว้ในโฟลเดอร์ **แอปพลิเคชัน**
-3. เปิดแอปจากโฟลเดอร์แอปพลิเคชัน แอปนี้ยังไม่ได้รับการรับรองจาก Apple (notarize) macOS จึงบล็อกการเปิดครั้งแรก ให้ไปที่ **การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย** แล้วคลิก **เปิดต่อไป** (Open Anyway) หนึ่งครั้ง
+3. เปิดแอปจากโฟลเดอร์แอปพลิเคชัน แอปนี้ยังไม่ได้รับการรับรองจาก Apple (notarize) macOS จึงบล็อกการเปิดครั้งแรก ให้ไปที่ **การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย** แล้วคลิก **ยืนยันจะเปิด** (Open Anyway) หนึ่งครั้ง
 
 ## เริ่มต้นใช้งาน
 

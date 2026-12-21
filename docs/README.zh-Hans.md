@@ -2,6 +2,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-Hant.md) · [ไทย](README.th.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md)
 
+👉 **[新手从这里开始](START.zh-Hans.md)** · [4 步完成安装](START.zh-Hans.md) · [游戏打不开？](START.zh-Hans.md#游戏打不开) · [FAQ](FAQ.zh-Hans.md)
+
 提问和解决问题：欢迎加入 [Discord 社区](https://discord.gg/y9mxJv2ctT)。
 
 这是一个在 Apple 芯片 Mac 上用 Wine 和 D3DMetal（Apple GPTK）运行 Silver Palace PC 版的启动器。

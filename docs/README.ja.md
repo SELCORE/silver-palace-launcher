@@ -2,6 +2,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · **日本語** · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [ไทย](README.th.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md)
 
+👉 **[はじめての方へ](START.ja.md)** · [4ステップでインストール](START.ja.md) · [ゲームが起動しない？](START.ja.md#ゲームが起動しない) · [FAQ](FAQ.ja.md)
+
 質問やトラブル: [Discord コミュニティ](https://discord.gg/y9mxJv2ctT)へどうぞ。
 
 Apple シリコン搭載の Mac で、Silver Palace の PC 版を Wine と D3DMetal（Apple GPTK）で動かすランチャーです。
