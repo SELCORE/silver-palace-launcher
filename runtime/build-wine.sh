@@ -40,6 +40,8 @@
 #   The game's window can go into a full-screen Space of its own: green button, Window > Enter Full
 #   Screen or Ctrl+Cmd+F, windowed or full screen (silver_native_fullscreen, beta;
 #   WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off).
+#   In a full-screen game the Mac cursor the game hid stays hidden over another app's overlay and
+#   is hidden again if macOS shows it (silver_cursor_hold; WINE_SILVER_CURSOR_HOLD=0 turns it off).
 #   ntdll makes the official launcher's thread that spins in a busy loop around the clock sleep
 #   between its reads once the launcher has started the game, so it no longer keeps a CPU core busy
 #   while the game loads (silver_tzpoll; WINE_SILVER_TZPOLL=0 turns it off).
@@ -152,6 +154,7 @@ silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW ac
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
 silver_native_fullscreen dlls/winemac.drv|winemac.drv: the game's window can go into a full-screen Space of its own (green button, Window > Enter Full Screen, Ctrl+Cmd+F), windowed or full screen (WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off)
+silver_cursor_hold dlls/winemac.drv|winemac.drv: in a full-screen game a mouse move over another app's overlay no longer brings the hidden Mac cursor back, and a cursor the game wants hidden is hidden again within 0.5 s if it shows (silver-cursor: lines in the log; WINE_SILVER_CURSOR_HOLD=0 turns it off)
 silver_wine_patches .|Wine: speed-ups from Endfield_FineWine at 1731f43 (runtime/patches/wine-cx26.3, see its README.md): displays re-read on activation only when changed, InternetGetConnectedState cache, msync skips wakes without waiters, ntdll timer overflow and flush hang, a full-screen game comes back after Command-Tab
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
@@ -892,6 +895,199 @@ if text.count(func) != 1 or text.count(loop_end) != 1 or text.index(loop_end) < 
     sys.exit('ERROR: dlls/winemac.drv: macdrv_clip_cursor is not as this edit expects it')
 text = text.replace(loop_end, loop_end + hook)
 text = text.replace(func, helper + func)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(text)
+print('applied ' + mark)
+PY
+}
+
+# Mac cursor stays on screen during pad play (12/22 report, promo recording: the arrow shows on a
+# mouse or trackpad touch, then sits there through minutes of controller play and only goes away
+# on the next mouse touch). winemac.drv hides the Mac cursor with [NSCursor hide] and keeps its
+# own flag for it, and two things leave the arrow up while the game wants it hidden:
+#  1. handleMouseMove asks which window is under the pointer. If that is not a Wine window (an
+#     overlay or banner of another app above the full-screen game), updateCursor unhides, and the
+#     hide only comes back with the next mouse move over the game. With a pad that move never comes.
+#  2. macOS shows a hidden cursor again by itself (Dock zone, app switch) and Wine's flag still
+#     says hidden, so nothing hides it again.
+# With this edit: while the app is active and the front Wine window is full screen, a mouse move
+# over a non-Wine window no longer unhides a cursor the game wants hidden; and while the game
+# wants it hidden a 0.5 s timer puts the hide back (late hide, or hide again when macOS shows it).
+# Each case writes a "silver-cursor:" line (at most 40 a run) with the owner of the window under
+# the pointer, so the launcher's log says which one it was. WINE_SILVER_CURSOR_HOLD=0 turns it off.
+silver_cursor_hold() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-cursor-hold v1'
+path = sys.argv[1] + '/cocoa_app.m'
+with open(path, encoding='utf-8') as f:
+    text = f.read()
+if mark in text:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-cursor-hold' in text or 'silverCursor' in text:
+    sys.exit('ERROR: dlls/winemac.drv has another silver-cursor-hold: run fetch for a new tree')
+tag = '  /* ' + mark + ' */'
+head = '''    - (void) updateCursor:(BOOL)force
+    {
+        if (force || lastTargetWindow)
+        {
+'''
+other = '''        else
+        {
+            if (cursorIsCurrent)
+            {
+                [[NSCursor arrowCursor] set];
+                cursorIsCurrent = FALSE;
+            }
+            if (cursorHidden)
+'''
+unhide = '''                [NSCursor unhide];
+                cursorHidden = FALSE;
+'''
+want = '''        if (!clientWantsCursorHidden)
+        {
+            clientWantsCursorHidden = TRUE;
+'''
+statics = '''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ''' + mark + '''.
+ * The Mac cursor stayed on screen while the game wanted it hidden: a mouse move over a window of
+ * another app (an overlay above the full-screen game) unhid it until the next mouse move, and
+ * macOS can show a hidden cursor again by itself. See the methods before -updateCursor:.
+ * WINE_SILVER_CURSOR_HOLD=0 turns it off. */
+static NSTimer* silver_cursor_timer;
+static int silver_cursor_extra_hides;
+static int silver_cursor_notes;
+
+static BOOL silver_cursor_enabled(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char* env = getenv("WINE_SILVER_CURSOR_HOLD");
+        on = !(env && !strcmp(env, "0"));
+    }
+    return on;
+}
+
+static void silver_cursor_note(const char* what)
+{
+    NSPoint point = [NSEvent mouseLocation];
+    NSInteger number;
+    NSString* owner = nil;
+    long layer = 0;
+
+    if (silver_cursor_notes >= 40) return;
+    silver_cursor_notes++;
+
+    number = [NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0];
+    if (number > 0)
+    {
+        NSArray* list = [(NSArray*)CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow,
+                                                                (CGWindowID)number) autorelease];
+        NSDictionary* info = [list count] ? [list objectAtIndex:0] : nil;
+        owner = [info objectForKey:(NSString*)kCGWindowOwnerName];
+        layer = [[info objectForKey:(NSString*)kCGWindowLayer] longValue];
+    }
+    fprintf(stderr, "silver-cursor: %s (pointer %.0f,%.0f, window under it: %s, layer %ld)\\n", what,
+            point.x, point.y, owner ? [owner UTF8String] : "none", layer);
+}
+
+'''
+methods = '''    /* ''' + mark + ''': is the pointer where the game's hidden cursor counts? Yes while the
+     * app is active and the front Wine window is full screen (borderless over the screen or in a
+     * Space of its own), or the pointer is on the front Wine window itself. */
+    - (BOOL) silverCursorOverGame
+    {
+        WineWindow* front;
+        NSPoint point;
+
+        if (!silver_cursor_enabled() || ![NSApp isActive]) return NO;
+        front = [self frontWineWindow];
+        if (!front) return NO;
+        if (front.fullscreen || ([front styleMask] & NSWindowStyleMaskFullScreen)) return YES;
+
+        point = [NSEvent mouseLocation];
+        return NSMouseInRect(point, [front contentRectForFrameRect:[front frame]], NO) &&
+               [NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0] == [front windowNumber];
+    }
+
+    - (void) silverCursorUnhide
+    {
+        [NSCursor unhide];
+        for (; silver_cursor_extra_hides > 0; silver_cursor_extra_hides--)
+            [NSCursor unhide];
+    }
+
+    - (void) silverCursorCheck:(NSTimer*)timer
+    {
+        if (!clientWantsCursorHidden || !silver_cursor_enabled())
+        {
+            [silver_cursor_timer invalidate];
+            [silver_cursor_timer release];
+            silver_cursor_timer = nil;
+            return;
+        }
+        if (![self silverCursorOverGame]) return;
+
+        if (!cursorHidden)
+        {
+            [NSCursor hide];
+            cursorHidden = TRUE;
+            silver_cursor_note("hidden late, the game wanted it hidden and it was left showing");
+        }
+        else
+        {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            BOOL visible = CGCursorIsVisible();
+#pragma clang diagnostic pop
+            if (visible && silver_cursor_extra_hides < 8)
+            {
+                [NSCursor hide];
+                silver_cursor_extra_hides++;
+                silver_cursor_note("hidden again, macOS was showing it");
+            }
+        }
+    }
+
+    - (void) silverCursorWatch
+    {
+        if (silver_cursor_timer || !silver_cursor_enabled()) return;
+        silver_cursor_timer = [[NSTimer timerWithTimeInterval:0.5
+                                                       target:self
+                                                     selector:@selector(silverCursorCheck:)
+                                                     userInfo:nil
+                                                      repeats:YES] retain];
+        [[NSRunLoop mainRunLoop] addTimer:silver_cursor_timer forMode:NSRunLoopCommonModes];
+    }
+
+'''
+hold = '''        else if (clientWantsCursorHidden && cursorHidden && [self silverCursorOverGame])''' + tag + '''
+        {
+            /* the pointer is over a window that is not Wine's, above the full-screen game:
+               keep the game's cursor hidden */
+            static NSTimeInterval last;
+            NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
+            if (now - last > 5)
+            {
+                last = now;
+                silver_cursor_note("kept hidden over a window that is not the game's");
+            }
+        }
+'''
+impl = '@implementation WineApplicationController\n'
+ok = (text.count(head) == 1 and text.count(other) == 1 and text.count(unhide) == 2 and
+      text.count(want) == 1 and text.count(impl) == 1 and 'frontWineWindow' in text and
+      text.index(impl) < text.index(head) < text.index(other) < text.index(want))
+if not ok:
+    sys.exit('ERROR: dlls/winemac.drv: the cursor code in cocoa_app.m is not as this edit expects it')
+text = text.replace(unhide, '''                [self silverCursorUnhide];''' + tag + '''
+                cursorHidden = FALSE;
+''')
+text = text.replace(other, hold + other)
+text = text.replace(want, want + '''            [self silverCursorWatch];''' + tag + '\n')
+text = text.replace(head, methods + head)
+text = text.replace(impl, statics + impl)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(text)
 print('applied ' + mark)
