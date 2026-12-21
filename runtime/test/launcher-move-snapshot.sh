@@ -199,7 +199,8 @@ if [ "$WHAT" = all ] || [ "$WHAT" = kill ]; then
       [ $((FAIL - F0)) -lt 5 ] || break
     done; echo "  $n steps"
   done
-  [ -z "${NOSNAP:-}" ] || { detach "$D1"; detach "$D2"; echo "passed $PASS, failed $FAIL"; exit $((FAIL > 0)); }
+fi
+if [ -z "${NOSNAP:-}" ] && { [ "$WHAT" = all ] || [ "$WHAT" = kill ]; }; then
   echo "== snapshot restore, kill -9 after every step"; n=$((FROM - STEP)); F0=$FAIL
   while :; do
     n=$((n + STEP)); fixture 1; S snapshot make; ID="$(sed -n 's/^snapshot_made=//p' "$W/out")"; REF="$(sums "$SILVER_HOME")"
