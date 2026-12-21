@@ -901,8 +901,8 @@ struct CleanItem: Identifiable, Equatable {
 
 struct StorageSections: View {
     @ObservedObject var r: Runner
-    /// storage: 데이터 폴더와 정리 (게임 칸), upkeep: 로그 자동 삭제와 제거 (고급 칸)
-    enum Part { case storage, upkeep }
+    /// storage: 데이터 폴더, 정리, 로그 자동 삭제 (저장 공간 칸), uninstall: 런처 제거 (고급 칸)
+    enum Part { case storage, uninstall }
     var part: Part
     @State private var selected: Set<String> = []
     @State private var askUninstall = false
@@ -910,7 +910,7 @@ struct StorageSections: View {
     var moved: Bool { r.homeInfo["home_moved"] == "1" }
 
     var body: some View {
-        if part == .storage { storage } else { upkeep }
+        if part == .storage { storage; logs } else { uninstall }
     }
 
     @ViewBuilder var storage: some View {
@@ -969,7 +969,7 @@ struct StorageSections: View {
         }
     }
 
-    @ViewBuilder var upkeep: some View {
+    var logs: some View {
         Section {
             Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
                 Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
@@ -984,7 +984,9 @@ struct StorageSections: View {
             Text("런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
 
+    var uninstall: some View {
         Section {
             Button("런처 제거…", role: .destructive) { askUninstall = true }
                 .disabled(r.maintenanceBlocked)

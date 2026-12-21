@@ -1,6 +1,10 @@
 - Quando o jogo fecha de forma errada, o launcher explica o motivo em palavras simples na próxima vez que você abrir. Se foi o ray tracing, um botão desliga.
-- Novo: Jogar no modo de segurança (Ajustes > Para solução de problemas). Só essa partida abre sem Metal 4, ray tracing, MetalFX, geração de quadros FSR e suas variáveis de ambiente. Depois de dois fechamentos errados em um dia o launcher oferece sozinho.
+- Novo: Jogar no modo de segurança (Ajustes > Solução de problemas). Só essa partida abre sem Metal 4, ray tracing, MetalFX, geração de quadros FSR e suas variáveis de ambiente. Depois de dois fechamentos errados em um dia o launcher oferece sozinho.
 - Novo: modo de gravação (Ajustes > Jogo). Uma chave para quadros fixos, HUD do Metal, cursor oculto e alertas do launcher desligados.
 - A primeira abertura avisa que o jogo pode travar enquanto cria shaders e mostra o andamento.
 - Novo: comparar versões. Clique no FPS médio para comparar FPS e memória entre versões do Wine.
+- Novo: snapshots antes das atualizações (Ajustes > Solução de problemas). O ambiente Windows e os ajustes são salvos sozinhos antes de baixar uma atualização do jogo e antes de trocar o Wine. Se o jogo não abrir depois de uma atualização, volte para aquele ponto. Os arquivos do jogo não são tocados, então nada precisa ser baixado de novo.
+- Mover para um SSD externo ficou mais seguro (Ajustes > Espaço). Primeiro confere o formato e o espaço livre, compara toda a cópia com o original e só apaga o original depois que o Wine abre no novo local. Se o disco desconectar no meio, o original continua lá. Só discos APFS.
+- Se faltar o D3DMetal e o jogo for desenhado com DXMT, a tela principal avisa e dá para obter o D3DMetal ali mesmo.
+- Os ajustes foram organizados. Espaço e Solução de problemas são abas novas, e todos os valores continuam iguais.
 - Tudo da 0.4.5.9 continua incluído.

@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · **Português (Brasil)** · [Bahasa Indonesia](FAQ.id.md)
 
-Problemas comuns, o que fazer e qual ajuste usar. Os ajustes têm cinco abas: **Geral**, **Gráficos** e **Jogo** para o dia a dia, **Avançado** e **Experimental** para resolver problemas. Se nada aqui ajudar, mande um relatório pelo launcher ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
+Problemas comuns, o que fazer e qual ajuste usar. Os ajustes têm sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Se nada aqui ajudar, mande um relatório pelo launcher ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
 
 ## Instalação e download
 
@@ -28,11 +28,11 @@ Corrigido no Silver Wine sp12. Confira a versão em **Avançado** > Wine. Manten
 
 ### 6. Quero o jogo em outro disco
 
-Use **Jogo > Mover para outro disco…**. Ele move os dados do launcher (Wine, o ambiente Windows e o jogo) e confere o espaço livre antes. Se esse disco for desconectado, o launcher diz qual disco conectar de volta.
+Use **Espaço > Mover para um SSD externo…**. Ele move os dados do launcher (Wine, o ambiente Windows e o jogo) e confere o espaço livre antes. Se esse disco for desconectado, o launcher diz qual disco conectar de volta.
 
 ### 7. O jogo está instalado, mas o launcher quer baixar de novo (uns 123 GB)
 
-O launcher perdeu o jogo de vista. Enquanto está aberto, procura de novo a cada 30 segundos; para procurar agora, aperte **Avançado > Encontrar e verificar o jogo > Procurar novamente**. Se ainda não achar, use **Avançado > Encontrar e verificar o jogo > Escolher executáveis manualmente**, ou **Jogo > Importar pasta do jogo…** se a pasta do jogo estiver em outro lugar. Mande um relatório antes de baixar 123 GB de novo. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
+O launcher perdeu o jogo de vista. Enquanto está aberto, procura de novo a cada 30 segundos; para procurar agora, aperte **Avançado > Encontrar o jogo > Procurar novamente**. Se ainda não achar, use **Avançado > Encontrar o jogo > Escolher executáveis manualmente**, ou **Jogo > Importar pasta do jogo…** se a pasta do jogo estiver em outro lugar. Mande um relatório antes de baixar 123 GB de novo. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 ### 8. Como verifico ou reparo os arquivos do jogo?
 
@@ -46,7 +46,7 @@ Ainda não. O launcher oficial do Silver Palace nunca ofereceu pré-download at�
 
 ### 10. Apertar Jogar não faz nada, e Show Launcher diz “no Qt platform plugin could be initialized”
 
-O launcher oficial perdeu um arquivo (d3d9.dll) depois de trocar de motor. Agora ele volta sozinho quando você aperta Jogar. Se ainda acontecer, aperte **Avançado > Solução de problemas > Reparar launcher**. Ele fecha os processos do Wine que sobraram e refaz o Wine, o ambiente Windows e os arquivos gráficos; os arquivos do jogo não são tocados.
+O launcher oficial perdeu um arquivo (d3d9.dll) depois de trocar de motor. Agora ele volta sozinho quando você aperta Jogar. Se ainda acontecer, aperte **Solução de problemas > Corrigir automaticamente**. Ele fecha os processos do Wine que sobraram e refaz o Wine, o ambiente Windows e os arquivos gráficos; os arquivos do jogo não são tocados.
 
 ### 11. A janela do jogo nunca aparece e a memória só sobe
 
@@ -54,7 +54,7 @@ Acontece no macOS 26.2 e anteriores (no 15 também). Atualizar para o macOS 27 r
 
 ### 12. O jogo travou, ou o Wine continua rodando depois de sair
 
-Aperte o botão vermelho **Forçar encerramento** na tela principal, ou ⌃⌥⌘G de qualquer lugar (**Forçar encerramento do jogo**). Ele fecha o jogo, o launcher oficial escondido e todos os processos do Wine que sobraram deste launcher, mesmo quando o próprio Wine travou. Outros apps (CrossOver, Whisky, …) não são tocados. Para fazer isso sozinho, ligue **Avançado > Solução de problemas > Fechar automaticamente o jogo travado**: se o jogo estiver na frente e sem responder por 30 s, ele espera mais um minuto e fecha.
+Aperte o botão vermelho **Forçar encerramento** na tela principal, ou ⌃⌥⌘G de qualquer lugar (**Forçar encerramento do jogo**). Ele fecha o jogo, o launcher oficial escondido e todos os processos do Wine que sobraram deste launcher, mesmo quando o próprio Wine travou. Outros apps (CrossOver, Whisky, …) não são tocados. Para fazer isso sozinho, ligue **Solução de problemas > Fechar automaticamente o jogo travado**: se o jogo estiver na frente e sem responder por 30 s, ele espera mais um minuto e fecha.
 
 ### 13. O jogo pode abrir assim que eu abro o launcher?
 
@@ -118,7 +118,7 @@ Todos os travamentos de GPU que vimos até agora foram com Metal 4. Agora vem de
 
 ### 27. Trava nas cutscenes, gráficos quebrados ou Mac mais fraco
 
-Tente primeiro **Avançado > Solução de problemas > Modo para Macs mais fracos**. Um interruptor só desliga Metal 4, MetalFX, ray tracing e geração de quadros FSR, reduz a memória gráfica, coloca os gráficos do jogo em **Silencioso** e escolhe o Wine leve se estiver pronto. Desligar devolve exatamente o que você tinha.
+Tente primeiro **Solução de problemas > Modo para Macs mais fracos**. Um interruptor só desliga Metal 4, MetalFX, ray tracing e geração de quadros FSR, reduz a memória gráfica, coloca os gráficos do jogo em **Silencioso** e escolhe o Wine leve se estiver pronto. Desligar devolve exatamente o que você tinha.
 
 ### 28. Dá para limitar o FPS no DX11?
 
@@ -130,7 +130,7 @@ Ligue **Gráficos > Tela > Metal HUD (mostra FPS e tempo de GPU)**.
 
 ### 30. As primeiras partidas engasgam muito
 
-O motor gráfico está montando o cache de shaders. Passa depois de algumas partidas e sobrevive a reinstalar o launcher e o Wine. Em **Avançado > Cache de shaders** você pode fazer **Fazer backup** (ficam dois) e **Restaurar backup** se uma atualização do macOS ou do D3DMetal apagou o cache. **Exportar…** / **Importar…** levam para outro Mac; só é usado se a geração da GPU e a versão do D3DMetal baterem, o nome do arquivo mostra a versão do jogo e o chip.
+O motor gráfico está montando o cache de shaders. Passa depois de algumas partidas e sobrevive a reinstalar o launcher e o Wine. Em **Espaço > Cache de shaders** você pode fazer **Fazer backup** (ficam dois) e **Restaurar backup** se uma atualização do macOS ou do D3DMetal apagou o cache. **Exportar…** / **Importar…** levam para outro Mac; só é usado se a geração da GPU e a versão do D3DMetal baterem, o nome do arquivo mostra a versão do jogo e o chip.
 
 ### 31. Ray tracing no jogo?
 
@@ -166,7 +166,7 @@ Os dois foram corrigidos no Silver Wine sp14 (launcher 0.4.2): os cantos ativos 
 
 ### 38. Menos de 16 GB de memória, e o jogo engasga ou fecha
 
-O jogo pede 16 GB ou mais. Feche outros apps e tente **Avançado** > Wine > **Tipo** > **Máquinas modestas**, deixe **Avançado > Gráficos > Reduzir a memória gráfica em Macs de 16 GB** ligado, ou simplesmente ligue **Avançado > Solução de problemas > Modo para Macs mais fracos**.
+O jogo pede 16 GB ou mais. Feche outros apps e tente **Avançado** > Wine > **Tipo** > **Máquinas modestas**, deixe **Gráficos > Reduzir a memória gráfica em Macs de 16 GB** ligado, ou simplesmente ligue **Solução de problemas > Modo para Macs mais fracos**.
 
 ### 39. As ventoinhas ficam barulhentas
 
@@ -190,6 +190,6 @@ Aperte **Forçar encerramento** (ou **Fechar todo o Wine**). Se acontecer muito,
 
 ## Ainda não resolveu?
 
-- Ligue **Avançado > Solução de problemas > Registro de diagnóstico (deixa o jogo mais lento)**, faça o problema acontecer uma vez, mande **Avançado > Solução de problemas > Relatar um problema…** (qualquer idioma serve) e depois desligue o registro.
+- Ligue **Solução de problemas > Registro de diagnóstico (deixa o jogo mais lento)**, faça o problema acontecer uma vez, mande **Solução de problemas > Relatar um problema…** (qualquer idioma serve) e depois desligue o registro.
 - Pergunte na [comunidade do Discord](https://discord.gg/y9mxJv2ctT).
 - Problemas conhecidos e outros relatórios: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

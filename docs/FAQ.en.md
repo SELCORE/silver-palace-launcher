@@ -2,7 +2,7 @@
 
 **English** · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Common problems, what to do, and which setting does it. Settings has five tabs: **General**, **Graphics** and **Game** for everyday stuff, **Advanced** and **Experimental** for troubleshooting. If nothing here helps, send a report from the launcher or ask on [Discord](https://discord.gg/y9mxJv2ctT).
+Common problems, what to do, and which setting does it. Settings has seven tabs: **General**, **Graphics**, **Game** and **Storage** for everyday stuff, **Troubleshooting**, **Advanced** and **Experimental** for troubleshooting. If nothing here helps, send a report from the launcher or ask on [Discord](https://discord.gg/y9mxJv2ctT).
 
 ## Installing and downloading
 
@@ -28,11 +28,11 @@ Fixed in Silver Wine sp12. Check the version in **Advanced** > Wine. Keep the de
 
 ### 6. I want the game on another disk
 
-Use **Game > Move to Another Disk…**. It moves the launcher's data (Wine, the Windows environment and the game) and checks free space first. If that disk gets unplugged, the launcher tells you which disk to plug back in.
+Use **Storage > Move to an External SSD…**. It moves the launcher's data (Wine, the Windows environment and the game) and checks free space first. If that disk gets unplugged, the launcher tells you which disk to plug back in.
 
 ### 7. The game is installed, but the launcher wants to download it again (about 123 GB)
 
-The launcher lost track of the game. It searches again every 30 seconds while open; to search right now press **Advanced > Find and Check the Game > Search Again**. If it still can't find it, use **Advanced > Find and Check the Game > Choose Executables Manually**, or **Game > Import Game Folder…** if the game folder is somewhere else. Send a report before downloading 123 GB again. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
+The launcher lost track of the game. It searches again every 30 seconds while open; to search right now press **Advanced > Finding the Game > Search Again**. If it still can't find it, use **Advanced > Finding the Game > Choose Executables Manually**, or **Game > Import Game Folder…** if the game folder is somewhere else. Send a report before downloading 123 GB again. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 ### 8. How do I check or repair the game files?
 
@@ -46,7 +46,7 @@ Not yet. The official launcher hasn't offered a pre-download for Silver Palace s
 
 ### 10. Pressing Play does nothing, and Show Launcher says “no Qt platform plugin could be initialized”
 
-The official launcher lost a file (d3d9.dll) after an engine switch. It's put back by itself when you press Play now. If it still happens press **Advanced > Troubleshooting > Repair Launcher**. It quits leftover Wine processes and resets Wine, the Windows environment and the graphics files, game files stay untouched.
+The official launcher lost a file (d3d9.dll) after an engine switch. It's put back by itself when you press Play now. If it still happens press **Troubleshooting > Fix Automatically**. It quits leftover Wine processes and resets Wine, the Windows environment and the graphics files, game files stay untouched.
 
 ### 11. The game window never shows up and memory keeps growing
 
@@ -54,7 +54,7 @@ This happens on macOS 26.2 and older (15 too). Updating macOS to 27 fixed it for
 
 ### 12. The game froze, or Wine keeps running after I quit
 
-Press the red **Force Quit** button on the main screen, or ⌃⌥⌘G anywhere (**Force Quit Game**). It stops the game, the hidden official launcher and every leftover Wine process of this launcher, even when Wine itself is stuck. Other apps (CrossOver, Whisky, …) aren't touched. To do this automatically, turn on **Advanced > Troubleshooting > Quit a frozen game automatically**: if the game is in front and doesn't respond for 30 s, it waits one more minute and quits it.
+Press the red **Force Quit** button on the main screen, or ⌃⌥⌘G anywhere (**Force Quit Game**). It stops the game, the hidden official launcher and every leftover Wine process of this launcher, even when Wine itself is stuck. Other apps (CrossOver, Whisky, …) aren't touched. To do this automatically, turn on **Troubleshooting > Quit a frozen game automatically**: if the game is in front and doesn't respond for 30 s, it waits one more minute and quits it.
 
 ### 13. Can the game start right when I open the launcher?
 
@@ -118,7 +118,7 @@ Every GPU freeze we've seen so far happened with Metal 4. It's off by default no
 
 ### 27. Freezes in cutscenes, broken graphics, or a weaker Mac
 
-Try **Advanced > Troubleshooting > Low-spec mode** first. One switch turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics to **Quiet** and picks the low-spec Wine if it's ready. Turning it off brings back exactly what you had.
+Try **Troubleshooting > Low-spec mode** first. One switch turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics to **Quiet** and picks the low-spec Wine if it's ready. Turning it off brings back exactly what you had.
 
 ### 28. Can I cap the frame rate on DX11?
 
@@ -130,7 +130,7 @@ Turn on **Graphics > Display > Metal HUD (shows FPS and GPU time)**.
 
 ### 30. The first sessions stutter a lot
 
-The graphics engine is building its shader cache. It goes away after a few sessions and survives launcher and Wine reinstalls. In **Advanced > Shader cache** you can **Back up** it (two kept) and **Restore backup** if a macOS or D3DMetal update threw it away. **Export…** / **Import…** move it to another Mac; it's only used if the GPU generation and D3DMetal version match, the file name shows game version and chip.
+The graphics engine is building its shader cache. It goes away after a few sessions and survives launcher and Wine reinstalls. In **Storage > Shader cache** you can **Back up** it (two kept) and **Restore backup** if a macOS or D3DMetal update threw it away. **Export…** / **Import…** move it to another Mac; it's only used if the GPU generation and D3DMetal version match, the file name shows game version and chip.
 
 ### 31. Ray tracing in the game?
 
@@ -166,7 +166,7 @@ Both fixed in Silver Wine sp14 (launcher 0.4.2): hot corners don't fire in fulls
 
 ### 38. Less than 16 GB of memory, and the game stutters or quits
 
-The game wants 16 GB or more. Close other apps, then try **Advanced** > Wine > **Type** > **Low-spec**, keep **Advanced > Graphics > Lower graphics memory on 16 GB Macs** on, or just flip **Advanced > Troubleshooting > Low-spec mode**.
+The game wants 16 GB or more. Close other apps, then try **Advanced** > Wine > **Type** > **Low-spec**, keep **Graphics > Lower graphics memory on 16 GB Macs** on, or just flip **Troubleshooting > Low-spec mode**.
 
 ### 39. The fans get loud
 
@@ -190,6 +190,6 @@ Press **Force Quit** (or **Quit All Wine**). If you see this often, send a repor
 
 ## Still not fixed?
 
-- Turn on **Advanced > Troubleshooting > Diagnostic log (slows the game down)**, reproduce it once, then send **Advanced > Troubleshooting > Report a Problem…** (any language is fine) and turn the log off again.
+- Turn on **Troubleshooting > Diagnostic log (slows the game down)**, reproduce it once, then send **Troubleshooting > Report a Problem…** (any language is fine) and turn the log off again.
 - Ask in the [Discord community](https://discord.gg/y9mxJv2ctT).
 - Known problems and other reports: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

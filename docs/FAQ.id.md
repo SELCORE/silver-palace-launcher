@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · **Bahasa Indonesia**
 
-Masalah yang sering muncul, cara mengatasinya, dan pengaturan mana yang dipakai. Pengaturan punya lima tab: **Umum**, **Grafis**, dan **Game** untuk sehari-hari, **Lanjutan** dan **Eksperimental** untuk mengatasi masalah. Kalau di sini tidak membantu, kirim laporan dari launcher atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
+Masalah yang sering muncul, cara mengatasinya, dan pengaturan mana yang dipakai. Pengaturan punya tujuh tab: **Umum**, **Grafis**, **Game**, dan **Ruang** untuk sehari-hari, **Pemecahan masalah**, **Lanjutan** dan **Eksperimental** untuk mengatasi masalah. Kalau di sini tidak membantu, kirim laporan dari launcher atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
 
 ## Instalasi dan unduhan
 
@@ -28,11 +28,11 @@ Sudah diperbaiki di Silver Wine sp12. Cek versinya di **Lanjutan** > Wine. Biark
 
 ### 6. Aku mau memindahkan game ke disk lain
 
-Pakai **Game > Pindahkan ke disk lain…**. Ini memindahkan data launcher (Wine, lingkungan Windows, dan game) dan mengecek ruang kosong dulu. Kalau disk itu dicabut, launcher memberi tahu disk mana yang harus dicolok lagi.
+Pakai **Ruang > Pindahkan ke SSD eksternal…**. Ini memindahkan data launcher (Wine, lingkungan Windows, dan game) dan mengecek ruang kosong dulu. Kalau disk itu dicabut, launcher memberi tahu disk mana yang harus dicolok lagi.
 
 ### 7. Game sudah terinstal, tapi launcher minta unduh ulang (sekitar 123 GB)
 
-Launcher kehilangan jejak game. Selama terbuka ia mencari ulang tiap 30 detik; untuk mencari sekarang tekan **Lanjutan > Cari dan periksa game > Cari lagi**. Kalau masih tidak ketemu, pakai **Lanjutan > Cari dan periksa game > Pilih file eksekusi secara manual**, atau **Game > Impor folder game…** kalau folder game ada di tempat lain. Kirim laporan sebelum mengunduh 123 GB lagi. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
+Launcher kehilangan jejak game. Selama terbuka ia mencari ulang tiap 30 detik; untuk mencari sekarang tekan **Lanjutan > Mencari game > Cari lagi**. Kalau masih tidak ketemu, pakai **Lanjutan > Mencari game > Pilih file eksekusi secara manual**, atau **Game > Impor folder game…** kalau folder game ada di tempat lain. Kirim laporan sebelum mengunduh 123 GB lagi. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 ### 8. Bagaimana memeriksa atau memperbaiki file game?
 
@@ -46,7 +46,7 @@ Belum. Launcher resmi Silver Palace sejauh ini belum pernah membuka pra-unduh. K
 
 ### 10. Menekan Main tidak terjadi apa-apa, dan Show Launcher menampilkan “no Qt platform plugin could be initialized”
 
-Launcher resmi kehilangan satu file (d3d9.dll) setelah ganti engine. Sekarang file itu dikembalikan otomatis saat kamu menekan Main. Kalau masih terjadi, tekan **Lanjutan > Pemecahan masalah > Perbaiki Launcher**. Ini mematikan proses Wine yang tersisa dan menyiapkan ulang Wine, lingkungan Windows, dan file grafis; file game tidak disentuh.
+Launcher resmi kehilangan satu file (d3d9.dll) setelah ganti engine. Sekarang file itu dikembalikan otomatis saat kamu menekan Main. Kalau masih terjadi, tekan **Pemecahan masalah > Perbaiki otomatis**. Ini mematikan proses Wine yang tersisa dan menyiapkan ulang Wine, lingkungan Windows, dan file grafis; file game tidak disentuh.
 
 ### 11. Jendela game tidak pernah muncul dan memori terus naik
 
@@ -54,7 +54,7 @@ Ini terjadi di macOS 26.2 dan lebih lama (15 juga). Update ke macOS 27 memberesk
 
 ### 12. Game membeku, atau Wine masih jalan setelah keluar
 
-Tekan tombol merah **Paksa keluar** di layar utama, atau ⌃⌥⌘G dari mana saja (**Paksa keluar game**). Ini mematikan game, launcher resmi yang tersembunyi, dan semua proses Wine sisa dari launcher ini, bahkan saat Wine sendiri macet. Aplikasi lain (CrossOver, Whisky, …) tidak disentuh. Supaya otomatis, nyalakan **Lanjutan > Pemecahan masalah > Tutup otomatis game yang macet**: kalau game di depan dan tidak merespons 30 detik, ia menunggu satu menit lagi lalu menutupnya.
+Tekan tombol merah **Paksa keluar** di layar utama, atau ⌃⌥⌘G dari mana saja (**Paksa keluar game**). Ini mematikan game, launcher resmi yang tersembunyi, dan semua proses Wine sisa dari launcher ini, bahkan saat Wine sendiri macet. Aplikasi lain (CrossOver, Whisky, …) tidak disentuh. Supaya otomatis, nyalakan **Pemecahan masalah > Tutup otomatis game yang macet**: kalau game di depan dan tidak merespons 30 detik, ia menunggu satu menit lagi lalu menutupnya.
 
 ### 13. Bisakah game langsung jalan saat launcher dibuka?
 
@@ -118,7 +118,7 @@ Semua GPU hang yang kami lihat sejauh ini terjadi dengan Metal 4. Sekarang bawaa
 
 ### 27. Macet di cutscene, grafis rusak, atau Mac spek rendah
 
-Coba dulu **Lanjutan > Pemecahan masalah > Mode spesifikasi rendah**. Satu sakelar mematikan Metal 4, MetalFX, ray tracing, dan FSR frame generation, mengurangi memori grafis, mengatur grafis game ke **Senyap**, dan memilih Wine ringan kalau sudah siap. Mematikannya mengembalikan persis pengaturanmu sebelumnya.
+Coba dulu **Pemecahan masalah > Mode spesifikasi rendah**. Satu sakelar mematikan Metal 4, MetalFX, ray tracing, dan FSR frame generation, mengurangi memori grafis, mengatur grafis game ke **Senyap**, dan memilih Wine ringan kalau sudah siap. Mematikannya mengembalikan persis pengaturanmu sebelumnya.
 
 ### 28. Bisa membatasi FPS di DX11?
 
@@ -130,7 +130,7 @@ Nyalakan **Grafis > Layar > Metal HUD (menampilkan FPS dan waktu GPU)**.
 
 ### 30. Sesi-sesi pertama sangat patah-patah
 
-Engine grafis sedang membangun cache shader. Ini hilang setelah beberapa sesi dan tetap ada walau launcher atau Wine dipasang ulang. Di **Lanjutan > Cache shader** kamu bisa **Cadangkan** (disimpan dua) dan **Pulihkan cadangan** kalau update macOS atau D3DMetal menghapusnya. **Ekspor…** / **Impor…** memindahkannya ke Mac lain; hanya dipakai kalau generasi GPU dan versi D3DMetal sama, nama file menunjukkan versi game dan chip.
+Engine grafis sedang membangun cache shader. Ini hilang setelah beberapa sesi dan tetap ada walau launcher atau Wine dipasang ulang. Di **Ruang > Cache shader** kamu bisa **Cadangkan** (disimpan dua) dan **Pulihkan cadangan** kalau update macOS atau D3DMetal menghapusnya. **Ekspor…** / **Impor…** memindahkannya ke Mac lain; hanya dipakai kalau generasi GPU dan versi D3DMetal sama, nama file menunjukkan versi game dan chip.
 
 ### 31. Ray tracing di game?
 
@@ -166,7 +166,7 @@ Keduanya sudah diperbaiki di Silver Wine sp14 (launcher 0.4.2): sudut aktif tida
 
 ### 38. Memori kurang dari 16 GB, dan game patah-patah atau keluar sendiri
 
-Game butuh 16 GB atau lebih. Tutup aplikasi lain, lalu coba **Lanjutan** > Wine > **Jenis** > **Spesifikasi rendah**, biarkan **Lanjutan > Grafis > Kurangi memori grafis di Mac 16 GB** menyala, atau cukup nyalakan **Lanjutan > Pemecahan masalah > Mode spesifikasi rendah**.
+Game butuh 16 GB atau lebih. Tutup aplikasi lain, lalu coba **Lanjutan** > Wine > **Jenis** > **Spesifikasi rendah**, biarkan **Grafis > Kurangi memori grafis di Mac 16 GB** menyala, atau cukup nyalakan **Pemecahan masalah > Mode spesifikasi rendah**.
 
 ### 39. Kipasnya berisik
 
@@ -190,6 +190,6 @@ Tekan **Paksa keluar** (atau **Tutup semua Wine**). Kalau sering terjadi, kirim 
 
 ## Masih belum beres?
 
-- Nyalakan **Lanjutan > Pemecahan masalah > Log diagnostik (game jadi lebih lambat)**, ulangi masalahnya sekali, kirim **Lanjutan > Pemecahan masalah > Laporkan masalah…** (bahasa apa saja boleh), lalu matikan lagi log-nya.
+- Nyalakan **Pemecahan masalah > Log diagnostik (game jadi lebih lambat)**, ulangi masalahnya sekali, kirim **Pemecahan masalah > Laporkan masalah…** (bahasa apa saja boleh), lalu matikan lagi log-nya.
 - Tanya di [komunitas Discord](https://discord.gg/y9mxJv2ctT).
 - Masalah yang diketahui dan laporan lain: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

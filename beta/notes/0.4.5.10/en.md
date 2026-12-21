@@ -1,6 +1,10 @@
 - When the game ends badly, the launcher tells you why in plain words the next time you open it. If it was ray tracing, one button turns it off.
-- New: Play in safe mode (Settings > For troubleshooting). Just that run starts without Metal 4, ray tracing, MetalFX, FSR frame generation and your own environment variables. After two bad ends in a day the launcher offers it by itself.
+- New: Play in safe mode (Settings > Troubleshooting). Just that run starts without Metal 4, ray tracing, MetalFX, FSR frame generation and your own environment variables. After two bad ends in a day the launcher offers it by itself.
 - New: recording mode (Settings > Game). One switch for a fixed frame rate, the Metal HUD, hiding the cursor and silencing launcher alerts.
 - The first start now warns that the game can stutter while it builds shaders, and shows how far along it is.
 - New: compare builds. Click the average FPS to compare FPS and memory across Wine builds.
+- New: snapshots before updates (Settings > Troubleshooting). The Windows environment and settings are saved on their own before a game update is downloaded and before Wine changes. If the game doesn't start after an update, go back to that point. Game files aren't touched, so nothing has to be downloaded again.
+- Moving to an external SSD is safer (Settings > Storage). It checks the format and free space first, compares the whole copy with the original, and deletes the original only after Wine starts from the new place. If the disk gets unplugged halfway, the original is still there. APFS disks only.
+- If D3DMetal is missing and the game is drawn with DXMT, the main screen says so and you can get D3DMetal right there.
+- Settings are tidied up. Storage and Troubleshooting are new tabs, and all your settings keep their values.
 - Everything from 0.4.5.9 is still in.

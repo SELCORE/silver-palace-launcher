@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · **Français** · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Les problèmes courants, quoi faire, et quel réglage utiliser. Les réglages ont cinq onglets : **Général**, **Graphismes** et **Jeu** pour tous les jours, **Avancé** et **Expérimental** pour le dépannage. Si rien ici n'aide, envoie un rapport depuis le launcher ou demande sur [Discord](https://discord.gg/y9mxJv2ctT).
+Les problèmes courants, quoi faire, et quel réglage utiliser. Les réglages ont sept onglets : **Général**, **Graphismes**, **Jeu** et **Stockage** pour tous les jours, **Dépannage**, **Avancé** et **Expérimental** pour le dépannage. Si rien ici n'aide, envoie un rapport depuis le launcher ou demande sur [Discord](https://discord.gg/y9mxJv2ctT).
 
 ## Installation et téléchargement
 
@@ -28,11 +28,11 @@ Corrigé dans Silver Wine sp12. Vérifie la version dans **Avancé** > Wine. Gar
 
 ### 6. Je veux mettre le jeu sur un autre disque
 
-Utilise **Jeu > Déplacer vers un autre disque…**. Ça déplace les données du launcher (Wine, l'environnement Windows et le jeu) et vérifie d'abord l'espace libre. Si ce disque est débranché, le launcher te dit lequel rebrancher.
+Utilise **Stockage > Déplacer vers un SSD externe…**. Ça déplace les données du launcher (Wine, l'environnement Windows et le jeu) et vérifie d'abord l'espace libre. Si ce disque est débranché, le launcher te dit lequel rebrancher.
 
 ### 7. Le jeu est installé, mais le launcher veut le retélécharger (environ 123 Go)
 
-Le launcher a perdu la trace du jeu. Il recherche toutes les 30 secondes tant qu'il est ouvert ; pour chercher tout de suite, appuie sur **Avancé > Trouver et vérifier le jeu > Rechercher à nouveau**. S'il ne le trouve toujours pas, utilise **Avancé > Trouver et vérifier le jeu > Choisir les exécutables manuellement**, ou **Jeu > Importer un dossier du jeu…** si le dossier du jeu est ailleurs. Envoie un rapport avant de retélécharger 123 Go. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
+Le launcher a perdu la trace du jeu. Il recherche toutes les 30 secondes tant qu'il est ouvert ; pour chercher tout de suite, appuie sur **Avancé > Trouver le jeu > Rechercher à nouveau**. S'il ne le trouve toujours pas, utilise **Avancé > Trouver le jeu > Choisir les exécutables manuellement**, ou **Jeu > Importer un dossier du jeu…** si le dossier du jeu est ailleurs. Envoie un rapport avant de retélécharger 123 Go. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 ### 8. Comment vérifier ou réparer les fichiers du jeu ?
 
@@ -46,7 +46,7 @@ Pas encore. Le launcher officiel de Silver Palace n'a jamais proposé de pré-t�
 
 ### 10. Appuyer sur Jouer ne fait rien, et Show Launcher affiche « no Qt platform plugin could be initialized »
 
-Le launcher officiel a perdu un fichier (d3d9.dll) après un changement de moteur. Il est remis tout seul quand tu appuies sur Jouer maintenant. Si ça arrive encore, appuie sur **Avancé > Dépannage > Réparer le lanceur**. Ça arrête les processus Wine restants et remet en état Wine, l'environnement Windows et les fichiers graphiques ; les fichiers du jeu ne sont pas touchés.
+Le launcher officiel a perdu un fichier (d3d9.dll) après un changement de moteur. Il est remis tout seul quand tu appuies sur Jouer maintenant. Si ça arrive encore, appuie sur **Dépannage > Réparer automatiquement**. Ça arrête les processus Wine restants et remet en état Wine, l'environnement Windows et les fichiers graphiques ; les fichiers du jeu ne sont pas touchés.
 
 ### 11. La fenêtre du jeu n'apparaît jamais et la mémoire ne fait que grimper
 
@@ -54,7 +54,7 @@ Le launcher officiel a perdu un fichier (d3d9.dll) après un changement de moteu
 
 ### 12. Le jeu est figé, ou Wine tourne encore après avoir quitté
 
-Appuie sur le bouton rouge **Forcer à quitter** de l'écran principal, ou ⌃⌥⌘G n'importe où (**Forcer le jeu à quitter**). Ça arrête le jeu, le launcher officiel caché et tous les processus Wine restants de ce launcher, même quand Wine lui-même est bloqué. Les autres apps (CrossOver, Whisky, …) ne sont pas touchées. Pour le faire automatiquement, active **Avancé > Dépannage > Fermer automatiquement un jeu figé** : si le jeu est au premier plan et ne répond plus pendant 30 s, il attend encore une minute puis le ferme.
+Appuie sur le bouton rouge **Forcer à quitter** de l'écran principal, ou ⌃⌥⌘G n'importe où (**Forcer le jeu à quitter**). Ça arrête le jeu, le launcher officiel caché et tous les processus Wine restants de ce launcher, même quand Wine lui-même est bloqué. Les autres apps (CrossOver, Whisky, …) ne sont pas touchées. Pour le faire automatiquement, active **Dépannage > Fermer automatiquement un jeu figé** : si le jeu est au premier plan et ne répond plus pendant 30 s, il attend encore une minute puis le ferme.
 
 ### 13. Le jeu peut-il démarrer dès que j'ouvre le launcher ?
 
@@ -118,7 +118,7 @@ Tous les gels GPU vus jusqu'ici sont arrivés avec Metal 4. C'est désactivé pa
 
 ### 27. Gels dans les cinématiques, graphismes cassés, ou Mac modeste
 
-Essaie d'abord **Avancé > Dépannage > Mode basse config**. Un seul interrupteur coupe Metal 4, MetalFX, le ray tracing et la génération d'images FSR, réduit la mémoire graphique, met les graphismes du jeu sur **Silencieux** et choisit le Wine allégé s'il est prêt. Le désactiver remet exactement ce que tu avais.
+Essaie d'abord **Dépannage > Mode basse config**. Un seul interrupteur coupe Metal 4, MetalFX, le ray tracing et la génération d'images FSR, réduit la mémoire graphique, met les graphismes du jeu sur **Silencieux** et choisit le Wine allégé s'il est prêt. Le désactiver remet exactement ce que tu avais.
 
 ### 28. Je peux limiter les FPS en DX11 ?
 
@@ -130,7 +130,7 @@ Active **Graphismes > Affichage > Metal HUD (affiche les FPS et le temps GPU)**.
 
 ### 30. Les premières sessions saccadent beaucoup
 
-Le moteur graphique construit son cache de shaders. Ça part après quelques sessions et ça survit aux réinstallations du launcher et de Wine. Dans **Avancé > Cache de shaders** tu peux faire un **Sauvegarder** (deux gardés) et **Restaurer la sauvegarde** si une mise à jour de macOS ou de D3DMetal l'a effacé. **Exporter…** / **Importer…** le déplacent vers un autre Mac ; il n'est utilisé que si la génération de GPU et la version de D3DMetal correspondent, le nom du fichier indique la version du jeu et la puce.
+Le moteur graphique construit son cache de shaders. Ça part après quelques sessions et ça survit aux réinstallations du launcher et de Wine. Dans **Stockage > Cache de shaders** tu peux faire un **Sauvegarder** (deux gardés) et **Restaurer la sauvegarde** si une mise à jour de macOS ou de D3DMetal l'a effacé. **Exporter…** / **Importer…** le déplacent vers un autre Mac ; il n'est utilisé que si la génération de GPU et la version de D3DMetal correspondent, le nom du fichier indique la version du jeu et la puce.
 
 ### 31. Du ray tracing dans le jeu ?
 
@@ -166,7 +166,7 @@ Les deux sont corrigés dans Silver Wine sp14 (launcher 0.4.2) : les coins actif
 
 ### 38. Moins de 16 Go de mémoire, et le jeu saccade ou se ferme
 
-Le jeu demande 16 Go ou plus. Ferme les autres apps, puis essaie **Avancé** > Wine > **Type** > **Configuration modeste**, garde **Avancé > Graphismes > Réduire la mémoire graphique sur les Mac de 16 Go** activé, ou active simplement **Avancé > Dépannage > Mode basse config**.
+Le jeu demande 16 Go ou plus. Ferme les autres apps, puis essaie **Avancé** > Wine > **Type** > **Configuration modeste**, garde **Graphismes > Réduire la mémoire graphique sur les Mac de 16 Go** activé, ou active simplement **Dépannage > Mode basse config**.
 
 ### 39. Les ventilateurs sont bruyants
 
@@ -190,6 +190,6 @@ Appuie sur **Forcer à quitter** (ou **Quitter tous les Wine**). Si ça arrive s
 
 ## Toujours pas réglé ?
 
-- Active **Avancé > Dépannage > Journal de diagnostic (ralentit le jeu)**, reproduis le problème une fois, puis envoie **Avancé > Dépannage > Signaler un problème…** (n'importe quelle langue), puis désactive le journal.
+- Active **Dépannage > Journal de diagnostic (ralentit le jeu)**, reproduis le problème une fois, puis envoie **Dépannage > Signaler un problème…** (n'importe quelle langue), puis désactive le journal.
 - Demande sur la [communauté Discord](https://discord.gg/y9mxJv2ctT).
 - Problèmes connus et autres rapports : [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

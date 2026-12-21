@@ -1,6 +1,10 @@
 - Quand le jeu se ferme mal, le lanceur explique pourquoi en mots simples à la prochaine ouverture. Si c'était le ray tracing, un bouton suffit pour le désactiver.
-- Nouveau : Jouer en mode sans échec (Réglages > Pour le dépannage). Cette partie seulement démarre sans Metal 4, ray tracing, MetalFX, génération d'images FSR ni vos variables d'environnement. Après deux fermetures anormales en une journée, le lanceur le propose de lui-même.
+- Nouveau : Jouer en mode sans échec (Réglages > Dépannage). Cette partie seulement démarre sans Metal 4, ray tracing, MetalFX, génération d'images FSR ni vos variables d'environnement. Après deux fermetures anormales en une journée, le lanceur le propose de lui-même.
 - Nouveau : mode enregistrement (Réglages > Jeu). Un seul interrupteur pour les images fixes, le HUD Metal, le curseur masqué et les alertes du lanceur coupées.
 - Le premier lancement prévient que le jeu peut saccader pendant la fabrication des shaders et affiche la progression.
 - Nouveau : comparer les versions. Cliquez sur les FPS moyens pour comparer FPS et mémoire selon la version de Wine.
+- Nouveau : instantanés avant les mises à jour (Réglages > Dépannage). L'environnement Windows et les réglages sont enregistrés tout seuls avant de télécharger une mise à jour du jeu et avant de changer Wine. Si le jeu ne démarre plus après une mise à jour, reviens à ce moment-là. Les fichiers du jeu ne sont pas touchés, rien à retélécharger.
+- Le déplacement vers un SSD externe est plus sûr (Réglages > Stockage). Il vérifie d'abord le format et l'espace libre, compare toute la copie avec l'original et ne supprime l'original qu'une fois Wine démarré depuis le nouvel endroit. Si le disque est débranché en cours de route, l'original est toujours là. Disques APFS uniquement.
+- Si D3DMetal est absent et que le jeu est rendu avec DXMT, l'écran principal le dit et tu peux obtenir D3DMetal sur place.
+- Les réglages sont mieux rangés. Stockage et Dépannage sont de nouveaux onglets, et toutes tes valeurs sont conservées.
 - Tout ce qui était dans la 0.4.5.9 est toujours là.

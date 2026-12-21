@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · **Deutsch** · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Häufige Probleme, was du tun kannst und welche Einstellung dafür da ist. Die Einstellungen haben fünf Tabs: **Allgemein**, **Grafik** und **Spiel** für den Alltag, **Erweitert** und **Experimentell** zur Fehlersuche. Wenn hier nichts hilft, schick einen Bericht aus dem Launcher oder frag auf [Discord](https://discord.gg/y9mxJv2ctT).
+Häufige Probleme, was du tun kannst und welche Einstellung dafür da ist. Die Einstellungen haben sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** zur Fehlersuche. Wenn hier nichts hilft, schick einen Bericht aus dem Launcher oder frag auf [Discord](https://discord.gg/y9mxJv2ctT).
 
 ## Installation und Download
 
@@ -28,11 +28,11 @@ Behoben in Silver Wine sp12. Prüf die Version unter **Erweitert** > Wine. Lass 
 
 ### 6. Ich will das Spiel auf eine andere Festplatte legen
 
-Nimm **Spiel > Auf ein anderes Laufwerk verschieben …**. Das verschiebt die Launcher-Daten (Wine, die Windows-Umgebung und das Spiel) und prüft vorher den freien Platz. Wird die Platte abgesteckt, sagt dir der Launcher, welche du wieder anschließen musst.
+Nimm **Speicher > Auf eine externe SSD verschieben …**. Das verschiebt die Launcher-Daten (Wine, die Windows-Umgebung und das Spiel) und prüft vorher den freien Platz. Wird die Platte abgesteckt, sagt dir der Launcher, welche du wieder anschließen musst.
 
 ### 7. Das Spiel ist installiert, aber der Launcher will es neu laden (etwa 123 GB)
 
-Der Launcher hat das Spiel aus den Augen verloren. Solange er offen ist, sucht er alle 30 Sekunden neu; sofort suchen geht mit **Erweitert > Spiel finden und prüfen > Erneut suchen**. Findet er es immer noch nicht, nimm **Erweitert > Spiel finden und prüfen > Ausführbare Dateien manuell wählen** oder **Spiel > Spielordner importieren …**, wenn der Spielordner woanders liegt. Schick einen Bericht, bevor du 123 GB neu lädst. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
+Der Launcher hat das Spiel aus den Augen verloren. Solange er offen ist, sucht er alle 30 Sekunden neu; sofort suchen geht mit **Erweitert > Spiel suchen > Erneut suchen**. Findet er es immer noch nicht, nimm **Erweitert > Spiel suchen > Ausführbare Dateien manuell wählen** oder **Spiel > Spielordner importieren …**, wenn der Spielordner woanders liegt. Schick einen Bericht, bevor du 123 GB neu lädst. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 ### 8. Wie prüfe oder repariere ich die Spieldateien?
 
@@ -46,7 +46,7 @@ Noch nicht. Der offizielle Launcher von Silver Palace hat bisher keinen Vorab-Do
 
 ### 10. Spielen drücken tut nichts, und Show Launcher zeigt „no Qt platform plugin could be initialized“
 
-Dem offiziellen Launcher fehlt nach einem Engine-Wechsel eine Datei (d3d9.dll). Sie wird jetzt beim Drücken von Spielen von selbst zurückgelegt. Passiert es trotzdem, drück **Erweitert > Fehlerbehebung > Launcher reparieren**. Das beendet übrige Wine-Prozesse und setzt Wine, die Windows-Umgebung und die Grafikdateien neu auf; Spieldateien bleiben unberührt.
+Dem offiziellen Launcher fehlt nach einem Engine-Wechsel eine Datei (d3d9.dll). Sie wird jetzt beim Drücken von Spielen von selbst zurückgelegt. Passiert es trotzdem, drück **Fehlerbehebung > Automatisch reparieren**. Das beendet übrige Wine-Prozesse und setzt Wine, die Windows-Umgebung und die Grafikdateien neu auf; Spieldateien bleiben unberührt.
 
 ### 11. Das Spielfenster erscheint nie und der Speicher wächst immer weiter
 
@@ -54,7 +54,7 @@ Das passiert unter macOS 26.2 und älter (auch 15). Ein Update auf macOS 27 hat 
 
 ### 12. Das Spiel ist eingefroren, oder Wine läuft nach dem Beenden weiter
 
-Drück den roten **Sofort beenden**-Button auf dem Hauptbildschirm oder ⌃⌥⌘G von überall (**Spiel sofort beenden**). Das beendet das Spiel, den versteckten offiziellen Launcher und alle übrigen Wine-Prozesse dieses Launchers, auch wenn Wine selbst hängt. Andere Apps (CrossOver, Whisky, …) bleiben unberührt. Automatisch geht das mit **Erweitert > Fehlerbehebung > Eingefrorenes Spiel automatisch beenden**: Reagiert das Spiel im Vordergrund 30 s nicht, wartet es noch eine Minute und beendet es dann.
+Drück den roten **Sofort beenden**-Button auf dem Hauptbildschirm oder ⌃⌥⌘G von überall (**Spiel sofort beenden**). Das beendet das Spiel, den versteckten offiziellen Launcher und alle übrigen Wine-Prozesse dieses Launchers, auch wenn Wine selbst hängt. Andere Apps (CrossOver, Whisky, …) bleiben unberührt. Automatisch geht das mit **Fehlerbehebung > Eingefrorenes Spiel automatisch beenden**: Reagiert das Spiel im Vordergrund 30 s nicht, wartet es noch eine Minute und beendet es dann.
 
 ### 13. Kann das Spiel direkt starten, wenn ich den Launcher öffne?
 
@@ -118,7 +118,7 @@ Alle GPU-Hänger, die wir bisher gesehen haben, passierten mit Metal 4. Es ist j
 
 ### 27. Hänger in Zwischensequenzen, kaputte Grafik oder ein schwächerer Mac
 
-Probier zuerst **Erweitert > Fehlerbehebung > Low-Spec-Modus**. Ein Schalter macht Metal 4, MetalFX, Raytracing und FSR-Frame-Generation aus, senkt den Grafikspeicher, stellt die Spielgrafik auf **Leise** und nimmt das schlanke Wine, wenn es bereit ist. Ausschalten stellt genau das wieder her, was du vorher hattest.
+Probier zuerst **Fehlerbehebung > Low-Spec-Modus**. Ein Schalter macht Metal 4, MetalFX, Raytracing und FSR-Frame-Generation aus, senkt den Grafikspeicher, stellt die Spielgrafik auf **Leise** und nimmt das schlanke Wine, wenn es bereit ist. Ausschalten stellt genau das wieder her, was du vorher hattest.
 
 ### 28. Kann ich die Bildrate unter DX11 begrenzen?
 
@@ -130,7 +130,7 @@ Schalte **Grafik > Anzeige > Metal HUD (zeigt FPS und GPU-Zeit)** ein.
 
 ### 30. Die ersten Runden ruckeln stark
 
-Die Grafik-Engine baut ihren Shader-Cache auf. Das verschwindet nach ein paar Runden und übersteht Neuinstallationen von Launcher und Wine. Unter **Erweitert > Shader-Cache** kannst du ihn sichern (**Sichern**, zwei werden behalten) und mit **Sicherung wiederherstellen** zurückholen, falls ein macOS- oder D3DMetal-Update ihn gelöscht hat. **Exportieren…** / **Importieren …** bringen ihn auf einen anderen Mac; benutzt wird er nur, wenn GPU-Generation und D3DMetal-Version passen, der Dateiname zeigt Spielversion und Chip.
+Die Grafik-Engine baut ihren Shader-Cache auf. Das verschwindet nach ein paar Runden und übersteht Neuinstallationen von Launcher und Wine. Unter **Speicher > Shader-Cache** kannst du ihn sichern (**Sichern**, zwei werden behalten) und mit **Sicherung wiederherstellen** zurückholen, falls ein macOS- oder D3DMetal-Update ihn gelöscht hat. **Exportieren…** / **Importieren …** bringen ihn auf einen anderen Mac; benutzt wird er nur, wenn GPU-Generation und D3DMetal-Version passen, der Dateiname zeigt Spielversion und Chip.
 
 ### 31. Raytracing im Spiel?
 
@@ -166,7 +166,7 @@ Beides ist in Silver Wine sp14 (Launcher 0.4.2) behoben: Aktive Ecken lösen im 
 
 ### 38. Weniger als 16 GB Speicher, und das Spiel ruckelt oder stürzt ab
 
-Das Spiel will 16 GB oder mehr. Schließ andere Apps, probier dann **Erweitert** > Wine > **Art** > **Schwache Hardware**, lass **Erweitert > Grafik > Grafikspeicher auf 16-GB-Macs verringern** an oder schalt einfach **Erweitert > Fehlerbehebung > Low-Spec-Modus** ein.
+Das Spiel will 16 GB oder mehr. Schließ andere Apps, probier dann **Erweitert** > Wine > **Art** > **Schwache Hardware**, lass **Grafik > Grafikspeicher auf 16-GB-Macs verringern** an oder schalt einfach **Fehlerbehebung > Low-Spec-Modus** ein.
 
 ### 39. Die Lüfter werden laut
 
@@ -190,6 +190,6 @@ Drück **Sofort beenden** (oder **Alle Wine-Prozesse beenden**). Wenn das oft pa
 
 ## Immer noch nicht gelöst?
 
-- Schalte **Erweitert > Fehlerbehebung > Diagnoseprotokoll (macht das Spiel langsamer)** ein, lass den Fehler einmal passieren, schick dann **Erweitert > Fehlerbehebung > Problem melden …** (jede Sprache ist okay) und schalte das Protokoll danach wieder aus.
+- Schalte **Fehlerbehebung > Diagnoseprotokoll (macht das Spiel langsamer)** ein, lass den Fehler einmal passieren, schick dann **Fehlerbehebung > Problem melden …** (jede Sprache ist okay) und schalte das Protokoll danach wieder aus.
 - Frag in der [Discord-Community](https://discord.gg/y9mxJv2ctT).
 - Bekannte Probleme und andere Berichte: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

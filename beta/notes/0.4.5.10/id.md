@@ -1,6 +1,10 @@
 - Saat game tertutup tidak wajar, launcher menjelaskan penyebabnya dengan kata sederhana ketika dibuka lagi. Kalau penyebabnya ray tracing, satu tombol mematikannya.
-- Baru: Main dengan mode aman (Pengaturan > Untuk pemecahan masalah). Hanya sesi itu yang dibuka tanpa Metal 4, ray tracing, MetalFX, pembuatan frame FSR, dan variabel lingkungan buatan sendiri. Setelah dua kali tertutup tidak wajar dalam sehari, launcher menawarkannya sendiri.
+- Baru: Main dengan mode aman (Pengaturan > Pemecahan masalah). Hanya sesi itu yang dibuka tanpa Metal 4, ray tracing, MetalFX, pembuatan frame FSR, dan variabel lingkungan buatan sendiri. Setelah dua kali tertutup tidak wajar dalam sehari, launcher menawarkannya sendiri.
 - Baru: mode rekam (Pengaturan > Game). Satu sakelar untuk frame tetap, Metal HUD, kursor tersembunyi, dan pemberitahuan launcher mati.
 - Saat pertama dibuka, launcher memberi tahu bahwa game bisa tersendat selama membuat shader dan menampilkan kemajuannya.
 - Baru: bandingkan versi. Klik FPS rata-rata untuk membandingkan FPS dan memori tiap versi Wine.
+- Baru: snapshot sebelum update (Pengaturan > Pemecahan masalah). Lingkungan Windows dan pengaturan disimpan otomatis sebelum update game diunduh dan sebelum Wine diganti. Kalau game tidak bisa dibuka setelah update, kembali saja ke titik itu. File game tidak disentuh, jadi tidak perlu diunduh ulang.
+- Pindah ke SSD eksternal jadi lebih aman (Pengaturan > Ruang). Format dan ruang kosong dicek dulu, seluruh salinan dibandingkan dengan aslinya, dan aslinya baru dihapus setelah Wine bisa berjalan dari tempat baru. Kalau disk terlepas di tengah jalan, aslinya masih ada. Hanya disk APFS.
+- Kalau D3DMetal tidak ada dan game digambar dengan DXMT, layar utama memberi tahu dan D3DMetal bisa langsung didapatkan di situ.
+- Pengaturan sudah dirapikan. Ruang dan Pemecahan masalah adalah tab baru, dan semua nilai pengaturan tetap sama.
 - Semua isi 0.4.5.9 tetap ada.

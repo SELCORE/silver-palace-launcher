@@ -74,13 +74,15 @@ the big button takes you through it:
 4. **Play** - the hidden official launcher starts the game. the game only runs if the official launcher starts it: it checks a one-time launch value (`-Key`, shared memory and a pipe) and quits within seconds without it. the launcher just presses the official launcher's own start button, so that value never goes through this app. if the official launcher or the game doesn't come up it presses start again after 5, 10 and 20 sec (settings > advanced > retry when play fails, a banner shows the countdown with **Try Now** and **Stop**)
 
 **Settings** (⌘,) slides in from the right:
-- general: language, what happens after the game, launcher window + menu bar, updates, shortcuts
-- graphics: D3DMetal or DXMT, directx, metalfx, game graphics presets + backup, retina, metal hud, dx11 frame limit (dxmt only)
-- game: installed game, data folder (move to another disk), cleanup, input, controller
-- advanced (the troubleshooting stuff): low-spec mode, check-up, wine, finding the game, shader cache, env vars + proxy, game start + official launcher, 16 GB vram cap (16 GB macs only), log cleanup, uninstall
+- general: language, what happens after the game, launcher window + menu bar, alerts, shortcuts, updates, sharing settings
+- graphics: D3DMetal or DXMT, directx, metalfx, game graphics presets + backup, retina, metal hud, dx11 frame limit (dxmt only), 16 GB vram cap (16 GB macs only)
+- game: installed game, input, controller, recording mode, download speed and hours
+- storage: data folder (move to an external ssd and back), cleanup, automatic log cleanup, shader cache
+- troubleshooting: check-up + fix automatically, safe mode, low-spec mode, report a problem, windows environment snapshots, going back to an earlier launcher or wine, game file check
+- advanced: wine, finding the game, game start + official launcher, shader warm-up, env vars + proxy, uninstall
 - experimental: stuff that's barely tested or might get you banned (tpshell, metal 4, ray tracing, fsr frame gen -> metalfx, arm64 wine, account switching). all off by default except tpshell on older installs
 
-**Check Everything** (in advanced) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
+**Check Everything** (in troubleshooting) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
 
 ### stuff carried over from the azur launcher
 
@@ -90,13 +92,13 @@ the big button takes you through it:
 - **playtime** - today, last 7 days, total, number of sessions. only stored on your mac
 - **freeze watch** - if the game window is in front and the game hasn't responded for 30+ sec you get a warning. optionally it quits the frozen game after one more minute
 - **memory guard** - until the game window shows up, the launcher adds up the memory of every wine process it started (game, official launcher, wine's own services), counted the way activity monitor counts it. if that goes over 70% of your mac's memory (40% when macOS says memory pressure is critical) and there's still no game window, it pauses the game, saves a memory report for report a problem, and quits the game before macOS starts pausing apps. once the game has shown its window it's never quit for memory
-- **diagnostic log + graphics check-up** - if the game never shows a window, turn on settings > advanced > diagnostic log and press game start once. the launcher logs what wine and the graphics engine were doing (errors, missing features, loaded dlls, exceptions) into a size-capped log. every problem report also runs a quick graphics check-up without the game (does the gpu clock answer, what the engine reports) and starts with a short view of the most useful lines, so they survive when the report gets cut down for the github link. none of this touches game files
+- **diagnostic log + graphics check-up** - if the game never shows a window, turn on settings > troubleshooting > diagnostic log and press game start once. the launcher logs what wine and the graphics engine were doing (errors, missing features, loaded dlls, exceptions) into a size-capped log. every problem report also runs a quick graphics check-up without the game (does the gpu clock answer, what the engine reports) and starts with a short view of the most useful lines, so they survive when the report gets cut down for the github link. none of this touches game files
 - **report a problem** - builds an english report (environment, state, recent logs) with email addresses, your user name, home folder path and launch tokens hidden. you can read and edit it, then it opens a prefilled github issue. write the description in whatever language you want
 - **game mode** - can force macOS game mode on while you play (uses `gamepolicyctl`, which comes with xcode)
 - **controller button icons** (settings > game > controller) - the game only reads controllers as xinput (xbox) pads, so a dualsense shows Y A X prompts. pick playstation and the launcher sets the game's own `SP.KeyIcon.ForceDeviceSet` in the user config `Engine.ini` before play, so you get the ps5 icons. xbox forces xbox icons, game default removes the line. game files aren't touched
 - **in-game web pages** (user center, the login window) - the game draws these with a built-in chromium whose gpu process can't start under wine, and after six failed tries it closes the whole game. so before play the launcher sets the game's own `r.CEFGPUAcceleration=0` in `Engine.ini` and those pages draw without the gpu. to undo it from terminal: `./silverctl.sh set web_gpu 1` (only removes the line the launcher wrote)
 - **text input fix** - hands finished characters from the mac input method to the game so korean, japanese and chinese text doesn't break apart
-- **storage** - move the data folder (wine, windows environment, game) to an external APFS or mac os extended disk and back, clean up logs, downloaded archives and temp files, or uninstall with or without the game
+- **storage** - move the data folder (wine, windows environment, game) to an external APFS disk and back (checks the format and free space first, compares every byte, deletes the original only after wine starts from the new place), clean up logs, downloaded archives and temp files, or uninstall with or without the game
 
 a few more things happen by themselves while you play:
 
@@ -107,7 +109,7 @@ a few more things happen by themselves while you play:
 
 ### launcher updates
 
-on start and every 3 hours the launcher checks the latest github release. if there's a newer one you get a banner with **Update** and **What's New** (the release notes). with settings > general > update the launcher automatically (on by default) it updates itself when the window opens, unless the game is running, game start or a download is going, or the official launcher window is showing. it downloads `SilverPalaceLauncher.zip`, checks the SHA-256 (computed by github), bundle id, version and code signature, then quits and reopens as the new version. the old version is kept so you can roll back in settings > general. it only replaces the app in /Applications or ~/Applications. game updates are the official launcher's job.
+on start and every 3 hours the launcher checks the latest github release. if there's a newer one you get a banner with **Update** and **What's New** (the release notes). with settings > general > update the launcher automatically (on by default) it updates itself when the window opens, unless the game is running, game start or a download is going, or the official launcher window is showing. it downloads `SilverPalaceLauncher.zip`, checks the SHA-256 (computed by github), bundle id, version and code signature, then quits and reopens as the new version. the old version is kept so you can roll back in settings > troubleshooting. it only replaces the app in /Applications or ~/Applications. game updates are the official launcher's job.
 
 ### publishing a release
 

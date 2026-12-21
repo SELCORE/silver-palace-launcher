@@ -323,7 +323,7 @@
 "공식 설치 파일을 받지 못했어요." = "Impossible de télécharger l'installateur officiel.";
 "받은 설치 파일의 크기가 맞지 않아요." = "La taille de l'installateur téléchargé ne correspond pas.";
 "받은 파일이 Windows 설치 파일이 아니에요." = "Le fichier téléchargé n'est pas un installateur Windows.";
-"저장 공간이 모자라요. 남은 공간은 %@인데 게임을 받으려면 %@가 필요해요 (공식 PC 요구 사양 %@GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요." = "Espace insuffisant. %@ sont libres, mais le téléchargement du jeu demande %@ (configuration PC officielle : %@ Gio). Libérez de l'espace ou déplacez le dossier de données vers un disque externe dans Réglages > Avancé > Dossier de données.";
+"저장 공간이 모자라요. 남은 공간은 %@인데 게임을 받으려면 %@가 필요해요 (공식 PC 요구 사양 %@GiB). 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요." = "Espace insuffisant. %@ sont libres, mais le téléchargement du jeu demande %@ (configuration PC officielle : %@ Gio). Libérez de l'espace ou déplacez le dossier de données vers un disque externe dans Réglages > Stockage.";
 "그래도 받기" = "Télécharger quand même";
 "저장 공간" = "Stockage";
 "남은 %@ · 필요 %@" = "%@ libres · %@ requis";
@@ -590,14 +590,13 @@
 "패치" = "Patch";
 "이벤트" = "Événement";
 "소식" = "Actu";
-"게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요. 기록 수준은 설정 > 고급에서 바꿔요." = "Mesuré seulement quand la fenêtre du jeu est au premier plan. L'écran titre et la connexion (les premières minutes après l'ouverture de la fenêtre) ne comptent pas. Changez le niveau d'enregistrement dans Réglages > Avancé.";
+"게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요." = "Mesuré seulement quand la fenêtre du jeu est au premier plan. L'écran titre et la connexion (les premières minutes après l'ouverture de la fenêtre) ne comptent pas.";
 "record는 full 또는 light" = "record doit valoir full ou light";
 "공식 공지와 패치 노트를 다시 열어요" = "Réafficher les annonces officielles et les notes de patch";
 "닫기 (위쪽 ‘공지’로 다시 열어요)" = "Fermer (rouvrir avec « Annonces » en haut)";
 "설명 접기" = "Masquer les détails";
 "자세히" = "Détails";
 "일반" = "Général";
-"문제 해결용" = "Pour le dépannage";
 "런처 창" = "Fenêtre du lanceur";
 "아이콘이 있으면 창을 닫아도 런처가 메뉴 막대에 남아요." = "Avec l'icône, le lanceur reste dans la barre des menus quand vous fermez sa fenêtre.";
 "런처 자동 업데이트" = "Mettre à jour le lanceur automatiquement";
@@ -606,7 +605,6 @@
 "단축키" = "Raccourcis clavier";
 "스크린샷은 게임 창만 찍어 사진 > Silver Palace 폴더에 저장해요. 처음 한 번 화면 녹화 권한을 물어봐요." = "Les captures ne prennent que la fenêtre du jeu et sont enregistrées dans Images > Silver Palace. La première fois, macOS demande l'autorisation d'enregistrer l'écran.";
 "평소에는 바꿀 필요 없어요. 게임이 켜지지 않거나 문제가 있을 때만 쓰세요." = "Vous n'avez normalement pas besoin de les modifier. Utilisez-les seulement si le jeu ne démarre pas ou en cas de problème.";
-"게임 찾기와 검사" = "Trouver et vérifier le jeu";
 "게임시작과 공식 실행기" = "Lancement du jeu et lanceur officiel";
 "여기 있는 기능은 검증이 덜 됐거나 계정이 정지될 위험이 있어요. 무엇을 하는지 알 때만 켜 주세요." = "Ces fonctions sont peu testées ou peuvent entraîner un bannissement du compte. Ne les activez que si vous savez ce qu'elles font.";
 "빠른 설정 (추천)" = "Configuration rapide (recommandée)";
@@ -966,7 +964,7 @@
 "인터넷에 닿지 않아요. Wi-Fi나 인터넷 연결을 확인해 주세요." = "Internet est injoignable. Vérifiez le Wi-Fi ou votre connexion.";
 "인텔 앱 지원 (Rosetta)" = "Prise en charge des apps Intel (Rosetta)";
 "자동으로 고치기" = "Réparer automatiquement";
-"저장 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요." = "Libérez de l'espace ou déplacez vers un disque externe dans Réglages > Avancé > Dossier de données.";
+"저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요." = "Libérez de l'espace ou déplacez vers un disque externe dans Réglages > Stockage.";
 "점검과 고치기" = "Vérifier et réparer";
 "점검만 하기" = "Vérifier seulement";
 "점검하고, 고칠 수 있는 건 알아서 고쳐요. 게임 파일은 건드리지 않아요." = "Vérifie tout et répare seul ce qui peut l'être. Les fichiers du jeu ne sont pas touchés.";
@@ -1143,3 +1141,7 @@
 "새 자리에서 열어 보기" = "Essai depuis le nouvel endroit";
 "옮긴 자리에서 파일을 읽거나 Wine을 켜지 못해서 원래 자리로 되돌렸어요." = "Impossible de lire les fichiers ou de démarrer Wine depuis le nouvel endroit, tout a donc été remis en place.";
 "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %@" = "L'ancien emplacement n'a pas pu être vidé entièrement. Supprime-le dans le Finder : %@";
+"문제가 있을 때" = "En cas de souci";
+"이전 버전으로 되돌리기" = "Revenir à une version précédente";
+"게임 찾기" = "Trouver le jeu";
+"게임이 튕기거나 멈출 때" = "Quand le jeu plante ou se fige";

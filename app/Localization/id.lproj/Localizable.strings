@@ -323,7 +323,7 @@
 "공식 설치 파일을 받지 못했어요." = "Tidak dapat mengunduh file instalasi resmi.";
 "받은 설치 파일의 크기가 맞지 않아요." = "Ukuran file instalasi yang diunduh tidak cocok.";
 "받은 파일이 Windows 설치 파일이 아니에요." = "File yang diunduh bukan file instalasi Windows.";
-"저장 공간이 모자라요. 남은 공간은 %@인데 게임을 받으려면 %@가 필요해요 (공식 PC 요구 사양 %@GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요." = "Ruang penyimpanan tidak cukup. Tersisa %@, tetapi mengunduh game memerlukan %@ (persyaratan resmi PC: %@ GiB). Kosongkan ruang, atau pindahkan folder data ke disk eksternal di Pengaturan > Lanjutan > Folder data.";
+"저장 공간이 모자라요. 남은 공간은 %@인데 게임을 받으려면 %@가 필요해요 (공식 PC 요구 사양 %@GiB). 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요." = "Ruang penyimpanan tidak cukup. Tersisa %@, tetapi mengunduh game memerlukan %@ (persyaratan resmi PC: %@ GiB). Kosongkan ruang, atau pindahkan folder data ke disk eksternal di Pengaturan > Ruang.";
 "그래도 받기" = "Tetap unduh";
 "저장 공간" = "Ruang";
 "남은 %@ · 필요 %@" = "Sisa %@ · perlu %@";
@@ -590,14 +590,13 @@
 "패치" = "Patch";
 "이벤트" = "Event";
 "소식" = "Berita";
-"게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요. 기록 수준은 설정 > 고급에서 바꿔요." = "Diukur hanya saat jendela game ada di depan. Layar judul dan login (beberapa menit pertama setelah jendela terbuka) tidak dihitung. Ubah tingkat perekaman di Pengaturan > Lanjutan.";
+"게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요." = "Diukur hanya saat jendela game ada di depan. Layar judul dan login (beberapa menit pertama setelah jendela terbuka) tidak dihitung.";
 "record는 full 또는 light" = "record harus full atau light";
 "공식 공지와 패치 노트를 다시 열어요" = "Tampilkan lagi pengumuman resmi dan catatan patch";
 "닫기 (위쪽 ‘공지’로 다시 열어요)" = "Tutup (buka lagi dengan ‘Pengumuman’ di atas)";
 "설명 접기" = "Sembunyikan penjelasan";
 "자세히" = "Detail";
 "일반" = "Umum";
-"문제 해결용" = "Untuk pemecahan masalah";
 "런처 창" = "Jendela launcher";
 "아이콘이 있으면 창을 닫아도 런처가 메뉴 막대에 남아요." = "Dengan ikon, launcher tetap ada di bar menu meski jendelanya ditutup.";
 "런처 자동 업데이트" = "Perbarui launcher otomatis";
@@ -606,7 +605,6 @@
 "단축키" = "Pintasan keyboard";
 "스크린샷은 게임 창만 찍어 사진 > Silver Palace 폴더에 저장해요. 처음 한 번 화면 녹화 권한을 물어봐요." = "Tangkapan layar hanya mengambil jendela game dan disimpan di Gambar > Silver Palace. Pertama kali, macOS akan meminta izin perekaman layar.";
 "평소에는 바꿀 필요 없어요. 게임이 켜지지 않거나 문제가 있을 때만 쓰세요." = "Biasanya tidak perlu diubah. Gunakan hanya jika game tidak mau berjalan atau ada masalah.";
-"게임 찾기와 검사" = "Cari dan periksa game";
 "게임시작과 공식 실행기" = "Mulai game dan launcher resmi";
 "여기 있는 기능은 검증이 덜 됐거나 계정이 정지될 위험이 있어요. 무엇을 하는지 알 때만 켜 주세요." = "Fitur di sini belum banyak diuji atau bisa membuat akun diblokir. Nyalakan hanya jika kamu tahu fungsinya.";
 "빠른 설정 (추천)" = "Pengaturan cepat (disarankan)";
@@ -966,7 +964,7 @@
 "인터넷에 닿지 않아요. Wi-Fi나 인터넷 연결을 확인해 주세요." = "Tidak bisa terhubung ke internet. Periksa Wi-Fi atau koneksi internet.";
 "인텔 앱 지원 (Rosetta)" = "Dukungan app Intel (Rosetta)";
 "자동으로 고치기" = "Perbaiki otomatis";
-"저장 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요." = "Kosongkan penyimpanan, atau pindahkan ke disk eksternal di Pengaturan > Lanjutan > Folder data.";
+"저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요." = "Kosongkan penyimpanan, atau pindahkan ke disk eksternal di Pengaturan > Ruang.";
 "점검과 고치기" = "Periksa dan perbaiki";
 "점검만 하기" = "Periksa saja";
 "점검하고, 고칠 수 있는 건 알아서 고쳐요. 게임 파일은 건드리지 않아요." = "Memeriksa semuanya dan memperbaiki sendiri yang bisa. File game tidak disentuh.";
@@ -1143,3 +1141,7 @@
 "새 자리에서 열어 보기" = "Mencoba dari tempat baru";
 "옮긴 자리에서 파일을 읽거나 Wine을 켜지 못해서 원래 자리로 되돌렸어요." = "File tidak bisa dibaca atau Wine tidak bisa berjalan dari tempat baru, jadi semuanya dikembalikan.";
 "예전 자리를 다 비우지 못했어요. Finder에서 지워 주세요: %@" = "Tempat lama tidak bisa dikosongkan sepenuhnya. Hapus di Finder: %@";
+"문제가 있을 때" = "Jika ada masalah";
+"이전 버전으로 되돌리기" = "Kembali ke versi sebelumnya";
+"게임 찾기" = "Mencari game";
+"게임이 튕기거나 멈출 때" = "Saat game crash atau macet";
