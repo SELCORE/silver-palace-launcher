@@ -1,11 +1,12 @@
 #!/bin/bash
 # Breaks the launcher's self update on purpose and checks the app always survives. macOS only.
 #   test/self-update.sh [rounds of the race tests, default 10]
+# CTL=<other silverctl.sh> tests that one instead (to see that a test fails without a fix).
 # Everything happens in a temp folder used as HOME: a fake app, a fake GitHub (curl shim) and a fake `open`.
 # The real launcher, its data and /Applications are never touched.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-CTL="$PWD/silverctl.sh"; ROUNDS="${1:-10}"
+CTL="${CTL:-$PWD/silverctl.sh}"; ROUNDS="${1:-10}"
 T="$(cd "$(mktemp -d)" && pwd -P)"; export HOME="$T/home"
 case "$HOME" in /private/var/folders/*|/private/tmp/*|/tmp/*) ;; *) echo "temp folder in an unexpected place: $T"; exit 1 ;; esac
 unset SILVER_HOME

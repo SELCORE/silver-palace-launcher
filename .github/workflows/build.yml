@@ -18,7 +18,7 @@ jobs:
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
       - name: Break the self update on purpose (temp folders, fake github)
-        run: ./test/self-update.sh
+        run: ./test/self-update.sh 3
       - name: Break the first setup and the play guards on purpose (temp folders, fake wine)
         run: ./test/setup-break.sh & a=$!; ./test/play-guards.sh; b=$?; wait $a && exit $b
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)

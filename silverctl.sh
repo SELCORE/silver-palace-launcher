@@ -2201,7 +2201,8 @@ cmd_wine_terminal() {
 }
 SETUP_STEP=""
 setup_end() { # <끝 코드>  준비가 어디서 왜 끝났는지 남겨요
-  if [ "$1" != 0 ]; then setup_note "setup stopped at '$SETUP_STEP' (exit $1), free=$(( $(free_bytes "$APP_HOME") / 1048576 )) MB: ${SILVER_ERR:-no error text}"; fi
+  local f; f="$(free_bytes "$APP_HOME" || true)"
+  if [ "$1" != 0 ]; then setup_note "setup stopped at '$SETUP_STEP' (exit $1), free=$(( ${f:-0} / 1048576 )) MB: ${SILVER_ERR:-no error text}"; fi
   return 0
 }
 cmd_setup() {
