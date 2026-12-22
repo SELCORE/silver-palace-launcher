@@ -28,6 +28,7 @@
 "강제 종료" = "Force Quit";
 "게임, 공식 실행기, Wine을 모두 꺼요. 저장하지 않은 진행은 사라져요." = "Closes the game, the official launcher and Wine. Unsaved progress will be lost.";
 "새 런처 v%@이 있어요 (지금 v%@)" = "Launcher v%1$@ is available (you have v%2$@)";
+"새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "Launcher v%@ is downloaded. It installs itself when you close the window or quit the launcher.";
 "업데이트" = "Update";
 "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Close the game and the official launcher before updating";
 "받아서 바꾸고 런처를 다시 열어요" = "Downloads it, replaces this launcher and reopens it";
@@ -480,7 +481,7 @@
 "그만" = "Stop";
 "게임시작이 안 되면 다시 시도" = "Retry when Play fails";
 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요." = "Retry: if the official launcher or the game doesn't come up, Play is pressed again after 5, 10 and 20 seconds, up to three times. Waiting for the server happens inside the game.";
-"켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요." = "Checked at launch and every 3 hours. With automatic install, the update happens when you open the launcher window. It waits while the game runs or something else is in progress.";
+"30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요." = "Checked every 30 minutes and downloaded ahead. It installs itself when the window is closed or you quit the launcher. Small updates go in without a notice. What changed is on the GitHub releases page.";
 "게임을 다 받았어요" = "The game is downloaded";
 "게임이 꺼졌어요 (%@초)" = "The game closed (%@ s)";
 "게임 창이 화면에 떴어요 (%@초)" = "The game window is on screen (%@ s)";
@@ -758,3 +759,9 @@
 "Windows 환경이 덜 만들어져 있어서 다시 만들어요." = "The Windows environment was only half made, so it's being made again.";
 "덜 만들어진 Windows 환경을 비켜 두지 못했어요." = "Couldn't move the half-made Windows environment aside.";
 "Wine이 설치 프로그램을 켜지 못했어요 (kernel32.dll). 고치기를 누른 뒤 다시 해 주세요. 로그: %@" = "Wine couldn't start the installer (kernel32.dll). Press Repair, then try again. Log: %@";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요." = "The game screen froze: the graphics stopped responding (GPU hang). Sound may keep playing, but waiting won't fix it. Force quit and start the game again.";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요." = "The game screen froze because the graphics stopped responding (GPU hang), so the launcher is restarting the game.";
+"또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요." = "If it keeps happening, try turning off the settings below. They apply from the next Game Start.";
+"FSR→MetalFX 끄기" = "Turn off FSR→MetalFX";
+"FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요." = "FSR→MetalFX is off. It applies from the next Game Start.";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "The Windows environment is being made. Stopping it halfway can break it, so please wait 1-2 minutes until it's done.";

@@ -28,6 +28,7 @@
 "강제 종료" = "Forçar encerramento";
 "게임, 공식 실행기, Wine을 모두 꺼요. 저장하지 않은 진행은 사라져요." = "Fecha o jogo, o launcher oficial e o Wine. O progresso não salvo será perdido.";
 "새 런처 v%@이 있어요 (지금 v%@)" = "O launcher v%1$@ está disponível (você tem a v%2$@)";
+"새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "O launcher v%@ já foi baixado. Ele se instala sozinho quando você fecha a janela ou sai do launcher.";
 "업데이트" = "Atualizar";
 "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Feche o jogo e o launcher oficial antes de atualizar";
 "받아서 바꾸고 런처를 다시 열어요" = "Baixa, substitui o launcher e o abre novamente";
@@ -480,7 +481,7 @@
 "그만" = "Parar";
 "게임시작이 안 되면 다시 시도" = "Tentar de novo se Jogar falhar";
 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요." = "Tentar de novo: se o launcher oficial ou o jogo não aparecer, Jogar é clicado de novo após 5, 10 e 20 segundos, até três vezes. A espera para entrar no servidor acontece dentro do jogo.";
-"켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요." = "Verificado ao abrir e a cada 3 horas. Com a instalação automática, a atualização acontece quando você abre a janela do launcher. Ela espera enquanto o jogo roda ou outra tarefa está em andamento.";
+"30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요." = "Verificado a cada 30 minutos e baixado antes. Ele se instala sozinho com a janela fechada ou quando você sai do launcher. Atualizações pequenas entram sem aviso. As mudanças ficam na página de versões do GitHub.";
 "게임을 다 받았어요" = "O jogo foi baixado";
 "게임이 꺼졌어요 (%@초)" = "O jogo fechou (%@ s)";
 "게임 창이 화면에 떴어요 (%@초)" = "A janela do jogo está na tela (%@ s)";
@@ -758,3 +759,9 @@
 "Windows 환경이 덜 만들어져 있어서 다시 만들어요." = "O ambiente Windows ficou incompleto, então será criado de novo.";
 "덜 만들어진 Windows 환경을 비켜 두지 못했어요." = "Não foi possível mover o ambiente Windows incompleto.";
 "Wine이 설치 프로그램을 켜지 못했어요 (kernel32.dll). 고치기를 누른 뒤 다시 해 주세요. 로그: %@" = "O Wine não conseguiu abrir o instalador (kernel32.dll). Clique em Reparar e tente de novo. Log: %@";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요." = "A tela do jogo congelou: os gráficos pararam de responder (GPU travada). O som pode continuar, mas esperar não resolve. Force o encerramento e abra o jogo de novo.";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요." = "A tela do jogo congelou porque os gráficos pararam de responder (GPU travada), então o jogo será fechado e aberto de novo.";
+"또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요." = "Se acontecer de novo, tente desligar as opções abaixo. Elas valem a partir do próximo início do jogo.";
+"FSR→MetalFX 끄기" = "Desligar FSR→MetalFX";
+"FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요." = "FSR→MetalFX foi desligado. Vale a partir do próximo início do jogo.";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "O ambiente Windows está sendo criado. Interromper no meio pode danificá-lo, então aguarde de 1 a 2 minutos até terminar.";

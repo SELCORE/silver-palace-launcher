@@ -116,7 +116,7 @@ El launcher usa un solo Wine, compilado para Silver Palace (fuentes de CrossOver
 
 ## Actualizaciones del lanzador
 
-El launcher busca una versión nueva al abrirse y cada 3 horas. Si hay una, aparece un aviso con **Actualizar** y **Ver novedades**. Si **Configuración > General > Actualizar el lanzador automáticamente** está activado (por defecto), se actualiza al abrir su ventana. Si estás jugando, iniciando el juego o descargando, espera. Comprueba la suma de verificación y la firma del archivo, y guarda la versión anterior para que puedas volver a ella en **Configuración > General**. Las actualizaciones del juego las hace el launcher oficial.
+El launcher busca una versión nueva al abrirse y cada 30 minutos. Si **Configuración > General > Actualizar el lanzador automáticamente** está activado (por defecto), la descarga por adelantado y la instala con la ventana cerrada o al salir. Las actualizaciones pequeñas (0.4.5 → 0.4.6) entran sin aviso y sus cambios están en la [página de versiones](https://github.com/SELCORE/silver-palace-launcher/releases). Con las grandes aparece un aviso con **Actualizar** y **Ver novedades**. Si estás jugando, iniciando el juego o descargando, espera. Comprueba la suma de verificación y la firma del archivo, y guarda la versión anterior para que puedas volver a ella en **Configuración > General**. Las actualizaciones del juego las hace el launcher oficial.
 
 ## Si algo falla
 

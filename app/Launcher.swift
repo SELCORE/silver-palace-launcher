@@ -50,6 +50,7 @@ final class Runner: ObservableObject {
     var lastErrorKey: String?              // 오류 문장의 틀(번역 전 한국어): 해결 단추를 고르는 데 써요
     private var lastRun: (args: [String], then: ((String, Bool) -> Void)?)?   // 마지막으로 보이게 돌린 명령과 그 뒤처리
     var lastCommand: String? { lastRun?.args.first }
+    private var runStarted = Date.distantPast
     /// ‘다시 시도’: 마지막 명령을 그 뒤처리(업데이트 뒤 다시 열기, 공간 부족 알림 같은)까지 그대로 다시 해요
     func retryLast() { if let l = lastRun { run(l.args, then: l.then) } }
     @Published var settingsTabRequest: Int?   // 이 칸으로 설정 창을 열어 달라는 요청 (알림·오류 단추에서)
@@ -99,17 +100,20 @@ final class Runner: ObservableObject {
 
     /// 켤 때마다 GitHub 릴리스에 새 런처가 있는지 봐요 (설정에서 끌 수 있어요). force면 결과를 알려 줘요.
     func checkUpdate(force: Bool = false) {
-        if !force && !(UserDefaults.standard.object(forKey: "autoUpdateCheck") as? Bool ?? true) { return }
+        if !force && !autoUpdateOn { return }
         lastUpdateCheck = Date()
         run(["check-update", "--app", appPath], quiet: true) { out, _ in
-            let u = Runner.parse(out)["update"] ?? "unknown"
+            let info = Runner.parse(out)
+            let u = info["update"] ?? "unknown"
             // 확인하지 못했으면(네트워크, GitHub 제한) 보이던 배너를 그대로 둬요
             if u != "unknown" {
                 var v: String? = u == "none" ? nil : u
-                // 되돌린 버전과 이번에 ‘나중에’를 누른 버전은 저절로 다시 권하지 않아요 (설정에서 직접 확인하면 보여요)
-                if !force, let x = v, x == UserDefaults.standard.string(forKey: "skippedUpdate") || x == self.dismissedUpdate { v = nil }
-                self.newVersion = v
-                if !force { self.tryAutoUpdate() }
+                // 되돌린 버전은 저절로 다시 권하지 않아요 (설정에서 직접 확인하면 보여요)
+                if !force, let x = v, x == UserDefaults.standard.string(forKey: "skippedUpdate") { v = nil }
+                self.latestUpdate = v
+                self.latestQuiet = v != nil && info["update_quiet"] == "1"
+                if force { self.newVersion = v } else { self.showUpdateBanner() }
+                if !force { self.prepareUpdate() }
             }
             if force {
                 if u == "none" { self.showNotice(String(localized: "최신 버전이에요 (v\(self.appVersion)).")) }
@@ -119,49 +123,155 @@ final class Runner: ObservableObject {
     }
     // MARK: 런처 자동 업데이트
     static let autoInstallKey = "autoUpdateInstall"
-    static let updateCheckInterval: TimeInterval = 3 * 3600
+    /// Hotfixes should reach people without a click, so look often (one small GitHub API call).
+    static let updateCheckInterval: TimeInterval = 30 * 60
+    static let autoUpdateMaxTries = 3
     private var lastUpdateCheck = Date.distantPast
-    private var dismissedUpdate: String?   // 배너에서 ‘나중에’를 누른 버전 (이번 실행 동안 다시 띄우지 않아요)
+    private var dismissedUpdate: String?   // 배너에서 ‘나중에’를 누른 버전 (이번 실행 동안 배너를 다시 띄우지 않아요)
+    private var latestUpdate: String?      // 찾은 새 버전 (배너를 숨겨도 남아요)
+    private var latestQuiet = false        // 그 버전이 끝자리만 오른 작은 패치 (silverctl version_quiet)
+    /// 지난번에 켰을 때 받아 둔 버전: 끌 때 바꾸지 못했다는 뜻이라(강제 종료, 맥 끄기) 이번에는 창을 열 때 바꿔요
+    private let preparedBefore = UserDefaults.standard.string(forKey: "autoUpdatePrepared")
+    @Published var preparedUpdate: String? // 받아서 검사까지 해 둔 새 버전 (바꾸기만 하면 돼요)
+    private var preparingUpdate = false
+    private var updating = false           // 새 런처로 바꾸려고 앱을 끄는 중 (끌 때 또 바꾸지 않게)
+    private var poweringOff = false        // 로그아웃·재시동·시스템 종료로 꺼지는 중 (그때는 바꾸지 않아요)
+    /// Reopened without a window after a menu bar update (--silver-background): the first window is closed again
+    /// until the user opens it.
+    let startHidden = CommandLine.arguments.contains("--silver-background")
+    var keepWindowClosed = CommandLine.arguments.contains("--silver-background")
+    private(set) var userOpenedWindow = false
     func dismissUpdate() { dismissedUpdate = newVersion; newVersion = nil }
     private var windowOpenedAt = Date.distantPast
-    /// Installs a new launcher by itself, only right after the window opens (at app start, or when the user opens it
-    /// from the menu bar), so it never restarts under the user's hands, and only while nothing runs: no game, no Game
-    /// Start, no download, no launcher window, no command. Otherwise the banner keeps a one-click Update button.
+    var autoUpdateOn: Bool {
+        let d = UserDefaults.standard
+        return (d.object(forKey: "autoUpdateCheck") as? Bool ?? true) && (d.object(forKey: Self.autoInstallKey) as? Bool ?? true)
+    }
+    private func autoTries(_ v: String) -> Int {
+        let d = UserDefaults.standard
+        return d.string(forKey: "autoUpdateTried") == v ? d.integer(forKey: "autoUpdateTries") : 0
+    }
+    /// Downloading it, or swapping it in, failed 3 times: it won't get in by itself any more.
+    func autoUpdateStuck(_ v: String) -> Bool {
+        let d = UserDefaults.standard
+        let fails = d.string(forKey: "autoUpdateFetchTried") == v ? d.integer(forKey: "autoUpdateFetchFails") : 0
+        return autoTries(v) >= Self.autoUpdateMaxTries || fails >= Self.autoUpdateMaxTries
+    }
+    /// Banner for the new version. Small patches (0.4.5 -> 0.4.6) go in without one, unless auto update is off or
+    /// stuck, because then nobody would get them. "Later" only hides the banner; the swap still happens.
+    private func showUpdateBanner() {
+        guard let v = latestUpdate, v != dismissedUpdate, !(latestQuiet && autoUpdateOn && !autoUpdateStuck(v)) else {
+            newVersion = nil; return
+        }
+        newVersion = v
+    }
+    /// Remembers that the swap about to happen is a small patch, so the relaunched app doesn't talk about it.
+    private func noteQuietSwap(_ v: String) {
+        if latestQuiet { UserDefaults.standard.set(v, forKey: "autoUpdateQuiet") }
+        else { UserDefaults.standard.removeObject(forKey: "autoUpdateQuiet") }
+    }
+    /// As soon as a new launcher is found, download and check it in the background (a few MB, fine during play), so
+    /// the swap later takes a second and needs no network.
+    private func prepareUpdate() {
+        guard autoUpdateOn, let v = latestUpdate, v != preparedUpdate, !preparingUpdate, !updating else { return }
+        preparingUpdate = true
+        run(["self-update", "--app", appPath, "--prepare"], quiet: true) { out, _ in
+            self.preparingUpdate = false
+            let d = UserDefaults.standard
+            if let p = Runner.parse(out)["update-prepared"] {
+                d.removeObject(forKey: "autoUpdateFetchTried")
+                if p == self.latestUpdate { self.preparedUpdate = p; d.set(p, forKey: "autoUpdatePrepared") }
+            } else {
+                d.set((d.string(forKey: "autoUpdateFetchTried") == v ? d.integer(forKey: "autoUpdateFetchFails") : 0) + 1, forKey: "autoUpdateFetchFails")
+                d.set(v, forKey: "autoUpdateFetchTried")
+                if self.newVersion == nil { self.showUpdateBanner() }
+            }
+            self.tryAutoUpdate()
+        }
+    }
+    /// Swaps in a downloaded launcher by itself, only at moments it can't get in the way and only while nothing runs
+    /// (no game, Game Start, download, launcher window, command):
+    /// - right after the window opens (app start, or opened from the menu bar): restart with the window. Small patches
+    ///   only do this when the last run already had it downloaded and couldn't swap it when it quit
+    /// - while the window has been closed for a minute and the app only sits in the menu bar: restart without a window
+    /// - when the app quits (installOnQuit): swap after it's gone, no restart
+    /// The window is never restarted under the user's hands; then the banner says it swaps when closed.
+    /// Each version is tried at most 3 times, 10 minutes apart, so a broken update doesn't loop.
     private func tryAutoUpdate() {
         let d = UserDefaults.standard
-        // 알아서 설치하려던 버전은 한 번만 해요 (실패하면 다음부터는 배너의 업데이트 단추로)
-        guard let v = newVersion, v != d.string(forKey: "autoUpdateTried"), v != d.string(forKey: "skippedUpdate"), windowOpen, windowOpenedAt.timeIntervalSinceNow > -60,
-              d.object(forKey: "autoUpdateCheck") as? Bool ?? true, d.object(forKey: Self.autoInstallKey) as? Bool ?? true,
+        guard autoUpdateOn, let v = latestUpdate, v == preparedUpdate, v != d.string(forKey: "skippedUpdate"), !updating,
               !busy, !gameRunning, !downloading, !launcherShown, playRetry == nil else { return }
-        d.set(v, forKey: "autoUpdateTried")
-        startUpdate()
+        let tries = autoTries(v)
+        guard tries < Self.autoUpdateMaxTries, Date().timeIntervalSince1970 - d.double(forKey: "autoUpdateLastTry") > 600 else { return }
+        let justOpened = windowOpen && windowOpenedAt.timeIntervalSinceNow > -60 && (!latestQuiet || preparedBefore == v)
+        let menuBarOnly = !windowOpen && (windowClosedAt?.timeIntervalSinceNow ?? 0) < -60 && !launcherRunning && !wineBusy
+            && (d.object(forKey: "menuBarIcon") as? Bool ?? true)
+        guard justOpened || menuBarOnly else { return }
+        d.set(v, forKey: "autoUpdateTried"); d.set(tries + 1, forKey: "autoUpdateTries")
+        d.set(Date().timeIntervalSince1970, forKey: "autoUpdateLastTry")
+        startUpdate(background: menuBarOnly, auto: true)
     }
-    /// Every 3 hours (poll): look for a new launcher again, so a fix released while the app stays open shows up.
+    /// Every 30 minutes (poll): look for a new launcher again, so a fix released while the app stays open shows up.
     private func tryUpdateCheck() {
         guard lastUpdateCheck.timeIntervalSinceNow < -Self.updateCheckInterval, !busy, !gameRunning else { return }
         checkUpdate()
     }
 
-    /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요.
-    func startUpdate() {
+    /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요. background면 창 없이 다시 열어요.
+    func startUpdate(background: Bool = false, auto: Bool = false) {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
         UserDefaults.standard.removeObject(forKey: "skippedUpdate")
-        run(["self-update", "--app", appPath, "--wait-pid", pid]) { out, _ in
-            if out.contains("update-ready=") { NSApp.terminate(nil) }
+        if auto, let v = latestUpdate { noteQuietSwap(v) } else { UserDefaults.standard.removeObject(forKey: "autoUpdateQuiet") }
+        run(["self-update", "--app", appPath, "--wait-pid", pid] + (background ? ["--background"] : []), quiet: background) { out, _ in
+            guard out.contains("update-ready=") else { return }
+            // 준비하는 몇 초 사이에 사람이 창을 열었거나 게임을 켰으면 끄지 않고 다음으로 미뤄요
+            if background, self.windowOpen || self.busy || self.gameRunning || self.downloading || self.launcherShown || self.playRetry != nil {
+                self.run(["update-cancel"], quiet: true)
+                let d = UserDefaults.standard
+                d.set(max(0, d.integer(forKey: "autoUpdateTries") - 1), forKey: "autoUpdateTries")   // 실패가 아니니 세지 않아요
+                return
+            }
+            self.updating = true; NSApp.terminate(nil)
         }
     }
+    /// App quitting (Quit in the menu, Cmd-Q, window closed without the menu bar icon) with a downloaded launcher
+    /// waiting: hand the swap to silverctl, which waits until this app is gone, swaps, and doesn't reopen it. Not
+    /// at logout or shutdown, where macOS could stop the swap halfway.
+    func installOnQuit() {
+        guard autoUpdateOn, !updating, !poweringOff, let v = latestUpdate, v == preparedUpdate,
+              v != UserDefaults.standard.string(forKey: "skippedUpdate"), autoTries(v) < Self.autoUpdateMaxTries,
+              !gameRunning, !downloading else { return }
+        updating = true
+        noteQuietSwap(v)
+        UserDefaults.standard.set(v, forKey: "autoUpdateOnQuit")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = [script, "self-update", "--app", appPath, "--wait-pid", String(ProcessInfo.processInfo.processIdentifier), "--on-quit"]
+        // 이 앱이 먼저 꺼져도 계속 돌게 출력은 버려요 (읽는 쪽이 없으면 쓰다가 멈춰요)
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        try? p.run()
+    }
+    func noteWillPowerOff() { poweringOff = true }
     /// 지난 업데이트나 되돌리기 결과 (새로 켜진 런처가 읽어요)
     func readUpdateResult(then: (() -> Void)? = nil) {
         run(["update-result"], quiet: true) { out, _ in
             defer { then?() }
             guard let r = Runner.parse(out)["update_result"] else { return }
             let f = r.split(separator: " ", maxSplits: 2).map(String.init)
+            let d = UserDefaults.standard
+            let quiet = d.string(forKey: "autoUpdateQuiet"), onQuit = d.string(forKey: "autoUpdateOnQuit")
+            d.removeObject(forKey: "autoUpdateQuiet"); d.removeObject(forKey: "autoUpdateOnQuit")
+            if f.first == "fail", let v = onQuit {   // 끌 때 바꾸다 실패한 것도 세요 (3번이면 배너로 알려요)
+                d.set(self.autoTries(v) + 1, forKey: "autoUpdateTries"); d.set(v, forKey: "autoUpdateTried")
+            }
             switch f.first {
-            case "ok": self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요."))
+            // 알리지 않고 바꾼 작은 패치는 결과도 말하지 않아요
+            case "ok": if f.count < 2 || f[1] != quiet { self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요.")) }
             case "back":
                 if f.count > 2 { UserDefaults.standard.set(f[2], forKey: "skippedUpdate") }
                 self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?")로 되돌렸어요. 새 버전은 설정 > 일반에서 다시 받을 수 있어요."))
             case "fail":
+                if quiet != nil { return }
                 let why = r.dropFirst(5).trimmingCharacters(in: .whitespaces)
                 self.showNotice(String(localized: "업데이트하지 못했어요: \(L10n.lookup(why))"))
             default: break
@@ -178,7 +288,7 @@ final class Runner: ObservableObject {
     func rollback() {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
         run(["self-rollback", "--app", appPath, "--wait-pid", pid]) { out, _ in
-            if out.contains("update-ready=") { NSApp.terminate(nil) }
+            if out.contains("update-ready=") { self.updating = true; NSApp.terminate(nil) }
         }
     }
     /// GitHub 릴리스의 변경 사항 (업데이트 창)
@@ -204,7 +314,7 @@ final class Runner: ObservableObject {
 
     func run(_ args: [String], quiet: Bool = false, then: ((String, Bool) -> Void)? = nil) {
         if !quiet {
-            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then)
+            busy = true; stage = ""; stageDetail = ""; progress = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then); runStarted = Date()
             log += "\n$ silverctl \(args.joined(separator: " "))\n"
         }
         let p = Process()
@@ -339,6 +449,10 @@ final class Runner: ObservableObject {
     var runtimeLatest: String { status["runtime_latest"] ?? "" }
     var gameRunning: Bool { status["game_running"] == "1" }
     var hung: Bool { gameRunning && status["game_hung"] == "1" }
+    /// macOS가 게임의 GPU 작업을 계속 버리고 있어요: 소리는 나도 화면은 더 바뀌지 않아요 (silverctl gpu_live_check)
+    var gpuStalled: Bool { gameRunning && status["gpu_stall"] == "1" }
+    /// 판 시작 뒤 이만큼(초) 안에 멈추면 저절로 다시 켜요 (게임 창까지 20-100초, 그 뒤 타이틀과 로그인)
+    static let gpuRestartWithin = 300
     var homeMissing: Bool { status["home_missing"] == "1" }
     /// 빠진 디스크 이름 (없으면 데이터 폴더 경로)
     var homeDisk: String { status["home_disk"] ?? status["home_real"] ?? "" }
@@ -391,6 +505,7 @@ final class Runner: ObservableObject {
             self.tryWarm()
             self.tryPatchCheck()
             self.tryUpdateCheck()
+            self.tryAutoUpdate()
         }
         if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
     }
@@ -409,6 +524,21 @@ final class Runner: ObservableObject {
         if !first {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
+        }
+        // 타이틀·로그인 단계(판 시작 GPU_RESTART_WITHIN초 안)에서 그래픽이 멈추면 저절로 끄고 다시 켜요: 아직 잃을 진행이 없고,
+        // 다시 켜면 풀려요 (12/20 제보: 경고 화면에서 소리만 나고 멈춤). 되풀이되지 않게 10분에 한 번만 해요.
+        if gameRunning, s["gpu_stall"] == "1", let after = Int(s["gpu_stall_after"] ?? ""), after >= 0, after <= Self.gpuRestartWithin,
+           Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: "gpuAutoRestartAt") > 600 {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gpuAutoRestartAt")
+            var text = String(localized: "게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요.")
+            logLine(text)
+            let fixes = gpuStallFixes()
+            if !fixes.isEmpty { text += " " + String(localized: "또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요.") }
+            showNotice(text, actions: fixes)
+            // 끈 뒤 감시꾼이 남기는 GPU 멈춤 기록(gpu_crash)으로 같은 알림을 또 띄우지 않게 해요
+            UserDefaults.standard.set(Date().timeIntervalSince1970 + 120, forKey: "gpuCrashSeen")
+            warmBlocked = true
+            run(["stop"]) { _, _ in self.play() }
         }
         if let t = Double(s["auto_quit_at"] ?? ""), t > UserDefaults.standard.double(forKey: "autoQuitSeen") {
             UserDefaults.standard.set(t, forKey: "autoQuitSeen")
@@ -491,7 +621,8 @@ final class Runner: ObservableObject {
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
     func windowOpened() { windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate() }
-    private var windowClosedAt: Date?   // 창을 닫은 때 (메뉴 막대에만 있는 동안의 패치 확인에 써요)
+    // 창을 닫은 때 (메뉴 막대에만 있는 동안의 패치 확인, 업데이트에 써요). 업데이트 뒤 창 없이 열렸으면 켠 때부터.
+    private var windowClosedAt: Date? = CommandLine.arguments.contains("--silver-background") ? Date() : nil
 
     // MARK: 게임 패치 자동 확인
     static let patchCheckKey = "autoPatchCheck"
@@ -514,7 +645,14 @@ final class Runner: ObservableObject {
         run(["launcher-quit", "--warm"], quiet: true) { _, _ in self.poll() }
     }
     /// Stops every Wine process, the game too. No pre-start until the window opens again.
-    func stopWine() { warmBlocked = true; run(["stop"]) }
+    /// 처음 준비가 도는 동안에는 끄지 않아요: Windows 환경을 만들다 끊기면 망가져요 (이슈 #17). 걸렸을 때는 끌 수 있게 15분까지만 막아요
+    func stopWine() {
+        if busy, lastCommand == "setup", Date().timeIntervalSince(runStarted) < 900 {
+            showNotice(String(localized: "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요."), actions: [])
+            return
+        }
+        warmBlocked = true; run(["stop"])
+    }
     /// 고치기: 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 그대로)
     func repair() {
         warmBlocked = true
@@ -618,6 +756,8 @@ final class Runner: ObservableObject {
         let gb = dl["gb"] ?? "0", rate = dl["rate_mb"] ?? "0", parts = dl["parts"] ?? "0"
         switch dlState {
         case "stalled", "paused": return String(localized: "\(gb)GB에서 멈춰 있어요. 이어 받기를 누르면 공식 실행기에서 계속 받아요.")
+        case "installing" where dl["bytes"] == "0":   // 받은 조각은 다 없어졌고 마무리하는 중이에요
+            return String(localized: "공식 실행기가 받은 파일을 풀고 있어요. 끝날 때까지 기다려 주세요.")
         case "installing": return String(localized: "받은 \(parts)개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 \(gb)GB")
         default:
             // 전체 크기는 공식 실행기만 알아요 (암호화된 목록). 받은 양과 다 받은 1GB 조각 수를 보여요
@@ -837,6 +977,8 @@ final class Runner: ObservableObject {
         }
     }
     func showMainWindow() {
+        keepWindowClosed = false; userOpenedWindow = true
+        NSApp.unhide(nil)   // 업데이트 뒤 숨긴 채 다시 열렸으면
         if let w = window, w.isVisible || w.isMiniaturized {
             if w.isMiniaturized { w.deminiaturize(nil) }
             w.makeKeyAndOrderFront(nil)
@@ -1051,6 +1193,20 @@ final class Runner: ObservableObject {
                         then?()
                     }
                 })
+    }
+    /// 그래픽 멈춤 뒤에 권하는 설정 끄기 단추: 지금 켜져 있는 것만, 멈춤과 엮인 순서대로 (Metal 4, MetalFX, FSR→MetalFX)
+    func gpuStallFixes() -> [(title: String, run: () -> Void)] {
+        var a: [(title: String, run: () -> Void)] = []
+        if settings["metal4"] == "1" {
+            a.append((title: String(localized: "Metal 4 끄기"), run: { self.turnOff("metal4", String(localized: "Metal 4를 껐어요. 다음 게임시작부터 Metal 3 방식으로 그려요.")) }))
+        }
+        if settings["metalfx"] != "0" {
+            a.append((title: String(localized: "MetalFX 끄기"), run: { self.turnOff("metalfx", String(localized: "MetalFX를 껐어요. 다음에 게임을 켜면 게임 설정에서 안티에일리어싱을 TSR이나 FSR로 골라 주세요.")) }))
+        }
+        if settings["fsr_metalfx"] == "1" {
+            a.append((title: String(localized: "FSR→MetalFX 끄기"), run: { self.turnOff("fsr_metalfx", String(localized: "FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요.")) }))
+        }
+        return a
     }
     /// 설정 하나를 끄고, 되면 알려요 (GPU 멈춤 알림의 단추)
     func turnOff(_ k: String, _ done: String) {
@@ -1522,9 +1678,14 @@ struct ContentView: View {
         .overlay { settingsOverlay }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .background(WindowAccessor { w in if let w { r.window = w } })
+        .background(WindowAccessor { w in
+            guard let w else { return }
+            r.window = w
+            if r.keepWindowClosed { r.keepWindowClosed = false; w.close() }
+        })
         .onAppear {
-            r.openMainWindow = { openWindow(id: "main") }; r.start(); r.windowOpened()
+            r.openMainWindow = { openWindow(id: "main") }; r.start()
+            if !r.startHidden || r.userOpenedWindow { r.windowOpened() }   // 업데이트 뒤 창 없이 다시 열렸으면 창은 WindowAccessor가 닫아요
             // 화면 확인용 (SILVER_PREVIEW=update|settings): 업데이트 창이나 설정 패널을 바로 띄워요
             switch ProcessInfo.processInfo.environment["SILVER_PREVIEW"] {
             case "update": r.newVersion = r.newVersion ?? "9.9.9"; r.showUpdate = true
@@ -1643,7 +1804,7 @@ struct ContentView: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.white.opacity(0.14), in: Capsule())
                 HStack(spacing: 6) {
-                    Circle().fill(r.hung ? Ink.waiting : r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
+                    Circle().fill(r.hung || r.gpuStalled ? Ink.waiting : r.gameRunning ? Color.green : (r.launcherRunning ? Color.blue : (r.running ? Color.green : Color.gray)))
                         .frame(width: 7, height: 7)
                     Text(verbatim: stateText).font(.system(size: 12, weight: .medium))
                 }
@@ -1677,7 +1838,17 @@ struct ContentView: View {
 
     /// 그림 왼쪽 아래에 쌓이는 띠들: 멈춤, 서버 오픈, 실시간 로그, 다시 시도, 런처 업데이트, 오류
     @ViewBuilder var heroBanners: some View {
-            if r.hung {
+            if r.gpuStalled {
+                banner {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
+                    Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
+                        .font(.system(size: 12, weight: .medium))
+                    Button("강제 종료") { r.stopWine() }
+                    // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
+                    ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
+                    Button("문제 보고…") { r.makeReport() }
+                }
+            } else if r.hung {
                 banner {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
                     Text(r.settings["auto_quit"] == "1"
@@ -1727,7 +1898,11 @@ struct ContentView: View {
             if let v = r.newVersion {
                 banner {
                     Image(systemName: "arrow.down.circle.fill")
-                    Text("새 런처 v\(v)이 있어요 (지금 v\(r.appVersion))").font(.system(size: 12, weight: .medium))
+                    if r.preparedUpdate == v && r.autoUpdateOn && !r.autoUpdateStuck(v) {
+                        Text("새 런처 v\(v)을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요.").font(.system(size: 12, weight: .medium))
+                    } else {
+                        Text("새 런처 v\(v)이 있어요 (지금 v\(r.appVersion))").font(.system(size: 12, weight: .medium))
+                    }
                     Button("업데이트") { r.startUpdate() }.disabled(r.maintenanceBlocked || r.gameRunning)
                     Button("변경 사항 보기") { r.showUpdate = true }
                     Button("나중에") { r.dismissUpdate() }.buttonStyle(.link).tint(.white.opacity(0.8))
@@ -2408,7 +2583,7 @@ struct SettingsPanel: View {
                 Text("런처 업데이트")
             } footer: {
                 FoldNote(lines: ["GitHub 릴리스에서 새 런처를 받아 체크섬과 서명을 확인한 뒤 바꾸고 다시 열어요. 바꾸기 전 버전은 하나 남겨 둬서 문제가 생기면 되돌릴 수 있어요. 게임 업데이트는 공식 실행기가 해요.",
-                                 "켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요."])
+                                 "30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요."])
             }
             Section {
                 Toggle("단축키 쓰기", isOn: $hotkeys)

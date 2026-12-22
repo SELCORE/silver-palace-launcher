@@ -21,7 +21,8 @@
 #                                        단계를 보여 주고, 걸린 시간은 logs/play-times.log에 남겨요)
 #   ./silverctl.sh launcher-warm [<앱 pid>]   게임시작을 빠르게: 공식 실행기를 숨긴 채 미리 켜 두고, 업데이트 확인이 끝나면
 #                                        멈춰 둬요 (CPU를 쓰지 않아요). 그 앱이 꺼지면 실행기도 꺼요
-#   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>]   런처 업데이트 (GitHub 릴리스)
+#   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>] [--prepare|--background|--on-quit]
+#                                        런처 업데이트 (GitHub 릴리스, 미리 받아 두기, 창 없이 다시 열기, 앱을 끌 때 바꾸기)
 #   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
 #   ./silverctl.sh report [--app <앱>]   문제 보고서(영어, 개인 정보 가림)를 logs/report-*.txt로 만들어요
@@ -132,7 +133,8 @@ fmt() {
 }
 say()  { printf '\n==> %s\n' "$(fmt "$@")"; }
 warn() { printf '주의: %s\n' "$(fmt "$@")" >&2; }
-die()  { printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
+die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
+SILVER_ERR=""   # 마지막 오류 문장 (준비가 실패하면 기록에 남겨요: setup_end)
 sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null || echo "$(date +%s)000"; }   # 시간 재기용 (밀리초)
@@ -294,10 +296,13 @@ wine_env() {
   if [ "$(setting metal4)" = 0 ]; then extra+=(D3DM_MTL4=0); fi
   # 레이 트레이싱 (설정 raytracing, D3DMetal만): 게임은 레이 트레이싱 항목을 높은 NVIDIA 카드에서만 보여 줘요 (진짜 RTX 5060에서도
   # 안 뜬다는 글이 있어요). 그래서 DXR을 켜고(D3DM_SUPPORT_DXR, Read Me 기본값은 M1/M2 0, M3부터 1) DXGI 어댑터를 RTX 5090으로
-  # 알려요. D3DMetal은 회사/장치 번호를 strtoull(0진법)로 읽어서 0x를 붙이고, 이름은 D3DM_DEVICE_DESCRIPTION이에요. 끄면 아무것도
-  # 넘기지 않아요 (4.0b4는 MetalFX를 켜면 원래 0x10de/0x2684 RTX 4090 번호에 이름 "AMD Compatibility Mode"를 내요).
-  if [ "$(setting raytracing)" = 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64; then   # arm64 Wine엔 D3DMetal이 없어요
-    extra+=(D3DM_SUPPORT_DXR=1 D3DM_VENDOR_ID=0x10de D3DM_DEVICE_ID=0x2b85 "D3DM_DEVICE_DESCRIPTION=NVIDIA GeForce RTX 5090")
+  # 알려요. D3DMetal은 회사/장치 번호를 strtoull(0진법)로 읽어서 0x를 붙이고, 이름은 D3DM_DEVICE_DESCRIPTION이에요.
+  # 끄면 D3DM_SUPPORT_DXR=0을 넘겨요: 안 넘기면 M3부터 DXR이 켜져 있어서, 게임 설정 파일에 레이 트레이싱이 켜진 채 남은 맥은
+  # 1분 안에 튕겼어요 (맥 12/22 04:23-04:29 네 번: "Unknown geometry type 2", CreateStateObject E_INVALIDARG). rt_off_apply도 봐요.
+  if [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64; then   # arm64 Wine엔 D3DMetal이 없어요
+    if [ "$(setting raytracing)" = 1 ]; then
+      extra+=(D3DM_SUPPORT_DXR=1 D3DM_VENDOR_ID=0x10de D3DM_DEVICE_ID=0x2b85 "D3DM_DEVICE_DESCRIPTION=NVIDIA GeForce RTX 5090")
+    else extra+=(D3DM_SUPPORT_DXR=0); fi
   fi
   # 그래픽 메모리 상한 (메모리 16GB 이하 맥, D3DMetal): D3DMetal은 맥이 권하는 GPU 작업 크기(16GB 맥에서 약 10.7GB)를 게임에
   # 그래픽 메모리로 알려 줘요. 게임이 그만큼 채우면 macOS와 Wine이 쓸 메모리가 모자라서, spvram.dylib이 그 값을 줄여요.
@@ -398,7 +403,7 @@ w() { wine_env "$WINE_DIR/bin/wine" "$@"; }
 wserver() { wine_env "$WINE_DIR/bin/wineserver" "$@"; }
 reg_add() { WINEDLLOVERRIDES="mscoree,mshtml=${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: %s" "$*"; }
 need_wine()   { [ -x "$WINE_DIR/bin/wine" ] || die "Wine이 없어요. 먼저 ./silverctl.sh setup"; }
-need_prefix() { need_wine; [ -d "$DRIVE_C" ] || die "Windows 환경이 없어요. 먼저 ./silverctl.sh setup"; }
+need_prefix() { need_wine; prefix_free; [ -d "$DRIVE_C" ] || die "Windows 환경이 없어요. 먼저 ./silverctl.sh setup"; }
 
 # 이슈 #6: 같은 맥이 macOS 26.2에서는 창 없이 메모리만 늘고, 27로 올리니 켜졌어요. 이슈 #7의 맥(26.6.2)은 게임 창까지 떴어요.
 # 확인된 맥이 한 대라 막지는 않고 알리기만 해요. 런처 자체는 macOS 14부터 돌아요.
@@ -599,19 +604,75 @@ prefix_bring_back_from() { # <비켜 둔 환경>  비켜 둔 환경의 drive_c�
     cp -cRpn "$e/." "$d/" 2>/dev/null || cp -Rpn "$e/." "$d/" 2>/dev/null || true
   done
 }
+# 환경을 만드는 동안 Wine을 끄면(강제 종료 단추, 고치기, 다른 명령이 부른 wineserver -k) system32가 빈 채로 레지스트리만 저장돼서,
+# 다음부터 Wine이 환경이 다 있는 줄 알고 kernel32.dll을 못 읽어요 (이슈 #17과 같은 증상). 그래서 만드는 동안에는 다른 명령이
+# Wine을 못 건드리게 하고, 만들기 전에 .silver-broken을 붙여 뒀다가 끝까지 된 다음에 떼요: 어디서 끊겨도 다음에 다시 만들어요.
+PREFIX_MAKING="$APP_HOME/.prefix-making"   # 환경을 만드는 스크립트의 pid
+PREFIX_MAKING_MAX=10                       # 이만큼(분) 지나면 걸린 걸로 보고 끌 수 있게 해요
+prefix_making() { pid_file_alive "$PREFIX_MAKING" && [ -n "$(find "$PREFIX_MAKING" -mmin -$PREFIX_MAKING_MAX 2>/dev/null)" ]; }
+prefix_free() { ! prefix_making || die "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요."; }
+# 준비 기록: 문제 보고에 저절로 들어가서 영어로 적어요. 실패한 준비의 증거(종료 코드, 남은 공간, 만들어진 파일 수, Wine 오류 줄)예요
+SETUP_LOG="$LOG_DIR/setup-history.txt"
+setup_note() {
+  mkdir -p "$LOG_DIR" 2>/dev/null || true
+  { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$SETUP_LOG"; } 2>/dev/null || true
+  # 200줄까지만
+  if [ "$(cat "$SETUP_LOG" 2>/dev/null | wc -l)" -gt 200 ]; then { tail -n 120 "$SETUP_LOG" > "$SETUP_LOG.tmp" && mv "$SETUP_LOG.tmp" "$SETUP_LOG"; } 2>/dev/null || true; fi
+  return 0
+}
+prefix_facts() {
+  local w="$DRIVE_C/windows" f; f="$(free_bytes "$APP_HOME")"
+  echo "kernel32=$(stat -f%z "$w/system32/kernel32.dll" 2>/dev/null || echo none) system32=$(ls "$w/system32" 2>/dev/null | wc -l | tr -d ' ') files, syswow64=$(ls "$w/syswow64" 2>/dev/null | wc -l | tr -d ' ') files, system.reg=$(stat -f%z "$PREFIX/system.reg" 2>/dev/null || echo none), free=$(( ${f:-0} / 1048576 )) MB, memory pressure=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo '?')"
+}
+wineboot_log() { grep -av 'trace:wineboot' "$LOG_DIR/wineboot.log" 2>/dev/null | tr -d '\r' | LC_ALL=C cut -c1-240 || true; }
+setup_note_log() { # wineboot.log에서 처음 오류 4줄과 마지막 8줄 (처음 것이 원인일 때가 많아요), 디스크가 찼다는 줄 수
+  local l n; n="$(grep -acE 'error=112|error 112|No space left' "$LOG_DIR/wineboot.log" 2>/dev/null || true)"
+  [ "${n:-0}" = 0 ] || setup_note "  disk full errors in the wineboot log: $n"
+  { wineboot_log | grep -a 'err:' | head -n 4 || true; echo "..."; wineboot_log | tail -n 8; } | while IFS= read -r l; do setup_note "  wineboot: $l"; done
+}
+# wineboot이 끝까지 갔나요: 도중에 Wine이 꺼져도 종료 코드는 0이고 kernel32.dll도 먼저 놓여서(맥 2026-12-22, 806개 중 363개) 둘 다 못 믿어요.
+# 끝에 스스로 찍는 줄을 봐요. 추적 줄이 하나도 없으면(추적을 뺀 Wine) 알 수 없으니 된 걸로 봐요.
+wineboot_done() { ! grep -aq 'trace:wineboot' "$LOG_DIR/wineboot.log" 2>/dev/null || grep -aq 'Operation done' "$LOG_DIR/wineboot.log"; }
+# 환경은 디스크를 1.6GB쯤 써요 (sp15, 맥 2026-12-22). 만들다 디스크가 차면 kernel32.dll이 빠진 환경이 남아서 이슈 #17과 똑같은 오류가
+# 나요: 시작하기 전에 보고, 만들다 찬 경우에도 그렇게 말해 줘요.
+PREFIX_NEED_MB=2500
+prefix_space() { # <이보다 적으면 멈출 MB>
+  local f; f="$(free_bytes "$APP_HOME")"; [[ "$f" =~ ^[0-9]+$ ]] || return 0
+  [ $(( f / 1048576 )) -ge "$1" ] || die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (PREFIX_NEED_MB * 1048576 + 999999999) / 1000000000 ))" "$(( f / 1000000000 ))"
+}
+prefix_make() {
+  local rc=0 t0
+  mkdir -p "$PREFIX"; : > "$PREFIX/.silver-broken"; echo $$ > "$PREFIX_MAKING"; t0="$(date +%s)"
+  setup_note "making the Windows environment: $(runtime_active), $(prefix_facts)"
+  # 오류 줄은 켜 둬요 (보통은 -all): 실패하면 이게 이유를 알려 줘요
+  WINEDEBUG="err+all,fixme-all,trace+wineboot" WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -i >"$LOG_DIR/wineboot.log" 2>&1 || rc=$?
+  wserver -w || true
+  rm -f "$PREFIX_MAKING"
+  if [ -s "$DRIVE_C/windows/system32/kernel32.dll" ] && wineboot_done; then
+    rm -f "$PREFIX/.silver-broken"
+    setup_note "made: wineboot exit $rc after $(( $(date +%s) - t0 )) s, $(prefix_facts)"
+  else
+    setup_note "FAILED: wineboot exit $rc ($(wineboot_done && echo finished || echo 'never finished')) after $(( $(date +%s) - t0 )) s, $(prefix_facts)"; setup_note_log
+  fi
+}
 cmd_init_prefix() {
   need_wine; mkdir -p "$LOG_DIR"
+  prefix_free
   if [ -d "$DRIVE_C" ] && ! prefix_ok; then
+    # 비켜 두기 전에 어떤 상태였는지 남겨요. .prefix-making이 남아 있으면 지난번에 만들다가 스크립트째 끊긴 거예요 (로그아웃, 전원)
+    setup_note "found a half made environment ($([ -f "$PREFIX_MAKING" ] && echo 'the last setup was cut off in the middle' || echo 'the last setup ended')), last written $(date -r "$DRIVE_C" '+%Y-%m-%d %H:%M' 2>/dev/null || echo '?'), $(prefix_facts)"
+    setup_note_log
     warn "Windows 환경이 덜 만들어져 있어서 다시 만들어요."
     prefix_set_aside || die "덜 만들어진 Windows 환경을 비켜 두지 못했어요."
   fi
   if ! prefix_ok; then
+    prefix_space $PREFIX_NEED_MB
     say "Windows 환경 만들기 (1~2분)"
-    WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -i >"$LOG_DIR/wineboot.log" 2>&1 || true
-    wserver -w || true
+    prefix_make
   fi
   if ! prefix_ok; then
-    tail -n 15 "$LOG_DIR/wineboot.log" 2>/dev/null | tr -d '\r' | sed 's/^/wineboot: /' >&2 || true
+    wineboot_log | tail -n 15 | sed 's/^/wineboot: /' >&2 || true
+    prefix_space 300
     die "Windows 환경을 만들지 못했어요. 로그: %s/wineboot.log" "$LOG_DIR"
   fi
   prefix_bring_back
@@ -1185,6 +1246,7 @@ cmd_play() { # [--official|--launcher|--direct]
     ( start_preset_apply ) || true
     power_preset || true
     ( dx_apply ) || true
+    ( rt_off_apply ) >/dev/null 2>&1 || true
     ( hdr_off_apply ) >/dev/null 2>&1 || true
     game_lang_apply || true
     pad_icons_apply || true
@@ -1303,6 +1365,8 @@ winpath() { local p="$1"; case "$p" in "$DRIVE_C"/*) p="C:${p#"$DRIVE_C"}" ;; *)
 # (멈춘 게임, wineserver가 먼저 없어진 뒤 남은 .exe)은 이 런처의 Wine으로 확인된 것만 KILL로 꺼요. 다른 Wine은 건드리지 않아요.
 cmd_stop() {
   local i p lw
+  prefix_free
+  if pid_file_alive "$PREFIX_MAKING"; then setup_note "force quit while the Windows environment was still being made"; fi
   launcher_resume; rm -f "$WARM_FLAG"
   [ -x "$WINE_DIR/bin/wineserver" ] && { wserver -k 2>/dev/null || true; }
   for i in 1 2 3 4 5 6 7 8 9 10; do { wine_running || game_up || launcher_up; } || break; sleep 0.5; done
@@ -1321,6 +1385,7 @@ cmd_stop() {
 cmd_repair() {
   local i eng
   home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
+  prefix_free
   game_up && die "게임을 끈 뒤에 고쳐 주세요."
   launcher_downloading && die "게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요."
   say "남은 Wine 프로세스 끄기"
@@ -1378,6 +1443,9 @@ LAUNCHER_CLOSE_DELAY=5  # 게임 창이 뜨고 이만큼(초) 뒤에 숨긴 공�
 LAUNCHER_CLOSE_MIN_UP=120
 DL_SAMPLE="$CACHE_DIR/download-sample"
 DL_RESULT="$CACHE_DIR/game-update.result"
+DL_APPLY="$CACHE_DIR/download-applying"   # "<받는 폴더가 없어진 때> <마지막으로 푸는 걸 본 때>" (0 0: 아직 받는 폴더가 있어요)
+DL_APPLY_MAX=7200    # 받는 폴더가 없어지고 이만큼(초) 지나면 무엇이 바뀌든 다 끝난 걸로 봐요 (실행기가 끝없이 떠 있지 않게)
+DL_APPLY_OPEN=600    # 새로 쓰는 파일 없이 열어 두기만 한 건 이만큼(초)까지만 기다려요
 LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
 res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 이 스크립트 옆, 저장소에서는 build/ 아래)
   local d f; d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -1482,8 +1550,10 @@ cmd_download_status() {
       else state=stalled; fi
     else state=downloading; fi
     [ "${changed:-0}" -gt 0 ] || changed=$now
+    if launcher_up; then dl_apply_note 0 0; fi   # 이 폴더가 없어진 뒤에도 푸는 중인지 dl_applying이 봐요
   else
-    if [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
+    if dl_applying "$dir" "$now"; then state=installing
+    elif [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
     changed=$now
   fi
   mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"
@@ -1513,6 +1583,39 @@ dl_busy() {
   [ -d "$2" ] || return 1
   timed 5 lsof -Fa +D "$2" 2>/dev/null | grep -qx 'ar' && return 0
   [ -n "$(find "$1" -path "$2" -prune -o -type f -cmin -2 -print 2>/dev/null | head -1)" ]
+}
+# 받는 폴더가 없어진 뒤에도 공식 실행기가 아직 풀거나 확인하고 있나요? 폴더가 없어졌다고 바로 끝난 걸로 보면 숨김 지기가
+# 30초 뒤에 실행기를 멈추거나 꺼서, 패치가 끝나지 못하고 게임시작마다 처음부터 다시 받을 수 있어요 (12/22 보고: 1.0.1.0).
+# 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요. Saved(설정)와 로그는 보지 않아요.
+# 받는 걸 본 뒤에만 살펴요. 평소에 게임 폴더를 매번 훑지 않게요.
+dl_apply_note() { # <없어진 때> <마지막으로 본 때>  (앱과 숨김 지기가 같이 써서 바꿔치기로 적어요)
+  local t="$DL_APPLY.$$"
+  { mkdir -p "$CACHE_DIR" && echo "$1 $2" > "$t" && mv -f "$t" "$DL_APPLY"; } 2>/dev/null || rm -f "$t" 2>/dev/null || true
+}
+dl_applying() { # <게임 폴더> <지금>
+  local gone="" seen="" now="$2"
+  [ -f "$DL_APPLY" ] || return 1
+  if game_up; then rm -f "$DL_APPLY"; return 1; fi   # 게임이 켜졌으면 다 푼 거예요
+  launcher_up || return 1
+  read -r gone seen < "$DL_APPLY" 2>/dev/null || true
+  [[ "$gone" =~ ^[0-9]{1,12}$ && "$seen" =~ ^[0-9]{1,12}$ ]] || { gone=0; seen=0; }
+  gone=$((10#$gone)); seen=$((10#$seen))
+  if [ "$gone" -eq 0 ] || [ "$gone" -gt "$now" ] || [ "$seen" -gt "$now" ]; then gone=$now; seen=$now; dl_apply_note "$gone" "$seen"; fi
+  if [ $((now - gone)) -lt "$DL_APPLY_MAX" ]; then
+    if [ -n "$(find "$1" \( -name Saved -o -iname logs -o -path "$1/Downloading" \) -prune -o -type f ! -iname '*.log' -cmin -1 -print -quit 2>/dev/null)" ]; then
+      dl_apply_note "$gone" "$now"; return 0
+    fi
+    if [ $((now - seen)) -lt "$DL_APPLY_OPEN" ] && launcher_has_open "$1"; then return 0; fi
+    [ $((now - seen)) -gt 120 ] || return 1   # 잠깐 쉬는 틈일 수 있어서 2분은 더 지켜봐요
+  fi
+  rm -f "$DL_APPLY"; return 1
+}
+# 공식 실행기가 이 폴더 안의 파일을 열어 두었나요 (폴더 자체와 Saved는 빼요). lsof는 진짜 경로를 찍어서 폴더 이름으로 찾아요
+launcher_has_open() { # <폴더>
+  local pids; pids="$(launcher_pids | paste -sd, -)"; [ -n "$pids" ] || return 1
+  [ -n "$(timed 5 lsof -a -p "$pids" -d '^cwd,^txt' -Ftn 2>/dev/null | DIR="/$(basename "$1")/" awk '
+    /^t/ { reg = ($0 == "tREG") }
+    /^n/ && reg && index($0, ENVIRON["DIR"]) && !index($0, "/Saved/") && tolower($0) !~ /\/logs\/|\.log$/ { print; exit }' || true)" ]
 }
 cmd_download_resume() {
   local e dl b0 b1 i
@@ -2021,6 +2124,10 @@ cmd_status() {
   echo "home_moved=$([ -L "$APP_HOME" ] && echo 1 || echo 0)"
   echo "play_open=$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null || true)"
   echo "game_hung=$([ -f "$HUNG_FLAG" ] && echo 1 || echo 0)"
+  echo "gpu_stall=$([ -f "$GPUSTALL_FLAG" ] && echo 1 || echo 0)"
+  # 멈춤이 판 시작 몇 초 뒤였는지: 앱이 타이틀·로그인 단계(진행이 사라질 게 없을 때)의 멈춤만 저절로 다시 켜요
+  local gsa=""; if [ -f "$GPUSTALL_FLAG" ] && [ -f "$PLAY_OPEN" ]; then gsa=$(( $(cat "$GPUSTALL_FLAG" 2>/dev/null || echo 0) - $(awk '{print $1+0; exit}' "$PLAY_OPEN" 2>/dev/null || echo 0) )); fi
+  echo "gpu_stall_after=$gsa"
   echo "auto_quit_at=$(cat "$AUTOQUIT_FLAG" 2>/dev/null || echo 0)"
   local mqt="" mqm=""
   if [ -f "$MEMQUIT_FLAG" ]; then read -r mqt mqm _ < "$MEMQUIT_FLAG" || true; fi
@@ -2091,7 +2198,7 @@ log_candidates() {
   local keep name NL=$'\n'
   [ -d "$LOG_DIR" ] || return 0
   name="$(newest "$LOG_DIR"/launcher-*.log)"   # 가장 새 실행기 로그는 조각과 조각 순서 표시(.tail-cur)까지 같이 남겨요
-  keep="$NL$PLAY_TIMES$NL$(newest "$LOG_DIR"/play-*.log)$NL$(wine_log_files "$name")$NL$(log_diag_keep)$NL$(if [ -f "$HUNG_FLAG" ]; then cut -d' ' -f2- "$HUNG_FLAG"; fi)$NL$(if [ -f "$MEMQUIT_FLAG" ]; then cut -d' ' -f3- "$MEMQUIT_FLAG"; fi)$NL$(if [ -f "$GPUCRASH_FLAG" ]; then cut -d' ' -f4- "$GPUCRASH_FLAG"; fi)$NL"
+  keep="$NL$PLAY_TIMES$NL$SETUP_LOG$NL$(newest "$LOG_DIR"/play-*.log)$NL$(wine_log_files "$name")$NL$(log_diag_keep)$NL$(if [ -f "$HUNG_FLAG" ]; then cut -d' ' -f2- "$HUNG_FLAG"; fi)$NL$(if [ -f "$MEMQUIT_FLAG" ]; then cut -d' ' -f3- "$MEMQUIT_FLAG"; fi)$NL$(if [ -f "$GPUCRASH_FLAG" ]; then cut -d' ' -f4- "$GPUCRASH_FLAG"; fi)$NL"
   ls -1tr "$LOG_DIR" 2>/dev/null | while IFS= read -r name; do
     [ -f "$LOG_DIR/$name" ] || continue
     case "$keep" in *"$NL$LOG_DIR/$name$NL"*) continue ;; esac
@@ -2130,10 +2237,18 @@ cmd_wine_terminal() {
     "$PREFIX" "$WINE_DIR/bin" "$WINE_DIR/lib:$WINE_DIR/lib/external:/usr/lib" "$DRIVE_C" >> "$rc"
   osascript -e "tell application \"Terminal\" to do script \"source '$rc'\"" >/dev/null
 }
+SETUP_STEP=""
+setup_end() { # <끝 코드>  준비가 어디서 왜 끝났는지 남겨요
+  local f; f="$(free_bytes "$APP_HOME" || true)"
+  if [ "$1" != 0 ]; then setup_note "setup stopped at '$SETUP_STEP' (exit $1), free=$(( ${f:-0} / 1048576 )) MB: ${SILVER_ERR:-no error text}"; fi
+  return 0
+}
 cmd_setup() {
-  check_mac
-  [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
-  cmd_init_prefix
+  trap 'setup_end $?' EXIT
+  SETUP_STEP="mac check"; check_mac
+  SETUP_STEP="wine download"; [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
+  SETUP_STEP="windows environment"; cmd_init_prefix
+  SETUP_STEP="graphics"
   if [ ! -d "$ENGINE_DIR/d3dmetal" ] && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
   [ -d "$ENGINE_DIR/d3dmetal" ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; cmd_set engine dxmt >/dev/null; }
   engine_apply "$(setting engine)"
@@ -2445,6 +2560,16 @@ hdr_off_apply() {
   ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput False
   echo "hdr_off_applied=1"
 }
+# 레이 트레이싱을 런처에서 꺼도 게임 설정 파일의 r.RayTracing.EnableinGame=True는 남아요 (게임 메뉴에는 꺼짐으로 보여도요. 맥 12/22).
+# D3DMetal로 켤 때 런처 설정이 꺼짐이면 게임시작 때 이 값도 꺼요. arm64 Wine은 D3DMetal을 안 써서 그대로 둬요.
+rt_off_apply() {
+  local f; f="$(gus_file)"
+  [ -f "$f" ] && [ "$(setting raytracing)" != 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 || return 0
+  case "$(ini_get "$f" RayTracing r.RayTracing.EnableinGame)" in [Tt]rue|1) ;; *) return 0 ;; esac
+  ( config_backup auto ) >/dev/null 2>&1 || true
+  ini_set "$f" RayTracing r.RayTracing.EnableinGame False
+  echo "rt_off_applied=1"
+}
 # 처음 설정에서 고른 그래픽 프리셋: 게임 설정 파일은 게임을 한 번 켜야 생겨서, 그다음 게임시작 때 한 번만 적용하고 지워요
 start_preset_apply() {
   local p; p="$(setting start_preset)"
@@ -2489,6 +2614,9 @@ AUTOQUIT_FLAG="$PLAY_DIR/auto-quit"
 MEMQUIT_FLAG="$PLAY_DIR/mem-quit"
 GPUCRASH_FLAG="$PLAY_DIR/gpu-crash"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1> <보고서>": 게임이 GPU 멈춤으로 꺼졌어요
 GAMEWIN_FLAG="$PLAY_DIR/gamewin"
+GPUSTALL_FLAG="$PLAY_DIR/gpu-stall"   # "<때>": 게임 중에 macOS가 게임의 그래픽 작업을 계속 버려서 화면이 멈췄어요 (gpu_live_check)
+GPU_LIVE="$PLAY_DIR/gpu-live.log"    # 이번 판에서 macOS 로그에 찍힌 게임의 GPU 오류 줄 (gpu_live_start)
+GPU_LIVE_PID="$PLAY_DIR/gpu-live.pid"
 MEM_SERIES="$PLAY_DIR/memory-series"
 PERF_SERIES="$PLAY_DIR/perf-series"
 FPS_HISTORY="$PLAY_DIR/fps-history"
@@ -2550,7 +2678,7 @@ play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감�
   watch_alive && return 0
   if game_up; then watch_start; else
     ( gpu_crash_scan "$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null)" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)" ) >/dev/null 2>&1 &
-    play_session_close; rm -f "$HUNG_FLAG"; game_mode_force_end
+    play_session_close; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; gpu_live_stop; game_mode_force_end
   fi
   return 0
 }
@@ -2636,7 +2764,7 @@ GPU_QUEUE_RE='MTL4CommandQueueErrorDomain|kIOGPUCommandBufferCallbackError|MTLCo
 # 숨긴 실행기가 여러 판 동안 떠 있으면 로그 하나에 앞 판의 줄도 있어서, 판이 시작될 때 로그마다 크기를 적어 두고
 # (gpu_log_marks) 그 뒤에 붙은 부분만 봐요. 꼬리 조각이 돌아서 작아졌으면 처음부터 봐요.
 GPU_LOG_MARKS="$PLAY_DIR/gpu-log-marks"
-gpu_log_files() { local f; for f in "$LOG_DIR"/launcher-*.log "$LOG_DIR"/launcher-*.log.tail-[ab] "$LOG_DIR"/play-*.log; do [ -f "$f" ] && echo "$f"; done; return 0; }
+gpu_log_files() { local f; for f in "$LOG_DIR"/launcher-*.log "$LOG_DIR"/launcher-*.log.tail-[ab] "$LOG_DIR"/play-*.log "$GPU_LIVE"; do [ -f "$f" ] && echo "$f"; done; return 0; }
 gpu_log_marks() { local f; mkdir -p "$PLAY_DIR"; gpu_log_files | while IFS= read -r f; do printf '%s\t%s\n' "$(stat -f%z "$f" 2>/dev/null || echo 0)" "$f"; done > "$GPU_LOG_MARKS"; }
 gpu_queue_errors() { # <판 시작 시각>  그 뒤에 쓰인 Wine 로그에서 그런 줄 (마지막 20줄)
   local f off sz
@@ -2662,6 +2790,48 @@ ue_gpu_crash() { # <크래시 폴더> [Wine 로그에 GPU 오류가 있었으면
       done ;;
   esac
   return 1
+}
+# 게임 중 GPU 멈춤 (12/20 제보: 경고 화면에서 소리만 나고 화면이 그대로). GPU 작업 하나가 시간을 넘기면
+# (kIOGPUCommandBufferCallbackErrorTimeout) macOS가 그 뒤 게임의 그래픽 작업을 버려요(...SubmissionsIgnored). 게임은 계속 돌아서
+# 소리는 나고 CPU도 써서 멈춤 감지(hang_mark)에 안 걸리고, 이 줄은 Wine 로그에 안 남고 macOS 로그에만 남아요.
+# 판 동안 macOS 로그에서 게임 프로세스의 그 줄만 받아 GPU_LIVE에 적어요 (log stream, 관리자 권한 필요 없음).
+gpu_live_stop() {
+  local p; p="$(cat "$GPU_LIVE_PID" 2>/dev/null || true)"
+  # 그 pid가 아직 우리가 띄운 log인지 보고 꺼요 (pid가 다른 프로세스에 다시 쓰였을 수 있어요)
+  if [[ "$p" =~ ^[0-9]+$ ]] && [ "$(ps -o comm= -p "$p" 2>/dev/null | sed 's:.*/::')" = log ]; then kill "$p" 2>/dev/null || true; fi
+  rm -f "$GPU_LIVE_PID"
+}
+gpu_live_start() { # <게임 pid>
+  [[ "${1:-}" =~ ^[0-9]+$ ]] && [ -x /usr/bin/log ] || return 0
+  gpu_live_stop
+  # 조건을 둘로 나눠 써요: log가 맨 위에 찍는 조건 줄에 오류 이름 전체가 들어가지 않게 (GPU_QUEUE_RE에 걸리지 않게)
+  /usr/bin/log stream --style compact \
+    --predicate "processID == $1 AND eventMessage CONTAINS \"kIOGPUCommandBuffer\" AND eventMessage CONTAINS \"CallbackError\"" \
+    >> "$GPU_LIVE" 2>/dev/null &
+  echo $! > "$GPU_LIVE_PID"
+}
+# 버리는 줄이 GPU_STALL_SECS초 넘게 이어지면 화면이 멈춘 걸로 봐요 (한 번 시간을 넘기고 곧 풀리는 판도 있어서 바로 알리지 않아요).
+# 앱이 띠로 알리고, 판이 끝나면 gpu_crash_scan이 GPU 멈춤 기록을 남겨요.
+# 멈추면 macOS가 버린 작업마다 한 줄씩 1초에 1000줄 넘게 찍어요 (맥 12/20: 10초에 11,747줄, 2.9MB). 멈춤 표시를 남기거나
+# 파일이 GPU_LIVE_MAX바이트를 넘으면 받기를 그만둬요 (기록과 보고서에는 그때까지 받은 줄이면 충분해요).
+GPU_STALL_SECS=10
+GPU_LIVE_MAX=8000000
+gpu_live_check() { # <지금> ; 상태는 전역 gls_first, gls_n
+  local n
+  [ -f "$GPU_LIVE" ] || return 0
+  [ -f "$GPU_LIVE_PID" ] || return 0   # 이번 판은 이미 그만 받았어요
+  n="$(LC_ALL=C grep -ac 'SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  # 8MB가 차도록 버린 작업이면 잠깐 걸린 게 아니에요 (맥 12/20: 시작하고 6-7초 만에 찼어요): 10초를 기다리지 않고 남겨요
+  if [ "$(stat -f%z "$GPU_LIVE" 2>/dev/null || echo 0)" -gt $GPU_LIVE_MAX ]; then
+    if [ "$n" -gt 0 ] && [ ! -f "$GPUSTALL_FLAG" ]; then echo "$1" > "$GPUSTALL_FLAG"; fi
+    gpu_live_stop; return 0
+  fi
+  [ "$n" -gt 0 ] || return 0
+  if [ -z "$gls_first" ]; then gls_first=$1; gls_n=$n; return 0; fi
+  if [ ! -f "$GPUSTALL_FLAG" ] && [ $(( $1 - gls_first )) -ge $GPU_STALL_SECS ] && [ "$n" -gt "$gls_n" ]; then
+    echo "$1" > "$GPUSTALL_FLAG"; gpu_live_stop
+  fi
+  return 0
 }
 gpu_crash_scan() { # <판 시작 시각> <그 판의 MetalFX 0/1> <그 판의 Metal 4 0/1> [wait]
   local d t best="" bt=0 f l i x="" k v q qe=0
@@ -3012,7 +3182,8 @@ fps_history_add() {
 }
 cmd_play_watch() {
   local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
-  local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec
+  local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp=""
+  gls_first=""; gls_n=0   # gpu_live_check
   mkdir -p "$PLAY_DIR"
   if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
   echo $$ > "$WATCH_PID"
@@ -3025,6 +3196,7 @@ cmd_play_watch() {
   echo "$start $now" > "$PLAY_OPEN"; hb=$now
   rm -f "$HUNG_FLAG"
   mtl4="$(metal4_active && echo 1 || echo 0)"
+  rm -f "$GPUSTALL_FLAG"; : > "$GPU_LIVE"
   gpu_log_marks || true
   mfx="$(metalfx_active && echo 1 || echo 0)"   # 게임은 켤 때의 환경 값을 써요: 판 중간에 설정을 바꿔도 이 값이에요
   # armed: 1 지켜봐요, 0 물러났어요 (0.4.3부터 메모리 감시는 늘 켜져 있어요. 끌 이유가 없어서 스위치를 뺐어요)
@@ -3045,6 +3217,9 @@ cmd_play_watch() {
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
     fi
     pid="$(game_pid)"; [ -n "$pid" ] || continue
+    # 게임 프로세스가 바뀌면(공식 실행기가 다시 띄운 경우) 그 pid로 다시 받아요
+    if [ "$pid" != "$glp" ]; then gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_n=0; fi
+    gpu_live_check "$now"
     # 메모리 지킴이: 이번 판에서 게임 창을 볼 때까지만 재요 (mem_guard_check). 게임시작이 기다리다 놓친 창(5분 넘게
     # 걸린 첫 실행, 공식 실행기 창에서 직접 켠 게임)은 30초마다 뒤에서 찾아봐요. 찾으면 표시를 남기고 지킴이는 물러나요.
     if [ "$armed" != 0 ] && [ -f "$GAMEWIN_FLAG" ]; then armed=0; fi
@@ -3102,7 +3277,8 @@ cmd_play_watch() {
   done
   echo "$start $(date +%s)" > "$PLAY_OPEN"; play_session_close
   fps_history_add
-  rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG"
+  gpu_live_stop
+  rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG"
   if [ $bg = 1 ]; then launcher_bg 0; fi
   game_mode_force_end
   rm -f "$WATCH_PID"
@@ -3206,6 +3382,8 @@ report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 �
         for (i = 1; i <= n; i++) if (h[i] ~ /^[1-9]/) { printf "; game threads %s -> %s", h[i], hl; break }
         printf "\n" }' "$src" || true
   fi
+  # 준비가 안 끝났으면 그 기록이 가장 쓸모 있어요 (이슈 #17: 앱이 넘기는 주소에는 보고서 앞부분만 들어가요)
+  if [ -s "$SETUP_LOG" ] && ! prefix_ok; then echo "Setup history, last lines:"; tail -n 16 "$SETUP_LOG" | LC_ALL=C cut -c1-260; fi
   if [ -n "$gfx" ] && [ -f "$gfx" ]; then
     echo "Graphics check-up: $(grep -c '^ZERO' "$gfx" || true) ZERO lines, $(tail -n 1 "$gfx")"
     grep '^ZERO' "$gfx" | head -n 6 | LC_ALL=C cut -c1-160 || true
@@ -3298,6 +3476,10 @@ cmd_report() { # [--app <런처 앱>]  logs/report-*.txt를 만들고 report=<�
     echo "### State"
     echo "- Game running: $(game_up && echo yes || echo no), official launcher running: $(launcher_up && echo yes || echo no)"
     echo "- Hang detected: $(if [ -n "$hung" ]; then echo "yes, see $(basename "$hung")"; else echo no; fi)"
+    echo "- GPU stall now (macOS ignores the game's GPU work, screen frozen): $([ -f "$GPUSTALL_FLAG" ] && game_up && echo "yes, since $(date -r "$(cat "$GPUSTALL_FLAG")" '+%H:%M:%S' 2>/dev/null || echo '?')" || echo no)"
+    if [ -s "$GPU_LIVE" ]; then echo "- macOS GPU errors of the last game: $(LC_ALL=C grep -aoE 'kIOGPUCommandBufferCallbackError[A-Za-z]+' "$GPU_LIVE" | sort | uniq -c | awk '{printf "%s%s x%s", (NR > 1 ? ", " : ""), $2, $1}')"; fi
+    echo "- Windows environment: $(if prefix_making; then echo "being made right now"; elif prefix_ok; then echo ok; elif [ -d "$DRIVE_C" ]; then echo "HALF MADE, $(prefix_facts)"; else echo "not made"; fi)"
+    echo "- Free disk space (data folder): $(free_bytes "$APP_HOME" | awk '{ printf "%.1f GB", $1 / 1e9; f = 1 } END { if (!f) printf "?" }')"
     echo "- Last auto quit: ${aq:-never}"
     echo "- GPU hang crash (Unreal GPUCrash/Hang): $(if [ -n "$gc" ]; then echo "last at ${gct:-?}, see $(basename "$gc")"; else echo never; fi)"
     echo "- Memory guard: $(if [ -n "$mq" ]; then echo "last quit a game with no window at ${mqt:-?}, see $(basename "$mq")"; else echo "never quit a game"; fi)"
@@ -3305,6 +3487,7 @@ cmd_report() { # [--app <런처 앱>]  logs/report-*.txt를 만들고 report=<�
     echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
     perf_report
     report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl"
+    report_tail "Setup history (making the Windows environment)" "$SETUP_LOG" 60
     report_tail "Hang report" "$hung" 30
     report_tail "GPU hang report" "$gc" 100
     report_tail "Memory guard report" "$mq" 120
@@ -3699,10 +3882,14 @@ cmd_move_home() { # <옮길 곳(폴더)> | --internal
 
 # ---------- 런처 업데이트 ----------
 # 이 저장소의 GitHub 릴리스(태그 vX.Y.Z, 첨부 SilverPalaceLauncher.zip)에서 새 런처를 받아 바꿔요.
-#   check-update --app <런처 .app>               update=<새 버전|none|unknown>
-#   self-update --app <런처 .app> [--wait-pid <pid>]
+#   check-update --app <런처 .app>               update=<새 버전|none|unknown>, 작은 패치면 update_quiet=1 (앱이 알리지 않고 바꿔요)
+#   update-cancel                                바꾸기를 기다리는 중이면 그만둬요 (받아 둔 새 런처는 그대로 둬요)
+#   self-update --app <런처 .app> [--wait-pid <pid>] [--prepare | --background | --on-quit]
 # zip은 GitHub가 계산한 sha256(digest)으로 확인하고, 번들 ID·버전·코드 서명을 본 뒤에 바꿔요.
 # --wait-pid가 있으면 런처가 꺼질 때까지 기다렸다가 바꾸고 다시 열어요. 결과는 update-result로 읽어요.
+#   --prepare     받아서 검사만 해 두고(update/ready에 버전) update-prepared=<버전>을 찍어요. 게임 중에도 돼요.
+#   --background  바꾼 뒤 창 없이 다시 열어요 (메뉴 막대에만 있던 런처). 받아 둔 게 있으면 다시 받지 않아요.
+#   --on-quit     네트워크 없이 받아 둔 새 런처로만, 런처가 꺼진 뒤에 바꾸고 다시 열지 않아요 (앱을 끌 때).
 UPDATE_REPO="SELCORE/silver-palace-launcher"
 UPDATE_ASSET="SilverPalaceLauncher.zip"
 LAUNCHER_ID="io.github.selcore.silverpalace-launcher"
@@ -3718,6 +3905,13 @@ version_newer() { # <a> <b>: a가 b보다 새 버전이면 참
     [ "$((10#${x:-0}))" -lt "$((10#${y:-0}))" ] && return 1
   done
   return 1
+}
+# 작은 패치인가요? 버전 규칙: 끝자리만 오르면(0.4.5 -> 0.4.6) 조용히, 가운데나 앞자리가 오르면(0.5.0) 알려요.
+# 네 자리 베타 버전(0.4.5.10)은 여기에 안 들어가요 (테스터에게는 늘 알려요).
+version_quiet() { # <지금 버전> <새 버전>
+  local re='^([0-9]+\.[0-9]+)\.[0-9]+$' base
+  [[ "$1" =~ $re ]] || return 1; base="${BASH_REMATCH[1]}"
+  [[ "$2" =~ $re ]] && [ "${BASH_REMATCH[1]}" = "$base" ] && version_newer "$2" "$1"
 }
 plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
 latest_release() { # → "<버전> <sha256> <주소>"
@@ -3745,6 +3939,7 @@ cmd_check_update() { # [--app <앱>]
   info="$(latest_release)" || { echo "update=unknown"; return 0; }
   read -r ver sha url <<< "$info"
   if version_newer "$ver" "${cur:-0}"; then echo "update=$ver"; else echo "update=none"; fi
+  if version_quiet "$cur" "$ver"; then echo "update_quiet=1"; fi
 }
 write_update_finisher() { # <작업 폴더>
   cat > "$1/finish.sh" <<'FINISH'
@@ -3752,19 +3947,32 @@ write_update_finisher() { # <작업 폴더>
 # 런처가 꺼지길 기다렸다가 같은 폴더 안에서 이름만 바꿔 갈아 끼워요. 실패하면 원래 앱으로 되돌려요.
 #   kind=update: 받은 새 런처로 바꾸고, 지금 런처는 <prev>에 남겨 둬요 (되돌리기용)
 #   kind=back:   <prev>에 남겨 둔 이전 런처로 되돌려요 (지금 런처는 지워요)
+# relaunch: 0 다시 열지 않아요, 1 다시 열어요, 2 창 없이 뒤에서 다시 열어요
 dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5" kind="${6:-update}" prev="${7:-}" from="${8:-}"
 parent="$(dirname "$app")"
 if [ "$kind" = back ]; then new="$prev/Silver Palace Launcher.app"; else new="$dir/new/Silver Palace Launcher.app"; fi
 stage_new="$parent/.Silver Palace Launcher.update-new.app" stage_old="$parent/.Silver Palace Launcher.update-old.app"
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
+move_app() { for _ in $(seq 10); do mv "$app" "$stage_old" 2>/dev/null && return 0; sleep 0.3; done; return 1; }   # 막 켰던 앱은 잠깐 못 옮길 수 있어요
 undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
-if [ -n "$pid" ]; then for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; fi
+trap '' HUP INT TERM   # 앱을 끄고 바로 로그아웃해도 이름을 바꾸는 사이에 끊겨서 앱이 없어지지 않게
+if [ -n "$pid" ]; then
+  for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; [ -f "$dir/cancel" ] && exit 0; sleep 0.1; done
+  # 그만두라고 했거나, 기다리는 사이에 사람이 런처를 다시 열었으면 켜진 앱 밑에서 바꾸지 않아요. 받아 둔 건 다음에 써요.
+  [ -f "$dir/cancel" ] && exit 0
+  if ! kill -0 "$pid" 2>/dev/null && ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; then exit 0; fi
+fi
+# 바꾸는 쪽이 둘이면(업데이트를 누르고 바로 끈 때) 하나만 해요. 서로의 임시 앱을 지우면 앱이 없어질 수 있어요.
+lock="$dir/swap.lock"
+[ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null   # 지난번에 끊겨서 남은 것
+for _ in $(seq 1 50); do mkdir "$lock" 2>/dev/null && { trap 'rmdir "$lock" 2>/dev/null' EXIT; break; }; sleep 0.1; done
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" = "$ver" ] && exit 0   # 다른 쪽이 이미 바꿨어요
 rm -rf "$stage_new" "$stage_old" 2>/dev/null
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
   result "fail 런처가 꺼지지 않아서 업데이트를 그만뒀어요."; relaunch=0
 elif ! mv "$new" "$stage_new" 2>/dev/null; then
   rm -rf "$stage_new"; result "fail 새 런처를 런처 폴더에 넣지 못했어요."
-elif ! mv "$app" "$stage_old" 2>/dev/null; then
+elif ! move_app; then
   undo_new; result "fail 지금 런처를 옮기지 못했어요."
 elif mv "$stage_new" "$app" 2>/dev/null; then
   if [ "$kind" = update ] && [ -n "$prev" ] && rm -rf "$prev" && mkdir -p "$prev" && mv "$stage_old" "$prev/Silver Palace Launcher.app" 2>/dev/null; then :
@@ -3775,15 +3983,17 @@ else
   mv "$stage_old" "$app"; undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
 fi
 [ "$relaunch" = 1 ] && open "$app"
+[ "$relaunch" = 2 ] && open -g -j "$app" --args --silver-background
 exit 0
 FINISH
 }
 update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확인해서 UA_APP, UA_PID에 둬요
-  UA_APP="" UA_PID=""
+  UA_APP="" UA_PID="" UA_MODE=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --app) UA_APP="${2:-}"; shift 2 ;;
       --wait-pid) UA_PID="${2:-}"; shift 2 ;;
+      --prepare|--background|--on-quit) UA_MODE="${1#--}"; shift ;;
       *) die "모르는 옵션이에요: %s" "$1" ;;
     esac
   done
@@ -3796,22 +4006,21 @@ update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확�
     *) die "런처가 응용 프로그램 폴더 밖에 있어서 업데이트할 수 없어요. 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;;
   esac
   [ "$(plist_get "$UA_APP" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "%s 은 이 런처가 아니에요." "$UA_APP"
+  # 새로 깐 앱을 처음 켜면 macOS가 잠깐(맥에서 0.25초) 그 앱에 못 쓰게 해서, 바로 포기하지 않고 3초까지 기다려 봐요
+  local i; for i in $(seq 15); do [ -w "$UA_APP" ] && break; sleep 0.2; done
   [ -w "$(dirname "$UA_APP")" ] && [ -w "$UA_APP" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
+  [ "$UA_MODE" = prepare ] && return 0   # 받아 두기만 할 때는 게임이 켜져 있어도 돼요
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
   return 0
 }
-cmd_self_update() { # --app <앱> [--wait-pid <pid>]
-  local cur info ver sha url got new zip
-  update_args "$@"
-  cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
-
-  say "새 런처 찾기"
-  info="$(latest_release)" || die "GitHub에서 새 런처를 찾지 못했어요. 잠시 뒤에 다시 해 보세요."
-  read -r ver sha url <<< "$info"
-  [[ "$ver" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] &&
-    [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] || die "GitHub 릴리스 정보가 예상과 달라요."
-  version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
-
+update_prepared() { # <버전>: 받아서 검사해 둔 새 런처(update/new)가 그 버전이고 서명이 멀쩡하면 참
+  local new="$UPDATE_DIR/new/Silver Palace Launcher.app"
+  [ -n "$1" ] && [ "$(cat "$UPDATE_DIR/ready" 2>/dev/null)" = "$1" ] && [ -f "$new/Contents/Info.plist" ] &&
+    [ "$(plist_get "$new" CFBundleIdentifier)" = "$LAUNCHER_ID" ] && [ "$(plist_get "$new" CFBundleShortVersionString)" = "$1" ] &&
+    codesign --verify --deep --strict "$new" 2>/dev/null
+}
+update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받아 검사해서 update/new에 두고 update/ready에 버전을 적어요
+  local ver="$1" sha="$2" url="$3" cur="$4" got new zip
   say "v%s 받기 (지금 v%s)" "$ver" "$cur"
   rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"; zip="$UPDATE_DIR/$UPDATE_ASSET"
   download "$url" "$zip" "새 런처" || die "새 런처를 받지 못했어요."
@@ -3827,11 +4036,35 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>]
     die "zip 안의 앱이 v%s 런처가 아니에요." "$ver"
   codesign --verify --deep --strict "$new" 2>/dev/null || die "새 런처의 코드 서명이 깨져 있어요."
   xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
+  echo "$ver" > "$UPDATE_DIR/ready"
+}
+cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background | --on-quit]
+  local cur info ver sha url relaunch=1
+  update_args "$@"
+  cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
 
+  if [ "$UA_MODE" = on-quit ]; then
+    # 앱이 꺼지는 중이라 네트워크를 타지 않아요. 받아 둔 새 런처가 없으면 조용히 그만둬요.
+    ver="$(cat "$UPDATE_DIR/ready" 2>/dev/null || true)"
+    version_newer "$ver" "${cur:-0}" && update_prepared "$ver" || return 0
+  else
+    say "새 런처 찾기"
+    info="$(latest_release)" || die "GitHub에서 새 런처를 찾지 못했어요. 잠시 뒤에 다시 해 보세요."
+    read -r ver sha url <<< "$info"
+    [[ "$ver" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] && [[ "$sha" =~ ^[0-9a-f]{64}$ ]] &&
+      [ "$url" = "https://github.com/$UPDATE_REPO/releases/download/v$ver/$UPDATE_ASSET" ] || die "GitHub 릴리스 정보가 예상과 달라요."
+    version_newer "$ver" "${cur:-0}" || { echo "이미 최신이에요 (v$cur)."; return 0; }
+    # 이미 받아 둔 같은 버전이면 다시 받지 않아요 (--prepare로 미리 받아 둔 것)
+    update_prepared "$ver" || update_fetch "$ver" "$sha" "$url" "$cur"
+    if [ "$UA_MODE" = prepare ]; then echo "update-prepared=$ver"; return 0; fi
+  fi
+
+  rm -f "$UPDATE_DIR/cancel"
   write_update_finisher "$UPDATE_DIR"
+  case "$UA_MODE" in background) relaunch=2 ;; on-quit) relaunch=0 ;; esac
   if [ -n "$UA_PID" ]; then
-    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" 1 update "$PREV_DIR" >/dev/null 2>&1 &
-    echo "런처를 껐다가 v$ver 으로 다시 열어요."
+    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" "$relaunch" update "$PREV_DIR" >/dev/null 2>&1 &
+    [ "$relaunch" = 1 ] && echo "런처를 껐다가 v$ver 으로 다시 열어요."
     echo "update-ready=$ver"
   else
     /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "" 0 update "$PREV_DIR"
@@ -3847,6 +4080,7 @@ cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
   local pv cur pa="$PREV_DIR/Silver Palace Launcher.app"
   if [ "${1:-}" = --check ]; then echo "rollback=$(prev_version || echo none)"; return 0; fi
   update_args "$@"
+  [ "$UA_MODE" != prepare ] || wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."   # --prepare는 Wine 확인을 건너뛰어서
   pv="$(prev_version)" || die "되돌릴 이전 런처가 없어요."
   codesign --verify --deep --strict "$pa" 2>/dev/null || die "이전 런처의 코드 서명이 깨져 있어요."
   cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
@@ -3860,6 +4094,7 @@ cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
     /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$pv" "" 0 back "$PREV_DIR" "$cur"
   fi
 }
+cmd_update_cancel() { [ -d "$UPDATE_DIR" ] || return 0; : > "$UPDATE_DIR/cancel"; }
 cmd_update_result() { local f="$UPDATE_DIR/result"; [ -f "$f" ] || return 0; echo "update_result=$(cat "$f")"; rm -f "$f"; }
 
 # 고른 런타임 종류(runtime_flavor)에 맞춰 RUNTIME_* 를 정해요. 저사양이 아직 없거나 arm64를 못 쓰는 맥이면 기본을 써요.
@@ -3884,7 +4119,7 @@ main() {
   # 데이터 폴더를 외장 디스크로 옮겨 두고 그 디스크를 뺐으면, 고칠 수 있는 명령 말고는 멈춰요
   if home_missing; then
     case "$c" in
-      status|diagnose|home-info|uninstall|check-update|update-result|self-rollback|-h|--help|help) ;;
+      status|diagnose|home-info|uninstall|check-update|update-result|update-cancel|self-rollback|-h|--help|help) ;;
       *) die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")" ;;
     esac
   fi
@@ -3894,7 +4129,7 @@ main() {
     gptk-import) cmd_gptk_import "$@" ;; d3dmetal-license) cmd_d3dmetal_license "$@" ;; get-d3dmetal) cmd_get_d3dmetal "$@" ;; engine) cmd_engine "$@" ;;
     install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game "$@" ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
-    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;;
+    check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; update-cancel) cmd_update_cancel ;;
     self-rollback) cmd_self_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; EXES_WHY=find-exes find_exes ;;
     preset) cmd_preset "$@" ;; low-spec) cmd_low_spec "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     shader-cache) cmd_shader_cache "$@" ;; account) cmd_account "$@" ;;

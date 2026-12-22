@@ -28,6 +28,7 @@
 "강제 종료" = "Paksa keluar";
 "게임, 공식 실행기, Wine을 모두 꺼요. 저장하지 않은 진행은 사라져요." = "Menutup game, launcher resmi, dan Wine. Progres yang belum disimpan akan hilang.";
 "새 런처 v%@이 있어요 (지금 v%@)" = "Launcher v%1$@ tersedia (saat ini v%2$@)";
+"새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "Peluncur v%@ sudah diunduh. Akan terpasang sendiri saat kamu menutup jendela atau keluar dari peluncur.";
 "업데이트" = "Perbarui";
 "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Tutup game dan launcher resmi sebelum memperbarui";
 "받아서 바꾸고 런처를 다시 열어요" = "Mengunduh, mengganti, lalu membuka ulang launcher";
@@ -480,7 +481,7 @@
 "그만" = "Berhenti";
 "게임시작이 안 되면 다시 시도" = "Coba lagi jika Main gagal";
 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요." = "Coba lagi: jika launcher resmi atau game tidak muncul, Main ditekan lagi setelah 5, 10, dan 20 detik, hingga tiga kali. Menunggu masuk server terjadi di dalam game.";
-"켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요." = "Diperiksa saat dibuka dan setiap 3 jam. Dengan pemasangan otomatis, pembaruan terjadi saat jendela launcher dibuka. Pembaruan menunggu selama game berjalan atau ada proses lain.";
+"30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요." = "Diperiksa setiap 30 menit dan diunduh lebih dulu. Terpasang sendiri saat jendela ditutup atau saat kamu keluar dari launcher. Pembaruan kecil masuk tanpa pemberitahuan. Perubahannya ada di halaman rilis GitHub.";
 "게임을 다 받았어요" = "Game selesai diunduh";
 "게임이 꺼졌어요 (%@초)" = "Game tertutup (%@ dtk)";
 "게임 창이 화면에 떴어요 (%@초)" = "Jendela game sudah tampil di layar (%@ dtk)";
@@ -758,3 +759,9 @@
 "Windows 환경이 덜 만들어져 있어서 다시 만들어요." = "Lingkungan Windows belum lengkap, jadi dibuat ulang.";
 "덜 만들어진 Windows 환경을 비켜 두지 못했어요." = "Tidak dapat memindahkan lingkungan Windows yang belum lengkap.";
 "Wine이 설치 프로그램을 켜지 못했어요 (kernel32.dll). 고치기를 누른 뒤 다시 해 주세요. 로그: %@" = "Wine tidak dapat menjalankan penginstal (kernel32.dll). Tekan Perbaiki, lalu coba lagi. Log: %@";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요." = "Layar game membeku: grafis berhenti merespons (GPU macet). Suara mungkin tetap berjalan, tetapi menunggu tidak akan memperbaikinya. Paksa keluar lalu jalankan game lagi.";
+"게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈춰서, 게임을 껐다가 다시 켜요." = "Layar game membeku karena grafis berhenti merespons (GPU macet), jadi game ditutup lalu dijalankan lagi.";
+"또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요." = "Jika terulang, coba matikan pengaturan di bawah. Berlaku mulai Mulai Game berikutnya.";
+"FSR→MetalFX 끄기" = "Matikan FSR→MetalFX";
+"FSR→MetalFX를 껐어요. 다음 게임시작부터 적용돼요." = "FSR→MetalFX dimatikan. Berlaku mulai Mulai Game berikutnya.";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "Lingkungan Windows sedang dibuat. Menghentikannya di tengah jalan bisa merusaknya, jadi tunggu 1-2 menit sampai selesai.";
