@@ -27,6 +27,8 @@ jobs:
         run: ./test/hotfix-restart.sh
       - name: Game language numbers
         run: ./test/game-lang.sh
+      - name: arm64 shader store survives a Wine update with the same driver (temp folders, fake wine)
+        run: ./test/arm64-shader-store.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         run: brew install mingw-w64
       - name: Build the app
