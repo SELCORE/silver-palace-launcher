@@ -13,4 +13,7 @@ binding = "CODES"
 id = "REPLACE_WITH_KV_ID"   # beta/setup.sh fills this in
 
 [triggers]
-crons = ["*/5 * * * *"]   # discord: new beta testers get a code by DM, ones who lost the role are switched off
+crons = [
+  "*/5 * * * *",      # discord: new beta testers get a code by DM, ones who lost the role are switched off
+  "*/10 12 * * *",    # discord: daily rules reminder, 21:00 KST (REMIND_CRON in worker.js)
+]

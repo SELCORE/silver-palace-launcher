@@ -28,6 +28,10 @@ only they see it. running it again swaps the code. every 5 minutes the worker al
 2. `beta/discord.sh` asks for application id, public key, server id, role id and the bot token (hidden)
 3. paste the url it prints into General Information > Interactions Endpoint URL and save
 
+once a day (21:00 KST) the bot also asks people in the general channels to read the rules and take questions to the
+questions channel. a channel where nobody wrote since the last reminder gets nothing. channels and texts: `REMIND` in
+`worker.js`, then `beta/discord.sh update`.
+
 ## files
 
 - `CHANNEL=beta VERSION=0.4.4.1 ./build-app.sh && CHANNEL=beta ./make-dmg.sh` then

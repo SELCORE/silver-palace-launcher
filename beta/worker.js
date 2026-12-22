@@ -14,6 +14,7 @@
 //   secrets: DISCORD_PUBLIC_KEY, DISCORD_TOKEN, DISCORD_GUILD_ID, DISCORD_ROLE_ID
 //   optional: DISCORD_RULES_CHANNEL: the community rules (rules.json) with a language menu, kept in sync
 //   optional: DISCORD_ANNOUNCE_CHANNEL (+ DISCORD_ANNOUNCE_PING=1): a post there when a new beta app is uploaded
+//   once a day: "read the rules, ask in the questions channel" in the general channels (REMIND below), skipped where nobody talked
 //   optional: DISCORD_REPORT_CHANNEL: problem reports from the beta app (POST /v1/report, only when the tester presses
 //   the button). the zip goes to R2 reports/<id>.zip and gets posted there (attached if it fits, else a GET /r/<id> link).
 //   nothing else about the sender is kept. set an R2 lifecycle rule on reports/ if old ones should go away by themselves.
@@ -256,6 +257,49 @@ async function rulesPost(env) {
   if (r.ok) await env.CODES.put("cfg:rules", `${h}|${(await r.json()).id || id}`);
 }
 
+// once a day (second cron line in wrangler.toml, 12:00-12:50 UTC = 21:00 KST, every 10 min so a failed post gets retried):
+// one line per general channel, "please read the rules, questions go there". a channel where no person wrote anything
+// since the last reminder is skipped, so the bot never talks to itself. joins, pins and other bots don't count as chat.
+// KV "cfg:remind:<channel>" = {"id": last reminder, "st": what the last run did}.
+// bot needs View Channel, Send Messages, Read Message History in each channel.
+const REMIND_CRON = "*/10 12 * * *";   // same text as in wrangler.toml
+const ASK_CHANNEL = "1584450274196459572", RULES_CHANNEL = "1581999633373077664";
+const REMIND = {   // general channel -> text. {rules} = the rules channel, {ask} = the questions channel
+  "1582002077478035578": "📜 Please read the rules in {rules} first\n❓ Got a question? Ask it in {ask}, not here",
+  "1582002140681863258": "📜 {rules} 규칙 꼭 읽어 주세요\n❓ 질문은 여기 말고 {ask} 채널에 올려 주세요",
+  "1582002157236785153": "📜 まず {rules} のルールを読んでください\n❓ 質問はここではなく {ask} にお願いします",
+  "1582002173875589212": "📜 请先阅读 {rules} 里的规则\n❓ 有问题请到 {ask} 提问，不要发在这里",
+  "1582002190732623872": "📜 Por favor, lee primero las reglas en {rules}\n❓ ¿Tienes una pregunta? Hazla en {ask}, no aquí",
+  "1582002208965402634": "📜 Por favor, leia primeiro as regras em {rules}\n❓ Tem alguma dúvida? Pergunte em {ask}, não aqui",
+  "1582002227651027024": "📜 Пожалуйста, сначала прочитайте правила в {rules}\n❓ Вопросы задавайте в {ask}, а не здесь",
+};
+const snowflakeMs = (id) => Number(BigInt(id) >> 22n) + 1420070400000;
+async function remindOne(env, ch, text, now) {
+  const key = "cfg:remind:" + ch;
+  const was = (await env.CODES.get(key, "json")) || {};
+  const recent = (id) => id && now - snowflakeMs(id) < 20 * 3600e3;
+  const done = (id, st) => env.CODES.put(key, JSON.stringify({ id, st, at: new Date(now).toISOString() }));
+  if (recent(was.id)) return;
+  const r = await api(env, `/channels/${ch}/messages?limit=100`);
+  if (!r.ok) return done(was.id, "read " + r.status);
+  const msgs = await r.json();   // newest first
+  // our own post counts even if the KV write after it got lost
+  const mine = msgs.find((m) => m.author?.bot && (m.content || "").startsWith("📜") && m.content.includes(`<#${ASK_CHANNEL}>`))?.id;
+  const last = [was.id, mine].filter(Boolean).sort((a, b) => (BigInt(a) < BigInt(b) ? 1 : -1))[0];
+  if (recent(last)) return done(last, "sent");
+  const chat = msgs.some((m) => (m.type === 0 || m.type === 19) && !m.author?.bot && !m.webhook_id && (!last || BigInt(m.id) > BigInt(last)));
+  if (!chat) return done(last, "quiet");
+  const p = await api(env, `/channels/${ch}/messages`, { method: "POST", body: JSON.stringify({ content: text, allowed_mentions: { parse: [] } }) });
+  if (!p.ok) return done(last, "post " + p.status);
+  await done((await p.json()).id, "sent");
+}
+async function remind(env, now = Date.now()) {
+  if (!env.DISCORD_TOKEN) return;
+  for (const [ch, t] of Object.entries(REMIND)) {   // one after the other: easy on the rate limit, one bad channel doesn't stop the rest
+    try { await remindOne(env, ch, t.replace("{rules}", `<#${RULES_CHANNEL}>`).replace("{ask}", `<#${ASK_CHANNEL}>`), now); } catch {}
+  }
+}
+
 // someone picked a language under a post: that version, only for them
 async function annLang(i, env) {
   const lang = i.data?.values?.[0];
@@ -331,7 +375,10 @@ function parseRange(h, size) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(Promise.all([announce(env).catch(() => {}), rulesPost(env).catch(() => {}), sweep(env)])); },
+  async scheduled(event, env, ctx) {
+    if (event.cron === REMIND_CRON) return ctx.waitUntil(remind(env));
+    ctx.waitUntil(Promise.all([announce(env).catch(() => {}), rulesPost(env).catch(() => {}), sweep(env)]));
+  },
 
   async fetch(request, env) {
     const url = new URL(request.url);
