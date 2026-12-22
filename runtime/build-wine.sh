@@ -137,6 +137,518 @@ stage2-dwproton/misc/0011-*.patch
 stage2-dwproton/misc/0009-*.patch
 stage2-dwproton/misc/0010-*.patch
 "
+# Timed waits wake on time. macOS lets a timed wait of a normal thread end late by a quarter of its
+# length, up to 2 ms (timer coalescing; thread priority and latency QoS tiers do not change it), so
+# Sleep(1) took 1.26-1.5 ms and WaitForSingleObject(h, 8 or 16) 1-2 ms more than asked (p5.exe sleep
+# and prio, t5.exe table, round 5). A wait of up to 40 ms now asks the kernel for that much less (a
+# fifth less, or 2 ms less from 10 ms on), looks at the clock when it wakes and waits again for what
+# is left; Sleep asks for two thirds and sleeps the rest. Late by 10-50 us now; 64 threads looping on
+# 8/16 ms waits use 3% of a core more. A relative timeout now counts on the monotonic clock, as on
+# Windows, so a wait never ends before its deadline (0 early in 192000 waits).
+silver_timed_waits() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-timed-waits v4'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(name, pairs):
+    p = d + '/' + name
+    s = open(p, encoding='utf-8').read()
+    if mark in s:
+        print('already ' + mark + ' in ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: dlls/ntdll/unix/%s: %r is not where silver_timed_waits expects it' % (name, old.strip().splitlines()[0]))
+        s = s.replace(old, new)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('applied ' + mark + ' in ' + name)
+
+slice_fn = '''
+/* macOS ends a ulock wait late by a quarter of its length, 2 ms at most (timer coalescing). For a wait
+ * of up to 40 ms ask for that much less, so it ends about on time; the caller waits again for what is
+ * left, if anything, and asks for the last 0.3 ms as it is.  ''' + tag + ''' */
+static inline ULONGLONG silver_wait_slice( ULONGLONG ns )
+{
+    if (ns <= 300000 || ns > 40000000) return ns;
+    return ns >= 10000000 ? ns - 2000000 : ns / 5 * 4;
+}
+'''
+edit('msync.c', [
+    ('''static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    NtQuerySystemTime( &now );
+    timeleft = end - now.QuadPart;''', slice_fn + '''
+/* a relative timeout counts on the monotonic clock, as on Windows (the system clock can be slewed),
+ * marked by the top bit of the deadline  ''' + tag + ''' */
+#define SILVER_MONO_DEADLINE 0x8000000000000000ull
+
+static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    if (end & SILVER_MONO_DEADLINE)
+    {
+        NtQueryPerformanceCounter( &now, NULL );
+        timeleft = (LONGLONG)(end & ~SILVER_MONO_DEADLINE) - now.QuadPart;
+        if (timeleft < 0) timeleft = 0;
+        return timeleft;
+    }
+    NtQuerySystemTime( &now );
+    timeleft = end - now.QuadPart;'''),
+    ('''    if (timeout->QuadPart >= 0) *end = timeout->QuadPart;
+    else
+    {
+        NtQuerySystemTime( &now );
+        *end = (ULONGLONG)now.QuadPart - timeout->QuadPart;
+    }''', '''    if (timeout->QuadPart >= 0) *end = timeout->QuadPart;
+    else
+    {
+        NtQueryPerformanceCounter( &now, NULL );
+        *end = ((ULONGLONG)now.QuadPart - timeout->QuadPart) | SILVER_MONO_DEADLINE;
+    }'''),
+    ('''        MSYNC_COUNT( MSYNC_DIRECT_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, ns_timeleft );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+''', '''        MSYNC_COUNT( MSYNC_DIRECT_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, silver_wait_slice( ns_timeleft ) );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+        if (ret == -ETIMEDOUT && end && update_timeout( *end )) continue;  /* woke before the deadline: look again */
+'''),
+    ('''        MSYNC_COUNT( MSYNC_MULTI_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, addr, 1, ns_timeleft );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+''', '''        MSYNC_COUNT( MSYNC_MULTI_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, addr, 1, silver_wait_slice( ns_timeleft ) );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+        if (ret == -ETIMEDOUT && end && update_timeout( *end )) continue;  /* woke before the deadline: look again */
+'''),
+])
+edit('sync.c', [
+    ('''            struct timeval tv;
+            NtQueryPerformanceCounter( &now, NULL );
+            diff = (when - now.QuadPart + 9) / 10;
+            if (diff <= 0) break;
+            tv.tv_sec = diff / 1000000;
+            tv.tv_usec = diff % 1000000;
+            if (select( 0, NULL, NULL, NULL, &tv ) != -1) break;
+''', '''            struct timeval tv;
+            BOOL half;
+            NtQueryPerformanceCounter( &now, NULL );
+            diff = (when - now.QuadPart + 9) / 10;
+            if (diff <= 0) break;
+            /* macOS ends the sleep late by up to half of it: ask for two thirds, then sleep the rest  ''' + tag + ''' */
+            if ((half = diff > 300 && diff <= 40000)) diff = diff / 3 * 2;
+            tv.tv_sec = diff / 1000000;
+            tv.tv_usec = diff % 1000000;
+            if (select( 0, NULL, NULL, NULL, &tv ) != -1 && !half) break;
+'''),
+])
+PY
+}
+# The low fragmentation heap (LFH) takes blocks up to 4 KiB once a size class is busy (about 17 live
+# blocks or 4096 allocations, as Windows turns a class on). Wine turned on classes above 1 KiB only
+# when more than 4 MiB of them were live at once, so 1-4 KiB blocks went through the heap lock: with
+# 4 threads calling HeapAlloc/HeapFree on them the process made 1/12 of the calls one thread made
+# alone. Now 3x faster on 1 thread and 110-150x on 4-8 (p5.exe heap, round 5). Windows goes up to
+# 16 KiB, but here that kept 100 MB more memory in an 8-thread churn test, 4 KiB 22 MB more.
+silver_heap_lfh() { # <dlls/ntdll>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-heap-lfh v1'
+p = d + '/heap.c'
+s = open(p, encoding='utf-8').read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+old = '''    else if (bin - heap->bins < 0x30 && alloc - freed > 0x10) enable = TRUE;
+    else if (alloc - freed > 0x400000 / block_size) enable = TRUE;
+'''
+new = '''    else if (bin - heap->bins < 0x30 && alloc - freed > 0x10) enable = TRUE;
+    /* up to 4 KiB: 17 live blocks or 4096 allocations */
+    else if (block_size <= 0x1000 && (alloc > 0x1000 || alloc - freed > 0x10)) enable = TRUE;  ''' + tag + '''
+    else if (alloc - freed > 0x400000 / block_size) enable = TRUE;
+'''
+if s.count(old) != 1:
+    sys.exit('ERROR: dlls/ntdll/heap.c: bin_try_enable is not as silver_heap_lfh expects it')
+s = s.replace(old, new)
+open(p, 'w', encoding='utf-8').write(s)
+print('applied ' + mark)
+PY
+}
+# TerminateThread on a thread waiting in WaitOnAddress, an SRW lock or a condition variable (all go
+# through RtlWaitOnAddress) left its wait entry, which lived on that thread's stack, linked in the
+# shared wait queue. Since silver_dead_stacks gives a killed thread's stack back, the next wait or
+# wake on that queue read freed memory (k5.exe, round 5: crash in 3 of 3 runs on both archs; the
+# same on arm64). Wait entries now come from pages that are never given back and are reused through
+# each queue's own free list, so an entry a killed thread leaves behind stays readable.
+# A thread killed in the few instructions while it held a queue's spin lock also took the lock with
+# it, and every later wait or wake on that queue spun for ever (k5.exe wake: 3 of 3 runs hung at 200%
+# CPU on sp16-beta3 and upstream code alike). A thread now marks a byte in its TEB while it may hold
+# one (ReservedForCodeCoverage, unused by Wine); the kill signal finding it set only marks a second
+# byte and returns, and the thread ends itself (NtTerminateThread) as soon as it has let go.
+silver_futex_kill() { # <dlls/ntdll>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-futex-kill v1'
+names = ('sync.c', 'unix/signal_x86_64.c')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll has only part of ' + mark + ': run fetch for a new tree')
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/%s: %r is not where silver_futex_kill expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('sync.c', '''struct futex_entry
+{
+    struct list entry;
+    const void *addr;
+    DWORD tid;
+};
+''', '''struct futex_entry
+{
+    struct list entry;
+    const void *addr;
+    DWORD tid;
+    struct futex_entry *next_free;  /* ''' + tag + ''' */
+};
+''')
+edit('sync.c', '''struct DECLSPEC_CACHEALIGN futex_queue
+{
+    struct list queue;
+    LONG state;
+};
+''', '''struct DECLSPEC_CACHEALIGN futex_queue
+{
+    struct list queue;
+    LONG state;
+    struct futex_entry *free;  /* entries to reuse, under the queue lock */
+};
+
+/* ''' + tag + ''':
+ * A wait entry must outlive a thread killed while it waits: TerminateThread leaves the entry
+ * linked and the thread's stack is given back. Entries come from pages that are never freed.
+ * While a thread may hold a queue lock, byte 0 of TEB->ReservedForCodeCoverage is set; the
+ * kill signal (unix quit_handler) then only sets byte 1, and the thread ends after unlocking. */
+static inline volatile BYTE *silver_futex_flags(void)
+{
+    return (volatile BYTE *)&NtCurrentTeb()->ReservedForCodeCoverage;
+}
+
+static inline BOOL silver_futex_doomed(void)
+{
+    return silver_futex_flags()[1] != 0;
+}
+
+static void silver_futex_doom_check(void)
+{
+    if (silver_futex_doomed()) NtTerminateThread( NtCurrentThread(), 0 );
+}
+
+#define SILVER_FUTEX_CHUNK 0x10000
+
+struct silver_futex_chunk
+{
+    LONG used;
+    struct futex_entry entries[1];
+};
+
+static struct silver_futex_chunk *silver_futex_chunk;
+
+static struct futex_entry *silver_futex_new_entry(void)
+{
+    const LONG count = (SILVER_FUTEX_CHUNK - offsetof(struct silver_futex_chunk, entries)) / sizeof(struct futex_entry);
+
+    for (;;)
+    {
+        struct silver_futex_chunk *chunk = ReadPointerAcquire( (void **)&silver_futex_chunk ), *new = NULL;
+        SIZE_T size = SILVER_FUTEX_CHUNK;
+        LONG i;
+
+        if (chunk && (i = InterlockedIncrement( &chunk->used ) - 1) < count) return &chunk->entries[i];
+        if (NtAllocateVirtualMemory( NtCurrentProcess(), (void **)&new, 0, &size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE ))
+            return NULL;
+        if (InterlockedCompareExchangePointer( (void **)&silver_futex_chunk, new, chunk ) != chunk)
+        {
+            size = 0;
+            NtFreeVirtualMemory( NtCurrentProcess(), (void **)&new, &size, MEM_RELEASE );
+        }
+    }
+}
+''')
+edit('sync.c', '''    /* Pair with the barrier before the waiter's locked comparison: the wake
+     * must read the queue state after the caller's store to the address. */
+    if (wake) MemoryBarrier();
+
+    for (;;)
+    {
+        state = ReadNoFence( &queue->state );
+        /* A locked queue may be empty but have a waiter about to publish. */
+        if (wake && !state) return FALSE;
+        if (!(state & FUTEX_QUEUE_LOCKED) &&
+            InterlockedCompareExchange( &queue->state, state | FUTEX_QUEUE_LOCKED, state ) == state)
+            return TRUE;
+        YieldProcessor();
+    }
+}
+
+static void unlock_futex_queue( struct futex_queue *queue )
+{
+    WriteRelease( &queue->state, queue->queue.next && !list_empty( &queue->queue ) ? FUTEX_QUEUE_NONEMPTY : 0 );
+}
+''', '''    /* Pair with the barrier before the waiter's locked comparison: the wake
+     * must read the queue state after the caller's store to the address. */
+    if (wake) MemoryBarrier();
+
+    silver_futex_flags()[0] = 1;  /* may hold the lock from here: a kill waits for the unlock */
+    __asm__ __volatile__( "" ::: "memory" );
+    for (;;)
+    {
+        state = ReadNoFence( &queue->state );
+        /* A locked queue may be empty but have a waiter about to publish. */
+        if (wake && !state) break;
+        if (!(state & FUTEX_QUEUE_LOCKED) &&
+            InterlockedCompareExchange( &queue->state, state | FUTEX_QUEUE_LOCKED, state ) == state)
+            return TRUE;
+        YieldProcessor();
+    }
+    __asm__ __volatile__( "" ::: "memory" );
+    silver_futex_flags()[0] = 0;
+    silver_futex_doom_check();
+    return FALSE;
+}
+
+static void unlock_futex_queue( struct futex_queue *queue )
+{
+    WriteRelease( &queue->state, queue->queue.next && !list_empty( &queue->queue ) ? FUTEX_QUEUE_NONEMPTY : 0 );
+    __asm__ __volatile__( "" ::: "memory" );
+    silver_futex_flags()[0] = 0;
+}
+''')
+edit('sync.c', '''    struct futex_queue *queue;
+    struct futex_entry entry;
+    NTSTATUS ret;
+
+    TRACE("addr %p cmp %p size %#Ix timeout %s\\n", addr, cmp, size, debugstr_timeout( timeout ));
+
+    if (size != 1 && size != 2 && size != 4 && size != 8)
+        return STATUS_INVALID_PARAMETER;
+    if (!compare_addr( addr, cmp, size )) return STATUS_SUCCESS;
+
+    queue = get_futex_queue( addr );
+    entry.addr = addr;
+    entry.tid = GetCurrentThreadId();
+
+    lock_futex_queue( queue, FALSE );
+
+    /* Publish the locked bit before rechecking the address. If a wake read
+     * zero, its preceding value store cannot also be missed by this recheck. */
+    MemoryBarrier();
+    if (!compare_addr( addr, cmp, size ))
+    {
+        unlock_futex_queue( queue );
+        return STATUS_SUCCESS;
+    }
+
+    if (!queue->queue.next)
+        list_init( &queue->queue );
+    list_add_tail( &queue->queue, &entry.entry );
+
+    unlock_futex_queue( queue );
+
+    ret = NtWaitForAlertByThreadId( NULL, timeout );
+
+    /* We may have already been removed by a call to RtlWakeAddressSingle() or RtlWakeAddressAll(). */
+    if (entry.addr)
+    {
+        lock_futex_queue( queue, FALSE );
+        if (entry.addr)
+            list_remove( &entry.entry );
+        unlock_futex_queue( queue );
+    }
+
+    TRACE("returning %#lx\\n", ret);
+''', '''    struct futex_queue *queue;
+    struct futex_entry stack_entry, *entry;
+    NTSTATUS ret;
+
+    TRACE("addr %p cmp %p size %#Ix timeout %s\\n", addr, cmp, size, debugstr_timeout( timeout ));
+
+    if (size != 1 && size != 2 && size != 4 && size != 8)
+        return STATUS_INVALID_PARAMETER;
+    if (!compare_addr( addr, cmp, size )) return STATUS_SUCCESS;
+
+    queue = get_futex_queue( addr );
+
+    lock_futex_queue( queue, FALSE );
+    /* the entry must outlive this thread if it is killed while it waits (''' + tag + ''') */
+    if ((entry = queue->free)) queue->free = entry->next_free;
+    else
+    {
+        unlock_futex_queue( queue );
+        silver_futex_doom_check();
+        if (!(entry = silver_futex_new_entry())) entry = &stack_entry;  /* out of memory: as before */
+        lock_futex_queue( queue, FALSE );
+    }
+    entry->addr = addr;
+    entry->tid = GetCurrentThreadId();
+
+    /* Publish the locked bit before rechecking the address. If a wake read
+     * zero, its preceding value store cannot also be missed by this recheck. */
+    MemoryBarrier();
+    if (!compare_addr( addr, cmp, size ))
+    {
+        if (entry != &stack_entry)
+        {
+            entry->next_free = queue->free;
+            queue->free = entry;
+        }
+        unlock_futex_queue( queue );
+        silver_futex_doom_check();
+        return STATUS_SUCCESS;
+    }
+
+    if (!queue->queue.next)
+        list_init( &queue->queue );
+    list_add_tail( &queue->queue, &entry->entry );
+
+    unlock_futex_queue( queue );
+
+    /* killed while it held the lock: take the entry out again, then end */
+    ret = silver_futex_doomed() ? STATUS_TIMEOUT : NtWaitForAlertByThreadId( NULL, timeout );
+
+    /* We may have already been removed by a call to RtlWakeAddressSingle() or RtlWakeAddressAll(). */
+    lock_futex_queue( queue, FALSE );
+    if (entry->addr)
+        list_remove( &entry->entry );
+    if (entry != &stack_entry)
+    {
+        entry->next_free = queue->free;
+        queue->free = entry;
+    }
+    unlock_futex_queue( queue );
+    silver_futex_doom_check();
+
+    TRACE("returning %#lx\\n", ret);
+''')
+edit('sync.c', '''    /* Try not to make a system call while holding a spinlock (even if that can be responsible for spurious wake
+     * up scenario). */
+    unlock_futex_queue( queue );
+    if (count)
+        NtAlertMultipleThreadByThreadId( tids, count, NULL, NULL );
+}
+''', '''    /* Try not to make a system call while holding a spinlock (even if that can be responsible for spurious wake
+     * up scenario). */
+    unlock_futex_queue( queue );
+    if (count)
+        NtAlertMultipleThreadByThreadId( tids, count, NULL, NULL );
+    silver_futex_doom_check();  /* ''' + tag + ''' */
+}
+''')
+edit('sync.c', '''    unlock_futex_queue( queue );
+
+    if (tid) NtAlertThreadByThreadId( (HANDLE)(DWORD_PTR)tid );
+}
+''', '''    unlock_futex_queue( queue );
+
+    if (tid) NtAlertThreadByThreadId( (HANDLE)(DWORD_PTR)tid );
+    silver_futex_doom_check();  /* ''' + tag + ''' */
+}
+''')
+edit('unix/signal_x86_64.c', '''/**********************************************************************
+ *		quit_handler
+ *
+ * Handler for SIGQUIT.
+ */
+static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+''', '''/* ''' + tag + ''': the thread may hold a wait queue spin lock of the PE ntdll
+ * (64-bit or, in a 32-bit program, 32-bit): mark it to end itself once it has let go */
+static BOOL silver_futex_doom( TEB *teb )
+{
+    volatile BYTE *flags = (volatile BYTE *)&teb->ReservedForCodeCoverage;
+    WOW_TEB *wow_teb = get_wow_teb( teb );
+
+    if (!flags[0] && wow_teb) flags = (volatile BYTE *)&wow_teb->ReservedForCodeCoverage;
+    if (!flags[0]) return FALSE;
+    flags[1] = 1;
+    return TRUE;
+}
+
+/**********************************************************************
+ *		quit_handler
+ *
+ * Handler for SIGQUIT.
+ */
+static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+
+    if (!is_inside_syscall( RSP_sig(ucontext) ) && silver_futex_doom( NtCurrentTeb() )) return;  /* silver-futex-kill v1 */
+''')
+for n in names:
+    open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
+print('applied ' + mark)
+PY
+}
+# A path longer than the Mac allows (1024 bytes in UTF-8, so about 340 Korean characters) made
+# CreateDirectoryW and CreateFileW fail with ERROR_GEN_FAILURE (31) and wineserver logged "can't
+# map error: File name too long". ENAMETOOLONG now maps to STATUS_NAME_TOO_LONG, which programs see
+# as ERROR_FILENAME_EXCED_RANGE (206), as Windows reports a path that is too long.
+silver_name_too_long() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-name-too-long v1'
+names = ('server/file.c', 'dlls/ntdll/unix/file.c')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: the Wine source has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: %s: %r is not where silver_name_too_long expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('server/file.c', '''    case ELOOP:     set_error( STATUS_REPARSE_POINT_NOT_RESOLVED ); break;
+#ifdef EOVERFLOW
+    case EOVERFLOW: set_error( STATUS_INVALID_PARAMETER ); break;
+#endif
+    default:
+        perror("wineserver: file_set_error() can't map error");''', '''    case ELOOP:     set_error( STATUS_REPARSE_POINT_NOT_RESOLVED ); break;
+#ifdef EOVERFLOW
+    case EOVERFLOW: set_error( STATUS_INVALID_PARAMETER ); break;
+#endif
+    case ENAMETOOLONG: set_error( STATUS_NAME_TOO_LONG ); break;  ''' + tag + '''
+    default:
+        perror("wineserver: file_set_error() can't map error");''')
+edit('dlls/ntdll/unix/file.c', '''    case ELOOP:     return STATUS_REPARSE_POINT_NOT_RESOLVED;
+#ifdef ETIME /* Missing on FreeBSD */''', '''    case ELOOP:     return STATUS_REPARSE_POINT_NOT_RESOLVED;
+    case ENAMETOOLONG: return STATUS_NAME_TOO_LONG;  ''' + tag + '''
+#ifdef ETIME /* Missing on FreeBSD */''')
+for n in names:
+    open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
+print('applied ' + mark)
+PY
+}
 # This script's own source edits, "function path|line for SOURCES.txt": the patch step runs each
 # function on its path in the Wine source, and the package's SOURCES.txt lists the second column.
 SILVER_EDITS="
@@ -162,6 +674,10 @@ silver_kill_in_section dlls/ntdll/unix|ntdll: a thread killed while it holds one
 silver_tlv_early dlls/ntdll/unix|ntdll: each thread gets its copy of ntdll.so's thread-local variables as it starts, so a thread killed in its first system call no longer leaves malloc locked (rare crash with TerminateThread)
 silver_join_gone dlls/ntdll/unix|ntdll: a thread's stacks are freed only once the Mac thread is really gone, not when pthread_join returns (32-bit programs that start and end many threads crashed now and then with 'Exception frame is not in stack limits')
 silver_alias_first dlls/ntdll/unix|ntdll: WaitForMultipleObjects with two handles to the same object reports the lower index, as on Windows
+silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms end within about 50 us of their time instead of up to 2 ms (Sleep 4 ms) late, and a relative timeout counts on the monotonic clock, so a wait never ends early
+silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
+silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang)
+silver_name_too_long .|Wine: a path longer than the Mac allows fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
