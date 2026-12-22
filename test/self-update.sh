@@ -95,14 +95,14 @@ ok "background swap" "$(ver) $(whole)" "0.4.6 yes"; ok "reopened without a windo
 
 echo "== launcher opened again while the swap waits ($ROUNDS rounds)"
 n=0; for _ in $(seq "$ROUNDS"); do fresh; prepare >/dev/null; start_app; a=$P
-  ctl self-update --app "$APP" --wait-pid $a --on-quit >/dev/null; start_app; b=$P; kill $a; settle
-  [ "$(ver)" = 0.4.5 ] && [ -z "$(result)" ] && n=$((n + 1)); kill $b; done
+  o="$(ctl self-update --app "$APP" --wait-pid $a --on-quit)"; start_app; b=$P; kill $a; settle
+  [[ "$o" == *update-ready=* ]] && [ "$(ver)" = 0.4.5 ] && [ -z "$(result)" ] && n=$((n + 1)); kill $b; done
 ok "not swapped under a running app" $n "$ROUNDS"
 start_app; ctl self-update --app "$APP" --wait-pid $P --on-quit >/dev/null; kill $P; settle; ok "next quit still swaps" "$(ver) $(downloads)" "0.4.6 1"
 
 echo "== cancelled"
-fresh; prepare >/dev/null; start_app; ctl self-update --app "$APP" --wait-pid $P --background >/dev/null; ctl update-cancel; kill $P; settle
-ok "not swapped" "$(ver)" 0.4.5; ok "not reopened" "$(cat "$FAKE/opened")" ""
+fresh; prepare >/dev/null; start_app; o="$(ctl self-update --app "$APP" --wait-pid $P --background)"; ctl update-cancel; kill $P; settle
+ok "swap was waiting" "$(echo "$o" | grep -c update-ready=)" 1; ok "not swapped" "$(ver)" 0.4.5; ok "not reopened" "$(cat "$FAKE/opened")" ""
 start_app; ctl self-update --app "$APP" --wait-pid $P --on-quit >/dev/null; kill $P; settle; ok "works afterwards" "$(ver)" 0.4.6
 
 echo "== logout signal while the swap waits"
