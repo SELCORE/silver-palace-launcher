@@ -231,6 +231,21 @@ if [ "$WHAT" = all ] || [ "$WHAT" = full ]; then
   cp "$SILVER_HOME/settings.conf" "$W/conf"; S set retina 0; check "settings survive a failed write" [ -s "$SILVER_HOME/settings.conf" ]; cp "$W/conf" "$SILVER_HOME/settings.conf" 2>/dev/null
   S move-home --internal; check "can still move back" [ $? = 0 ]; healthy "full disk, moved back"
   rm -f "${D1:?}/fill" "${D1:?}/fill2"
+  echo "== game config edited with only a little room left"
+  sed '/^main "\$@"$/d' "$W/silverctl.sh" > "$W/lib.sh"
+  fixture; S move-home "$D1"; cp "$W/engine.ini" "$C/Engine.ini"; B="$SILVER_HOME/backups"; mkdir -p "$D1/bits"
+  for i in $(seq 24); do dd if=/dev/zero of="$D1/bits/$i" bs=65536 count=1 2>/dev/null; done
+  dd if=/dev/zero of="$D1/fill" bs=65536 2>/dev/null; dd if=/dev/zero of="$D1/fill2" bs=512 2>/dev/null
+  for i in $(seq 0 24); do
+    [ $i = 0 ] || rm -f "${D1:?}/bits/$i"; [ $((i % 2)) = 0 ] || continue
+    bash -c '. "$1"; web_gpu_apply' _ "$W/lib.sh" > "$W/out" 2>&1
+    if [ -e "$B/Engine.ini.original" ] && ! cmp -s "$W/engine.ini" "$B/Engine.ini.original"; then bad "$i x 64k free: backup cut short"; break; fi
+    if [ -n "$(find "$C" "$B" -name '*.tmp*' 2>/dev/null)" ]; then bad "$i x 64k free: half written file left"; break; fi
+    if cmp -s "$W/engine.ini" "$C/Engine.ini"; then ok "$i x 64k free: untouched"
+    elif [ "$(grep -v '^r.CEFGPU' "$C/Engine.ini")" = "$(cat "$W/engine.ini")" ] && [ -e "$B/Engine.ini.original" ]; then ok "$i x 64k free: edited, with a backup"; DONE=1; break
+    else bad "$i x 64k free: config broken"; break; fi
+  done; check "edited in the end" [ "${DONE:-0}" = 1 ]
+  rm -rf "${D1:?}/bits" "${D1:?}/fill" "${D1:?}/fill2"
   echo "== settings written while the disk is nearly full are written again later"
   sed '/^main "\$@"$/d' "$W/silverctl.sh" > "$W/lib.sh"; M="$SILVER_HOME/prefix/.silver-applied"
   F="$W/free"; low() { echo "$1" > "$F"; bash -c '. "$1"; free_bytes() { cat "'"$F"'"; }; reg_add() { echo "$*" >> "'"$W"'/regs"; }; '"$2" _ "$W/lib.sh" > "$W/out" 2>&1; }
