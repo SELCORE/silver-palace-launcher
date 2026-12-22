@@ -2418,10 +2418,11 @@ cmd_config_restore() { # <백업 id>
 }
 # ---------- 게임 언어 ----------
 # 게임 안 설정은 Saved/LocalCache/Common.json 의 GameSetting > LocalCommonSetting 에 숫자 번호로 저장돼요.
-# "140000":{"value":N} (여러 줄) 이 글자 언어로 보여요: N은 공식 실행기 목록 순서(1부터)이고, 한국어 설정인 맥에서 5(ko_KR)였어요.
+# "140000":{"value":N} (여러 줄) 이 글자 언어로 보여요. N은 게임 실행 파일에 든 EHeSDKLanguageCode 순서(0부터) + 1로 봐요.
+# 한국어 맥의 5(ko)와 "러시아어로 10을 적었더니 스페인어가 나왔다"는 제보에 둘 다 맞아요. 공식 실행기 목록 순서와는 한국어 다음부터 달라요.
 # 음성(140001)은 따로 받는 음성 팩이 있어야 해서 건드리지 않아요. 게임이 꺼져 있을 때 그 숫자 하나만 바꾸고 나머지 글자는 그대로 둬요.
-GAME_LANGS="zh_CN zh_TW en_US ja_JP ko_KR th_TH fr_FR de_DE es_LA ru_RU pt_BR id_ID"
-game_lang_index() { # <공식 코드>  1부터 센 번호, 목록에 없으면 실패
+GAME_LANGS="zh_CN zh_TW en_US ja_JP ko_KR fr_FR de_DE ru_RU th_TH es_LA id_ID pt_BR"
+game_lang_index() { # <공식 코드>  게임 설정에 적는 번호 (1부터), 목록에 없으면 실패
   local c n=0
   for c in $GAME_LANGS; do n=$((n + 1)); [ "$c" = "$1" ] && { echo "$n"; return 0; }; done
   return 1
@@ -2439,7 +2440,7 @@ game_lang_apply() {
   [ -f "$BACKUP_DIR/Common.json.original" ] || cp -p "$f" "$BACKUP_DIR/Common.json.original"
   cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
   # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
-  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f" || { rm -f "$f.tmp.$$"; return 1; }
   echo "game_lang_applied=$code"
 }
 # ---------- 컨트롤러 버튼 그림 ----------
