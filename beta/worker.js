@@ -263,7 +263,7 @@ async function rulesPost(env) {
 // KV "cfg:remind:<channel>" = {"id": last reminder, "st": what the last run did}.
 // bot needs View Channel, Send Messages, Read Message History in each channel.
 const REMIND_CRON = "*/10 12 * * *";   // same text as in wrangler.toml
-const ASK_CHANNEL = "1584450274196459572";
+const ASK_CHANNEL = "1584450274196459572", RULES_CHANNEL = "1581999633373077664";
 const REMIND = {   // general channel -> text. {rules} = the rules channel, {ask} = the questions channel
   "1582002077478035578": "📜 Please read the rules in {rules} first\n❓ Got a question? Ask it in {ask}, not here",
   "1582002140681863258": "📜 {rules} 규칙 꼭 읽어 주세요\n❓ 질문은 여기 말고 {ask} 채널에 올려 주세요",
@@ -294,10 +294,9 @@ async function remindOne(env, ch, text, now) {
   await done((await p.json()).id, "sent");
 }
 async function remind(env, now = Date.now()) {
-  const rules = env.DISCORD_RULES_CHANNEL;
-  if (!env.DISCORD_TOKEN || !/^[0-9]{15,22}$/.test(rules || "")) return;
+  if (!env.DISCORD_TOKEN) return;
   for (const [ch, t] of Object.entries(REMIND)) {   // one after the other: easy on the rate limit, one bad channel doesn't stop the rest
-    try { await remindOne(env, ch, t.replace("{rules}", `<#${rules}>`).replace("{ask}", `<#${ASK_CHANNEL}>`), now); } catch {}
+    try { await remindOne(env, ch, t.replace("{rules}", `<#${RULES_CHANNEL}>`).replace("{ask}", `<#${ASK_CHANNEL}>`), now); } catch {}
   }
 }
 
