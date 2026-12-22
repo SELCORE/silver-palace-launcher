@@ -48,7 +48,7 @@ run() { # <name> <what> <open|closed> <seconds> [settings]  -> $D/result
   done
   echo "$(grep -q finished "$D/log" && echo finished || echo unfinished) $s" > "$D/result"
   echo "$(( $(date +%s) - $(awk '/gone/ {print $1}' "$D/log") ))" > "$D/secs"
-  if [ $s != paused ]; then sleep 9; kill -0 "$kp" 2>/dev/null && echo stays > "$D/keeper" || echo ended > "$D/keeper"; fi
+  if [ $s != paused ]; then sleep 15; kill -0 "$kp" 2>/dev/null && echo stays > "$D/keeper" || echo ended > "$D/keeper"; fi
   fn 'cmd_download_status' | awk -F= '$1=="state" {print $2}' > "$D/state"
 }
 PASS=0 FAIL=0
