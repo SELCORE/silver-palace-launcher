@@ -1,10 +1,10 @@
 - Cuando el juego se cierra mal, el launcher te dice el motivo con palabras sencillas la próxima vez que lo abres. Si fue el trazado de rayos, un botón lo desactiva.
-- Nuevo: Jugar en modo seguro (Ajustes > Solución de problemas). Solo esa partida arranca sin Metal 4, trazado de rayos, MetalFX, generación de fotogramas FSR ni tus variables de entorno. Tras dos cierres anómalos en un día el launcher lo propone solo.
+- Nuevo: Jugar en modo seguro (Configuración > Solución de problemas). Solo esa partida arranca sin Metal 4, trazado de rayos, MetalFX, generación de fotogramas FSR ni tus variables de entorno. Tras dos cierres anómalos en un día el launcher lo propone solo.
 - Nuevo: modo grabación (Configuración > Juego). Un interruptor para fotogramas fijos, HUD de Metal, cursor oculto y avisos del launcher apagados.
 - El primer arranque avisa de que el juego puede ir a tirones mientras crea shaders y muestra el progreso.
 - Nuevo: comparar versiones. Haz clic en los FPS medios para comparar FPS y memoria entre versiones de Wine.
-- Nuevo: instantáneas antes de las actualizaciones (Ajustes > Solución de problemas). El entorno de Windows y los ajustes se guardan solos antes de descargar una actualización del juego y antes de cambiar Wine. Si el juego no arranca tras una actualización, vuelve a ese punto. Los archivos del juego no se tocan, así que no hay que descargar nada.
-- Mover a un SSD externo es más seguro (Ajustes > Espacio). Primero comprueba el formato y el espacio libre, compara toda la copia con el original y solo borra el original cuando Wine arranca desde el nuevo lugar. Si el disco se desconecta a medias, el original sigue ahí. Solo discos APFS.
+- Nuevo: instantáneas antes de las actualizaciones (Configuración > Solución de problemas). El entorno de Windows y los ajustes se guardan solos antes de descargar una actualización del juego y antes de cambiar Wine. Si el juego no arranca tras una actualización, vuelve a ese punto. Los archivos del juego no se tocan, así que no hay que descargar nada.
+- Mover a un SSD externo es más seguro (Configuración > Espacio). Primero comprueba el formato y el espacio libre, compara toda la copia con el original y solo borra el original cuando Wine arranca desde el nuevo lugar. Si el disco se desconecta a medias, el original sigue ahí. Solo discos APFS.
 - Si falta D3DMetal y el juego se dibuja con DXMT, la pantalla principal te avisa y puedes obtener D3DMetal ahí mismo.
 - Los ajustes están más ordenados. Espacio y Solución de problemas son pestañas nuevas, y todos tus valores se conservan.
 - Ahora avisa al abrir el juego si quedan menos de 1 GB, porque con el disco lleno puede que no se guarden los ajustes.

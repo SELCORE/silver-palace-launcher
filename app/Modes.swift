@@ -135,7 +135,7 @@ struct RecordingSection: View {
                     Picker("프레임 고정", selection: r.binding("rec_fps", quiet: true)) {
                         Text("안 함").tag("off")
                         ForEach(["30", "60", "120"], id: \.self) { Text(verbatim: "\($0) FPS").tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Toggle("Metal HUD 보이기 (FPS 표시)", isOn: r.toggle("rec_hud"))
                 Toggle("게임이 앞에 있을 때 맥 커서 숨기기", isOn: $cursor)

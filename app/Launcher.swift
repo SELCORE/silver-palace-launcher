@@ -3184,8 +3184,8 @@ struct SettingsPanel: View {
         Button { tab = id } label: {
             HStack(spacing: 9) {
                 Image(systemName: icon).font(.system(size: 12)).frame(width: 16)
-                Text(title).font(.system(size: 13, weight: tab == id ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
+                Text(title).font(.system(size: 13, weight: tab == id ? .medium : .regular)).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(tab == id ? Color.white : Color.white.opacity(0.55))
             .padding(.horizontal, 10).frame(height: 34)
@@ -3336,12 +3336,12 @@ struct SettingsPanel: View {
                 LabeledContent("엔진") {
                     Picker("엔진", selection: r.binding("engine")) {
                         Text(verbatim: "D3DMetal").tag("d3dmetal"); Text(verbatim: "DXMT").tag("dxmt")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 180).disabled(r.busy || !r.wineReady)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(r.busy || !r.wineReady)
                 }
                 LabeledContent("DirectX") {
                     Picker("DirectX", selection: r.binding("dx")) {
                         Text("자동").tag("auto"); Text(verbatim: "DX11").tag("11"); Text(verbatim: "DX12").tag("12")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 if !isD3DMetal {
                     Text("DXMT는 DX11만 돼요. DirectX를 DX11로 맞춰 주세요.").font(.caption).foregroundStyle(.secondary)
@@ -3497,7 +3497,7 @@ struct SettingsPanel: View {
                 LabeledContent("버튼 그림") {
                     Picker("버튼 그림", selection: r.binding("pad_icons", quiet: true)) {
                         Text("게임 기본").tag("game"); Text(verbatim: "PlayStation").tag("ps"); Text(verbatim: "Xbox").tag("xbox")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Toggle("컨트롤러 호환 (SDL로 읽기)", isOn: r.toggle("pad_sdl"))
             } header: {
@@ -3512,7 +3512,7 @@ struct SettingsPanel: View {
                     Picker("속도 제한", selection: r.binding("dl_limit", quiet: true)) {
                         Text("제한 없음").tag("0")
                         ForEach(["1", "2", "5", "10", "20", "50"], id: \.self) { v in Text(verbatim: "\(v) MB/s").tag(v) }
-                    }.labelsHidden().frame(width: 140)
+                    }.labelsHidden().fixedSize()
                 }
                 Toggle("정해진 시간에만 받기", isOn: Binding(get: { !(r.settings["dl_hours"] ?? "").isEmpty },
                                                     set: { r.binding("dl_hours", quiet: true).wrappedValue = $0 ? "1-7" : "" }))
@@ -3695,7 +3695,7 @@ struct SettingsPanel: View {
                             Text("기본").tag("standard")
                             Text("저사양").tag("lite")
                         }
-                        .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
                         .disabled(r.maintenanceBlocked || r.status["runtime_lite"] != "1")
                     }
                 }
@@ -3755,7 +3755,7 @@ struct SettingsPanel: View {
                 LabeledContent("업데이트 뒤 미리 데우기") {
                     Picker("업데이트 뒤 미리 데우기", selection: r.binding("shader_warm", quiet: true)) {
                         Text("물어보기").tag("ask"); Text("알아서").tag("auto"); Text("끄기").tag("off")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Button("지금 미리 데우기") { r.startShaderWarm() }.disabled(!r.canPlay || r.wineBusy)
             } header: {

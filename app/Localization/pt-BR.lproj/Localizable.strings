@@ -837,7 +837,7 @@
 "런처가 만든 보고서만 보낼 수 있어요." = "Só dá para enviar relatórios criados pelo launcher.";
 "보고서가 너무 커요." = "O relatório é grande demais.";
 "보고서 보내는 중" = "Enviando o relatório";
-"베타 서버가 베타 코드를 받지 않아요. 설정 > 일반에서 확인해 주세요." = "O servidor beta não aceita seu código beta. Confira em Configurações > Geral.";
+"베타 서버가 베타 코드를 받지 않아요. 설정 > 일반에서 확인해 주세요." = "O servidor beta não aceita seu código beta. Confira em Ajustes > Geral.";
 "베타 서버가 아직 보고서를 받지 않아요. GitHub로 보내 주세요." = "O servidor beta ainda não recebe relatórios. Envie pelo GitHub.";
 "베타 서버에 닿지 않아요." = "Não dá para acessar o servidor beta.";
 "보고서를 보내지 못했어요 (HTTP %@)." = "Não deu para enviar o relatório (HTTP %@).";

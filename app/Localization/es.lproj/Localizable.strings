@@ -546,7 +546,7 @@
 "MetalFX(DLSS)를 켜고 하다가 대화 장면에서 게임이 멈추고 꺼져요" = "Con MetalFX (DLSS) activado, el juego se congela y se cierra en una escena de diálogo";
 "4K 아주 높음 같은 무거운 설정에서 GPU 시간 초과로 보고됐어요. 설정 > 그래픽에서 MetalFX를 끄고, 게임 안 안티에일리어싱을 TSR이나 FSR로 바꾸고, 볼류메트릭 안개와 조명 품질을 중간으로 낮춰 주세요." = "Se informó como un tiempo de espera de la GPU con ajustes exigentes como 4K Muy alto. Desactiva MetalFX en Configuración > Gráficos, elige TSR o FSR como antialiasing en el juego y baja la calidad de la niebla y la iluminación volumétricas a Media.";
 "게임 화면이 하얗게 뜬 것처럼 뿌옇게 보여요" = "El juego se ve deslavado, demasiado claro y gris";
-"게임의 HDR 출력이 켜져 있으면 생길 수 있어요. 0.3.31부터는 게임시작 때 런처가 HDR을 저절로 꺼요. 게임을 껐다가 런처에서 다시 켜 주세요. 그래도 뿌옇다면 설정 > 그래픽에서 엔진을 D3DMetal로 바꿔 보세요." = "Puede pasar cuando la salida HDR del juego está activada. Desde la 0.3.31 el lanzador desactiva el HDR cada vez que inicia el juego. Cierra el juego y vuelve a iniciarlo desde el lanzador. Si aún se ve deslavado, cambia el motor a D3DMetal en Ajustes > Gráficos.";
+"게임의 HDR 출력이 켜져 있으면 생길 수 있어요. 0.3.31부터는 게임시작 때 런처가 HDR을 저절로 꺼요. 게임을 껐다가 런처에서 다시 켜 주세요. 그래도 뿌옇다면 설정 > 그래픽에서 엔진을 D3DMetal로 바꿔 보세요." = "Puede pasar cuando la salida HDR del juego está activada. Desde la 0.3.31 el lanzador desactiva el HDR cada vez que inicia el juego. Cierra el juego y vuelve a iniciarlo desde el lanzador. Si aún se ve deslavado, cambia el motor a D3DMetal en Configuración > Gráficos.";
 "잘 돼요: 내 맥 결과 공유" = "Funciona: compartir los resultados de mi Mac";
 "어디까지 얼마나 해 봤고, 어땠나요? (예: 필드 30분, 전투 중 끊김 없음)" = "¿Hasta dónde y cuánto jugaste, y cómo fue? (p. ej., 30 min en el campo, sin tirones en combate)";
 "안 되거나 이상한 건 있었나요? (없으면 비워 두세요)" = "¿Algo no funcionó o se veía mal? (déjalo vacío si no)";
@@ -674,7 +674,7 @@
 "이 이름은 런처가 직접 맞춰서 바꿀 수 없어요: %@" = "El launcher define este nombre por su cuenta, no se puede cambiar: %@";
 "게임을 끈 뒤에 바꿔 주세요." = "Cierra el juego antes de cambiar esto.";
 "low-spec 뒤에 on 또는 off를 주세요." = "Indica on u off después de low-spec.";
-"계정 전환은 설정 > 실험에서 켜야 써요." = "Activa primero el cambio de cuenta en Ajustes > Experimental.";
+"계정 전환은 설정 > 실험에서 켜야 써요." = "Activa primero el cambio de cuenta en Configuración > Experimental.";
 "게임을 끈 뒤에 해 주세요." = "Cierra primero el juego.";
 "게임과 공식 실행기를 끈 뒤에 해 주세요." = "Cierra primero el juego y el launcher oficial.";
 "저장된 로그인 정보가 없어요. 게임에서 한 번 로그인한 뒤에 저장해 주세요." = "No hay sesión guardada. Inicia sesión una vez en el juego y luego guarda.";
@@ -745,10 +745,10 @@
 "코드를 넣어 주세요" = "Introduce tu código";
 "베타 서버에 닿지 않아요" = "No se puede conectar con el servidor beta";
 "베타 앱은 베타 서버에서만 업데이트와 Wine을 받아요. 받은 코드는 이 맥에만 저장돼요." = "La app beta recibe actualizaciones y Wine solo del servidor beta. Tu código se guarda solo en este Mac.";
-"베타 코드가 없어요. 설정 > 일반에서 넣어 주세요." = "Aún no hay código beta. Introdúcelo en Ajustes > General.";
+"베타 코드가 없어요. 설정 > 일반에서 넣어 주세요." = "Aún no hay código beta. Introdúcelo en Configuración > General.";
 "베타 데이터 폴더를 준비하는 중이에요. 잠시 뒤에 다시 해 보세요." = "Preparando la carpeta de datos beta. Inténtalo de nuevo en un momento.";
 "Wine을 바꾸지 못했어요: %@" = "No se pudo reemplazar Wine: %@";
-"설정 > 고급에서 다시 해 볼 수 있어요." = "Puedes volver a intentarlo en Ajustes > Avanzado.";
+"설정 > 고급에서 다시 해 볼 수 있어요." = "Puedes volver a intentarlo en Configuración > Avanzado.";
 "베타 코드를 넣어 주세요" = "Introduce tu código beta";
 "디스코드에서 /betacode로 받은 코드예요. 코드가 있어야 베타 업데이트와 베타 Wine을 받아요." = "Es el código que recibiste con /betacode en Discord. Lo necesitas para recibir las actualizaciones beta y el Wine beta.";
 "이 앱이 응용 프로그램 폴더 밖에서 열려 있어요. 앱을 끄고 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요. 이대로면 런처 업데이트가 안 돼요." = "Esta app se está ejecutando fuera de la carpeta Aplicaciones. Ciérrala, muévela a Aplicaciones y vuelve a abrirla. Si no, las actualizaciones del launcher no funcionarán.";
@@ -837,7 +837,7 @@
 "런처가 만든 보고서만 보낼 수 있어요." = "Solo se pueden enviar informes creados por el launcher.";
 "보고서가 너무 커요." = "El informe es demasiado grande.";
 "보고서 보내는 중" = "Enviando el informe";
-"베타 서버가 베타 코드를 받지 않아요. 설정 > 일반에서 확인해 주세요." = "El servidor beta no acepta tu código beta. Revísalo en Ajustes > General.";
+"베타 서버가 베타 코드를 받지 않아요. 설정 > 일반에서 확인해 주세요." = "El servidor beta no acepta tu código beta. Revísalo en Configuración > General.";
 "베타 서버가 아직 보고서를 받지 않아요. GitHub로 보내 주세요." = "El servidor beta aún no recibe informes. Envíalo por GitHub.";
 "베타 서버에 닿지 않아요." = "No se puede conectar con el servidor beta.";
 "보고서를 보내지 못했어요 (HTTP %@)." = "No se pudo enviar el informe (HTTP %@).";
@@ -943,7 +943,7 @@
 "고치는 중…" = "Arreglando…";
 "그래도 안 되면 ‘문제 보고…’로 알려 주세요." = "Si sigue sin funcionar, avísanos con Informar de un problema….";
 "그래픽 변환" = "Traducción gráfica";
-"기본 모드(DX11)로 켜요. 설정 > 그래픽에서 Apple 그래픽 파일을 가져오면 더 잘 돌아요." = "Se inicia en modo básico (DX11). Obtén los archivos gráficos de Apple en Ajustes > Gráficos para que funcione mejor.";
+"기본 모드(DX11)로 켜요. 설정 > 그래픽에서 Apple 그래픽 파일을 가져오면 더 잘 돌아요." = "Se inicia en modo básico (DX11). Obtén los archivos gráficos de Apple en Configuración > Gráficos para que funcione mejor.";
 "꺼지지 않은 프로그램" = "Programas que siguen abiertos";
 "다 고쳤어요. 하던 걸 다시 해 보세요." = "Todo arreglado. Vuelve a intentar lo que estabas haciendo.";
 "데이터 폴더가 있는 디스크가 연결되어 있지 않아요. 디스크를 연결한 뒤 다시 눌러 주세요." = "El disco con la carpeta de datos no está conectado. Conéctalo y vuelve a pulsar.";
@@ -964,7 +964,7 @@
 "인터넷에 닿지 않아요. Wi-Fi나 인터넷 연결을 확인해 주세요." = "No hay conexión a internet. Revisa el Wi-Fi o la conexión.";
 "인텔 앱 지원 (Rosetta)" = "Soporte para apps de Intel (Rosetta)";
 "자동으로 고치기" = "Arreglar automáticamente";
-"저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요." = "Libera espacio o muévelo a un disco externo en Ajustes > Espacio.";
+"저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요." = "Libera espacio o muévelo a un disco externo en Configuración > Espacio.";
 "점검과 고치기" = "Revisar y arreglar";
 "점검만 하기" = "Solo revisar";
 "점검하고, 고칠 수 있는 건 알아서 고쳐요. 게임 파일은 건드리지 않아요." = "Revisa todo y arregla solo lo que pueda. No toca los archivos del juego.";
@@ -1115,7 +1115,7 @@
 "게임이 커서 수십 분 걸릴 수 있어요. 그동안 맥이 잠들지 않게 해 두고, 게임할 때는 이 디스크를 늘 연결해 둬야 해요." = "El juego es grande y puede tardar decenas de minutos. Mientras tanto el Mac no entra en reposo. El disco tiene que estar siempre conectado cuando juegues.";
 "디스크 유틸리티 열기" = "Abrir Utilidad de Discos";
 "D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요." = "Falta D3DMetal, así que el juego se dibuja con DXMT (DX11). Puede haber agujeros negros en hojas y pelo, y puede ir más lento.";
-"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Con Wine arm64 el juego se dibuja con DXMT en vez de D3DMetal. Si la imagen se ve mal, puedes desactivarlo en Ajustes > Experimental.";
+"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Con Wine arm64 el juego se dibuja con DXMT en vez de D3DMetal. Si la imagen se ve mal, puedes desactivarlo en Configuración > Experimental.";
 "게임이 DXMT(DX11)로 그려지고 있어요. 화면이 이상하면 D3DMetal로 바꿔 보세요." = "El juego se dibuja con DXMT (DX11). Si la imagen se ve mal, prueba con D3DMetal.";
 "D3DMetal로 바꾸기" = "Cambiar a D3DMetal";
 "그런 스냅샷이 없어요: %@" = "No existe esa instantánea: %@";

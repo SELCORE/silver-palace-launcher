@@ -674,7 +674,7 @@
 "이 이름은 런처가 직접 맞춰서 바꿀 수 없어요: %@" = "Nama ini diatur launcher sendiri, jadi tidak bisa diubah: %@";
 "게임을 끈 뒤에 바꿔 주세요." = "Tutup game sebelum mengubah ini.";
 "low-spec 뒤에 on 또는 off를 주세요." = "Berikan on atau off setelah low-spec.";
-"계정 전환은 설정 > 실험에서 켜야 써요." = "Nyalakan ganti akun dulu di Pengaturan > Eksperimen.";
+"계정 전환은 설정 > 실험에서 켜야 써요." = "Nyalakan ganti akun dulu di Pengaturan > Eksperimental.";
 "게임을 끈 뒤에 해 주세요." = "Tutup game dulu.";
 "게임과 공식 실행기를 끈 뒤에 해 주세요." = "Tutup game dan launcher resmi dulu.";
 "저장된 로그인 정보가 없어요. 게임에서 한 번 로그인한 뒤에 저장해 주세요." = "Tidak ada login tersimpan. Login sekali di game, lalu simpan.";
@@ -1115,7 +1115,7 @@
 "게임이 커서 수십 분 걸릴 수 있어요. 그동안 맥이 잠들지 않게 해 두고, 게임할 때는 이 디스크를 늘 연결해 둬야 해요." = "Gamenya besar, jadi bisa makan waktu puluhan menit. Selama itu Mac dijaga tetap menyala. Disk ini harus selalu tersambung saat bermain.";
 "디스크 유틸리티 열기" = "Buka Utilitas Disk";
 "D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요." = "D3DMetal tidak ada, jadi game digambar dengan DXMT (DX11). Bisa muncul lubang hitam di daun dan rambut, dan bisa lebih lambat.";
-"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Dengan Wine arm64, game digambar dengan DXMT, bukan D3DMetal. Kalau gambarnya aneh, matikan di Pengaturan > Eksperimen.";
+"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Dengan Wine arm64, game digambar dengan DXMT, bukan D3DMetal. Kalau gambarnya aneh, matikan di Pengaturan > Eksperimental.";
 "게임이 DXMT(DX11)로 그려지고 있어요. 화면이 이상하면 D3DMetal로 바꿔 보세요." = "Game digambar dengan DXMT (DX11). Kalau gambarnya aneh, coba ganti ke D3DMetal.";
 "D3DMetal로 바꾸기" = "Ganti ke D3DMetal";
 "그런 스냅샷이 없어요: %@" = "Snapshot itu tidak ada: %@";
