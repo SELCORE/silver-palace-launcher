@@ -460,7 +460,7 @@
 "그만" = "Stop";
 "게임시작이 안 되면 다시 시도" = "Retry when Play fails";
 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요." = "Retry: if the official launcher or the game doesn't come up, Play is pressed again after 5, 10 and 20 seconds, up to three times. Waiting for the server happens inside the game.";
-"켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요." = "Checked at launch and every 3 hours. With automatic install, the update happens when you open the launcher window. It waits while the game runs or something else is in progress.";
+"30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요." = "Checked every 30 minutes and downloaded ahead. It installs itself when the window is closed or you quit the launcher. Small updates go in without a notice. What changed is on the GitHub releases page.";
 "게임을 다 받았어요" = "The game is downloaded";
 "게임이 꺼졌어요 (%@초)" = "The game closed (%@ s)";
 "게임 창이 화면에 떴어요 (%@초)" = "The game window is on screen (%@ s)";
@@ -1147,3 +1147,4 @@
 "이전 버전으로 되돌리기" = "Go Back to an Earlier Version";
 "게임 찾기" = "Finding the Game";
 "게임이 튕기거나 멈출 때" = "When the Game Crashes or Freezes";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "The Windows environment is being made. Stopping it halfway can break it, so please wait 1-2 minutes until it's done.";

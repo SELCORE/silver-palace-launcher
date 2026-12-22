@@ -188,6 +188,12 @@ Pick **Graphics > Game graphics > Quiet** (60 FPS, lower quality) and turn on **
 
 Press **Force Quit** (or **Quit All Wine**). If you see this often, send a report.
 
+## About this launcher
+
+### 44. I don't get any of this, just fix it for me
+
+Honestly, then just play on a Windows PC. This is an unofficial Mac launcher with no official support, running a Windows game through Wine, so stuff will break sometimes. To fix anything we need you to tell us what happened and send **Advanced > Troubleshooting > Report a Problem…**. If that's too much hassle, Windows is way easier and that's the right call.
+
 ## Still not fixed?
 
 - Turn on **Troubleshooting > Diagnostic log (slows the game down)**, reproduce it once, then send **Troubleshooting > Report a Problem…** (any language is fine) and turn the log off again.

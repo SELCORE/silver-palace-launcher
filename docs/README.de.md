@@ -2,6 +2,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [ไทย](README.th.md) · [Français](README.fr.md) · **Deutsch** · [Español](README.es.md) · [Русский](README.ru.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md)
 
+👉 **[Hier anfangen](START.de.md)** · [Installation in 4 Schritten](START.de.md) · [Spiel startet nicht?](START.de.md#spiel-startet-nicht) · [FAQ](FAQ.de.md)
+
 Fragen und Probleme: komm in die [Discord-Community](https://discord.gg/y9mxJv2ctT).
 
 Ein Launcher, der die PC-Version von Silver Palace auf Macs mit Apple Chip mit Wine und D3DMetal (Apple GPTK) ausführt.
@@ -15,7 +17,7 @@ Inoffizielles Projekt ohne Verbindung zu Elementa Games, Apple oder CodeWeavers.
 | macOS | 27 empfohlen. Ab 26.6 startet das Spiel nachweislich. Unter macOS 26.2 erscheint das Spielfenster nie und der Speicherbedarf wächst immer weiter ([#6](https://github.com/SELCORE/silver-palace-launcher/issues/6)); derselbe Mac startet das Spiel nach dem Update auf macOS 27. 26.3 bis 26.5 sind ungetestet. Der Launcher selbst läuft ab 14 Sonoma und empfiehlt unter 27 vor dem Spielstart einmal das Update |
 | Rosetta 2 | Erforderlich. Im Terminal: `softwareupdate --install-rosetta --agree-to-license` |
 | Speicherplatz | 115 GB für das Spiel (offizielle PC-Anforderung, nach macOS-Zählung etwa 124 GB) und etwa 1 GB für Wine. Der Launcher prüft den freien Speicher, bevor er das Spiel herunterlädt |
-| Apple GPTK | Empfohlen (siehe [D3DMetal](#d3dmetal-apple-gptk) unten) |
+| Apple GPTK | Der Launcher lädt D3DMetal herunter und installiert es (siehe [D3DMetal](#d3dmetal-apple-gptk) unten) |
 
 ### Erwartete Mac-Ausstattung (Schätzungen)
 
@@ -57,50 +59,70 @@ Noch keine Berichte: macOS 26.3 bis 26.5, Macs mit 8 GB, M1- und M2-Basischips s
 
 ## Erste Schritte
 
-Beim ersten Start fragt der Launcher nach seiner Sprache. Du kannst aus den 12 Sprachen des Spiels wählen und sie später unter **Einstellungen > Allgemein** ändern.
+Beim ersten Start fragt der Launcher nach seiner Sprache. Zur Wahl stehen die 12 Sprachen des Spiels (die Sprache deines Macs ist schon ausgewählt). Später kannst du sie unter **Einstellungen > Allgemein** ändern, auf Wunsch zusammen mit der Textsprache im Spiel.
 
-Die große Taste unten rechts zeigt den nächsten Schritt. Drück sie einfach der Reihe nach.
+Der große Knopf unten rechts zeigt den nächsten Schritt. Klick sie einfach der Reihe nach durch:
 
-1. **Einrichten**: lädt das für Silver Palace gebaute Wine (Silver Wine) und erstellt die Windows-Umgebung.
-2. **Herunterladen**: lädt das PC-Installationsprogramm von der [offiziellen Website](https://silverpalace.elementagames.com), startet es in Wine, um den offiziellen Launcher zu installieren, und geht direkt zu Schritt 3 weiter. Die Schritte im Installationsprogramm und die Zustimmung zu den Bedingungen erledigst du selbst.
-3. **Spiel herunterladen**: Der offizielle Launcher lädt das Spiel (etwa 42 GB) mit verstecktem Fenster im Hintergrund. Der Fortschritt erscheint auf der linken Karte.
-4. **Spielen**: Der versteckte offizielle Launcher startet das Spiel. Das Spiel läuft nur, wenn der offizielle Launcher es startet; deshalb drückt dieser Launcher für dich dessen Start-Taste. Die Anmeldung beim Konto erfolgt im Spiel.
+1. **Einrichten**: lädt das für Silver Palace gebaute Wine (Silver Wine, ca. 295 MB) und richtet die Windows-Umgebung ein.
+2. **Herunterladen**: lädt den PC-Installer von der [offiziellen Website](https://silverpalace.elementagames.com), startet ihn in Wine, um den offiziellen Launcher zu installieren, und geht direkt zu Schritt 3 weiter. Das Installationsfenster und die Nutzungsbedingungen klickst du selbst durch.
+3. **Spiel herunterladen**: Der offizielle Launcher lädt das Spiel (ca. 42 GB) im Hintergrund mit verstecktem Fenster. Der Fortschritt steht auf der linken Karte.
+4. **Spielen**: Der versteckte offizielle Launcher startet das Spiel. Das Spiel läuft nur, wenn der offizielle Launcher es startet, deshalb drückt dieser Launcher dessen Startknopf für dich. Erscheinen offizieller Launcher oder Spiel nicht, drückt er nach 5, 10 und 20 Sekunden erneut. Die Anmeldung beim Konto erfolgt im Spiel.
 
-Auch Spiel-Updates erledigt der offizielle Launcher im Hintergrund. Um sein Fenster zu sehen, drück **Launcher anzeigen**.
+Spiel-Updates erledigt der offizielle Launcher ebenfalls im Hintergrund. Sein Fenster siehst du mit **Launcher anzeigen**.
+
+Der Startbildschirm zeigt die offiziellen **Ankündigungen** und **Patchnotes**, deine **Spielzeit** auf diesem Mac und die **Ø FPS** der letzten Runde. Der Hintergrund ist das Bild des offiziellen Launchers. Unter **Einstellungen > Allgemein** kannst du stattdessen das Video der offiziellen Website nehmen. Bild und Video werden nur auf diesem Mac gespeichert.
 
 ## D3DMetal (Apple GPTK)
 
-Silver Palace ist ein Unreal Engine 5-Spiel, daher ist D3DMetal mit DirectX 12-Unterstützung die Standard-Grafik-Engine. D3DMetal darf nicht weitergegeben werden, du musst es also selbst laden: Lade auf [developer.apple.com](https://developer.apple.com/download/all/?q=Evaluation%20environment%20for%20Windows%20games) mit deinem Apple Account „Evaluation environment for Windows games“ herunter und importiere es unter **Einstellungen > Grafik**. Ohne D3DMetal startet das Spiel mit DXMT im DirectX 11-Modus.
+Silver Palace ist ein Unreal-Engine-5-Spiel mit DX11 und DX12. Die Standard-Grafik-Engine ist D3DMetal aus Apples GPTK, das beides kann. DXMT kann nur DX11.
+
+- Unter **Einstellungen > Grafik > D3DMetal laden …** stimmst du Apples Lizenz zu, dann lädt und installiert der Launcher es: auf macOS 27 D3DMetal 4 (GPTK 4.0 Beta), auf älteren Versionen 3.0. Prüfsumme und Apples Signatur werden vor der Installation geprüft.
+- Friert das Bild mit 4.0 Beta ein oder startet das Spiel nicht, wechsle an derselben Stelle auf 3.0.
+- Du kannst „Evaluation environment for Windows games“ auch selbst von developer.apple.com laden und importieren.
+- Ohne D3DMetal startet das Spiel mit DXMT im DX11-Modus.
 
 ## Einstellungen (⌘,)
 
-- **Spiel**: installiertes Spiel und offizieller Launcher, Spielordner prüfen, DirectX (Auto/DX11/DX12), Spielargumente
-- **Wine**: das verwendete Wine, winecfg, Wine-Terminal, Laufwerk C
-- **Grafik**: D3DMetal/DXMT, MetalFX, D3DMetal importieren, Retina, Metal HUD, macOS-Spielmodus
-- **Launcher**: Sprache, Verhalten nach dem Spiel, Menüleistensymbol und Kurzbefehle, Spielzeit, Hintergrund, Updates
-- **Erweitert**: Eingabe, Fehlerbehebung, Anti-Cheat, Datenordner, Aufräumen, Deinstallieren
+Tabs für den Alltag:
 
-Die **tpshell-Kompatibilität** unter **Erweitert > Anti-Cheat** ist bei neuen Installationen aus (ab 0.3.27; bestehende Einstellungen bleiben). Sie gibt der Schutz-Shell von Tencent Ersatzfunktionen für zwei ntdll-Funktionen; wertet der Anti-Cheat das als Manipulation, kann das Konto gesperrt werden.
+- **Allgemein**: Sprache, was nach dem Spiel passiert, Launcher-Fenster und Menüleistensymbol, Hintergrundvideo, Launcher-Updates und Zurücksetzen, Tastenkürzel
+- **Grafik**: Grafik-Engine (D3DMetal/DXMT), DirectX, D3DMetal holen, MetalFX (DLSS), Grafikstufen des Spiels (**Leise**, **Ausgewogen**, **Leistung**) mit Backup, leise im Akkubetrieb, Retina, Metal HUD, DX11-Bildratenlimit, Bildwiederholrate des Monitors
+- **Spiel**: installiertes Spiel und offizieller Launcher, Spielordner importieren, Datenordner (auf externes Laufwerk verschieben), Aufräumen, Texteingabe, Controller
+
+Tabs **Zur Fehlerbehebung** (normalerweise musst du hier nichts ändern):
+
+- **Erweitert**: Low-Spec-Modus, eingefrorenes Spiel automatisch beenden, Diagnoseprotokoll, Launcher reparieren, Problem melden, Prüfung, Wine (Standard/Low-Spec), Spiel suchen, Shader-Cache, Umgebungsvariablen und Proxy, Spielstart und offizieller Launcher, macOS-Spielmodus, Grafikspeicher-Limit auf 16-GB-Macs, automatisches Löschen von Logs, Launcher deinstallieren
+- **Experimentell**: Funktionen, die kaum getestet sind oder zu einer Kontosperre führen können: tpshell-Kompatibilität, Metal 4, Raytracing, FSR-Frame-Generation über MetalFX, arm64-Wine (ohne Rosetta), Kontowechsel. Schalte sie nur ein, wenn du weißt, was sie tun.
 
 ## Praktische Funktionen
 
-- **Menüleistensymbol**: Status und heutige Spielzeit, Spielen, Bildschirmfoto, Sofort beenden, Problem melden
-- **Kurzbefehle**: ⌘⇧9 macht ein Bildschirmfoto des Spielfensters (gespeichert unter Bilder > Silver Palace), ⌃⌥⌘G beendet Spiel, offiziellen Launcher und Wine sofort
-- **Während des Spiels**: Das Launcher-Fenster wandert ins Dock und kommt zurück, wenn das Spiel endet (einstellbar)
-- **Spielzeit**: heute, die letzten 7 Tage, insgesamt. Wird nur auf diesem Mac gespeichert
-- **Hänger-Erkennung**: warnt, wenn das Spielfenster länger als 30 Sekunden nicht reagiert, und beendet das Spiel auf Wunsch nach einer weiteren Minute
-- **Speicherwächter**: Bis das Spielfenster erscheint, addiert der Launcher den Speicher aller von ihm gestarteten Wine-Prozesse (Spiel, offizieller Launcher, Wine-Dienste), gezählt wie in der Aktivitätsanzeige. Übersteigt das ohne Spielfenster 70 % des Mac-Speichers (40 % bei kritischem Speicherdruck), hält er das Spiel an, sichert einen Speicherbericht für die Problemmeldung und beendet das Spiel, bevor macOS Apps anhält. Ein Spiel, das sein Fenster gezeigt hat, wird nie wegen seines Speicherverbrauchs beendet
-- **Diagnoseprotokoll und Grafikprüfung**: Wenn das Spielfenster nie erscheint, schalte unter Einstellungen > Erweitert das Diagnoseprotokoll ein und drücke einmal auf Spielen. Der Launcher zeichnet in einem größenbegrenzten Protokoll auf, was Wine und die Grafik-Engine getan haben (Fehler, fehlende Funktionen, geladene DLLs, Ausnahmen). Jeder Problembericht führt außerdem eine kurze Grafikprüfung ohne das Spiel aus (antwortet die GPU-Uhr, was meldet die Grafik-Engine) und beginnt mit einer Kurzansicht der wichtigsten Zeilen, damit sie erhalten bleiben, wenn der Bericht für den GitHub-Link gekürzt wird. Die Spieldateien werden nicht angefasst.
-- **Problem melden**: erstellt einen englischen Bericht ohne persönliche Daten, den du als GitHub-Issue senden kannst. Die Beschreibung darfst du auf Deutsch schreiben
-- **Texteingabe-Korrektur**: verhindert, dass koreanische, japanische oder chinesische Eingaben im Spiel zerfallen
-- **Speicher**: den Datenordner (Wine, Windows-Umgebung, Spiel) auf eine externe SSD verschieben, aufräumen oder deinstallieren
+- **Menüleistensymbol**: Status und heutige Spielzeit, Spielen, Screenshot, Sofort beenden, Problem melden. Mit Symbol bleibt der Launcher in der Menüleiste, auch wenn du das Fenster schließt
+- **Tastenkürzel** (Spiel im Vordergrund): ⌘⇧9 macht einen Screenshot des Spielfensters (gespeichert unter Bilder > Silver Palace), ⌃⌥⌘G beendet Spiel, offiziellen Launcher und Wine sofort
+- **Während des Spielens**: Das Launcher-Fenster wandert ins Dock und kommt nach dem Spiel zurück (einstellbar)
+- **Spielzeit**: heute, letzte 7 Tage, gesamt. Nur auf diesem Mac gespeichert
+- **Grafikstufen des Spiels**: ändern nur Bildratenlimit und Qualität in der Einstellungsdatei des Spiels. Die vorherigen Einstellungen werden gesichert, und nach einem „leisen“ Start im Akkubetrieb kehren sie zurück, sobald der Mac am Strom hängt
+- **Hänger-Erkennung**: warnt, wenn das Spielfenster länger als 30 Sekunden nicht reagiert, und beendet das Spiel auf Wunsch eine Minute später
+- **Speicherwächter**: Überschreiten die Wine-Prozesse vor dem Erscheinen des Spielfensters 70 % des Mac-Speichers (40 % bei kritischem Speicherdruck), speichert er einen Speicherbericht und beendet das Spiel. Ein Spiel, dessen Fenster schon erschienen ist, wird nie wegen Speicher beendet
+- **Offizieller Launcher**: Solange das Launcher-Fenster offen ist, wird der offizielle Launcher versteckt vorgestartet und pausiert, damit der Spielstart schneller geht. Zwei Minuten nach dem Erscheinen des Spielfensters wird er beendet, weil er sonst dauerhaft einen CPU-Kern belegt (**Erweitert > Spielstart und offizieller Launcher**)
+- **Controller-Tastensymbole**: Das Spiel erkennt auch den DualSense als Xbox-Controller. Wähle PlayStation unter **Spiel > Controller**, dann siehst du PS5-Symbole
+- **Webseiten im Spiel**: Damit User Center oder Anmeldefenster das Spiel nicht beenden, wird für diese Seiten die GPU-Beschleunigung in der Einstellungsdatei des Spiels (Engine.ini) abgeschaltet. Spieldateien bleiben unverändert
+- **Texteingabe-Korrektur**: verhindert, dass koreanische, japanische und chinesische Zeichen im Spiel zerfallen
+- **macOS-Spielmodus**: kann während des Spielens eingeschaltet bleiben (braucht `gamepolicyctl` aus Xcode)
+- **Speicherplatz**: Datenordner (Wine, Windows-Umgebung, Spiel) auf eine externe SSD verschieben, Logs und temporäre Dateien aufräumen oder alles mit oder ohne Spiel deinstallieren
+
+## Silver Wine
+
+Der Launcher nutzt nur ein Wine, gebaut für Silver Palace (CrossOver-26.3-Quellen + DXMT, mit den ACE-Patches). Erscheint eine neue Version, tauscht der Launcher sie an Ort und Stelle aus, sobald Spiel und offizieller Launcher geschlossen sind. Unter **Erweitert > Wine** wählst du zwischen Standard- und Low-Spec-Version (kleinerer Download, weniger Speicherplatz). Das arm64-Wine, das ohne Rosetta läuft, ist eine Testversion unter **Experimentell** (ab macOS 27).
 
 ## Launcher-Updates
 
-Beim Start sucht der Launcher nach einer neuen Version; gibt es eine, zeigt er die Neuerungen und aktualisiert sich. Er prüft Prüfsumme und Signatur der geladenen Datei und behält die vorherige Version, die du unter **Einstellungen > Allgemein** wiederherstellen kannst.
+Beim Start und alle 30 Minuten sucht der Launcher nach einer neuen Version. Ist **Einstellungen > Allgemein > Launcher automatisch aktualisieren** an (Standard), lädt er sie vorab und installiert sie, wenn sein Fenster geschlossen ist oder du ihn beendest. Kleine Updates (0.4.5 → 0.4.6) kommen ohne Hinweis, die Änderungen stehen auf der [Release-Seite](https://github.com/SELCORE/silver-palace-launcher/releases). Bei großen Updates zeigt ein Banner **Aktualisieren** und **Neuerungen ansehen**. Während des Spielens, eines Spielstarts oder eines Downloads wartet er. Prüfsumme und Signatur der Datei werden geprüft, und die vorherige Version bleibt erhalten, damit du unter **Einstellungen > Allgemein** zurückwechseln kannst. Spiel-Updates macht der offizielle Launcher.
 
 ## Wenn etwas nicht klappt
 
-- Ist der Spielbildschirm schwarz oder scheint er eingefroren, klick auf das Spielfenster, um es nach vorn zu holen. Wird es von anderen Fenstern verdeckt, hört das Spiel auf zu zeichnen.
-- Hilft das nicht, sende einen Bericht über **Einstellungen > Erweitert > Problem melden …**
-- Technische Details (Befehlszeile, Build, Wine-Runtime) stehen in der [englischen README](../README.md).
+- Ist der Spielbildschirm schwarz oder wirkt eingefroren, klick auf das Spielfenster, um es nach vorne zu holen. Verdeckt von anderen Fenstern hört das Spiel auf zu zeichnen.
+- **Erweitert > Prüfung > Alles prüfen** prüft Wine, Windows-Umgebung, Spieldateien, freien Speicher, offiziellen Launcher und Internetverbindung, ohne etwas zu ändern, und bietet einen Reparaturknopf an, wo es einen gibt.
+- Hilft das nicht, probier **Erweitert > Launcher reparieren**. Das beendet übrig gebliebene Wine-Prozesse und richtet Wine, Windows-Umgebung und Grafikdateien neu ein (Spieldateien bleiben unberührt).
+- Hängt das Spiel in Zwischensequenzen oder ist die Grafik kaputt, schalte **Erweitert > Low-Spec-Modus** ein.
+- Sonst schick über **Problem melden …** einen englischen Bericht ohne persönliche Daten als GitHub-Issue. Die Beschreibung kannst du auf Deutsch schreiben. Wenn alles läuft, sag es uns mit **Läuft: Ergebnisse meines Macs teilen**.
+- Häufige Fragen: [FAQ](FAQ.de.md). Technische Details (Befehlszeile, Build, Wine-Runtime): [englische README](../README.md).

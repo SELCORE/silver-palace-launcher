@@ -1,0 +1,5 @@
+- Se corrigió que las actualizaciones del juego se descargaran desde cero cada vez que juegas. El launcher oficial oculto ya no se pausa ni se cierra hasta que la actualización está completa en la carpeta del juego. Si aun así vuelve a empezar, envía un informe.
+- La primera instalación es más resistente. Comprueba que haya 2,5 GB libres antes de crear el entorno de Windows y, mientras se crea, forzar la salida, reparar, las instantáneas y mover a un SSD externo te piden que esperes. Si se corta igualmente, la próxima vez se crea desde cero.
+- Si la instalación falla, el informe del problema ahora incluye el motivo.
+- El launcher ya no vuelve a abrir el juego cuando lo cierras tú después de un hotfix. Solo lo hace si el juego se cerró solo por el hotfix.
+- Todo lo de 0.4.5.10 sigue incluido.

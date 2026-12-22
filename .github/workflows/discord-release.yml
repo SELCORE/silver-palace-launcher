@@ -1,6 +1,7 @@
 name: discord release post
 # When a launcher release (tag vX.Y.Z, not a prerelease) is published, post it to the Discord server's
-# announcement channel and mention the update role. Wine runtime releases (wine-spN, prereleases) are skipped.
+# announcement channel and mention the update role. Small patches (vX.Y.Z with Z above 0, like v0.4.6) are not posted:
+# they go in quietly and only have their notes on the release page. Start this by hand with a tag to post one anyway. Wine runtime releases (wine-spN, prereleases) are skipped.
 # Repository settings it reads (Settings > Secrets and variables > Actions):
 #   secret   DISCORD_WEBHOOK   the channel's webhook URL (without /github); never write it in a file
 #   variable DISCORD_ROLE_ID   the role to mention; when empty the post goes out without a mention
@@ -22,12 +23,14 @@ jobs:
       WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
       ROLE_ID: ${{ vars.DISCORD_ROLE_ID }}
       GH_TOKEN: ${{ github.token }}
+      EVENT: ${{ github.event_name }}
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - name: Post to Discord
         run: |
           if [ -z "$WEBHOOK" ]; then echo "DISCORD_WEBHOOK secret is not set; nothing posted"; exit 0; fi
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "$TAG is not a launcher release; skipped"; exit 0; fi
+          if [ "$EVENT" = "release" ] && ! [[ "$TAG" =~ \.0$ ]]; then echo "$TAG is a small patch; not posted"; exit 0; fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
           if [ "$(jq -r .prerelease release.json)" = "true" ]; then echo "$TAG is a prerelease; skipped"; exit 0; fi
           # Discord limits an embed description to 4096 characters; keep the top of the notes and link the rest.

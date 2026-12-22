@@ -460,7 +460,7 @@
 "그만" = "Berhenti";
 "게임시작이 안 되면 다시 시도" = "Coba lagi jika Main gagal";
 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요." = "Coba lagi: jika launcher resmi atau game tidak muncul, Main ditekan lagi setelah 5, 10, dan 20 detik, hingga tiga kali. Menunggu masuk server terjadi di dalam game.";
-"켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요." = "Diperiksa saat dibuka dan setiap 3 jam. Dengan pemasangan otomatis, pembaruan terjadi saat jendela launcher dibuka. Pembaruan menunggu selama game berjalan atau ada proses lain.";
+"30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요." = "Diperiksa setiap 30 menit dan diunduh lebih dulu. Terpasang sendiri saat jendela ditutup atau saat kamu keluar dari launcher. Pembaruan kecil masuk tanpa pemberitahuan. Perubahannya ada di halaman rilis GitHub.";
 "게임을 다 받았어요" = "Game selesai diunduh";
 "게임이 꺼졌어요 (%@초)" = "Game tertutup (%@ dtk)";
 "게임 창이 화면에 떴어요 (%@초)" = "Jendela game sudah tampil di layar (%@ dtk)";
@@ -1147,3 +1147,4 @@
 "이전 버전으로 되돌리기" = "Kembali ke versi sebelumnya";
 "게임 찾기" = "Mencari game";
 "게임이 튕기거나 멈출 때" = "Saat game crash atau macet";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "Lingkungan Windows sedang dibuat. Menghentikannya di tengah jalan bisa merusaknya, jadi tunggu 1-2 menit sampai selesai.";

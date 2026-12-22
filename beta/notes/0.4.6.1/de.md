@@ -1,0 +1,5 @@
+- Spiel-Updates werden nicht mehr bei jedem Start von vorn heruntergeladen. Der versteckte offizielle Launcher wird erst angehalten oder geschlossen, wenn das Update ganz im Spielordner ist. Falls es bei dir trotzdem von vorn beginnt, schick bitte einen Bericht.
+- Die Ersteinrichtung ist robuster. Vor dem Anlegen der Windows-Umgebung wird geprüft, ob 2,5 GB frei sind, und solange sie angelegt wird, bitten Sofort beenden, Reparieren, Schnappschüsse und der Umzug auf eine externe SSD dich zu warten. Wird sie trotzdem unterbrochen, wird sie beim nächsten Mal neu angelegt.
+- Wenn die Einrichtung fehlschlägt, steht der Grund jetzt im Problembericht.
+- Der Launcher startet das Spiel nicht mehr neu, wenn du es nach einem Hotfix selbst beendet hast. Das macht er nur noch, wenn sich das Spiel für den Hotfix selbst geschlossen hat.
+- Alles aus 0.4.5.10 ist weiterhin dabei.

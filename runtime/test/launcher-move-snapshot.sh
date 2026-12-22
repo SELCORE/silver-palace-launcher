@@ -170,6 +170,14 @@ if [ "$WHAT" = all ] || [ "$WHAT" = basic ]; then
   done
   N="$(ls "$SILVER_HOME/snapshots" | wc -l | tr -d ' ')"; check "4 kept (3 new + the one before the patch), got $N" [ "$N" = 4 ]
   S status; O="$(sed -n 's/^snapshot_before=//p' "$W/out" | cut -d' ' -f1)"; check "before-patch one offered" grep -qx 'game=1.0' "$SILVER_HOME/snapshots/$O/meta"
+  echo "== while the windows environment is being made"
+  fixture; S snapshot make; ID="$(sed -n 's/^snapshot_made=//p' "$W/out")"; REF="$(sums "$SILVER_HOME/")"; sleep 60 & P=$!; echo $P > "$SILVER_HOME/.prefix-making"
+  for c in "move-home $D1" "snapshot make" "snapshot restore $ID" stop repair; do
+    case "$c" in move*) S move-home "$D1" ;; *) S $c ;; esac
+    check "${c%% /*}: refused" [ $? != 0 ]; check "${c%% /*}: says why" grep -q '만드는 중이에요' "$W/out"
+  done
+  kill $P; wait $P 2>/dev/null; rm -f "${SILVER_HOME:?}/.prefix-making"; healthy "making: nothing touched"
+  S move-home "$D1"; check "made: can move again" [ $? = 0 ]
   echo "== why the game draws with dxmt"
   why() { S status; sed -n 's/^dxmt_why=//p' "$W/out"; }
   fixture; check "picked by hand: chosen" [ "$(why)" = chosen ]

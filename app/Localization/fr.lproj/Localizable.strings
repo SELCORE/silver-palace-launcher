@@ -460,7 +460,7 @@
 "그만" = "Arrêter";
 "게임시작이 안 되면 다시 시도" = "Réessayer si le lancement échoue";
 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요." = "Réessayer : si le lanceur officiel ou le jeu n'apparaît pas, Jouer est relancé après 5, 10 et 20 secondes, jusqu'à trois fois. L'attente de connexion au serveur se fait dans le jeu.";
-"켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요." = "Vérifié au lancement et toutes les 3 heures. Avec l'installation automatique, la mise à jour se fait à l'ouverture de la fenêtre du lanceur. Elle attend pendant que le jeu tourne ou qu'une autre tâche est en cours.";
+"30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요." = "Vérifié toutes les 30 minutes et téléchargé à l'avance. L'installation se fait quand la fenêtre est fermée ou quand tu quittes le lanceur. Les petites mises à jour se font sans avis. Les changements sont sur la page des versions GitHub.";
 "게임을 다 받았어요" = "Le jeu est téléchargé";
 "게임이 꺼졌어요 (%@초)" = "Le jeu s'est fermé (%@ s)";
 "게임 창이 화면에 떴어요 (%@초)" = "La fenêtre du jeu est à l'écran (%@ s)";
@@ -1147,3 +1147,4 @@
 "이전 버전으로 되돌리기" = "Revenir à une version précédente";
 "게임 찾기" = "Trouver le jeu";
 "게임이 튕기거나 멈출 때" = "Quand le jeu plante ou se fige";
+"Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "L’environnement Windows est en cours de création. L’interrompre peut l’endommager : patientez 1 à 2 minutes jusqu’à la fin.";

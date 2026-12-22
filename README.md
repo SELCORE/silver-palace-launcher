@@ -2,6 +2,8 @@
 
 **English** · [한국어](docs/README.ko.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-Hans.md) · [繁體中文](docs/README.zh-Hant.md) · [ไทย](docs/README.th.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Русский](docs/README.ru.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Bahasa Indonesia](docs/README.id.md)
 
+👉 **[Start here](docs/START.en.md)** · [Install in 4 steps](docs/START.en.md) · [Game won't start?](docs/START.en.md#game-wont-start) · [FAQ](docs/FAQ.en.md)
+
 questions / problems -> [discord](https://discord.gg/y9mxJv2ctT)
 
 runs the pc version of silver palace on apple silicon macs, with wine + D3DMetal (apple's GPTK).
@@ -109,7 +111,7 @@ a few more things happen by themselves while you play:
 
 ### launcher updates
 
-on start and every 3 hours the launcher checks the latest github release. if there's a newer one you get a banner with **Update** and **What's New** (the release notes). with settings > general > update the launcher automatically (on by default) it updates itself when the window opens, unless the game is running, game start or a download is going, or the official launcher window is showing. it downloads `SilverPalaceLauncher.zip`, checks the SHA-256 (computed by github), bundle id, version and code signature, then quits and reopens as the new version. the old version is kept so you can roll back in settings > troubleshooting. it only replaces the app in /Applications or ~/Applications. game updates are the official launcher's job.
+on start and every 30 minutes the launcher checks the latest github release. with settings > general > update the launcher automatically (on by default) it downloads `SilverPalaceLauncher.zip` in the background, checks the SHA-256 (computed by github), bundle id, version and code signature, and swaps itself once the window has been closed for a minute (it stays in the menu bar) or when you quit. it never swaps while the game is running, game start or a download is going, or the official launcher window is showing. small patches (last number, 0.4.5 -> 0.4.6) go in without telling you, what changed is on the releases page. bigger ones (0.5.0) also show a banner with **Update** and **What's New**. you also get the banner for a small patch if auto update is stuck (3 failed tries). the old version is kept so you can roll back in settings > general. it only replaces the app in /Applications or ~/Applications. game updates are the official launcher's job.
 
 ### publishing a release
 

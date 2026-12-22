@@ -1,0 +1,5 @@
+- Correction des mises à jour du jeu qui se retéléchargeaient depuis le début à chaque lancement. Le lanceur officiel caché n'est plus mis en pause ni fermé tant que la mise à jour n'est pas entièrement dans le dossier du jeu. Si cela recommence quand même, envoyez un rapport.
+- La première installation est plus solide. Elle vérifie qu'il y a 2,5 Go libres avant de créer l'environnement Windows, et pendant ce temps forcer à quitter, réparer, les instantanés et le déplacement vers un SSD externe vous demandent d'attendre. En cas de coupure, tout est recréé depuis le début la fois suivante.
+- Si l'installation échoue, le rapport de problème contient maintenant la raison.
+- Le lanceur ne relance plus le jeu quand vous l'avez quitté vous-même après un correctif. Il ne le fait que si le jeu s'est fermé tout seul pour le correctif.
+- Tout ce qu'il y avait dans la 0.4.5.10 est toujours là.
