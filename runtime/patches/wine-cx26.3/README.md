@@ -7,7 +7,8 @@ they're made on wine 12.0-rc1. 0033, 0075, 0159 go onto our crossover 26.3 tree 
 - 0075 wininet/iphlpapi: InternetGetConnectedState keeps its answer for a moment instead of walking every network adapter per call
 - 0076 winemac: a full-screen game comes back after Command-Tab instead of staying behind. needs 0033 first (sorts after it, keep it that way). ported: cocoa_app.h context
 - 0159 msync: setting an event / releasing a semaphore or mutex nobody waits on skips the wake syscall. changes the shared memory layout, so the server and every process must be the same build (stop the prefix before switching builds)
+- 0161 ntdll/server: sync waits take a shorter path (single non-alertable waits go straight to msync, a multi-wait registration retires on its first wake). ported by hand: NtWaitForSingleObject keeps azur's semaphore check first, the finewine_wait_handle bookkeeping is left out (this tree has no join-deadlock check), ReadAcquire8/16 defined locally, upstream's spread of nearby handles over the fd cache left out (it made a 64-handle WaitForMultipleObjects 40-60% slower), the rest is context. needs 0159 first, same shared memory rule as 0159. mutex/semaphore/event pairs 12-16% faster, an unsignaled poll 24%, nearby slots no longer share a cache line in msync's shared memory
 
-not taken: 0161 (sync wait rewrite, needs a hand port around azur's semaphore code), 0070 (raw mouse, needs a hand port),
+not taken: 0070 (raw mouse, needs a hand port),
 0038 (crossover already answers that query for d3dmetal), 0126 (force-ends threads, too risky with ace),
 0072 (doesn't apply to crossover), 0041 and 0069 (need real ports; 0041 also has to reset silver_audio_cushion's state; later).
