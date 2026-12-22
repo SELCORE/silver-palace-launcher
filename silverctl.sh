@@ -1443,6 +1443,9 @@ LAUNCHER_CLOSE_DELAY=5  # 게임 창이 뜨고 이만큼(초) 뒤에 숨긴 공�
 LAUNCHER_CLOSE_MIN_UP=120
 DL_SAMPLE="$CACHE_DIR/download-sample"
 DL_RESULT="$CACHE_DIR/game-update.result"
+DL_APPLY="$CACHE_DIR/download-applying"   # "<받는 폴더가 없어진 때> <마지막으로 푸는 걸 본 때>" (0 0: 아직 받는 폴더가 있어요)
+DL_APPLY_MAX=7200    # 받는 폴더가 없어지고 이만큼(초) 지나면 무엇이 바뀌든 다 끝난 걸로 봐요 (실행기가 끝없이 떠 있지 않게)
+DL_APPLY_OPEN=600    # 새로 쓰는 파일 없이 열어 두기만 한 건 이만큼(초)까지만 기다려요
 LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
 res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 이 스크립트 옆, 저장소에서는 build/ 아래)
   local d f; d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -1547,8 +1550,10 @@ cmd_download_status() {
       else state=stalled; fi
     else state=downloading; fi
     [ "${changed:-0}" -gt 0 ] || changed=$now
+    if launcher_up; then dl_apply_note 0 0; fi   # 이 폴더가 없어진 뒤에도 푸는 중인지 dl_applying이 봐요
   else
-    if [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
+    if dl_applying "$dir" "$now"; then state=installing
+    elif [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
     changed=$now
   fi
   mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"
@@ -1578,6 +1583,39 @@ dl_busy() {
   [ -d "$2" ] || return 1
   timed 5 lsof -Fa +D "$2" 2>/dev/null | grep -qx 'ar' && return 0
   [ -n "$(find "$1" -path "$2" -prune -o -type f -cmin -2 -print 2>/dev/null | head -1)" ]
+}
+# 받는 폴더가 없어진 뒤에도 공식 실행기가 아직 풀거나 확인하고 있나요? 폴더가 없어졌다고 바로 끝난 걸로 보면 숨김 지기가
+# 30초 뒤에 실행기를 멈추거나 꺼서, 패치가 끝나지 못하고 게임시작마다 처음부터 다시 받을 수 있어요 (12/22 보고: 1.0.1.0).
+# 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요. Saved(설정)와 로그는 보지 않아요.
+# 받는 걸 본 뒤에만 살펴요. 평소에 게임 폴더를 매번 훑지 않게요.
+dl_apply_note() { # <없어진 때> <마지막으로 본 때>  (앱과 숨김 지기가 같이 써서 바꿔치기로 적어요)
+  local t="$DL_APPLY.$$"
+  { mkdir -p "$CACHE_DIR" && echo "$1 $2" > "$t" && mv -f "$t" "$DL_APPLY"; } 2>/dev/null || rm -f "$t" 2>/dev/null || true
+}
+dl_applying() { # <게임 폴더> <지금>
+  local gone="" seen="" now="$2"
+  [ -f "$DL_APPLY" ] || return 1
+  if game_up; then rm -f "$DL_APPLY"; return 1; fi   # 게임이 켜졌으면 다 푼 거예요
+  launcher_up || return 1
+  read -r gone seen < "$DL_APPLY" 2>/dev/null || true
+  [[ "$gone" =~ ^[0-9]{1,12}$ && "$seen" =~ ^[0-9]{1,12}$ ]] || { gone=0; seen=0; }
+  gone=$((10#$gone)); seen=$((10#$seen))
+  if [ "$gone" -eq 0 ] || [ "$gone" -gt "$now" ] || [ "$seen" -gt "$now" ]; then gone=$now; seen=$now; dl_apply_note "$gone" "$seen"; fi
+  if [ $((now - gone)) -lt "$DL_APPLY_MAX" ]; then
+    if [ -n "$(find "$1" \( -name Saved -o -iname logs -o -path "$1/Downloading" \) -prune -o -type f ! -iname '*.log' -cmin -1 -print -quit 2>/dev/null)" ]; then
+      dl_apply_note "$gone" "$now"; return 0
+    fi
+    if [ $((now - seen)) -lt "$DL_APPLY_OPEN" ] && launcher_has_open "$1"; then return 0; fi
+    [ $((now - seen)) -gt 120 ] || return 1   # 잠깐 쉬는 틈일 수 있어서 2분은 더 지켜봐요
+  fi
+  rm -f "$DL_APPLY"; return 1
+}
+# 공식 실행기가 이 폴더 안의 파일을 열어 두었나요 (폴더 자체와 Saved는 빼요). lsof는 진짜 경로를 찍어서 폴더 이름으로 찾아요
+launcher_has_open() { # <폴더>
+  local pids; pids="$(launcher_pids | paste -sd, -)"; [ -n "$pids" ] || return 1
+  [ -n "$(timed 5 lsof -a -p "$pids" -d '^cwd,^txt' -Ftn 2>/dev/null | DIR="/$(basename "$1")/" awk '
+    /^t/ { reg = ($0 == "tREG") }
+    /^n/ && reg && index($0, ENVIRON["DIR"]) && !index($0, "/Saved/") && tolower($0) !~ /\/logs\/|\.log$/ { print; exit }' || true)" ]
 }
 cmd_download_resume() {
   local e dl b0 b1 i
