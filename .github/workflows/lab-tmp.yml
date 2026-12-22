@@ -1,0 +1,12 @@
+name: hotfix lab (temp)
+on:
+  push:
+    branches: [claude/project-thread-wkcrmd]
+    paths: ['.github/workflows/lab-tmp.yml', 'test/lab-tmp.sh']
+jobs:
+  lab:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ONLY=settled bash test/lab-tmp.sh; echo =====ALL; bash test/lab-tmp.sh
