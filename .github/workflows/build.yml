@@ -23,6 +23,8 @@ jobs:
         run: ./test/setup-break.sh & a=$!; ./test/play-guards.sh; b=$?; wait $a && exit $b
       - name: Update install, the official launcher must not be closed too early (temp folders, fake launcher)
         run: ./test/update-apply.sh
+      - name: Hotfix restart, the game has to come back after it updated itself (temp folders, fake game)
+        run: ./test/hotfix-restart.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         run: brew install mingw-w64
       - name: Build the app
