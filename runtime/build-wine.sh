@@ -293,12 +293,15 @@ PY
 # CPU on sp16-beta3 and upstream code alike). A thread now marks a byte in its TEB while it may hold
 # one (ReservedForCodeCoverage, unused by Wine); the kill signal finding it set only marks a second
 # byte and returns, and the thread ends itself (NtTerminateThread) as soon as it has let go.
+# A kill that finds the thread suspended (SuspendThread, then TerminateThread) ends it in
+# wait_select_reply instead, where the same check is made now (k6.exe s: 3 of 3 runs hung on both
+# archs with only the signal handler checked).
 silver_futex_kill() { # <dlls/ntdll>
   python3 -I - "$1" <<'PY'
 import sys
 d = sys.argv[1]
-mark = 'silver-futex-kill v1'
-names = ('sync.c', 'unix/signal_x86_64.c')
+mark = 'silver-futex-kill v2'
+names = ('sync.c', 'unix/signal_x86_64.c', 'unix/server.c')
 files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
 if any(mark in s for s in files.values()):
     if all(mark in s for s in files.values()):
@@ -568,17 +571,12 @@ edit('sync.c', '''    unlock_futex_queue( queue );
     silver_futex_doom_check();  /* ''' + tag + ''' */
 }
 ''')
-edit('unix/signal_x86_64.c', '''/**********************************************************************
- *		quit_handler
- *
- * Handler for SIGQUIT.
- */
-static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
-{
-    ucontext_t *ucontext = init_handler( sigcontext );
+edit('unix/server.c', '''/***********************************************************************
+ *              wait_select_reply
 ''', '''/* ''' + tag + ''': the thread may hold a wait queue spin lock of the PE ntdll
- * (64-bit or, in a 32-bit program, 32-bit): mark it to end itself once it has let go */
-static BOOL silver_futex_doom( TEB *teb )
+ * (64-bit or, in a 32-bit program, 32-bit): mark it to end itself once it has let go.
+ * The lock is only held in user mode, never across a system call. */
+BOOL silver_futex_doom( TEB *teb )
 {
     volatile BYTE *flags = (volatile BYTE *)&teb->ReservedForCodeCoverage;
     WOW_TEB *wow_teb = get_wow_teb( teb );
@@ -589,6 +587,28 @@ static BOOL silver_futex_doom( TEB *teb )
     return TRUE;
 }
 
+/***********************************************************************
+ *              wait_select_reply
+''')
+edit('unix/server.c', '''            if (!reply.cookie) abort_thread( reply.signaled );  /* thread got killed */
+''', '''            if (!reply.cookie)  /* thread got killed */
+            {
+                /* killed while suspended in user mode, in a wait queue lock: let it run on to the
+                 * unlock, where it ends (''' + mark + ''') */
+                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+                abort_thread( reply.signaled );
+            }
+''')
+edit('unix/signal_x86_64.c', '''/**********************************************************************
+ *		quit_handler
+ *
+ * Handler for SIGQUIT.
+ */
+static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+''', '''extern BOOL silver_futex_doom( TEB *teb );  /* ''' + tag + ''', in server.c */
+
 /**********************************************************************
  *		quit_handler
  *
@@ -598,7 +618,7 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
 {
     ucontext_t *ucontext = init_handler( sigcontext );
 
-    if (!is_inside_syscall( RSP_sig(ucontext) ) && silver_futex_doom( NtCurrentTeb() )) return;  /* silver-futex-kill v1 */
+    if (!is_inside_syscall( RSP_sig(ucontext) ) && silver_futex_doom( NtCurrentTeb() )) return;  /* ''' + mark + ''' */
 ''')
 for n in names:
     open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
@@ -609,12 +629,17 @@ PY
 # CreateDirectoryW and CreateFileW fail with ERROR_GEN_FAILURE (31) and wineserver logged "can't
 # map error: File name too long". ENAMETOOLONG now maps to STATUS_NAME_TOO_LONG, which programs see
 # as ERROR_FILENAME_EXCED_RANGE (206), as Windows reports a path that is too long.
+# One name in a path longer than the Mac's 255 bytes (86 Korean characters and up) was cut to 255
+# bytes without a word, so two such names that differ only after the 85th character were one file:
+# the second CreateDirectoryW gave 183, CreateFileW CREATE_NEW 80, MoveFileW 183 (n6.exe, both
+# archs). The strict name conversion now fails when the name does not fit, and a new name that does
+# not fit gives STATUS_NAME_TOO_LONG (206); names of up to 255 bytes work as before.
 silver_name_too_long() { # <.>
   python3 -I - "$1" <<'PY'
 import sys
 d = sys.argv[1]
-mark = 'silver-name-too-long v1'
-names = ('server/file.c', 'dlls/ntdll/unix/file.c')
+mark = 'silver-name-too-long v2'
+names = ('server/file.c', 'dlls/ntdll/unix/file.c', 'dlls/ntdll/unix/env.c')
 files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
 if any(mark in s for s in files.values()):
     if all(mark in s for s in files.values()):
@@ -644,6 +669,43 @@ edit('dlls/ntdll/unix/file.c', '''    case ELOOP:     return STATUS_REPARSE_POIN
 #ifdef ETIME /* Missing on FreeBSD */''', '''    case ELOOP:     return STATUS_REPARSE_POINT_NOT_RESOLVED;
     case ENAMETOOLONG: return STATUS_NAME_TOO_LONG;  ''' + tag + '''
 #ifdef ETIME /* Missing on FreeBSD */''')
+edit('dlls/ntdll/unix/env.c', '''        NTSTATUS status = utf8_wcstombs( dst, dstlen, &reslen, src, srclen );
+        if (strict && status == STATUS_SOME_NOT_MAPPED) return -1;
+''', '''        NTSTATUS status = utf8_wcstombs( dst, dstlen, &reslen, src, srclen );
+        if (strict && status == STATUS_SOME_NOT_MAPPED) return -1;
+        if (strict && status == STATUS_BUFFER_TOO_SMALL) return -1;  /* a cut name is another name */  ''' + tag + '''
+''')
+edit('dlls/ntdll/unix/file.c', '''                    ret = ntdll_wcstoumbs( name, end - name, unix_name + pos + 1, MAX_DIR_ENTRY_LEN + 1, TRUE );
+                    if (ret > 0 && ret <= MAX_DIR_ENTRY_LEN)
+                    {
+                        unix_name[pos] = '/';
+                        pos += ret + 1;
+                        if (end < next) unix_name[pos++] = '/';
+                        unix_name[pos] = 0;
+                        status = STATUS_NO_SUCH_FILE;
+                        break;
+                    }
+''', '''                    ret = ntdll_wcstoumbs( name, end - name, unix_name + pos + 1, MAX_DIR_ENTRY_LEN + 1, TRUE );
+                    if (ret > 0 && ret <= MAX_DIR_ENTRY_LEN)
+                    {
+                        unix_name[pos] = '/';
+                        pos += ret + 1;
+                        if (end < next) unix_name[pos++] = '/';
+                        unix_name[pos] = 0;
+                        status = STATUS_NO_SUCH_FILE;
+                        break;
+                    }
+                    if (ret < 0)  ''' + tag + '''
+                    {
+                        /* a new name longer than the Mac's 255 bytes can't be made */
+                        char longer[MAX_DIR_ENTRY_LEN + 4];
+                        if (ntdll_wcstoumbs( name, end - name, longer, sizeof(longer), FALSE ) > MAX_DIR_ENTRY_LEN)
+                        {
+                            status = STATUS_NAME_TOO_LONG;
+                            break;
+                        }
+                    }
+''')
 for n in names:
     open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
 print('applied ' + mark)
@@ -676,8 +738,8 @@ silver_join_gone dlls/ntdll/unix|ntdll: a thread's stacks are freed only once th
 silver_alias_first dlls/ntdll/unix|ntdll: WaitForMultipleObjects with two handles to the same object reports the lower index, as on Windows
 silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms end within about 50 us of their time instead of up to 2 ms (Sleep 4 ms) late, and a relative timeout counts on the monotonic clock, so a wait never ends early
 silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
-silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang)
-silver_name_too_long .|Wine: a path longer than the Mac allows fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE
+silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
+silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
