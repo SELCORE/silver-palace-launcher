@@ -625,6 +625,152 @@ for n in names:
 print('applied ' + mark)
 PY
 }
+# TerminateThread on a thread inside ntdll's Unix side could leave a lock taken for ever, after which
+# the process hung or, once macOS gave the dead thread's port name to a new thread, os_unfair_lock
+# trapped (illegal instruction) and CreateThread, ReadFile and other calls failed with 0xC000001D.
+# p7.exe (threads in RegNotifyChangeKeyValue or overlapped pipe I/O killed in a loop) hung or failed in
+# nearly every run, sp16-beta3 included; r7.exe w in 1 of 3. Three holes, all closed now:
+# - malloc, calloc, realloc, free and strdup called by ntdll count as holding a lock
+#   (silver-kill-in-section), so a kill there takes effect as soon as the call returns;
+# - mutex_lock counts the lock before it takes it, not after (a kill in between left it taken);
+# - msync's shared memory page lock is an ntdll mutex in an uninterrupted section, not an
+#   os_unfair_lock, and a kill that finds a thread suspended inside an ntdll lock waits for the unlock.
+silver_kill_in_libc() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-kill-in-libc v1'
+names = ('msync.c', 'server.c', 'unix_private.h')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: the Wine source has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: %s: %r is not where silver_kill_in_libc expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('msync.c', '''static os_unfair_lock shm_addrs_lock = OS_UNFAIR_LOCK_INIT;
+''', '''/* an ntdll mutex, not an os_unfair_lock: a thread killed while it holds it ends when it lets go */
+static pthread_mutex_t shm_addrs_mutex = PTHREAD_MUTEX_INITIALIZER;  ''' + tag + '''
+''')
+edit('msync.c', '''    void *addr;
+
+    os_unfair_lock_lock( &shm_addrs_lock );
+''', '''    void *addr;
+    sigset_t sigset;
+
+    server_enter_uninterrupted_section( &shm_addrs_mutex, &sigset );
+''')
+edit('msync.c', '''    os_unfair_lock_unlock( &shm_addrs_lock );
+    return addr;
+''', '''    server_leave_uninterrupted_section( &shm_addrs_mutex, &sigset );
+    return addr;
+''')
+edit('server.c', '''                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+                abort_thread( reply.signaled );
+''', '''                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+                /* killed while suspended holding an ntdll lock: it ends when it lets go */
+                if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;  ''' + tag + '''
+                abort_thread( reply.signaled );
+''')
+edit('unix_private.h', '''    if (process_exiting) return;
+    pthread_mutex_lock( mutex );
+    if ((data = silver_lock_data())) data->silver_locks++;
+}''', '''    if (process_exiting) return;
+    /* counted before it is taken: a kill between taking it and counting it left it taken for ever */
+    if ((data = silver_lock_data())) data->silver_locks++;  ''' + tag + '''
+    pthread_mutex_lock( mutex );
+}''')
+edit('unix_private.h', '''        abort_thread( 0 );  /* killed while it held a lock: it holds none any more */
+}
+''', '''        abort_thread( 0 );  /* killed while it held a lock: it holds none any more */
+}
+
+''' + tag + '''
+/* the allocator's lock counts as an ntdll lock: a thread killed in malloc or free ends right after */
+extern void *silver_malloc( size_t size );
+extern void *silver_calloc( size_t count, size_t size );
+extern void *silver_realloc( void *ptr, size_t size );
+extern void silver_free( void *ptr );
+extern char *silver_strdup( const char *str );
+#define malloc(size) silver_malloc(size)
+#define calloc(count, size) silver_calloc(count, size)
+#define realloc(ptr, size) silver_realloc(ptr, size)
+#define free(ptr) silver_free(ptr)
+#define strdup(str) silver_strdup(str)
+''')
+edit('server.c', '''/***********************************************************************
+ *           server_protocol_error
+ */''', ''' ''' + tag + '''
+static inline struct ntdll_thread_data *silver_alloc_enter(void)
+{
+    struct ntdll_thread_data *data = silver_lock_data();
+    if (data) data->silver_locks++;
+    return data;
+}
+
+static inline void silver_alloc_leave( struct ntdll_thread_data *data )
+{
+    if (data && data->silver_locks > 0 && !--data->silver_locks && data->silver_doomed == 1)
+    {
+        data->silver_doomed = 2;  /* once: frees on the way out must not end it again */
+        abort_thread( 0 );
+    }
+}
+
+void *silver_malloc( size_t size )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    void *ret = (malloc)( size );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+void *silver_calloc( size_t count, size_t size )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    void *ret = (calloc)( count, size );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+void *silver_realloc( void *ptr, size_t size )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    void *ret = (realloc)( ptr, size );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+void silver_free( void *ptr )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    (free)( ptr );
+    silver_alloc_leave( data );
+}
+
+char *silver_strdup( const char *str )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    char *ret = (strdup)( str );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+/***********************************************************************
+ *           server_protocol_error
+ */''')
+for n in names:
+    open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
+print('applied ' + mark)
+PY
+}
+
 # A path longer than the Mac allows (1024 bytes in UTF-8, so about 340 Korean characters) made
 # CreateDirectoryW and CreateFileW fail with ERROR_GEN_FAILURE (31) and wineserver logged "can't
 # map error: File name too long". ENAMETOOLONG now maps to STATUS_NAME_TOO_LONG, which programs see
@@ -740,6 +886,7 @@ silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms e
 silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
+silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
