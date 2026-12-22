@@ -3771,6 +3771,7 @@ parent="$(dirname "$app")"
 if [ "$kind" = back ]; then new="$prev/Silver Palace Launcher.app"; else new="$dir/new/Silver Palace Launcher.app"; fi
 stage_new="$parent/.Silver Palace Launcher.update-new.app" stage_old="$parent/.Silver Palace Launcher.update-old.app"
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
+move_app() { for _ in $(seq 10); do mv "$app" "$stage_old" 2>/dev/null && return 0; sleep 0.3; done; return 1; }   # 막 켰던 앱은 잠깐 못 옮길 수 있어요
 undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
 trap '' HUP INT TERM   # 앱을 끄고 바로 로그아웃해도 이름을 바꾸는 사이에 끊겨서 앱이 없어지지 않게
 if [ -n "$pid" ]; then
@@ -3789,7 +3790,7 @@ if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
   result "fail 런처가 꺼지지 않아서 업데이트를 그만뒀어요."; relaunch=0
 elif ! mv "$new" "$stage_new" 2>/dev/null; then
   rm -rf "$stage_new"; result "fail 새 런처를 런처 폴더에 넣지 못했어요."
-elif ! mv "$app" "$stage_old" 2>/dev/null; then
+elif ! move_app; then
   undo_new; result "fail 지금 런처를 옮기지 못했어요."
 elif mv "$stage_new" "$app" 2>/dev/null; then
   if [ "$kind" = update ] && [ -n "$prev" ] && rm -rf "$prev" && mkdir -p "$prev" && mv "$stage_old" "$prev/Silver Palace Launcher.app" 2>/dev/null; then :
@@ -3823,6 +3824,8 @@ update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확�
     *) die "런처가 응용 프로그램 폴더 밖에 있어서 업데이트할 수 없어요. 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." ;;
   esac
   [ "$(plist_get "$UA_APP" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || die "%s 은 이 런처가 아니에요." "$UA_APP"
+  # 새로 깐 앱을 처음 켜면 macOS가 잠깐(맥에서 0.25초) 그 앱에 못 쓰게 해서, 바로 포기하지 않고 3초까지 기다려 봐요
+  local i; for i in $(seq 15); do [ -w "$UA_APP" ] && break; sleep 0.2; done
   [ -w "$(dirname "$UA_APP")" ] && [ -w "$UA_APP" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
   [ "$UA_MODE" = prepare ] && return 0   # 받아 두기만 할 때는 게임이 켜져 있어도 돼요
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
