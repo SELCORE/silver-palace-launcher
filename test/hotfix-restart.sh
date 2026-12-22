@@ -20,7 +20,7 @@ fi
 # <saved folder> <seconds it downloads> <seconds it runs after that> <exit code> [writes Version.txt after this many seconds]
 cat > "$T/game.sh" <<'F'
 s="$1"; [ "${5:-0}" = 0 ] || ( sleep "$5"; echo 1 > "$s/Version/Version.txt" ) &
-for i in $(seq "$2"); do echo x >> "$s/PersistentDownloadDir/f$i"; sleep 1; done
+for ((i = 1; i <= $2; i++)); do echo x >> "$s/PersistentDownloadDir/f$i"; sleep 1; done
 sleep "$3"; exit "$4"
 F
 # starts the game, and again when it quit for an update (exit code 7), like the official launcher does
