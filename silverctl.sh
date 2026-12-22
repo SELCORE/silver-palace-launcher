@@ -190,6 +190,12 @@ write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
   if cat > "$t" 2>/dev/null && mv -f "$t" "$1" 2>/dev/null; then return 0; fi
   rm -f "$t" 2>/dev/null; return 1
 }
+# 같은 일이지만 글을 만드는 명령이 도중에 죽어도 안 바꿔요 (파이프로 받으면 반쪽 글이 들어와도 끝난 줄 알아요)
+write_from() { # <파일> <명령...>
+  local f="$1" t="$1.tmp.$$"; shift
+  if "$@" > "$t" 2>/dev/null && mv -f "$t" "$f" 2>/dev/null; then return 0; fi
+  rm -f "$t" 2>/dev/null; return 1
+}
 sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
 note() { printf '%s\n' "$(fmt "$@")"; }   # 그냥 알리는 한 줄 (앱에서는 런처 언어로 보여요)
@@ -2909,15 +2915,16 @@ gus_file() { echo "$(saved_dir)/$GUS_REL"; }
 # 백업할 파일 (Saved 기준 상대 경로)
 CONFIG_FILES="$GUS_REL Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
 ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 없으면 섹션 끝에 (섹션이 없으면 파일 끝에) 넣어요. 줄 끝 CR은 지켜요
-  local f="$1" sec="$2" key="$3" val="$4" cr=""
+  local f="$1" sec="$2" key="$3" val="$4" cr="" src="$1"
   grep -q $'\r$' "$f" 2>/dev/null && cr=$'\r'
-  awk -v sec="[$sec]" -v key="$key" -v val="$val" -v cr="$cr" '
+  [ -f "$f" ] || src=/dev/null
+  write_from "$f" awk -v sec="[$sec]" -v key="$key" -v val="$val" -v cr="$cr" '
     function flush() { if (insec && !done) { print key "=" val cr; done = 1 } }
     { line = $0; sub(/\r$/, "", line) }
     line ~ /^\[/ { flush(); insec = (line == sec) }
     insec && index(line, key "=") == 1 { if (!done) print key "=" val cr; done = 1; next }
     { print }
-    END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$f" | write_file "$f"
+    END { flush(); if (!done) { print sec cr; print key "=" val cr } }' "$src"
 }
 keep_original() { # <설정 파일> <백업 이름>  처음 바꾸기 전 원본을 한 번만 떠 둬요. 못 뜨면(디스크가 가득 차면) 실패하고 반쪽은 남기지 않아요
   { [ ! -f "$BACKUP_DIR/$2" ] && [ -f "$1" ]; } || return 0
@@ -3059,10 +3066,11 @@ cmd_config_restore() { # <백업 id>
 }
 # ---------- 게임 언어 ----------
 # 게임 안 설정은 Saved/LocalCache/Common.json 의 GameSetting > LocalCommonSetting 에 숫자 번호로 저장돼요.
-# "140000":{"value":N} (여러 줄) 이 글자 언어로 보여요: N은 공식 실행기 목록 순서(1부터)이고, 한국어 설정인 맥에서 5(ko_KR)였어요.
+# "140000":{"value":N} (여러 줄) 이 글자 언어로 보여요. N은 게임 실행 파일에 든 EHeSDKLanguageCode 순서(0부터) + 1로 봐요.
+# 한국어 맥의 5(ko)와 "러시아어로 10을 적었더니 스페인어가 나왔다"는 제보에 둘 다 맞아요. 공식 실행기 목록 순서와는 한국어 다음부터 달라요.
 # 음성(140001)은 따로 받는 음성 팩이 있어야 해서 건드리지 않아요. 게임이 꺼져 있을 때 그 숫자 하나만 바꾸고 나머지 글자는 그대로 둬요.
-GAME_LANGS="zh_CN zh_TW en_US ja_JP ko_KR th_TH fr_FR de_DE es_LA ru_RU pt_BR id_ID"
-game_lang_index() { # <공식 코드>  1부터 센 번호, 목록에 없으면 실패
+GAME_LANGS="zh_CN zh_TW en_US ja_JP ko_KR fr_FR de_DE ru_RU th_TH es_LA id_ID pt_BR"
+game_lang_index() { # <공식 코드>  게임 설정에 적는 번호 (1부터), 목록에 없으면 실패
   local c n=0
   for c in $GAME_LANGS; do n=$((n + 1)); [ "$c" = "$1" ] && { echo "$n"; return 0; }; done
   return 1
@@ -3080,7 +3088,7 @@ game_lang_apply() {
   keep_original "$f" Common.json.original || return 1
   cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
   # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
-  perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" | write_file "$f" || return 1
+  write_from "$f" perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" || return 1
   echo "game_lang_applied=$code"
 }
 # ---------- 컨트롤러 버튼 그림 ----------
@@ -3090,8 +3098,8 @@ game_lang_apply() {
 # 게임 기본(자동)으로 둬요. 게임 프로그램 파일은 건드리지 않고, 게임이 꺼져 있을 때만 써요.
 PAD_ICON_KEY="SP.KeyIcon.ForceDeviceSet"
 ini_del() { # <파일> <섹션> <키>  그 섹션에서 그 키의 줄을 지워요
-  awk -v sec="[$2]" -v key="$3" '{ line = $0; sub(/\r$/, "", line) } line ~ /^\[/ { s = (line == sec) }
-    s && index(line, key "=") == 1 { next } { print }' "$1" | write_file "$1"
+  write_from "$1" awk -v sec="[$2]" -v key="$3" '{ line = $0; sub(/\r$/, "", line) } line ~ /^\[/ { s = (line == sec) }
+    s && index(line, key "=") == 1 { next } { print }' "$1"
 }
 pad_icons_apply() {
   local f want cur

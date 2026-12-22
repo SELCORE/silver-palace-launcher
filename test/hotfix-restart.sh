@@ -14,7 +14,8 @@ if [ "$(uname)" != Darwin ]; then   # mac's stat -f and find -mtime -20s
   chmod +x "$T/bin/stat" "$T/bin/find"
 fi
 # the "play" a restart runs only leaves a note
-{ grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}"; echo 'if [ "${1:-}" = play ]; then echo played >> "$SILVER_HOME/played"; fi'; } > "$T/lib.sh"
+{ grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}"; echo 'if [ "${1:-}" = play ]; then echo played >> "$SILVER_HOME/played"; fi'
+  echo 'again() { if update_restart_maybe 1000; then sleep 1; echo again; else echo no; fi; }'; } > "$T/lib.sh"
 
 # <saved folder> <seconds it downloads> <seconds it runs after that> <exit code> [writes Version.txt after this many seconds]
 cat > "$T/game.sh" <<'F'
@@ -55,7 +56,7 @@ quits() { play quits launcher 0 12 0; watch; }                                  
 alone() { play alone alone 8 2 7; watch; }                                       # launcher already gone when it quits for the update
 later() { play later alone 5 28 0; watch; }                                      # the player quits 28 s after the last file
 stopped() { play stopped alone 30 0 0; watch & w=$!; sleep 8; fn 'wine_pids_lsof() { :; }; wine_orphans_kill() { :; }; cmd_stop' > "$D/stop.out"; wait $w; }
-crashed() { play crashed alone 8 0 1; mkdir -p "$S/Crashes/UE-1"; echo '<x/>' > "$S/Crashes/UE-1/CrashContext.runtime-xml"; touch "$S/Crashes/UE-1"; watch; }
+crashed() { play crashed alone 8 0 1; watch & w=$!; sleep 5; mkdir -p "$S/Crashes/UE-1"; echo '<x/>' > "$S/Crashes/UE-1/CrashContext.runtime-xml"; wait $w; }
 again() { play again alone 8 0 7; date +%s > "$D/home/playtime/update-restart"; watch; }
 CASES="hotfix settled quits alone later stopped crashed again"
 for c in $CASES; do $c & done 2>/dev/null
@@ -77,7 +78,7 @@ rm "$V"; ok "no version file at all: by time only" "$(fn "$st")" yes
 ok "game already gone" "$(fn "AGE=0; $st")" no
 rm -rf "$S"; ok "no saved folder: no error" "$(fn "$st")" yes
 echo "== flags"
-mk flags; R='game_up() { false; }; launcher_up() { false; }; if update_restart_maybe 1000; then sleep 1; echo again; else echo no; fi'
+mk flags; R='game_up() { false; }; launcher_up() { false; }; again'
 F="$D/home/playtime"
 ok "started again" "$(fn "$R") $(cat "$D/home/played" 2>/dev/null)" "again played"
 ok "not twice in 10 min" "$(fn "$R")" no
