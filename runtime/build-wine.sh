@@ -1121,6 +1121,111 @@ print('silver_kill_in_thread_init: done')
 PY
 }
 
+# On macOS setjmp/longjmp save and restore the signal mask with sigprocmask, and sigprocmask there sets the mask
+# of every thread of the process, not just the caller (longjmp-mask-macos.c: thread A's SIGUSR1 goes blocked when
+# thread B jumps back, also under Rosetta). The unix-side __TRY saves its place with setjmp and the segv handler
+# returns there through longjmp, so every fault caught by a __TRY (win32u's font and dib code, virtual.c's buffer
+# checks, a bad pointer from the program) reset the mask of all threads, also of threads inside a server call or a
+# kill-deferred section with signals blocked. try-fault-suspend (a faulting AddFontMemResourceEx in one thread,
+# server calls in a second, suspends of the second in a third): 32-bit hung 3 of 6, 64-bit server calls starved.
+# _setjmp/_longjmp leave the mask alone; the handler already returns through sigreturn, which puts back the mask
+# the thread had at the fault.
+silver_try_nomask() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-try-nomask v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+edits = [
+  ('include/wine/unixlib.h',
+   '''NTSYSAPI void ntdll_set_exception_jmp_buf( jmp_buf jmp );
+''',
+   '''/* ''' + tag + ''': __TRY uses _setjmp and the signal handler returns with _longjmp.
+ * On macOS setjmp/longjmp save and restore the signal mask with sigprocmask, which sets
+ * the mask of every thread of the process, so each caught fault let signals into other
+ * threads' server calls and blocked sections. */
+NTSYSAPI void ntdll_set_exception_jmp_buf( jmp_buf jmp );
+'''),
+  ('include/wine/unixlib.h',
+   '''             if (setjmp( __jmp )) { \\
+''',
+   '''             if (_setjmp( __jmp )) { \\
+'''),
+  ('dlls/ntdll/unix/signal_x86_64.c',
+   '''        RIP_sig(sigcontext) = (ULONG_PTR)longjmp;
+''',
+   '''        RIP_sig(sigcontext) = (ULONG_PTR)_longjmp;  /* see __TRY in wine/unixlib.h: ''' + tag + ''' */
+'''),
+  ('dlls/ntdll/unix/signal_i386.c',
+   '''        EIP_sig(sigcontext) = (DWORD)longjmp;
+''',
+   '''        EIP_sig(sigcontext) = (DWORD)_longjmp;  /* see __TRY in wine/unixlib.h: ''' + tag + ''' */
+'''),
+]
+done = 0
+for path, old, new in edits:
+    p = src + '/' + path
+    s = open(p).read()
+    if new in s: continue
+    if s.count(old) != 1: sys.exit('ERROR silver_try_nomask: anchor not found once in ' + path)
+    open(p, 'w').write(s.replace(old, new)); done += 1
+print('silver_try_nomask: ' + ('done' if done else 'already'))
+PY
+}
+
+# A thread killed while winemac.so held one of its pthread locks (device_data_mutex is taken for every new memory DC,
+# also win_data_mutex, the cursor cache and keyboard layout locks) or was inside malloc left that lock taken for ever:
+# every later CreateCompatibleDC hung. gdi-kill-probe (GDI threads on memory DCs killed every 1-3 ms until 18000 kills)
+# hung with silver-kill-in-win32u alone. winemac.so now counts those locks and allocations with ntdll's lock counter
+# like win32u.so does, so the kill takes effect at the unlock. Only the C side; the Cocoa side is not touched.
+silver_kill_in_winemac() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-kill-in-winemac v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+path = 'dlls/winemac.drv/macdrv.h'
+old = '''#include "macdrv_cocoa.h"
+
+#include "ntstatus.h"
+'''
+new = '''#include "macdrv_cocoa.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+
+/* ''' + tag + ''': a thread killed while winemac held one of its locks (device_data_mutex for
+ * every new memory DC) or was inside malloc left it taken for ever and every later
+ * CreateCompatibleDC hung; count them with ntdll's lock counter like win32u does */
+extern void *silver_malloc( size_t size );
+extern void *silver_calloc( size_t count, size_t size );
+extern void *silver_realloc( void *ptr, size_t size );
+extern void silver_free( void *ptr );
+extern char *silver_strdup( const char *str );
+extern void silver_unix_lock_enter(void);
+extern void silver_unix_lock_leave(void);
+static inline int silver_pthread_mutex_lock( pthread_mutex_t *m ) { silver_unix_lock_enter(); return pthread_mutex_lock( m ); }
+static inline int silver_pthread_mutex_unlock( pthread_mutex_t *m ) { int r = pthread_mutex_unlock( m ); silver_unix_lock_leave(); return r; }
+#define malloc silver_malloc
+#define calloc silver_calloc
+#define realloc silver_realloc
+#define free silver_free
+#define strdup silver_strdup
+#define pthread_mutex_lock silver_pthread_mutex_lock
+#define pthread_mutex_unlock silver_pthread_mutex_unlock
+
+#include "ntstatus.h"
+'''
+p = src + '/' + path
+s = open(p).read()
+if new in s: print('silver_kill_in_winemac: already'); sys.exit(0)
+if s.count(old) != 1: sys.exit('ERROR silver_kill_in_winemac: anchor not found once in ' + path)
+open(p, 'w').write(s.replace(old, new))
+print('silver_kill_in_winemac: done')
+PY
+}
+
 # A path longer than the Mac allows (1024 bytes in UTF-8, so about 340 Korean characters) made
 # CreateDirectoryW and CreateFileW fail with ERROR_GEN_FAILURE (31) and wineserver logged "can't
 # map error: File name too long". ENAMETOOLONG now maps to STATUS_NAME_TOO_LONG, which programs see
@@ -1240,6 +1345,8 @@ silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in ma
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
 silver_wow64_redirect_env .|wow64: the 32-bit bottle check reads its variable once instead of taking the PEB lock on every 32-bit file call (a 32-bit thread killed there hung all later file calls)
 silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no longer leaves the loader lock taken (no thread could start or end after it); it ends right after the unlock
+silver_try_nomask .|include, ntdll: a fault caught by a unix-side __TRY no longer resets the signal mask of every thread (macOS longjmp uses sigprocmask); signals got into other threads' server calls (32-bit hangs, wrong server replies)
+silver_kill_in_winemac .|winemac: a thread killed while winemac held one of its locks (device_data_mutex for every new memory DC) or was in malloc no longer leaves it taken (every later CreateCompatibleDC hung)
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
