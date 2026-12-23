@@ -13,6 +13,7 @@
 //   GET /get/<code> downloads the newest beta app zip in a browser (link the bot hands out).
 //   secrets: DISCORD_PUBLIC_KEY, DISCORD_TOKEN, DISCORD_GUILD_ID, DISCORD_ROLE_ID
 //   optional: DISCORD_RULES_CHANNEL: the community rules (rules.json) with a language menu, kept in sync
+//   the faq post (FAQ_CHANNEL below, faq.json): pick language -> topic -> question, answers only the picker sees
 //   optional: DISCORD_ANNOUNCE_CHANNEL (+ DISCORD_ANNOUNCE_PING=1): a post there when a new beta app is uploaded
 //   once a day: "read the rules, ask in the questions channel" in the general channels (REMIND below), skipped where nobody talked
 //   optional: DISCORD_REPORT_CHANNEL: problem reports from the beta app (POST /v1/report, only when the tester presses
@@ -20,6 +21,7 @@
 //   nothing else about the sender is kept. set an R2 lifecycle rule on reports/ if old ones should go away by themselves.
 
 import RULES from "./rules.json";
+import FAQ from "./faq.json";   // made by the faq generator: {lang: [[section, [[question, answer], …]], …]}
 
 const NAME = /^[A-Za-z0-9._-]{1,200}$/;
 
@@ -73,6 +75,7 @@ async function discord(request, env, origin) {
     const l = i.data?.values?.[0];
     return json({ type: 4, data: { flags: 64, embeds: rulesEmbeds(RULES[l] ? l : "en") } });
   }
+  if (i.type === 3 && String(i.data?.custom_id || "").startsWith("faq:")) return faqPick(i);
   if (i.type !== 2 || i.data?.name !== "betacode") return say("?");
   const ko = (i.locale || "").startsWith("ko");
   const m = i.member;
@@ -300,6 +303,71 @@ async function remind(env, now = Date.now()) {
   }
 }
 
+// the faq in its channel: one english post with a language menu. everything after that is only visible to the one who
+// picked: language -> topic menu -> question menu -> answer, all in the same message. text = beta/faq.json.
+// KV "cfg:faq" = "<hash>|<channel or thread>|<message id>": a changed text edits the same post. "cfg:faq_err" = why the
+// last try failed. a forum channel gets a thread instead. bot needs View Channel, Send Messages, Embed Links there.
+const FAQ_CHANNEL = "1582001758786420797";
+const FAQ_URL = (l) => `https://github.com/SELCORE/silver-palace-launcher/blob/main/docs/FAQ.${l}.md`;
+const FAQ_T = {   // title / pick a topic / pick a question / whole list as a page
+  "en": ["Frequently asked questions", "Pick a topic", "Pick a question", "Read it all on one page"],
+  "ko": ["자주 묻는 질문", "주제를 고르세요", "질문을 고르세요", "한 페이지로 모두 보기"],
+  "ja": ["よくある質問", "トピックを選ぶ", "質問を選ぶ", "1ページで全部読む"],
+  "zh-Hans": ["常见问题", "选择主题", "选择问题", "在一页中查看全部"],
+  "zh-Hant": ["常見問題", "選擇主題", "選擇問題", "在一頁中查看全部"],
+  "de": ["Häufige Fragen", "Thema wählen", "Frage wählen", "Alles auf einer Seite lesen"],
+  "fr": ["Questions fréquentes", "Choisis un sujet", "Choisis une question", "Tout lire sur une page"],
+  "es": ["Preguntas frecuentes", "Elige un tema", "Elige una pregunta", "Leer todo en una página"],
+  "pt-BR": ["Perguntas frequentes", "Escolha um tema", "Escolha uma pergunta", "Ler tudo em uma página"],
+  "ru": ["Частые вопросы", "Выберите тему", "Выберите вопрос", "Читать всё на одной странице"],
+  "th": ["คำถามที่พบบ่อย", "เลือกหัวข้อ", "เลือกคำถาม", "อ่านทั้งหมดในหน้าเดียว"],
+  "id": ["Pertanyaan umum", "Pilih topik", "Pilih pertanyaan", "Baca semua di satu halaman"],
+};
+const clip = (t, n) => (t = String(t).replace(/`/g, ""), t.length > n ? t.slice(0, n - 1) + "…" : t);
+const select = (custom_id, placeholder, options) => ({ type: 1, components: [{ type: 3, custom_id, placeholder: clip(placeholder, 150), options }] });
+function faqMessage(lang, s, q) {   // s = topic number, q = question number (either may be missing)
+  const secs = FAQ[lang], t = FAQ_T[lang], sec = secs[s], item = sec?.[1][q];
+  const embed = { color: 0x8b7cf6, footer: { text: "SPML · Silver Palace Mac Launcher" } };
+  if (item) { embed.title = clip(item[0], 256); embed.description = item[1].slice(0, 4096); }
+  else { embed.title = "📖 " + (sec ? clip(sec[0], 250) : t[0]); embed.description = (sec ? sec[1].map((x) => "• " + x[0]).join("\n").slice(0, 3800) : t[1]) + `\n\n[${t[3]}](${FAQ_URL(lang)})`; }
+  const rows = [select("faq:s:" + lang, t[1], secs.slice(0, 25).map((x, n) => ({ label: clip(x[0], 100), value: String(n), default: n === s })))];
+  if (sec) rows.push(select(`faq:q:${lang}:${s}`, t[2], sec[1].slice(0, 25).map((x, n) => ({ label: clip(x[0], 100), value: String(n), default: n === q }))));
+  return { embeds: [embed], components: rows };
+}
+function faqPick(i) {
+  const [, kind, l, s] = i.data.custom_id.split(":"), v = i.data?.values?.[0];
+  const lang = kind === "l" ? v : l;
+  if (!Object.hasOwn(FAQ, lang) || !FAQ_T[lang]) return say("?");
+  if (kind === "l") return json({ type: 4, data: { flags: 64, ...faqMessage(lang) } });
+  return json({ type: 7, data: kind === "s" ? faqMessage(lang, Number(v)) : faqMessage(lang, Number(s), Number(v)) });   // 7 = change the message the menu is on
+}
+function faqBody() {
+  const n = FAQ.en.reduce((a, x) => a + x[1].length, 0);
+  return { embeds: [{ color: 0x8b7cf6, title: "📖 Silver Palace Launcher FAQ",
+    description: `${n} answers about installing, starting, login, graphics, controllers, heat and more\n\n**Pick your language below**, then a topic and a question. Only you see the answers\n\n`
+      + FAQ.en.map((x) => `• ${x[0]}`).join("\n"),
+    footer: { text: "SPML · Silver Palace Mac Launcher" } }],
+    components: [select("faq:l", "🌐 Pick your language / 언어를 고르세요", LANGS.filter(([l]) => FAQ[l] && FAQ_T[l]).map(([value, label, e]) => ({ value, label, emoji: { name: e } })))],
+    allowed_mentions: { parse: [] } };
+}
+async function faqPost(env) {
+  if (!env.DISCORD_TOKEN) return;
+  const msg = faqBody(), h = (await sha256hex(JSON.stringify(msg))).slice(0, 16);
+  const [was, ch, id] = ((await env.CODES.get("cfg:faq")) || "").split("|");
+  if (was === h && id) return;
+  const post = (path, method, body) => api(env, path, { method, body: JSON.stringify(body) });
+  let r = id ? await post(`/channels/${ch}/messages/${id}`, "PATCH", msg) : null, at = ch;
+  if (!r || r.status === 404) {
+    const c = await api(env, `/channels/${FAQ_CHANNEL}`);
+    if (!c.ok) return env.CODES.put("cfg:faq_err", "channel " + c.status);
+    const forum = [15, 16].includes((await c.json()).type);
+    r = forum ? await post(`/channels/${FAQ_CHANNEL}/threads`, "POST", { name: "📖 FAQ", message: msg }) : await post(`/channels/${FAQ_CHANNEL}/messages`, "POST", msg);
+    if (r.ok) { const d = await r.json(); at = forum ? d.id : FAQ_CHANNEL; return env.CODES.put("cfg:faq", `${h}|${at}|${d.id}`); }
+  }
+  if (r.ok) return env.CODES.put("cfg:faq", `${h}|${at}|${id}`);
+  await env.CODES.put("cfg:faq_err", `post ${r.status} ${(await r.text()).slice(0, 300)}`);
+}
+
 // someone picked a language under a post: that version, only for them
 async function annLang(i, env) {
   const lang = i.data?.values?.[0];
@@ -377,7 +445,7 @@ function parseRange(h, size) {
 export default {
   async scheduled(event, env, ctx) {
     if (event.cron === REMIND_CRON) return ctx.waitUntil(remind(env));
-    ctx.waitUntil(Promise.all([announce(env).catch(() => {}), rulesPost(env).catch(() => {}), sweep(env)]));
+    ctx.waitUntil(Promise.all([announce(env).catch(() => {}), rulesPost(env).catch(() => {}), faqPost(env).catch(() => {}), sweep(env)]));
   },
 
   async fetch(request, env) {

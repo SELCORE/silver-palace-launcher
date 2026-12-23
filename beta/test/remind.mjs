@@ -1,6 +1,6 @@
 // node beta/test/remind.mjs: the daily rules reminder against a fake discord + kv
 import fs from "node:fs"; import assert from "node:assert/strict";
-const src = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8").replace(/import RULES from .*/, "const RULES = {};");
+const src = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8").replace(/import RULES from .*/, "const RULES = {};").replace(/import FAQ from .*/, "const FAQ = {en:[]};");
 const w = (await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"))).default;
 const CH=["1582002077478035578","1582002140681863258","1582002157236785153","1582002173875589212","1582002190732623872","1582002208965402634","1582002227651027024"];
 let now=Date.UTC(2026,11,22,12,0), seq=0n; Date.now=()=>now;
