@@ -1035,6 +1035,8 @@
 "알림 끔" = "Alertes coupées";
 "안전 모드로 켠 게임이에요. 이번 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성 없이 돌아요." = "Ce jeu a été lancé en mode sans échec. Cette partie seulement tourne sans Metal 4, ray tracing, MetalFX ni génération d'images FSR.";
 "처음엔 끊길 수 있어요. 고장이 아니에요." = "Ça peut saccader au début. Ce n'est pas une panne.";
+"ARM64 Wine은 첫 준비가 20분 넘게 걸릴 수 있고, 그동안 많이 끊겨요. 고장이 아니에요. 타이틀 화면에 켜 두면 돼요. 한 번 만들어 두면 다음부터는 덜 끊겨요." = "Avec le Wine ARM64, la première préparation peut prendre plus de 20 minutes, avec de fortes saccades. Ce n'est pas une panne. Laissez le jeu sur l'écran titre. Une fois fabriqués, ça saccade moins les fois suivantes.";
+"20분 넘게 걸릴 수 있어요. 고장이 아니니 타이틀 화면에 켜 두세요." = "Cela peut prendre plus de 20 minutes. Ce n'est pas une panne, laissez le jeu sur l'écran titre.";
 "녹화 모드" = "Mode enregistrement";
 "누르면 Wine 판마다 FPS와 메모리를 견줘 볼 수 있어요." = "Cliquez pour comparer les FPS et la mémoire selon la version de Wine.";
 "녹화 모드에서 커서 보이기·숨기기" = "Afficher ou masquer le curseur en mode enregistrement";

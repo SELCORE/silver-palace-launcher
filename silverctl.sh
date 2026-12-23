@@ -614,6 +614,7 @@ kk_retire() { # <새 wine 폴더>
   [ -e "$KK_CACHE" ] || return 0
   [ -d "$cur" ] || cur="$APP_HOME/.runtime-old"   # 지난번에 바꿔 끼우다 끊겼으면 쓰던 Wine은 여기 있어요 (runtime_swap)
   if [ -s "$cur/$KK_DRIVER" ] && cmp -s "$cur/$KK_DRIVER" "$1/$KK_DRIVER"; then return 0; fi
+  rm -f "$SHADER_BUILT"   # 다시 만들어야 하니 다음 판에 알려요
   rm -rf "$KK_CACHE.old"; mv "$KK_CACHE" "$KK_CACHE.old" 2>/dev/null || rm -rf "$KK_CACHE"
 }
 prefix_arm64() { # Windows 환경의 시스템 DLL이 arm64인가요 (PE 머리의 machine 값, aa64)
@@ -2756,10 +2757,10 @@ cmd_status() {
   echo "safe_result=$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"   # "<끝난 때> <논 초> <ok|bad>"
   local spl=""
   if game_up && [ -f "$SHADER_PREP" ]; then
-    spl="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && ($2 == "building" || $2 == "settled") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9]+$/ && $5 ~ /^-?[0-9]+$/ { print $1, $2, $3, $4, $5 }' "$SHADER_PREP" 2>/dev/null || true)"
+    spl="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && ($2 == "building" || $2 == "settled") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9]+$/ && $5 ~ /^-?[0-9]+$/ { print $1, $2, $3, $4, $5, $6 + 0 }' "$SHADER_PREP" 2>/dev/null || true)"
     [ -n "$spl" ] && [ $(( $(date +%s) - ${spl%% *} )) -le 60 ] || spl=""
   fi
-  echo "shader_prep=${spl#* }"   # "<building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분 KB>" (셰이더를 새로 만드는 판에서만)
+  echo "shader_prep=${spl#* }"   # "<building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분 KB> <오래 걸리는 첫 준비 0/1>" (셰이더를 새로 만드는 판에서만)
   echo "rec_fps_applied=$(awk 'NR == 1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { sub(/\..*/, "", $1); print $1 }' "$REC_MARK" 2>/dev/null || true)"   # 녹화 모드가 게임 설정에 넣어 둔 프레임 제한
   echo "game_mode_forced=$([ -f "$GM_FORCED" ] && echo 1 || echo 0)"
   echo "incident=$(incident_latest)"
@@ -3944,7 +3945,7 @@ cmd_crash_fix() { # <원인>
 # 그 판 동안 셰이더 저장분(macOS 캐시 폴더의 d3dm/dxmt, arm64 Wine의 KosmicKrisp)이 얼마나 커지는지 10초마다 재서 앱에 알려요.
 # 다 만들었는지는 알 수 없어서 퍼센트는 없어요: 지난 1분 동안 SHADER_QUIET_KB보다 덜 커지면 '잦아들었다'고 봐요 (창이 뜨고 2분 뒤부터).
 SHADER_BUILT="$APP_HOME/shader-built"   # 셰이더를 만들어 둔 때의 shader_warm_key
-SHADER_PREP="$PLAY_DIR/shader-prep"     # "<때> <building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분에 늘어난 KB>"
+SHADER_PREP="$PLAY_DIR/shader-prep"     # "<때> <building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분에 늘어난 KB> <오래 걸리는 첫 준비 0/1>"
 SHADER_QUIET_KB=1024
 shader_kb() {
   local c r d=(); c="$(shader_cache_root)"
@@ -3959,6 +3960,10 @@ shader_prep_due() { # 이번 판에 셰이더를 새로 만들 것 같나요
   [ "$(cat "$SHADER_BUILT" 2>/dev/null)" != "$k" ]
 }
 shader_built_mark() { shader_warm_key > "$SHADER_BUILT" 2>/dev/null || true; }
+# arm64 Wine의 DX12는 첫 준비가 훨씬 길어요 (맥 12/21: 24분, 저장분 1.4GB). 저장분이 아직 작으면 앱이 그렇게 알려 주고,
+# 잦아들기 전에 끈 판은 다 만든 걸로 치지 않아서 다음 판에도 알려요.
+KK_FULL_KB=1000000
+shader_long() { runtime_arm64 && [ "$(setting dx)" != 11 ] && [ "$(kb_of "$KK_CACHE")" -lt $KK_FULL_KB ]; }
 
 # ---------- 판별 기록 (Wine 판마다 FPS와 메모리 견주기) ----------
 # 판이 끝날 때마다 SESSION_STATS에 한 줄: "<끝난 때>|<Wine>|<엔진>|<dx>|<D3DMetal>|<해상도>|<잰 분>|<FPS 평균>|<가장 낮은 1초의 평균>|<메모리 평균 MB>|<메모리 최고 MB>|<CPU %>|<안전 0/1>"
@@ -4359,7 +4364,7 @@ cmd_play_watch() {
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
   local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
-  local shp=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
+  local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
   gls_first=""; gls_n=0   # gpu_live_check
   mkdir -p "$PLAY_DIR"
@@ -4384,7 +4389,7 @@ cmd_play_watch() {
   rec=full   # 기록 수준 설정은 0.4.3에서 뺐어요 (늘 전체)
   perf_begin
   rm -f "$SHADER_PREP"
-  if [ $warm = 0 ] && shader_prep_due; then shp=1; sk0="$(shader_kb)"; fi
+  if [ $warm = 0 ] && shader_prep_due; then shp=1; sk0="$(shader_kb)"; if shader_long; then slong=1; fi; fi
   sensors_start
   keep_awake_on -d   # 컨트롤러로만 놀 때 화면 보호기나 화면 꺼짐이 끼어들지 않게 (게임이 꺼지면 이 감시꾼과 함께 끝나요)
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
@@ -4422,8 +4427,8 @@ cmd_play_watch() {
         sgrow=$(( skb - sq[0] ))
         if [ ${#sq[@]} -ge 7 ] && [ -n "$wt" ] && [ $((now - wt)) -ge 120 ] && [ "$sgrow" -lt $SHADER_QUIET_KB ]; then
           shp=2; shader_built_mark
-          { echo "$now settled $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; } 2>/dev/null || true
-        else { echo "$now building $skb $(( skb - sk0 )) $sgrow" > "$SHADER_PREP"; } 2>/dev/null || true; fi
+          { echo "$now settled $skb $(( skb - sk0 )) $sgrow $slong" > "$SHADER_PREP"; } 2>/dev/null || true
+        else { echo "$now building $skb $(( skb - sk0 )) $sgrow $slong" > "$SHADER_PREP"; } 2>/dev/null || true; fi
       fi
     fi
     # 메모리 지킴이: 이번 판에서 게임 창을 볼 때까지만 재요 (mem_guard_check). 게임시작이 기다리다 놓친 창(5분 넘게
@@ -4494,7 +4499,7 @@ cmd_play_watch() {
     fps_history_add
     session_stats_add || true
     # 창까지 켜고 3분 넘게 논 판은 셰이더를 만들어 둔 걸로 봐요 (다음 판은 안내하지 않아요)
-    if [ $shp = 1 ] && [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_built_mark; fi
+    if [ $shp = 1 ] && [ $slong = 0 ] && [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_built_mark; fi
     # 게임 창까지 켜고 몇 분 논 판은 그 자체로 셰이더를 채웠어요: 데우기를 다시 묻지 않게 지금 값을 적어 둬요
     if [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_warm_mark 2>/dev/null || true; fi
   fi
@@ -5151,7 +5156,7 @@ cmd_shader_cache() { # info | backup [--to <파일>] | restore [<파일>] | impo
     clear)   # 지금 캐시를 다 지워요 (런처 안 백업은 그대로). 다음 게임시작부터 다시 만들어져요
       game_up && die "게임을 끈 뒤에 해 주세요. 게임이 캐시 파일을 쓰는 중이에요."
       for r in $SHADER_RELS; do rm -rf "${c:?}/$r"; done
-      rm -rf "$KK_CACHE" "$KK_CACHE.old"
+      rm -rf "$KK_CACHE" "$KK_CACHE.old"; rm -f "$SHADER_BUILT"
       echo "shader_cleared=1" ;;
     *) die "shader-cache 뒤에 info, backup, restore, import, clear 가운데 하나를 주세요." ;;
   esac
@@ -5264,7 +5269,7 @@ cmd_shader_warm() { # [--skip]  --skip: 이번 업데이트는 데우지 않고 
     for i in $(seq 40); do game_up || break; sleep 1; done
     if game_up; then cmd_stop >/dev/null 2>&1 || true; fi
   fi
-  shader_warm_mark; shader_built_mark
+  shader_warm_mark; if ! shader_long; then shader_built_mark; fi
   echo "shader_warm=done"
 }
 kb_of() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }

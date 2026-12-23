@@ -1121,11 +1121,11 @@ final class Runner: ObservableObject {
     }
 
     /// 셰이더를 새로 만드는 판 (처음, 업데이트 뒤 첫 판): silverctl이 10초마다 재는 저장분 크기 (status shader_prep)
-    var shaderPrep: (settled: Bool, totalMB: Int, grownMB: Int, lastMinMB: Int)? {
+    var shaderPrep: (settled: Bool, totalMB: Int, grownMB: Int, lastMinMB: Int, long: Bool)? {
         guard gameRunning else { return nil }
         let f = (status["shader_prep"] ?? "").split(separator: " ").map(String.init)
-        guard f.count == 4, let kb = Int(f[1]), let g = Int(f[2]), let m = Int(f[3]) else { return nil }
-        return (f[0] == "settled", kb / 1024, max(0, g) / 1024, max(0, m) / 1024)
+        guard f.count == 5, let kb = Int(f[1]), let g = Int(f[2]), let m = Int(f[3]) else { return nil }
+        return (f[0] == "settled", kb / 1024, max(0, g) / 1024, max(0, m) / 1024, f[4] == "1")
     }
     var shaderPrepLine: String? {
         guard let p = shaderPrep else { return nil }
@@ -1137,7 +1137,8 @@ final class Runner: ObservableObject {
         guard let p = shaderPrep else { if !gameRunning { shaderPrepNoted = 0 }; return }
         if shaderPrepNoted == 0 {
             shaderPrepNoted = 1
-            let body = String(localized: "처음 몇 분은 화면이 끊길 수 있어요. 고장이 아니에요. 한 번 만들어 두면 다음부터는 덜 끊겨요.")
+            let body = p.long ? String(localized: "ARM64 Wine은 첫 준비가 20분 넘게 걸릴 수 있고, 그동안 많이 끊겨요. 고장이 아니에요. 타이틀 화면에 켜 두면 돼요. 한 번 만들어 두면 다음부터는 덜 끊겨요.")
+                              : String(localized: "처음 몇 분은 화면이 끊길 수 있어요. 고장이 아니에요. 한 번 만들어 두면 다음부터는 덜 끊겨요.")
             logLine(String(localized: "셰이더를 만드는 중이에요") + ": " + body)
             if !RecordingMode.quietNow { GameAlerts.post("shader-prep", title: String(localized: "셰이더를 만드는 중이에요"), body: body) }
         }
@@ -2555,7 +2556,9 @@ struct ContentView: View {
                     else { ProgressView().controlSize(.small) }
                     Text(verbatim: line).font(.system(size: 12, weight: .medium)).monospacedDigit()
                     if r.shaderPrep?.settled != true {
-                        Text("처음엔 끊길 수 있어요. 고장이 아니에요.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
+                        Text(verbatim: r.shaderPrep?.long == true ? String(localized: "20분 넘게 걸릴 수 있어요. 고장이 아니니 타이틀 화면에 켜 두세요.")
+                                                                  : String(localized: "처음엔 끊길 수 있어요. 고장이 아니에요."))
+                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
                     }
                 }
             }

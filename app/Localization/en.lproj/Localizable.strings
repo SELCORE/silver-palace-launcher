@@ -1035,6 +1035,8 @@
 "알림 끔" = "Alerts off";
 "안전 모드로 켠 게임이에요. 이번 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성 없이 돌아요." = "This game was started in safe mode. Just this run goes without Metal 4, ray tracing, MetalFX and FSR frame generation.";
 "처음엔 끊길 수 있어요. 고장이 아니에요." = "It can stutter at first. Nothing is broken.";
+"ARM64 Wine은 첫 준비가 20분 넘게 걸릴 수 있고, 그동안 많이 끊겨요. 고장이 아니에요. 타이틀 화면에 켜 두면 돼요. 한 번 만들어 두면 다음부터는 덜 끊겨요." = "With the ARM64 Wine the first preparation can take over 20 minutes, with heavy stutter. Nothing is broken. Just leave the game on the title screen. Once they're built it stutters less next time.";
+"20분 넘게 걸릴 수 있어요. 고장이 아니니 타이틀 화면에 켜 두세요." = "This can take over 20 minutes. Nothing is broken, just leave the game on the title screen.";
 "녹화 모드" = "Recording mode";
 "누르면 Wine 판마다 FPS와 메모리를 견줘 볼 수 있어요." = "Click to compare FPS and memory across Wine builds.";
 "녹화 모드에서 커서 보이기·숨기기" = "Show or hide the cursor in recording mode";
