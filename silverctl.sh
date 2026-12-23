@@ -2652,7 +2652,7 @@ gamepolicyctl_bin() {
 }
 game_mode_note() {
   { mkdir -p "$LOG_DIR" && echo "$(date '+%F %T') $*" >> "$GM_LOG"; } 2>/dev/null || return 0
-  if [ "$(wc -l < "$GM_LOG" 2>/dev/null || echo 0)" -gt 200 ]; then tail -n 100 "$GM_LOG" | write_file "$GM_LOG" || true; fi
+  if [ "$(wc -l < "$GM_LOG" 2>/dev/null || echo 0)" -gt 200 ]; then { tail -n 100 "$GM_LOG" > "$GM_LOG.tmp" && mv -f "$GM_LOG.tmp" "$GM_LOG"; } 2>/dev/null || true; fi
 }
 game_mode_force_begin() {
   local g; g="$(gamepolicyctl_bin)"; [ -n "$g" ] || return 0
