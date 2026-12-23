@@ -3510,15 +3510,29 @@ game_mode_force_begin() {
   local g; g="$(gamepolicyctl_bin)"; [ -n "$g" ] || return 0
   # 표시를 먼저 남겨요. 명령이 오류 코드를 내도 게임 모드가 고정됐을 수 있어서, 게임이 끝나면 언제나 자동으로 돌려놔요
   # (고정된 채로 남으면 Spotlight 색인도 멈춰요).
-  mkdir -p "$PLAY_DIR"; touch "$GM_FORCED"
+  mkdir -p "$PLAY_DIR"; : > "$GM_FORCED"
   "$g" game-mode set on >/dev/null 2>&1 || true
   return 0
 }
+# 정말 돌아온 걸 본 다음에만 표시를 지워요. 켜진 채로 남으면 맨 앞이 아닌 앱이 모두 코어 몇 개만 쓰게 돼요 (맥 12/23에 그렇게 남아
+# 있는 걸 봤어요). 못 돌렸으면 표시에 그때를 적어 두고 game_mode_stale이 1분마다 다시 해요.
 game_mode_force_end() {
   [ -f "$GM_FORCED" ] || return 0
   local g; g="$(gamepolicyctl_bin)"
-  if [ -n "$g" ]; then "$g" game-mode set auto >/dev/null 2>&1 || true; fi
-  rm -f "$GM_FORCED"
+  if [ -n "$g" ] && "$g" game-mode set auto >/dev/null 2>&1 && ! "$g" game-mode status 2>/dev/null | grep -qi 'forced always on'; then
+    rm -f "$GM_FORCED"
+  else
+    { date +%s > "$GM_FORCED"; } 2>/dev/null || true
+  fi
+  return 0
+}
+game_mode_stale() { # 게임도 감시꾼도 없는데 켜진 채로 남은 게임 모드 (감시꾼이 도중에 죽었거나, 지난번에 못 돌렸거나)
+  local t
+  [ -f "$GM_FORCED" ] || return 0
+  if watch_alive || game_up; then return 0; fi
+  t="$(cat "$GM_FORCED" 2>/dev/null || true)"
+  if [[ "$t" =~ ^[0-9]{1,12}$ ]] && [ $(( $(date +%s) - t )) -ge 0 ] && [ $(( $(date +%s) - t )) -lt 60 ]; then return 0; fi
+  game_mode_force_end
 }
 
 watch_alive() { pid_file_alive "$WATCH_PID"; }
@@ -3536,6 +3550,7 @@ play_session_close() { # 열린 판을 기록으로 옮겨요
   rm -f "$PLAY_OPEN"
 }
 play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
+  game_mode_stale   # 판이 이미 닫혔어도 봐요
   [ -f "$PLAY_OPEN" ] || return 0
   watch_alive && return 0
   if game_up; then watch_start; else
@@ -4490,6 +4505,7 @@ cmd_play_watch() {
       break
     fi
   done
+  game_mode_force_end   # 판을 닫기 전에 먼저 돌려놔요 (판을 닫은 뒤에 끊기면 아무도 안 돌려놨어요)
   if [ -n "$sp" ]; then kill "$sp" 2>/dev/null || true; fi
   if game_patching $(( $(date +%s) - now + UPDATE_LAST )); then upd=1; fi   # 받은 직후에 꺼졌나요 (아래 검사들이 시간을 써서 지금 봐요)
   rm -f "$LIVE_FILE" "$SHADER_PREP"
@@ -4506,7 +4522,6 @@ cmd_play_watch() {
   gpu_live_stop
   rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG"
   if [ $bg = 1 ]; then launcher_bg 0; fi
-  game_mode_force_end
   rm -f "$WATCH_PID"
   gpu_crash_scan "$start" "$mfx" "$mtl4" wait || true
   crash_scan "$start" wait || true
