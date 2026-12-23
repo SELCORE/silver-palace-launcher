@@ -27,6 +27,8 @@ jobs:
         run: ./test/hotfix-restart.sh
       - name: Game language numbers
         run: ./test/game-lang.sh
+      - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
+        run: ./test/game-mode.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         run: brew install mingw-w64
       - name: Build the app
