@@ -2626,6 +2626,7 @@ PERF_SERIES="$PLAY_DIR/perf-series"
 FPS_HISTORY="$PLAY_DIR/fps-history"
 WATCH_PID="$PLAY_DIR/watch.pid"
 GM_FORCED="$PLAY_DIR/game-mode-forced"
+GM_LOG="$LOG_DIR/game-mode.log"   # 게임 모드를 켜고 되돌린 기록 (문제 보고에 실려요)
 HANG_CPU=2          # 게임 프로세스 CPU가 이보다 낮고 (코어 하나 기준 %)
 HANG_QUIET=30       # 게임 로그가 이만큼(초) 조용한 채로
 HANG_CHECKS=10      # 3초마다 재서 이만큼 이어지면 멈춘 걸로 봐요 (게임 창이 맨 앞일 때만 세요)
@@ -2649,12 +2650,16 @@ gamepolicyctl_bin() {
   done
   return 0
 }
+game_mode_note() {
+  { mkdir -p "$LOG_DIR" && echo "$(date '+%F %T') $*" >> "$GM_LOG"; } 2>/dev/null || return 0
+  if [ "$(wc -l < "$GM_LOG" 2>/dev/null || echo 0)" -gt 200 ]; then tail -n 100 "$GM_LOG" | write_file "$GM_LOG" || true; fi
+}
 game_mode_force_begin() {
   local g; g="$(gamepolicyctl_bin)"; [ -n "$g" ] || return 0
   # 표시를 먼저 남겨요. 명령이 오류 코드를 내도 게임 모드가 고정됐을 수 있어서, 게임이 끝나면 언제나 자동으로 돌려놔요
   # (고정된 채로 남으면 Spotlight 색인도 멈춰요).
   mkdir -p "$PLAY_DIR"; : > "$GM_FORCED"
-  "$g" game-mode set on >/dev/null 2>&1 || true
+  if "$g" game-mode set on >/dev/null 2>&1; then game_mode_note "forced on"; else game_mode_note "forcing it on failed (code $?)"; fi
   return 0
 }
 # 정말 돌아온 걸 본 다음에만 표시를 지워요. 켜진 채로 남으면 맨 앞이 아닌 앱이 모두 코어 몇 개만 쓰게 돼요 (맥 12/23에 그렇게 남아
@@ -2663,8 +2668,9 @@ game_mode_force_end() {
   [ -f "$GM_FORCED" ] || return 0
   local g; g="$(gamepolicyctl_bin)"
   if [ -n "$g" ] && "$g" game-mode set auto >/dev/null 2>&1 && ! "$g" game-mode status 2>/dev/null | grep -qi 'forced always on'; then
-    rm -f "$GM_FORCED"
+    rm -f "$GM_FORCED"; game_mode_note "back to automatic"
   else
+    game_mode_note "could not set it back to automatic$([ -n "$g" ] || echo ' (no gamepolicyctl)'), trying again in a minute"
     { date +%s > "$GM_FORCED"; } 2>/dev/null || true
   fi
   return 0
@@ -3590,6 +3596,7 @@ cmd_report() { # [--app <런처 앱>]  logs/report-*.txt를 만들고 report=<�
     report_tail "Performance per minute, last game (minutes since start, time, phase 0 no window yet / 1 first $PERF_EARLY min / 2 after, game in front, game MB, CPU %, FPS avg, lowest second, GPU ms)" "$PERF_SERIES" 70
     report_tail "Game and official launcher search history" "$EXES_HISTORY" 15
     report_tail "Game restarts (after an update)" "$PLAY_RESTARTS" 10
+    report_tail "macOS Game Mode, set by the launcher" "$GM_LOG" 10
     report_tail "Launcher play log" "$(newest "$LOG_DIR"/play-*.log)" 30
     if [ -z "$dg" ] || [ "$dlog" != "$ll" ]; then report_tail "Official launcher log" "$ll" 20; fi   # 진단 기록이면 아래 요약이 대신해요
     # 실버 와인이 스스로 남기는 줄 (silver-dxmt-vram: 그래픽 메모리 값, silver-tzpoll: …). 게임은 공식 실행기의 자식이라
