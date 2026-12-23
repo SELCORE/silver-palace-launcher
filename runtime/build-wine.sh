@@ -771,6 +771,356 @@ print('applied ' + mark)
 PY
 }
 
+# A thread killed (TerminateThread) while win32u.so held one of its pthread locks (the GDI lock,
+# the user lock, the font lock ...) or was inside malloc left that lock taken for ever: every other
+# thread that drew, made a DC or touched a window hung. g7.exe (memory-DC drawing threads killed
+# every 1-3 ms) hung within 1-3 rounds, 12 runs of 12. win32u.so now counts those locks and
+# allocations with ntdll's lock counter (silver-kill-in-section), so the kill takes effect at the
+# unlock; ntdll.so exports the counted allocator and silver_unix_lock_enter/leave for it.
+# gdi32's DeleteObject also took a lock on every call (obj_map_cs, for metafile DCs that want delete
+# notices); it now skips it until the first metafile DC asks. gs7.exe: same metafile records and
+# pixels as before, 8 + 2 threads of object and metafile churn clean on both archs.
+silver_kill_in_win32u() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-kill-in-win32u v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(path, old, new):
+    p = src + '/' + path
+    s = open(p).read()
+    if mark in s and (old not in s or new in s): return
+    if s.count(old) != 1: sys.exit('ERROR silver_kill_in_win32u: anchor not found once in ' + path)
+    open(p, 'w').write(s.replace(old, new))
+# ntdll.so: let win32u.so use the counted allocator and lock counter
+for fn in ('void *silver_malloc( size_t size )', 'void *silver_calloc( size_t count, size_t size )',
+           'void *silver_realloc( void *ptr, size_t size )', 'void silver_free( void *ptr )', 'char *silver_strdup( const char *str )'):
+    edit('dlls/ntdll/unix/server.c', '\n' + fn + '\n', '\nDECLSPEC_EXPORT ' + fn + '\n')
+edit('dlls/ntdll/unix/server.c', '''char *silver_strdup( const char *str )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    char *ret = (strdup)( str );
+    silver_alloc_leave( data );
+    return ret;
+}
+''', '''char *silver_strdup( const char *str )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    char *ret = (strdup)( str );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+/* ''' + tag + ''': win32u.so counts its own locks here, so a thread killed while it holds one ends when it lets go */
+DECLSPEC_EXPORT void silver_unix_lock_enter(void)
+{
+    silver_alloc_enter();
+}
+
+DECLSPEC_EXPORT void silver_unix_lock_leave(void)
+{
+    silver_alloc_leave( silver_lock_data() );
+}
+''')
+# win32u.so: route its allocations and pthread locks through the counter (defined before any struct, so member names stay consistent)
+edit('dlls/win32u/win32u_private.h', '''#include <stdarg.h>
+#include <stdlib.h>
+#include "windef.h"
+''', '''#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+
+/* ''' + tag + ''': a thread killed while win32u held the GDI or user lock, or was inside malloc,
+ * left that lock taken for ever and every other thread that drew or touched a window hung */
+extern void *silver_malloc( size_t size );
+extern void *silver_calloc( size_t count, size_t size );
+extern void *silver_realloc( void *ptr, size_t size );
+extern void silver_free( void *ptr );
+extern char *silver_strdup( const char *str );
+extern void silver_unix_lock_enter(void);
+extern void silver_unix_lock_leave(void);
+static inline int silver_pthread_mutex_lock( pthread_mutex_t *m ) { silver_unix_lock_enter(); return pthread_mutex_lock( m ); }
+static inline int silver_pthread_mutex_unlock( pthread_mutex_t *m ) { int r = pthread_mutex_unlock( m ); silver_unix_lock_leave(); return r; }
+static inline int silver_pthread_rwlock_rdlock( pthread_rwlock_t *l ) { silver_unix_lock_enter(); return pthread_rwlock_rdlock( l ); }
+static inline int silver_pthread_rwlock_wrlock( pthread_rwlock_t *l ) { silver_unix_lock_enter(); return pthread_rwlock_wrlock( l ); }
+static inline int silver_pthread_rwlock_unlock( pthread_rwlock_t *l ) { int r = pthread_rwlock_unlock( l ); silver_unix_lock_leave(); return r; }
+#define malloc silver_malloc
+#define calloc silver_calloc
+#define realloc silver_realloc
+#define free silver_free
+#define strdup silver_strdup
+#define pthread_mutex_lock silver_pthread_mutex_lock
+#define pthread_mutex_unlock silver_pthread_mutex_unlock
+#define pthread_rwlock_rdlock silver_pthread_rwlock_rdlock
+#define pthread_rwlock_wrlock silver_pthread_rwlock_wrlock
+#define pthread_rwlock_unlock silver_pthread_rwlock_unlock
+
+#include "windef.h"
+''')
+# gdi32 (PE): DeleteObject took obj_map_cs every time, so a thread killed inside it blocked every later DeleteObject;
+# the map only has entries once a metafile DC asked for delete notices, so skip the lock until then
+edit('dlls/gdi32/objects.c', '''static CRITICAL_SECTION obj_map_cs = { &obj_map_debug, -1, 0, 0, 0, 0 };
+''', '''static CRITICAL_SECTION obj_map_cs = { &obj_map_debug, -1, 0, 0, 0, 0 };
+static LONG obj_map_used;  /* ''' + tag + ''': set once the first DC asks for delete notices */
+''')
+edit('dlls/gdi32/objects.c', '''    EnterCriticalSection( &obj_map_cs );
+
+    if ((entry = wine_rb_get( &obj_map, obj )))
+    {
+        struct obj_map_entry *obj_entry = WINE_RB_ENTRY_VALUE( entry, struct obj_map_entry, entry );
+        wine_rb_remove( &obj_map, entry );
+        hdc_list = obj_entry->list;
+        HeapFree( GetProcessHeap(), 0, obj_entry );
+    }
+
+    LeaveCriticalSection( &obj_map_cs );
+''', '''    if (ReadNoFence( &obj_map_used ))  /* ''' + tag + ''' */
+    {
+    EnterCriticalSection( &obj_map_cs );
+
+    if ((entry = wine_rb_get( &obj_map, obj )))
+    {
+        struct obj_map_entry *obj_entry = WINE_RB_ENTRY_VALUE( entry, struct obj_map_entry, entry );
+        wine_rb_remove( &obj_map, entry );
+        hdc_list = obj_entry->list;
+        HeapFree( GetProcessHeap(), 0, obj_entry );
+    }
+
+    LeaveCriticalSection( &obj_map_cs );
+    }
+''')
+edit('dlls/gdi32/objects.c', '''    TRACE( "obj %p hdc %p\\n", obj, hdc );
+
+    EnterCriticalSection( &obj_map_cs );
+    if (!is_stock_object( obj ) && (entry = handle_entry( obj )))
+''', '''    TRACE( "obj %p hdc %p\\n", obj, hdc );
+
+    InterlockedExchange( &obj_map_used, 1 );  /* ''' + tag + ''' */
+    EnterCriticalSection( &obj_map_cs );
+    if (!is_stock_object( obj ) && (entry = handle_entry( obj )))
+''')
+print('silver_kill_in_win32u: done')
+PY
+}
+
+# CrossOver's 32-bit-bottle check in wow64 looked up WINEWOW6432BPREFIXMODE on every 32-bit file
+# call, which takes the 64-bit PEB lock; a 32-bit thread killed in there left the lock taken and
+# every later 32-bit file call hung (mkill.exe n, i686: 7 of 7). The variable is read once now.
+silver_wow64_redirect_env() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-wow64-redirect-env v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+p = src + '/dlls/wow64/file.c'
+s = open(p).read()
+old = '''    /* CW HACK 20810: disable FS redirection when 32-bit-only bottle is being used */
+    {
+        UNICODE_STRING val_str, name_str = RTL_CONSTANT_STRING( L"WINEWOW6432BPREFIXMODE" );
+
+        val_str.MaximumLength = 0;
+        if (RtlQueryEnvironmentVariable_U( NULL, &name_str, &val_str ) != STATUS_VARIABLE_NOT_FOUND)
+            return FALSE;
+    }
+'''
+new = '''    /* CW HACK 20810: disable FS redirection when 32-bit-only bottle is being used */
+    {
+        /* ''' + tag + ''': look the variable up once; every 32-bit file call took the PEB lock
+         * here, so a 32-bit thread killed inside one left it taken and all later file calls hung */
+        static LONG bprefix_mode = -1;
+        LONG mode = ReadNoFence( &bprefix_mode );
+        if (mode < 0)
+        {
+            UNICODE_STRING val_str, name_str = RTL_CONSTANT_STRING( L"WINEWOW6432BPREFIXMODE" );
+
+            val_str.MaximumLength = 0;
+            mode = RtlQueryEnvironmentVariable_U( NULL, &name_str, &val_str ) != STATUS_VARIABLE_NOT_FOUND;
+            WriteNoFence( &bprefix_mode, mode );
+        }
+        if (mode) return FALSE;
+    }
+'''
+if mark in s: print('silver_wow64_redirect_env: already'); sys.exit(0)
+if s.count(old) != 1: sys.exit('ERROR silver_wow64_redirect_env: anchor not found once in dlls/wow64/file.c')
+open(p, 'w').write(s.replace(old, new))
+print('silver_wow64_redirect_env: done')
+PY
+}
+
+# A thread killed while it was starting up (LdrInitializeThunk sending DLL_THREAD_ATTACH, often
+# inside the process heap) left the loader lock taken: no thread could start or end after it
+# (mkill.exe n: 0 of 14 with probes stuck in loader_section). While a new thread holds the loader
+# lock, byte 2 of TEB->ReservedForCodeCoverage is set; a kill then only marks it, its server calls
+# fail at once, and it ends itself right after the unlock (and the futex kill waits for that too).
+silver_kill_in_thread_init() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-kill-in-thread-init v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(path, old, new):
+    p = src + '/' + path
+    s = open(p).read()
+    if mark in s and (old not in s or new in s): return
+    if s.count(old) != 1: sys.exit('ERROR silver_kill_in_thread_init: anchor not found once in ' + path)
+    open(p, 'w').write(s.replace(old, new))
+# PE ntdll: a new thread holds the loader lock while it sends DLL_THREAD_ATTACH; byte 2 of
+# TEB->ReservedForCodeCoverage says so (bytes 0 and 1 belong to silver-futex-kill v2)
+edit('dlls/ntdll/loader.c', '''static RTL_CRITICAL_SECTION loader_section = { &critsect_debug, -1, 0, 0, 0, 0 };
+''', '''static RTL_CRITICAL_SECTION loader_section = { &critsect_debug, -1, 0, 0, 0, 0 };
+
+/* ''' + tag + ''': a thread killed while it started up held the loader lock (and often
+ * the process heap lock) for ever, and no thread could start or end after it. While a new thread
+ * holds the loader lock, byte 2 of TEB->ReservedForCodeCoverage is set (bytes 0 and 1 belong to
+ * silver-futex-kill v2); a kill then only sets byte 1 and the thread ends itself after the unlock. */
+static inline volatile BYTE *silver_init_flags(void)
+{
+    return (volatile BYTE *)&NtCurrentTeb()->ReservedForCodeCoverage;
+}
+
+static void silver_init_unlock(void)
+{
+    BYTE held = silver_init_flags()[2];
+
+    RtlLeaveCriticalSection( &loader_section );
+    __asm__ __volatile__( "" ::: "memory" );
+    silver_init_flags()[2] = 0;
+    __asm__ __volatile__( "" ::: "memory" );
+    if (held && silver_init_flags()[1]) NtTerminateThread( NtCurrentThread(), 0 );
+}
+''')
+edit('dlls/ntdll/loader.c', '''    RtlEnterCriticalSection( &loader_section );
+
+    if (!imports_fixup_done)
+''', '''    /* a new thread, marked before it takes the lock (a kill while it waits for it waits too): ''' + tag + ''' */
+    if (imports_fixup_done) silver_init_flags()[2] = 1;
+    __asm__ __volatile__( "" ::: "memory" );
+    RtlEnterCriticalSection( &loader_section );
+
+    if (!imports_fixup_done)
+''')
+edit('dlls/ntdll/loader.c', '''    RtlLeaveCriticalSection( &loader_section );
+    pWow64LdrpInitialize( context );
+''', '''    silver_init_unlock();  /* a 32-bit thread never comes back here: ''' + tag + ''' */
+    pWow64LdrpInitialize( context );
+''')
+edit('dlls/ntdll/loader.c', '''        if (NtCurrentTeb()->SkipThreadAttach)
+        {
+            RtlLeaveCriticalSection( &loader_section );
+            return;
+        }
+''', '''        if (NtCurrentTeb()->SkipThreadAttach)
+        {
+            silver_init_unlock();  /* ''' + tag + ''' */
+            return;
+        }
+''')
+edit('dlls/ntdll/loader.c', '''        if ((status = alloc_thread_tls()) != STATUS_SUCCESS)
+            NtTerminateThread( GetCurrentThread(), status );
+        thread_attach();
+        if (wm->ldr.TlsIndex == -1) call_tls_callbacks( wm->ldr.DllBase, DLL_THREAD_ATTACH );
+    }
+
+    RtlLeaveCriticalSection( &loader_section );
+}
+''', '''        if ((status = alloc_thread_tls()) != STATUS_SUCCESS)
+        {
+            silver_init_flags()[2] = 0;  /* ''' + tag + ''' */
+            NtTerminateThread( GetCurrentThread(), status );
+        }
+        thread_attach();
+        if (wm->ldr.TlsIndex == -1) call_tls_callbacks( wm->ldr.DllBase, DLL_THREAD_ATTACH );
+        silver_init_unlock();  /* ''' + tag + ''' */
+        return;
+    }
+
+    RtlLeaveCriticalSection( &loader_section );
+}
+''')
+# unix: defer the kill while byte 2 is set (in user mode or in a system call), fail its server calls meanwhile
+edit('dlls/ntdll/unix/server.c', '''/***********************************************************************
+ *              wait_select_reply
+''', '''/* ''' + tag + ''': the thread is starting up and holds the PE loader lock (byte 2, set by
+ * LdrInitializeThunk in its 64-bit or 32-bit TEB): mark it to end itself once it lets go */
+static volatile BYTE *silver_init_flags( TEB *teb )
+{
+    volatile BYTE *flags = (volatile BYTE *)&teb->ReservedForCodeCoverage;
+    WOW_TEB *wow_teb = get_wow_teb( teb );
+
+    if (flags[2]) return flags;
+    if (wow_teb && ((volatile BYTE *)&wow_teb->ReservedForCodeCoverage)[2]) return (volatile BYTE *)&wow_teb->ReservedForCodeCoverage;
+    return NULL;
+}
+
+BOOL silver_init_doom( TEB *teb )
+{
+    volatile BYTE *flags = silver_init_flags( teb );
+
+    if (!flags) return FALSE;
+    flags[1] = 1;
+    return TRUE;
+}
+
+static BOOL silver_init_doomed( TEB *teb )
+{
+    volatile BYTE *flags = silver_init_flags( teb );
+    return flags && flags[1];
+}
+
+/***********************************************************************
+ *              wait_select_reply
+''')
+edit('dlls/ntdll/unix/server.c', '''                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+''', '''                if (silver_init_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;  /* ''' + tag + ''' */
+                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+''')
+edit('dlls/ntdll/unix/server.c', '''    if (data && data->silver_doomed) return STATUS_THREAD_IS_TERMINATING;  /* its pipe is gone */
+''', '''    if (data && data->silver_doomed) return STATUS_THREAD_IS_TERMINATING;  /* its pipe is gone */
+    if (silver_init_doomed( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;  /* ''' + tag + ''' */
+''')
+edit('dlls/ntdll/unix/server.c', '''    if (errno == EPIPE)
+    {
+        if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;
+''', '''    if (errno == EPIPE)
+    {
+        if (silver_init_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;  /* ''' + tag + ''' */
+        if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;
+''')
+edit('dlls/ntdll/unix/server.c', '''    if (silver_section_doom()) return FALSE;
+    /* the server closed the connection; time to die... */
+''', '''    if (silver_init_doom( NtCurrentTeb() )) return FALSE;  /* ''' + tag + ''' */
+    if (silver_section_doom()) return FALSE;
+    /* the server closed the connection; time to die... */
+''')
+edit('dlls/ntdll/unix/signal_x86_64.c', '''    if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
+''', '''    if (silver_init_doom( NtCurrentTeb() )) return;  /* starting up, holds the loader lock (''' + tag + ''') */
+    if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
+''')
+edit('dlls/ntdll/unix/signal_x86_64.c', '''extern BOOL silver_futex_doom( TEB *teb );''', '''extern BOOL silver_init_doom( TEB *teb );  /* ''' + tag + ''', in server.c */
+extern BOOL silver_futex_doom( TEB *teb );''')
+edit('dlls/ntdll/unix/server.c', '''/***********************************************************************
+ *           server_protocol_error
+''', '''BOOL silver_init_doom( TEB *teb );  /* ''' + tag + ''' */
+static BOOL silver_init_doomed( TEB *teb );
+
+/***********************************************************************
+ *           server_protocol_error
+''')
+edit('dlls/ntdll/sync.c', '''static void silver_futex_doom_check(void)
+{
+    if (silver_futex_doomed()) NtTerminateThread( NtCurrentThread(), 0 );
+}
+''', '''static void silver_futex_doom_check(void)
+{
+    /* ''' + tag + ''': a thread that is starting up still holds the loader lock; it ends when it lets go of that */
+    if (silver_futex_doomed() && !silver_futex_flags()[2]) NtTerminateThread( NtCurrentThread(), 0 );
+}
+''')
+print('silver_kill_in_thread_init: done')
+PY
+}
+
 # A path longer than the Mac allows (1024 bytes in UTF-8, so about 340 Korean characters) made
 # CreateDirectoryW and CreateFileW fail with ERROR_GEN_FAILURE (31) and wineserver logged "can't
 # map error: File name too long". ENAMETOOLONG now maps to STATUS_NAME_TOO_LONG, which programs see
@@ -887,6 +1237,9 @@ silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB 
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
+silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
+silver_wow64_redirect_env .|wow64: the 32-bit bottle check reads its variable once instead of taking the PEB lock on every 32-bit file call (a 32-bit thread killed there hung all later file calls)
+silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no longer leaves the loader lock taken (no thread could start or end after it); it ends right after the unlock
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
