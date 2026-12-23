@@ -1,0 +1,2 @@
+- Fixed macOS Game Mode staying on after you quit the game. It only happened with the setting that turns on macOS Game Mode while playing, and it slowed down every app that wasn't in front. The launcher now checks that it really went back, and tries again every minute while it's open if it didn't.
+- Everything from 0.4.7.2 is still in.

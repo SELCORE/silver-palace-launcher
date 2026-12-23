@@ -1,0 +1,2 @@
+- Der macOS-Spielmodus konnte nach dem Beenden des Spiels eingeschaltet bleiben. Das ist behoben. Es passierte nur mit der Einstellung, die den macOS-Spielmodus beim Spielen einschaltet, und bremste alle Apps, die nicht im Vordergrund waren. Der Launcher prüft jetzt, ob er wirklich zurückgesetzt ist, und versucht es sonst jede Minute erneut, solange er offen ist.
+- Alles aus 0.4.7.2 ist weiterhin dabei.
