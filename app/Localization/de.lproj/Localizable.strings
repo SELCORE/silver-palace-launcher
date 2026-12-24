@@ -569,7 +569,7 @@
 "D3DMetal 받기…" = "D3DMetal laden …";
 "D3DMetal 판" = "D3DMetal-Version";
 "4.0 베타 (기본)" = "4.0 Beta (Standard)";
-"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요." = "Beim Wechsel wird diese Version geladen und sofort eingesetzt. Eine Änderung während des Spiels gilt ab dem nächsten Spielstart. Wenn das Bild mit der 4.0 Beta einfriert oder das Spiel nicht startet, probiere 3.0.";
+"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 파란 줄이 깜빡이거나 게임이 안 켜지면 3.0으로 바꿔 보세요." = "Beim Wechsel wird diese Version geladen und sofort eingesetzt. Eine Änderung während des Spiels gilt ab dem nächsten Spielstart. Wenn mit der 4.0 Beta das Bild einfriert, blaue Linien flackern oder das Spiel nicht startet, probiere 3.0.";
 "D3DMetal 판은 4 또는 3" = "Die D3DMetal-Version muss 4 oder 3 sein";
 "내 플레이" = "Meine Spielzeit";
 "%@판" = "%@ Spiele";

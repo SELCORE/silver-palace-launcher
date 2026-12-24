@@ -390,7 +390,7 @@ También puedes descargar «Evaluation environment for Windows games» de Apple 
 
 ### 59. ¿D3DMetal 4.0 beta o 3.0?
 
-En macOS 27 lo normal es la 4.0 beta. Si la imagen se congela o el juego no arranca, cambia a la 3.0 en **Gráficos > Versión de D3DMetal**. Descarga esa versión y la sustituye. Tras el cambio se rehacen los shaders, así que las primeras veces puede dar tirones. **Renderizar con Metal 4** y las opciones experimentales de generación de fotogramas solo funcionan con la 4.0.
+En macOS 27 lo normal es la 4.0 beta. Si la imagen se congela, parpadean líneas azules o el juego no arranca, cambia a la 3.0 en **Gráficos > Versión de D3DMetal**. Descarga esa versión y la sustituye. Tras el cambio se rehacen los shaders, así que las primeras veces puede dar tirones. **Renderizar con Metal 4** y las opciones experimentales de generación de fotogramas solo funcionan con la 4.0.
 
 ### 60. DirectX: ¿Automático, DX11 o DX12?
 
@@ -478,6 +478,8 @@ Una vez congelado, esperar no sirve. Usa **Forzar salida**.
 Primero activa **Solución de problemas > Modo para equipos modestos**. Ese único interruptor apaga Metal 4, MetalFX, el trazado de rayos y la generación de fotogramas FSR, reduce la memoria gráfica, pone los gráficos del juego en **Silencioso** y elige el Wine ligero. Al desactivarlo vuelven tus ajustes.
 
 Si mejora, vuelve a activar las cosas de una en una y encontrarás la causa.
+
+¿Parpadean líneas azules brillantes en la imagen? Cambia a la 3.0 en **Gráficos > Versión de D3DMetal**. Nos lo contaron desde un Mac M6 con la 4.0 beta, y con la 3.0 desaparecieron, incluso con MetalFX activado.
 
 ### 73. El texto es diminuto o la imagen se ve borrosa
 
