@@ -227,22 +227,30 @@ download() { # <주소> <파일> <이름> [보낼 머리줄 파일 (베타 코�
 }
 
 # ---------- 설정 ----------
+# 값은 REPLY에 담아요: 프로그램도 하위 셸도 띄우지 않아요 (앱이 몇 초마다 부르는 status와 settings가 설정을 수십 번 읽어요)
 setting_default() {
   case "$1" in
-    engine) echo d3dmetal ;; dx) echo auto ;; dxmt_fps|fsr_fps) echo off ;; refresh_hz) echo 0 ;; runtime_flavor) echo standard ;; pad_icons) echo game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|rec_mode) echo 0 ;;
-    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm|mem_guard|rec_hud) echo 1 ;; rec_fps) echo 60 ;; record) echo full ;; metalfx) echo "$METALFX_DEFAULT" ;; metal4) echo 0 ;; log_keep_days|log_max_gb|dl_limit) echo 0 ;; shader_warm) echo ask ;; bg_fps) echo 30 ;; display_auto) echo 1 ;; *) echo "" ;;
+    engine) REPLY=d3dmetal ;; dx) REPLY=auto ;; dxmt_fps|fsr_fps) REPLY=off ;; refresh_hz) REPLY=0 ;; runtime_flavor) REPLY=standard ;; pad_icons) REPLY=game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|rec_mode) REPLY=0 ;;
+    left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm|mem_guard|rec_hud) REPLY=1 ;; rec_fps) REPLY=60 ;; record) REPLY=full ;; metalfx) REPLY="$METALFX_DEFAULT" ;; metal4) REPLY=0 ;; log_keep_days|log_max_gb|dl_limit) REPLY=0 ;; shader_warm) REPLY=ask ;; bg_fps) REPLY=30 ;; display_auto) REPLY=1 ;; *) REPLY="" ;;
   esac
 }
 # 한 판만 다른 값으로 켜기 (안전 모드): SILVER_OVERRIDE="이름=값 이름=값"에 있는 설정은 설정 파일 대신 그 값을 써요.
 # 게임을 켜는 silverctl과 거기서 뜨는 감시꾼만 이 값을 물려받고, 설정 파일은 그대로예요.
-setting() { # <이름>
-  local v=""
+setting_read() { # <이름>  값을 REPLY에 담아요. 찍으려면 setting
+  local l v
+  REPLY=""
   if [ -n "${SILVER_OVERRIDE:-}" ]; then
-    case " $SILVER_OVERRIDE " in *" $1="*) v=" $SILVER_OVERRIDE "; v="${v#* "$1"=}"; echo "${v%% *}"; return 0 ;; esac
+    case " $SILVER_OVERRIDE " in *" $1="*) v=" $SILVER_OVERRIDE "; v="${v#* "$1"=}"; REPLY="${v%% *}"; return 0 ;; esac
   fi
-  [ -f "$SETTINGS" ] && v="$(awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$SETTINGS")"
-  if [ -n "$v" ]; then echo "$v"; else setting_default "$1"; fi
+  if [ -f "$SETTINGS" ]; then
+    # 그 이름의 첫 줄만 봐요. 끝에 줄바꿈이 없는 마지막 줄도 읽어요. 못 읽는 파일이면 기본값으로 가요
+    while IFS= read -r l || [ -n "$l" ]; do
+      case "$l" in "$1="*) REPLY="${l#*=}"; break ;; "$1") REPLY="$l"; break ;; esac
+    done 2>/dev/null < "$SETTINGS" || true
+  fi
+  [ -n "$REPLY" ] || setting_default "$1"
 }
+setting() { setting_read "$1"; echo "$REPLY"; }   # <이름>
 settings_with() { { grep -v "^$1=" "$SETTINGS" || [ $? = 1 ]; } && printf '%s=%s\n' "$1" "$2"; }   # <이름> <값>  그 값으로 바꾼 설정 파일 내용
 cmd_set() { # <이름> <값>
   local k="${1:?설정 이름}" v="${2-}"
@@ -346,7 +354,7 @@ env_vars_list() { # 설정 env_vars를 한 줄에 하나씩 (확인을 거친 �
 cmd_settings() {
   local k
   for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps; do
-    echo "$k=$(setting "$k")"
+    setting_read "$k"; echo "$k=$REPLY"
   done
   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
   echo "game_mode_tool=$([ -n "$(gamepolicyctl_bin)" ] && echo 1 || echo 0)"
