@@ -3,7 +3,7 @@
 # Fake gamepolicyctl and a fake game, temp folders. The mac's real Game Mode is never touched.
 #   test/game-mode.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'for p in $(cat "$T/pids" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home" T; mkdir -p "$HOME" "$SILVER_HOME/playtime" "$SILVER_HOME/wine" "$SILVER_HOME/logs"
 F="$SILVER_HOME/playtime"; M="$F/game-mode-forced"; L="$SILVER_HOME/logs/game-mode.log"
@@ -26,7 +26,7 @@ X2
 fn() { /bin/bash "$T/run.sh" "$1" 2>&1; }
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
-fresh() { rm -f "$F"/* "$L" "$T/how" "$T/notool" "$T/calls"; echo auto > "$T/mode"; echo game_mode_force=1 > "$SILVER_HOME/settings.conf"; }
+fresh() { rm -f "${F:?}"/* "$L" "$T/how" "$T/notool" "$T/calls"; echo auto > "$T/mode"; echo game_mode_force=1 > "$SILVER_HOME/settings.conf"; }
 game() { sleep "$1" & echo $! > "$T/game"; echo $! >> "$T/pids"; }
 mode() { cat "$T/mode"; }
 poll() { fn play_close_stale > /dev/null; }   # what the open launcher does every few seconds

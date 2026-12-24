@@ -1,0 +1,19 @@
+# old findings of test/lint.py that are not fixed yet: rule, file, line. this list only gets shorter
+untranslated	silverctl.sh	*)       [ -n "$ac" ] || echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
+untranslated	silverctl.sh	[ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
+untranslated	silverctl.sh	ace)     echo "판정: ACE가 있어요. 지금 Wine($(runtime_active))에는 ACE 패치가 없어서 막힐 가능성이 높아요."
+untranslated	silverctl.sh	blocked) echo "판정: 커널 안티치트가 있어서 Wine으로는 돌 가능성이 낮아요. GeForce NOW/클라우드나 iOS판(맥에서 실행 허용 시)을 먼저 보세요." ;;
+untranslated	silverctl.sh	echo "      ACE 패치가 든 실버 와인으로 바꾸려면: ./silverctl.sh install-runtime" ;;
+untranslated	silverctl.sh	echo "렌더러: D3D11 $([ $dx11 = 1 ] && echo 있음 || echo 없음) / D3D12 $([ $dx12 = 1 ] && echo 있음 || echo 없음) / SM6 셰이더 $([ $sm6 = 1 ] && echo 있음 || echo 없음)"
+untranslated	silverctl.sh	echo "안티치트: ${ac%, }"
+untranslated	silverctl.sh	echo "엔진: UE Shipping exe를 못 찾았어요 (아직 실행기만 있거나 다른 엔진)"
+untranslated	silverctl.sh	echo "엔진: Unreal Engine ($(basename "$exe"), $(du -h "$exe" | cut -f1))"
+untranslated	silverctl.sh	echo "판정: ACE가 있지만 지금 쓰는 Wine($(runtime_active))에 ACE 패치가 들어 있어요. 켜 볼 만해요."
+untranslated	silverctl.sh	elif [ $dx11 = 1 ] && [ $dx12 = 1 ]; then echo "그래픽: 둘 다 있음 → 먼저 d3dmetal(DX12), 안 되면 dxmt + dx=11(-dx11) 시도"
+untranslated	silverctl.sh	elif [ $dx11 = 1 ]; then echo "그래픽: DX11 전용 → dxmt로도 돼요"; fi
+untranslated	silverctl.sh	else echo "안티치트: 알려진 것 없음"; fi
+untranslated	silverctl.sh	if [ $dx12 = 1 ] && [ $dx11 = 0 ]; then echo "그래픽: DX12 전용 → engine d3dmetal 필요"
+untranslated	silverctl.sh	local uev; uev="$(grep -oE '\+\+UE5\+Release-5\.[0-9]+' "$s" | head -1 || true)"; [ -n "$uev" ] && echo "UE 버전: $uev"
+untranslated	silverctl.sh	maybe)   echo "판정: EAC/BattlEye는 개발사가 Wine/Proton을 허용해야 돌아요. 켜서 확인해야 해요." ;;
+untranslated	silverctl.sh	note "Wine: %s (%s)" "$(runtime_active)" "$(w --version 2>/dev/null || echo '버전 확인 실패')"
+untranslated	silverctl.sh	printf 'export ROSETTA_ADVERTISE_AVX=1 WINEPREFIX=%q PATH=%q:$PATH DYLD_FALLBACK_LIBRARY_PATH=%q\ncd %q\necho "Wine 환경이 잡혔어요: wine, winecfg, regedit"\n' \

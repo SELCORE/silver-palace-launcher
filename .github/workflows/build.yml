@@ -1,5 +1,5 @@
 name: build
-# Every push and pull request: syntax-check the scripts, build the app, and keep the DMG and zip as artifacts.
+# Every push and pull request: lints and tests on linux, then on a mac the same tests again, build the app, and keep the DMG and zip as artifacts.
 on:
   push:
     branches: [main, "claude/**"]
@@ -8,6 +8,41 @@ on:
 permissions:
   contents: read
 jobs:
+  # Needs no mac: 20 of the 25 red runs from dec 20 to 23 were only "no mac runner free for 15 minutes", nothing was checked.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mistakes that already happened twice (test/lint.py)
+        run: python3 test/lint.py --selftest && python3 test/lint.py
+      - name: shellcheck
+        run: |
+          pip install -q shellcheck-py==0.12.0.1
+          git ls-files -z '*.sh' .githooks | xargs -0 shellcheck -S warning
+      - name: Translations
+        run: python3 app/Localization/check-strings.py
+      - name: Commit authors and messages
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then test/commit-check.sh
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then test/commit-check.sh "$BEFORE..HEAD"
+          else test/commit-check.sh HEAD^!; fi
+  # The tests that bring their own fake mac tools. The app job runs them again on a real mac.
+  linux-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, play-guards, setup-break, update-apply]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./test/${{ matrix.test }}.sh
   app:
     runs-on: macos-15
     steps:
@@ -17,24 +52,40 @@ jobs:
           bash -n silverctl.sh && bash -n make-dmg.sh && bash -n release-mac.sh
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
+      - name: Mac tools that fail or stop early, two writers at once (temp folders)
+        run: ./test/broken-tools.sh
       - name: Break the self update on purpose (temp folders, fake github)
+        if: ${{ !cancelled() }}
         run: ./test/self-update.sh 3
       - name: Break the first setup and the play guards on purpose (temp folders, fake wine)
+        if: ${{ !cancelled() }}
         run: ./test/setup-break.sh & a=$!; ./test/play-guards.sh; b=$?; wait $a && exit $b
       - name: Update install, the official launcher must not be closed too early (temp folders, fake launcher)
+        if: ${{ !cancelled() }}
         run: ./test/update-apply.sh
       - name: Hotfix restart, the game has to come back after it updated itself (temp folders, fake game)
+        if: ${{ !cancelled() }}
         run: ./test/hotfix-restart.sh
       - name: Game language numbers
+        if: ${{ !cancelled() }}
         run: ./test/game-lang.sh
       - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
+        if: ${{ !cancelled() }}
         run: ./test/game-mode.sh
+      - name: arm64 shader store survives a Wine update with the same driver (temp folders, fake wine)
+        if: ${{ !cancelled() }}
+        run: ./test/arm64-shader-store.sh
+      - name: Download limit, display settings, crash notice, snapshots and uninstall (temp folders, fake game)
+        if: ${{ !cancelled() }}
+        run: ./test/beta-merge.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
+        if: ${{ !cancelled() }}
         run: brew install mingw-w64
       - name: Build the app
+        if: ${{ !cancelled() }}   # one red test shouldn't hide the rest, mac runners are hard to get
         run: |
           command -v x86_64-w64-mingw32-gcc
-          VERSION="0.0.0-${GITHUB_SHA::7}" ./build-app.sh
+          STRICT=1 VERSION="0.0.0-${GITHUB_SHA::7}" ./build-app.sh
           codesign --verify --deep --strict "build/Silver Palace Launcher.app"
       - name: Package DMG and zip
         run: |

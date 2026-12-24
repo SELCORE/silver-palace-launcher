@@ -11,6 +11,9 @@
  *   spwin.exe /gamewin
  *                     게임 창이 떠 있는지만 알려줘요 (출력: gamewin=<W>x<H>, 없으면 gamewin=none과 종료 코드 1).
  *                     실행기는 게임 창이 뜬 뒤에만 꺼요. 그 전에 끄면 게임이 꺼지거나 창이 뜨지 않아요.
+ *   spwin.exe /closegame
+ *                     게임 창에 닫기(WM_CLOSE)를 보내요. 창의 X를 누른 것과 같아서 게임이 스스로 끝내요 (셰이더 미리 데우기 끝).
+ *                     출력: closegame=sent, 창이 없으면 closegame=none과 종료 코드 1
  *   spwin.exe /start <x> <y> <dx> <dy> <초> [<받는 폴더>]
  *                     게임시작을 프로세스 하나 안에서 0.1초마다 살피며 해요. 실행기 본 창(가장 큰 창)이 보이면 곧바로
  *                     숨기고, 그 창의 (x, y) 자리를 마우스로 눌러요. x, y는 창 너비·높이에 대한 비율(0~1)이고, 숨긴
@@ -43,6 +46,14 @@
  *                     누르지 않고 result=dialog (6)로 끝나요. SPWIN_DIALOG_SIZE=<W>x<H>이면 그 크기(±8)의 알림 창만 눌러요.
  *                     게임 프로세스가 뜬 뒤 게임 창을 기다리는 동안에는 실행기 본 창만 다시 숨겨요 (그때 뜬 다른 창은
  *                     사용자가 봐야 할 수도 있어서 그대로 둬요).
+ *   spwin.exe /note <dx> <dy> [hide]
+ *                     실행기에 떠 있는 알림 창(SPWIN_NOTE_SIZE 크기 ±8, 본 창보다 작은 보이는 창)의 (dx, dy)를 한 번 눌러요.
+ *                     기기 사양 알림(DeviceCheckDialog, ‘기기가 요구 사양을 만족하지 않아요’)처럼 진행을 막지 않는 안내를
+ *                     닫으려고 숨김 지기가 몇 초마다 불러요. 창마다 세 번까지만 눌러요 (창에 남긴 표시로 세요: 눌러도 안
+ *                     닫히는 창을 계속 누르지 않게). hide를 붙이면 그 뒤에 /hide도 해요 (Wine 프로세스를 하나 덜 띄워요).
+ *                     SPWIN_NOTE_SIZE가 없으면 아무것도 누르지 않아요. 누르면 event=note ms=… id=… n=… 줄을 내보내요.
+ *                     /start도 SPWIN_NOTE_SIZE와 SPWIN_NOTE_AT="<dx> <dy>"가 있으면 그 창을 언제 떴든 그 자리에서 눌러 닫고,
+ *                     SPWIN_SKIP_IF_DIALOG와 SPWIN_DIALOG_SIZE의 알림 창으로 치지 않아요 (처음 받기에서 사양 알림이 먼저 떠도 이어 가요).
  *   환경 값 SPWIN_SHOW_FLAG에 silverctl이 ‘실행기 보기’ 표시 파일 경로를 넘겨요. 그 파일이 있으면 사용자가 실행기를
  *   보는 중이라 어느 명령도 창을 숨기지 않아요.
  *   출력은 모두 UTF-8이에요 (창 제목에 한국어가 있어도 줄이 깨지지 않게).
@@ -346,6 +357,35 @@ static LONGLONG dir_bytes(const wchar_t *dir)
     return n;
 }
 
+/* 사양 알림 같은 진행을 막지 않는 창 (SPWIN_NOTE_SIZE, 누를 자리 note_x, note_y) */
+static LONG note_w, note_h; static double note_x, note_y; static ULONGLONG note_at;
+static BOOL is_note(HWND w)
+{
+    RECT r;
+    if (note_w <= 0 || !IsWindowVisible(w)) return FALSE;
+    GetClientRect(w, &r);
+    return labs(r.right - r.left - note_w) <= 8 && labs(r.bottom - r.top - note_h) <= 8;
+}
+/* enum_as(PICK) 다음에 불러요. 알림 창마다 세 번까지, 0.5초 간격으로 눌러요 (창에 남긴 표시로 세요). 누른 창 수를 돌려줘요. */
+static int press_notes(void)
+{
+    int n = 0;
+    ULONGLONG now = GetTickCount64();
+
+    if (note_at && now - note_at < 500) return 0;
+    for (int i = 0; i < ncand; i++)
+    {
+        INT_PTR times;
+        if (cand_area[i] >= best_area || !is_note(cand[i])) continue;
+        times = (INT_PTR)GetPropW(cand[i], L"spwin.note");
+        if (times >= 3) continue;
+        SetPropW(cand[i], L"spwin.note", (HANDLE)(times + 1));
+        press(cand[i], note_x, note_y); n++; note_at = now;
+        event(L"note", L"id=%p n=%d", (void *)cand[i], (int)times + 1);
+    }
+    return n;
+}
+
 /* 알림 창마다: 처음 본 때가 게임 시작을 누른 뒤였는지, 몇 번 눌렀는지, 마지막으로 누른 때 */
 #define MAX_NOTES 32
 static struct { HWND w; BOOL after_click; int presses; ULONGLONG at; } notes[MAX_NOTES];
@@ -360,7 +400,7 @@ static HWND note_to_press(int clicks, ULONGLONG now, int *nth)
     for (int i = 0; i < ncand; i++)
     {
         int k = 0;
-        if (cand_area[i] >= best_area) continue;
+        if (cand_area[i] >= best_area || is_note(cand[i])) continue;
         if (want_w > 0)   /* SPWIN_DIALOG_SIZE: 이 크기(±8)의 창만 눌러요 */
         {
             RECT r; GetClientRect(cand[i], &r);
@@ -419,14 +459,16 @@ static int start(double sx, double sy, double dx, double dy, int seconds, const 
         if (best)
         {
             int nth = 0;
-            HWND note = note_to_press(clicks, now, &nth);
+            HWND note;
+            if (press_notes()) { Sleep(100); continue; }   /* 사양 알림을 먼저 닫아요 (닫힌 뒤에 다시 살펴요) */
+            note = note_to_press(clicks, now, &nth);
             ULONGLONG gap = !showing && unanswered < max_clicks && dl0 < 0 ? (ULONGLONG)every : (ULONGLONG)slow;
             main_win = best;
             /* 누르기 전부터 떠 있는 창(사용자가 열어 둔 설치 경로 창 같은)이 있으면 누르지 않고 끝내요 (SPWIN_SKIP_IF_DIALOG).
                큰 단추를 다시 누르면 그 창을 닫은 사람에게 창이 곧바로 다시 떠요. */
             if (clicks == 0 && skip_if_dialog)
                 for (int i = 0; i < ncand; i++)
-                    if (cand_area[i] < best_area)
+                    if (cand_area[i] < best_area && !is_note(cand[i]))
                     {
                         event(L"dialog", L"id=%p n=0 before=1", (void *)cand[i]);
                         return result(L"dialog", 6);
@@ -476,15 +518,37 @@ int wmain(int argc, wchar_t **argv)
     {
         const wchar_t *ds = _wgetenv(L"SPWIN_DIALOG_SIZE");
         if (ds && swscanf(ds, L"%ldx%ld", &want_w, &want_h) != 2) want_w = want_h = 0;
+        ds = _wgetenv(L"SPWIN_NOTE_SIZE");
+        if (ds && swscanf(ds, L"%ldx%ld", &note_w, &note_h) != 2) note_w = note_h = 0;
+        ds = _wgetenv(L"SPWIN_NOTE_AT");
+        if (!ds || swscanf(ds, L"%lf %lf", &note_x, &note_y) != 2) note_w = note_h = 0;   /* /start: 자리가 없으면 누르지 않아요 */
     }
     if (argc > 6 && !_wcsicmp(argv[1], L"/start"))
         return start(_wtof(argv[2]), _wtof(argv[3]), _wtof(argv[4]), _wtof(argv[5]), _wtoi(argv[6]), argc > 7 ? argv[7] : NULL);
     if (argc > 2 && !_wcsicmp(argv[1], L"/wait")) return wait_window(_wtoi(argv[2]));
     snap_procs();
+    if (argc > 3 && !_wcsicmp(argv[1], L"/note"))
+    {
+        int n;
+        const wchar_t *ns = _wgetenv(L"SPWIN_NOTE_SIZE");
+        if (!ns || swscanf(ns, L"%ldx%ld", &note_w, &note_h) != 2) note_w = note_h = 0;
+        note_x = _wtof(argv[2]); note_y = _wtof(argv[3]);
+        enum_as(PICK);
+        n = press_notes();
+        if (argc > 4 && !_wcsicmp(argv[4], L"hide")) enum_as(HIDE);
+        return n ? 0 : 1;
+    }
     if (argc > 1 && !_wcsicmp(argv[1], L"/gamewin"))
     {
         if (!find_game_window()) { out(L"gamewin=none\n"); return 1; }
         out(L"gamewin=%ldx%ld\n", game_w, game_h);
+        return 0;
+    }
+    if (argc > 1 && !_wcsicmp(argv[1], L"/closegame"))
+    {
+        if (!find_game_window()) { out(L"closegame=none\n"); return 1; }
+        PostMessageW(game_win, WM_CLOSE, 0, 0);
+        out(L"closegame=sent\n");
         return 0;
     }
     if (argc > 1 && !_wcsicmp(argv[1], L"/hide")) m = HIDE;

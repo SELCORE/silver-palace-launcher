@@ -15,17 +15,17 @@ FW="$MNT/redist/lib/external/D3DMetal.framework"
 [ -d "$FW" ] || fail "redist/lib/external/D3DMetal.framework not found"
 codesign -v -R="anchor apple" "$FW" || fail "D3DMetal.framework is not signed by Apple"
 VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$FW/Versions/A/Resources/Info.plist")"
-LIC="$(find "$MNT" -maxdepth 2 -name 'License.rtf' | head -n 1)"
+LIC="$(find "$MNT" -maxdepth 2 -name 'License.rtf' | head -n 1 || true)"
 [ -n "$LIC" ] || fail "License.rtf not found in the disk image"
-textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep -q "distribute the Apple Software solely for non-commercial purposes" ||
+[ -n "$(textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep "distribute the Apple Software solely for non-commercial purposes")" ] ||
   fail "this license has no non-commercial distribution clause: do not publish"
-textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep -q "the Framework in its entirety or any part of the Redistributables may be distributed separately" ||
+[ -n "$(textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep "the Framework in its entirety or any part of the Redistributables may be distributed separately")" ] ||
   fail "this license does not allow distributing the framework separately: do not publish"
 TAG="d3dmetal-$VER"; NAME="gptk-$VER-redist.tar.xz"
 mkdir -p "$WORK/pkg"
 ditto "$MNT/redist" "$WORK/pkg/redist"          # keeps symlinks, signatures and every file as Apple ships them
 cp "$LIC" "$WORK/pkg/License.rtf"
-ACK="$(find "$MNT" -maxdepth 2 -name 'Acknowledgements.rtf' | head -n 1)"; [ -n "$ACK" ] && cp "$ACK" "$WORK/pkg/"
+ACK="$(find "$MNT" -maxdepth 2 -name 'Acknowledgements.rtf' | head -n 1 || true)"; [ -n "$ACK" ] && cp "$ACK" "$WORK/pkg/"
 codesign -v -R="anchor apple" "$WORK/pkg/redist/lib/external/D3DMetal.framework" || fail "copy changed the framework"
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$WORK/pkg" -cJf "$WORK/$NAME" .
 cp "$LIC" "$WORK/License.rtf"

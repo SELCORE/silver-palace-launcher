@@ -2,7 +2,7 @@
 # Game text language number in the game's Common.json. Temp folder, no Wine, no game.
 #   test/game-lang.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home"; mkdir -p "$HOME"
 grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
@@ -42,4 +42,12 @@ json 8 > "$T/want"; n=0
 for i in $(seq 20); do json 10 > "$J"; for j in 1 2 3 4; do fn 'game_lang_apply || true' >/dev/null & done; wait; cmp -s "$J" "$T/want" || n=$((n + 1)); done
 ok "4 at once, 20 rounds: broken files" "$n" 0
 ok "no leftovers beside the file" "$(ls "$(dirname "$J")" | grep -v '^Common.json$' | wc -l | tr -d ' ')" 1   # the killed run's
+
+echo "== the game's ini files, same way"
+I="$SAVED/Engine.ini"; ini() { printf '[A]\r\nx=1\r\n[SystemSettings]\r\ny=2\r\n' > "$I"; cksum "$I"; }
+cut='awk() { command awk "$@" | head -c 9; return 1; }'
+before="$(ini)"; fn "$cut; ini_set '$I' SystemSettings y 3 || true" >/dev/null; ok "set cut short: file stays whole" "$(cksum "$I")" "$before"
+before="$(ini)"; fn "$cut; ini_del '$I' SystemSettings y || true" >/dev/null; ok "delete cut short: file stays whole" "$(cksum "$I")" "$before"
+ini >/dev/null; fn "ini_set '$I' SystemSettings y 3; ini_del '$I' A x"; ok "set and delete work, CRs stay" "$(tr '\r\n' '^/' < "$I")" "[A]^/[SystemSettings]^/y=3^/"
+rm "$I"; fn "ini_set '$I' SystemSettings y 3"; ok "no file yet: made" "$(tr '\n' / < "$I")" "[SystemSettings]/y=3/"
 echo "passed $PASS, failed $FAIL"; [ "$FAIL" = 0 ]

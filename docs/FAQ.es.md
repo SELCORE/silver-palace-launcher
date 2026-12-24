@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · **Español** · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Busca tu problema. Cada respuesta explica la causa, la solución y el ajuste que toca (lanzador 0.4.8). Abre los ajustes con el botón **Configuración** de la pantalla principal o con ⌘,. Hay cinco pestañas: **General**, **Gráficos** y **Juego** para el día a día, y **Avanzado** y **Experimental** para resolver problemas. ¿No sabes por dónde empezar? Pulsa **Avanzado > Solución de problemas > Reparar el lanzador** y luego **Comprobar todo**. Si no se arregla, informa del problema o pregunta en [Discord](https://discord.gg/y9mxJv2ctT).
+Busca tu problema. Cada respuesta explica la causa, la solución y el ajuste que toca (lanzador 0.5.0). Abre los ajustes con el botón **Configuración** de la pantalla principal o con ⌘,. Hay siete pestañas: **General**, **Gráficos**, **Juego** y **Espacio** para el día a día, y **Solución de problemas**, **Avanzado** y **Experimental** para resolver problemas. ¿No sabes por dónde empezar? Pulsa **Solución de problemas > Arreglar automáticamente** y luego **Solo revisar**. Si no se arregla, informa del problema o pregunta en [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Antes de empezar](#antes-de-empezar) (9)
 - [Instalación y descarga](#instalación-y-descarga) (18)
@@ -62,7 +62,7 @@ Abre Terminal, pega esta línea y pulsa Intro.
 
 `softwareupdate --install-rosetta --agree-to-license`
 
-Después vuelve al lanzador y pulsa otra vez el botón grande. Solo hace falta una vez. En **Avanzado > Revisión > Comprobar todo** puedes ver si está instalado.
+Después vuelve al lanzador y pulsa otra vez el botón grande. Solo hace falta una vez. En **Solución de problemas > Solo revisar** puedes ver si está instalado.
 
 ### 7. ¿Puedo traer el juego desde mi PC con Windows?
 
@@ -84,7 +84,7 @@ Wine, el entorno de Windows, el juego, los ajustes y los registros están en una
 
 `~/Library/Application Support/Silver Palace Launcher`
 
-En **Juego > Carpeta de datos** ves cuánto ocupa y con **Mostrar en Finder** la abres. No borres ni muevas nada de dentro a mano. Para moverla usa **Mover a otro disco…**, y para liberar espacio usa **Limpieza**.
+En **Espacio > Carpeta de datos** ves cuánto ocupa y con **Mostrar en Finder** la abres. No borres ni muevas nada de dentro a mano. Para moverla usa **Mover a un SSD externo…**, y para liberar espacio usa **Limpieza**.
 
 ## Instalación y descarga
 
@@ -117,7 +117,7 @@ Pasa cuando el disco se llena o la preparación se corta a la mitad. En nuestras
 
 - Actualiza el lanzador a la 0.4.6 o posterior. Detecta un entorno a medio hacer y lo crea de nuevo.
 - Libera al menos 2,5 GB.
-- Pulsa otra vez el botón grande, o **Avanzado > Solución de problemas > Reparar el lanzador**.
+- Pulsa otra vez el botón grande, o **Solución de problemas > Arreglar automáticamente**.
 - Crearlo tarda 1 o 2 minutos. No cierres nada mientras tanto.
 
 Después puede que tengas que iniciar sesión otra vez.
@@ -178,7 +178,7 @@ La descarga ha terminado y el lanzador oficial está extrayendo los archivos. La
 
 ### 23. ¿Puedo instalarlo en un SSD externo?
 
-Sí. Lo más rápido es usar **Juego > Mover a otro disco…** antes de descargar el juego.
+Sí. Lo más rápido es usar **Espacio > Mover a un SSD externo…** antes de descargar el juego.
 
 - El disco tiene que ser **APFS** o **Mac OS Plus**. exFAT y NTFS no sirven. Formatearlo con Utilidad de Discos lo borra todo, así que haz antes una copia.
 - Déjalo conectado mientras juegas. Si falta, el lanzador te dice qué disco necesita.
@@ -186,7 +186,7 @@ Sí. Lo más rápido es usar **Juego > Mover a otro disco…** antes de descarga
 
 ### 24. Quiero mover el juego instalado a otro disco
 
-Pulsa **Juego > Mover a otro disco…** y elige un sitio. Wine, el entorno de Windows y el juego se mueven juntos, y en el sitio antiguo solo queda un enlace. Primero comprueba el espacio, copia, compara con el original y solo entonces vacía el sitio antiguo. Si la copia falla, tus datos siguen como estaban.
+Pulsa **Espacio > Mover a un SSD externo…** y elige un sitio. Wine, el entorno de Windows y el juego se mueven juntos, y en el sitio antiguo solo queda un enlace. Primero comprueba el espacio, copia, compara con el original y solo entonces vacía el sitio antiguo. Si la copia falla, tus datos siguen como estaban.
 
 Antes cierra el juego y el lanzador oficial. No cierres el lanzador ni desconectes el disco hasta que acabe. Para volver atrás, pulsa **Devolver a este Mac** en el mismo sitio.
 
@@ -199,13 +199,13 @@ Leía mal el espacio libre en rutas de discos externos. Está arreglado en Silve
 El lanzador ha perdido la pista de dónde está el juego. Antes de descargar de nuevo, prueba en este orden. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Si usas un disco externo, comprueba que esté conectado
-- Pulsa **Avanzado > Buscar y comprobar el juego > Buscar de nuevo** (con el lanzador abierto también busca solo cada 30 segundos)
+- Pulsa **Avanzado > Buscar el juego > Buscar de nuevo** (con el lanzador abierto también busca solo cada 30 segundos)
 - En el mismo sitio, elige el programa del juego con **Elegir ejecutables manualmente**
 - Si la carpeta del juego está en otro lado, usa **Juego > Importar carpeta del juego…**
 
 ### 27. ¿Cómo compruebo o reparo los archivos del juego?
 
-De los archivos del juego se encarga el lanzador oficial. Abre su ventana con **Mostrar lanzador** en la pantalla principal y hazlo allí. **Reparar el lanzador** y **Comprobar todo** de este lanzador solo miran Wine y el entorno, no si los archivos del juego están dañados por dentro.
+De los archivos del juego se encarga el lanzador oficial. Abre su ventana con **Mostrar lanzador** en la pantalla principal y hazlo allí. **Arreglar automáticamente** y **Solo revisar** de este lanzador solo miran Wine y el entorno, no si los archivos del juego están dañados por dentro.
 
 ## Actualizaciones
 
@@ -256,12 +256,12 @@ No, lo hace el lanzador. Cuando sale un Silver Wine nuevo, lo cambia con el jueg
 ### 36. El juego no arranca. ¿Qué hago primero?
 
 - Lee el mensaje junto al botón grande, casi siempre dice el motivo.
-- Pulsa **Avanzado > Solución de problemas > Reparar el lanzador**. Los archivos del juego no cambian.
-- Pulsa **Avanzado > Revisión > Comprobar todo**. Si sale un botón junto a una línea, púlsalo
+- Pulsa **Solución de problemas > Arreglar automáticamente**. Los archivos del juego no cambian.
+- Pulsa **Solución de problemas > Solo revisar**. Si sale un botón junto a una línea, púlsalo
 - Si tienes macOS 26.2 o anterior, actualiza macOS
 - Abre el lanzador oficial con **Mostrar lanzador** y mira si hay otra ventana o un error
 - Reinicia el Mac y prueba otra vez
-- Si sigue igual, usa **Avanzado > Solución de problemas > Informar de un problema…**
+- Si sigue igual, usa **Solución de problemas > Informar de un problema…**
 
 ### 37. ¿Cuánto tarda en salir la ventana del juego?
 
@@ -273,7 +273,7 @@ Con **Avanzado > Inicio del juego y lanzador oficial > Reintentar si falla al ju
 
 ### 39. Sale «no Qt platform plugin could be initialized»
 
-Tras cambiar de motor gráfico, falta un archivo que necesita el lanzador oficial (d3d9.dll). Las versiones actuales lo devuelven a su sitio cuando pulsas **Jugar**. Si sigue saliendo, pulsa **Avanzado > Solución de problemas > Reparar el lanzador**.
+Tras cambiar de motor gráfico, falta un archivo que necesita el lanzador oficial (d3d9.dll). Las versiones actuales lo devuelven a su sitio cuando pulsas **Jugar**. Si sigue saliendo, pulsa **Solución de problemas > Arreglar automáticamente**.
 
 ### 40. La ventana del juego no sale nunca, pero la memoria no para de subir
 
@@ -302,7 +302,7 @@ Todavía estamos buscando la causa exacta.
 ### 44. El juego se cierra poco después de iniciar
 
 - Actualiza el lanzador a la 0.4.6 o posterior. Antes, el trazado de rayos podía seguir activo en los ajustes del juego aunque lo apagaras en el lanzador, y el juego fallaba en menos de un minuto. Ya está arreglado.
-- Activa **Avanzado > Solución de problemas > Modo para equipos modestos** y prueba otra vez. Si así funciona, la causa es un ajuste gráfico.
+- Activa **Solución de problemas > Modo para equipos modestos** y prueba otra vez. Si así funciona, la causa es un ajuste gráfico.
 - Si has escrito algo en **Avanzado > Variables de entorno**, vacíalo.
 - Si se sigue cerrando, informa del problema justo después. Así llevará los datos de tu última sesión.
 
@@ -310,7 +310,7 @@ Todavía estamos buscando la causa exacta.
 
 Pulsa el **Forzar salida** rojo de la pantalla principal o ⌃⌥⌘G. Cierra el juego, el lanzador oficial oculto y todos los procesos de Wine que queden de este lanzador, aunque el propio Wine esté atascado. No toca otras apps. Puedes perder lo que no se haya guardado.
 
-Para que sea automático, activa **Avanzado > Solución de problemas > Cerrar automáticamente el juego congelado**. Si el juego no responde durante 30 segundos estando delante, espera 1 minuto más y lo cierra.
+Para que sea automático, activa **Solución de problemas > Cerrar automáticamente el juego congelado**. Si el juego no responde durante 30 segundos estando delante, espera 1 minuto más y lo cierra.
 
 ### 46. Siguen procesos de Wine después de cerrar el juego
 
@@ -446,7 +446,7 @@ El motor gráfico está creando la caché de shaders. Se nota más al ver por pr
 
 ### 68. ¿Puedo guardar o mover la caché de shaders?
 
-Sí, en **Avanzado > Caché de shaders**.
+Sí, en **Espacio > Caché de shaders**.
 
 - **Copia de seguridad**: guarda las 2 últimas copias dentro del lanzador. Recupéralas con **Restaurar copia**.
 - **Exportar…** / **Importar…**: para pasarla a otro Mac. Solo se usa si coinciden la generación de GPU y la versión de D3DMetal.
@@ -475,7 +475,7 @@ Una vez congelado, esperar no sirve. Usa **Forzar salida**.
 
 ### 72. Las cinemáticas se atascan o la imagen se rompe
 
-Primero activa **Avanzado > Solución de problemas > Modo para equipos modestos**. Ese único interruptor apaga Metal 4, MetalFX, el trazado de rayos y la generación de fotogramas FSR, reduce la memoria gráfica, pone los gráficos del juego en **Silencioso** y elige el Wine ligero. Al desactivarlo vuelven tus ajustes.
+Primero activa **Solución de problemas > Modo para equipos modestos**. Ese único interruptor apaga Metal 4, MetalFX, el trazado de rayos y la generación de fotogramas FSR, reduce la memoria gráfica, pone los gráficos del juego en **Silencioso** y elige el Wine ligero. Al desactivarlo vuelven tus ajustes.
 
 Si mejora, vuelve a activar las cosas de una en una y encontrarás la causa.
 
@@ -604,11 +604,11 @@ Activa **Gráficos > Gráficos del juego > Usar «Silencioso» con batería**. S
 ### 97. 16 GB de memoria o menos, y da tirones o se cierra
 
 - Cierra el navegador, Discord y otras apps
-- Activa **Avanzado > Gráficos > Reducir la memoria gráfica en Mac de 16 GB**. Le dice al juego que la memoria gráfica es la mitad de la del Mac. Solo aparece en Mac de 16 GB o menos y solo sirve con D3DMetal
+- Activa **Gráficos > Reducir la memoria gráfica en Mac de 16 GB**. Le dice al juego que la memoria gráfica es la mitad de la del Mac. Solo aparece en Mac de 16 GB o menos y solo sirve con D3DMetal
 - Baja la calidad de texturas en el juego
 - Desactiva **Resolución Retina (más nítida pero más exigente)**
 
-Para hacerlo todo de una vez, activa **Avanzado > Solución de problemas > Modo para equipos modestos**.
+Para hacerlo todo de una vez, activa **Solución de problemas > Modo para equipos modestos**.
 
 ### 98. Cuanto más juego, más lento va
 
@@ -632,23 +632,23 @@ Si usaste la opción del Modo Juego, puede que se haya quedado activado, y enton
 
 ### 102. Quiero liberar espacio en el disco
 
-En **Juego > Limpieza** puedes elegir borrar registros, archivos temporales y versiones antiguas de Wine. No borra el juego ni los ajustes. Antes cierra el juego y el lanzador oficial.
+En **Espacio > Limpieza** puedes elegir borrar registros, archivos temporales y versiones antiguas de Wine. No borra el juego ni los ajustes. Antes cierra el juego y el lanzador oficial.
 
-Para que no se acumulen registros, elige en **Avanzado > Borrar registros e informes de problemas automáticamente** cuánto tiempo y cuánto tamaño guardar. Viene desactivado.
+Para que no se acumulen registros, elige en **Espacio > Borrar registros e informes de problemas automáticamente** cuánto tiempo y cuánto tamaño guardar. Viene desactivado.
 
 ## Wine y ajustes avanzados
 
-### 103. ¿Qué hace «Reparar el lanzador»? ¿Borra el juego?
+### 103. ¿Qué hace «Arreglar automáticamente»? ¿Borra el juego?
 
-No borra el juego. **Avanzado > Solución de problemas > Reparar el lanzador** cierra los procesos de Wine que queden, reinstala Wine si está roto y restaura los ajustes de Windows y los archivos gráficos. No se puede usar mientras el juego está abierto o descargando. Si algo va mal, es el botón que puedes probar primero sin miedo.
+No borra el juego. **Solución de problemas > Arreglar automáticamente** cierra los procesos de Wine que queden, reinstala Wine si está roto y restaura los ajustes de Windows y los archivos gráficos. No se puede usar mientras el juego está abierto o descargando. Si algo va mal, es el botón que puedes probar primero sin miedo.
 
-### 104. ¿Qué es «Comprobar todo»?
+### 104. ¿Qué es «Solo revisar»?
 
-**Avanzado > Revisión > Comprobar todo** mira Wine, el entorno de Windows, Rosetta, macOS, la memoria, el motor gráfico, dónde está el juego, el espacio libre e internet. Solo mira, no cambia nada. Lo que se pueda arreglar tendrá un botón al lado.
+**Solución de problemas > Solo revisar** mira Wine, el entorno de Windows, Rosetta, macOS, la memoria, el motor gráfico, dónde está el juego, el espacio libre e internet. Solo mira, no cambia nada. Lo que se pueda arreglar tendrá un botón al lado.
 
 ### 105. ¿Cómo reinstalo Wine?
 
-Cierra el juego y el lanzador oficial y pulsa **Avanzado** > Wine > **Reinstalar Silver Wine**. Se conservan el juego, la sesión y la caché de shaders. **Reparar el lanzador** es más rápido, pruébalo primero.
+Cierra el juego y el lanzador oficial y pulsa **Avanzado** > Wine > **Reinstalar Silver Wine**. Se conservan el juego, la sesión y la caché de shaders. **Arreglar automáticamente** es más rápido, pruébalo primero.
 
 ### 106. ¿Puedo usar otro Wine o CrossOver?
 
@@ -706,7 +706,7 @@ Activa **General > Usar el video del sitio oficial como fondo**. Descarga el ví
 
 ### 115. ¿Cómo informo de un problema?
 
-- Pulsa **Avanzado > Solución de problemas > Informar de un problema…** justo después de que pase.
+- Pulsa **Solución de problemas > Informar de un problema…** justo después de que pase.
 - Elige el tipo de problema y escribe qué pasó, en el idioma que quieras.
 - Pulsa **Abrir un issue en GitHub** y se abrirá una página ya rellenada. Revísala y envíala.
 - Si el informe es muy largo, aparece un archivo en el Finder. Arrástralo a la casilla del informe del lanzador, al final de la página.
@@ -723,7 +723,7 @@ Se ocultan los correos, tu nombre de usuario, la ruta de tu carpeta de inicio y 
 
 ### 118. ¿Cuándo uso el registro de diagnóstico?
 
-Solo si el juego no arranca y no sabes por qué, o si te lo pedimos. Activa **Avanzado > Solución de problemas > Registro de diagnóstico (ralentiza el juego)**, inicia el juego una vez para que se repita el problema y envía un informe. Hace el juego más lento y los registros más grandes, así que desactívalo después.
+Solo si el juego no arranca y no sabes por qué, o si te lo pedimos. Activa **Solución de problemas > Registro de diagnóstico (ralentiza el juego)**, inicia el juego una vez para que se repita el problema y envía un informe. Hace el juego más lento y los registros más grandes, así que desactívalo después.
 
 ### 119. ¿Dónde están los registros?
 
@@ -735,10 +735,10 @@ Es gratis. Si alguien lo vende, es una estafa. Lo que más ayuda es contar cómo
 
 ### 121. No tengo ni idea, arregladlo y ya
 
-Sinceramente, entonces juega en un PC con Windows. Esto es un lanzador no oficial para Mac, sin soporte oficial, que ejecuta un juego de Windows con Wine, así que es normal que haya problemas. Para arreglarlos necesitamos que nos cuentes qué pasó y envíes **Avanzado > Solución de problemas > Informar de un problema…**. Si hasta eso es demasiado, Windows es mucho más fácil y es la opción correcta.
+Sinceramente, entonces juega en un PC con Windows. Esto es un lanzador no oficial para Mac, sin soporte oficial, que ejecuta un juego de Windows con Wine, así que es normal que haya problemas. Para arreglarlos necesitamos que nos cuentes qué pasó y envíes **Solución de problemas > Informar de un problema…**. Si hasta eso es demasiado, Windows es mucho más fácil y es la opción correcta.
 
 ## ¿Sigue sin arreglarse?
 
-- Envía un informe con **Avanzado > Solución de problemas > Informar de un problema…** (en cualquier idioma).
+- Envía un informe con **Solución de problemas > Informar de un problema…** (en cualquier idioma).
 - Pregunta en la [comunidad de Discord](https://discord.gg/y9mxJv2ctT).
 - Problemas conocidos y otros informes: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

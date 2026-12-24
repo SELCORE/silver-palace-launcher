@@ -4,19 +4,21 @@
 #   build/SilverPalaceLauncher.zip  what the in-app updater downloads (silverctl.sh self-update);
 #                                   "Silver Palace Launcher.app" must be at the top of the zip
 # Usage: ./build-app.sh && ./make-dmg.sh
+# CHANNEL=beta: build/Beta Silver Palace Launcher.app -> build/BetaSilverPalaceLauncher.dmg / .zip
 set -euo pipefail
 cd "$(dirname "$0")"
-APP="build/Silver Palace Launcher.app"
-DMG="build/SilverPalaceLauncher.dmg"
-ZIP="build/SilverPalaceLauncher.zip"
+if [ "${CHANNEL:-stable}" = beta ]; then NAME="Beta Silver Palace Launcher"; else NAME="Silver Palace Launcher"; fi
+APP="build/$NAME.app"
+DMG="build/${NAME// /}.dmg"
+ZIP="build/${NAME// /}.zip"
 [ -d "$APP" ] || { echo "Build the app first: ./build-app.sh" >&2; exit 1; }
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-ditto --norsrc --noextattr "$APP" "$STAGE/Silver Palace Launcher.app"
+ditto --norsrc --noextattr "$APP" "$STAGE/$NAME.app"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "Silver Palace Launcher" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+hdiutil create -volname "$NAME" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
 echo "Created $DMG"
 
 rm -f "$ZIP"

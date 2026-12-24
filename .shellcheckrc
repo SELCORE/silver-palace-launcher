@@ -1,0 +1,4 @@
+# CI runs: shellcheck -S warning. Off here: SC2034 and SC2154 (names used from eval, traps and `read`), SC2010 (ls | grep
+# on names we made), SC2097/SC2098 (WORK="$WORK" in front of a command, same value on purpose)
+shell=bash
+disable=SC2010,SC2034,SC2154,SC2097,SC2098

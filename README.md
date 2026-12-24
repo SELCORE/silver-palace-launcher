@@ -76,13 +76,15 @@ the big button takes you through it:
 4. **Play** - the hidden official launcher starts the game. the game only runs if the official launcher starts it: it checks a one-time launch value (`-Key`, shared memory and a pipe) and quits within seconds without it. the launcher just presses the official launcher's own start button, so that value never goes through this app. if the official launcher or the game doesn't come up it presses start again after 5, 10 and 20 sec (settings > advanced > retry when play fails, a banner shows the countdown with **Try Now** and **Stop**)
 
 **Settings** (⌘,) slides in from the right:
-- general: language, what happens after the game, launcher window + menu bar, updates, shortcuts
-- graphics: D3DMetal or DXMT, directx, metalfx, game graphics presets + backup, retina, metal hud, dx11 frame limit (dxmt only)
-- game: installed game, data folder (move to another disk), cleanup, input, controller
-- advanced (the troubleshooting stuff): low-spec mode, check-up, wine, finding the game, shader cache, env vars + proxy, game start + official launcher, 16 GB vram cap (16 GB macs only), log cleanup, uninstall
+- general: language, what happens after the game, launcher window + menu bar, alerts, shortcuts, updates, sharing settings
+- graphics: D3DMetal or DXMT, directx, metalfx, game graphics presets + backup, retina, metal hud, dx11 frame limit (dxmt only), 16 GB vram cap (16 GB macs only)
+- game: installed game, input, controller, recording mode, download speed and hours
+- storage: data folder (move to an external ssd and back), cleanup, automatic log cleanup, shader cache
+- troubleshooting: check-up + fix automatically, safe mode, low-spec mode, report a problem, windows environment snapshots, going back to an earlier launcher or wine, game file check
+- advanced: wine, finding the game, game start + official launcher, shader warm-up, env vars + proxy, uninstall
 - experimental: stuff that's barely tested or might get you banned (tpshell, metal 4, ray tracing, fsr frame gen -> metalfx, arm64 wine, account switching). all off by default except tpshell on older installs
 
-**Check Everything** (in advanced) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
+**Check Everything** (in troubleshooting) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
 
 ### stuff carried over from the azur launcher
 
@@ -92,13 +94,13 @@ the big button takes you through it:
 - **playtime** - today, last 7 days, total, number of sessions. only stored on your mac
 - **freeze watch** - if the game window is in front and the game hasn't responded for 30+ sec you get a warning. optionally it quits the frozen game after one more minute
 - **memory guard** - until the game window shows up, the launcher adds up the memory of every wine process it started (game, official launcher, wine's own services), counted the way activity monitor counts it. if that goes over 70% of your mac's memory (40% when macOS says memory pressure is critical) and there's still no game window, it pauses the game, saves a memory report for report a problem, and quits the game before macOS starts pausing apps. once the game has shown its window it's never quit for memory
-- **diagnostic log + graphics check-up** - if the game never shows a window, turn on settings > advanced > diagnostic log and press game start once. the launcher logs what wine and the graphics engine were doing (errors, missing features, loaded dlls, exceptions) into a size-capped log. every problem report also runs a quick graphics check-up without the game (does the gpu clock answer, what the engine reports) and starts with a short view of the most useful lines, so they survive when the report gets cut down for the github link. none of this touches game files
+- **diagnostic log + graphics check-up** - if the game never shows a window, turn on settings > troubleshooting > diagnostic log and press game start once. the launcher logs what wine and the graphics engine were doing (errors, missing features, loaded dlls, exceptions) into a size-capped log. every problem report also runs a quick graphics check-up without the game (does the gpu clock answer, what the engine reports) and starts with a short view of the most useful lines, so they survive when the report gets cut down for the github link. none of this touches game files
 - **report a problem** - builds an english report (environment, state, recent logs) with email addresses, your user name, home folder path and launch tokens hidden. you can read and edit it, then it opens a prefilled github issue. write the description in whatever language you want
 - **game mode** - can force macOS game mode on while you play (uses `gamepolicyctl`, which comes with xcode)
 - **controller button icons** (settings > game > controller) - the game only reads controllers as xinput (xbox) pads, so a dualsense shows Y A X prompts. pick playstation and the launcher sets the game's own `SP.KeyIcon.ForceDeviceSet` in the user config `Engine.ini` before play, so you get the ps5 icons. xbox forces xbox icons, game default removes the line. game files aren't touched
 - **in-game web pages** (user center, the login window) - the game draws these with a built-in chromium whose gpu process can't start under wine, and after six failed tries it closes the whole game. so before play the launcher sets the game's own `r.CEFGPUAcceleration=0` in `Engine.ini` and those pages draw without the gpu. to undo it from terminal: `./silverctl.sh set web_gpu 1` (only removes the line the launcher wrote)
 - **text input fix** - hands finished characters from the mac input method to the game so korean, japanese and chinese text doesn't break apart
-- **storage** - move the data folder (wine, windows environment, game) to an external APFS or mac os extended disk and back, clean up logs, downloaded archives and temp files, or uninstall with or without the game
+- **storage** - move the data folder (wine, windows environment, game) to an external APFS disk and back (checks the format and free space first, compares every byte, deletes the original only after wine starts from the new place), clean up logs, downloaded archives and temp files, or uninstall with or without the game
 
 a few more things happen by themselves while you play:
 
@@ -168,7 +170,7 @@ settings:
 
 ## wine runtime
 
-the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.80-sp15`), built just for this game from crossover 26.3 sources with DXMT 0.80 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp15` release (and `wine-sp15-lite` for slower macs). the launcher checks its SHA-256 before installing.
+the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp16`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp16` release (and `wine-sp16-lite` for slower macs). the launcher checks its SHA-256 before installing.
 
 what changed over time:
 - sp3: a game window you can't see (behind other windows, or screen locked) draws at most 60 fps, same as a visible one on a 60 Hz display. on the title screen behind another window that saved ~0.8 cpu core
@@ -178,6 +180,7 @@ what changed over time:
 - sp13: dock and menu bar stay hidden while the game is full screen and in front, so touching the bottom edge doesn't bring up the dock and the mac cursor
 - sp14: in a fullscreen game the pointer stays 2 pt inside the screen edges, so hot corners don't fire. new processes start with posix_spawn instead of fork (fork froze the game + its sound for up to 0.25 s when it started a web helper), and the game's audio buffer is at least 60 ms with a fade instead of a click if it runs dry
 - sp15: dx11 (dxmt) burns way less cpu at the title: dxmt waits on an event instead of spinning on a not-ready query, and a thread that keeps yielding gets a tiny sleep. 325% -> 165% cpu on my mac, no change on d3dmetal
+- sp16: a thread that gets killed at a bad moment doesn't leave a lock behind anymore (the game could hang, crash or stay behind after quitting), short timed waits wake up on time so frame timing is steadier, and dxmt is 0.81 now
 
 how swapping works:
 - `install-runtime` replaces the wine in `wine/` in place. it refuses while the game, the official launcher or any other wine program is running, and puts the old wine back if the swap fails
@@ -195,4 +198,4 @@ bug reports, results from your mac, translation fixes and PRs are all welcome. [
 
 ## license
 
-the launcher's own code is [MIT](LICENSE). the silver wine runtime it downloads is built from wine (LGPL 2.1+), DXMT 0.80 (MIT) and the Endfield_FineWine patches (GPL 3.0), so each runtime archive is GPL 3.0. sources and details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). silver palace and its official launcher belong to happy elements, this project has nothing to do with them.
+the launcher's own code is [MIT](LICENSE). the silver wine runtime it downloads is built from wine (LGPL 2.1+), DXMT 0.81 (MIT) and the Endfield_FineWine patches (GPL 3.0), so each runtime archive is GPL 3.0. sources and details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). silver palace and its official launcher belong to happy elements, this project has nothing to do with them.

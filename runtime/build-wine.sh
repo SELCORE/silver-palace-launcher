@@ -37,6 +37,11 @@
 #   In a full-screen game the pointer stays a couple of points inside the screen's edges, so hot
 #   corners and the Dock no longer react at the corners and edges (silver_fullscreen_corners;
 #   WINE_SILVER_EDGE_INSET sets the points, 0 turns it off).
+#   The game's window can go into a full-screen Space of its own: green button, Window > Enter Full
+#   Screen or Ctrl+Cmd+F, windowed or full screen (silver_native_fullscreen, beta;
+#   WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off).
+#   In a full-screen game the Mac cursor the game hid stays hidden over another app's overlay and
+#   is hidden again if macOS shows it (silver_cursor_hold; WINE_SILVER_CURSOR_HOLD=0 turns it off).
 #   ntdll makes the official launcher's thread that spins in a busy loop around the clock sleep
 #   between its reads once the launcher has started the game, so it no longer keeps a CPU core busy
 #   while the game loads (silver_tzpoll; WINE_SILVER_TZPOLL=0 turns it off).
@@ -50,6 +55,9 @@
 #   DXMT's Direct3D 11: a game thread that polls one not-ready query in a tight loop (Unreal's way to wait
 #   for the GPU) waits on DXMT's Metal shared event instead of burning a core (silver_dxmt_getdata;
 #   WINE_SILVER_DXMT_POLL_WAIT_MS=0 turns it off).
+#   DXMT's winemetal holds every Metal command encoder until endEncoding: a force quit ends DXMT's encode
+#   thread from outside, macOS then frees the thread's autoreleased objects, and an encoder still open
+#   made Metal stop the process with a crash report (silver_dxmt_encoder_hold, since sp16).
 # Controllers: Wine is built with SDL2 (the base builds it without), and libSDL2 is bundled in lib/ next to
 #   FreeType and GnuTLS (silver_sdl in prepare). Silver Palace reads controllers only through XInput, and
 #   without SDL winebus hands XInput only the pads it knows as Xbox pads by their USB ids: a DualSense
@@ -96,8 +104,16 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp15}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp16}"   # bump when the patch set or base commit changes
 export WORK
+# DXMT: the base script builds v0.80 unless DXMT_VER says otherwise and has no checksum for a later one.
+# v0.81 also has another archive name and needs dxmt-v0.81/dxmt-apply-v081.py on the base's patches (cmd_prepare).
+case "${DXMT_VER:-v0.80}" in
+  v0.81)
+    export DXMT_VER
+    export DXMT_SHA256="${DXMT_SHA256:-476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3}"
+    export DXMT_COMMIT="${DXMT_COMMIT:-ca4f7fb1865e8b5bf4e09026ed1763898b2e6709}" ;;
+esac
 
 # Azur Promilia launcher runtime scripts at a fixed commit; each file is checked by sha256.
 AZUR_REV="${AZUR_REV:-bb92191be6b8d8ce026029d20174b156efe5969b}"
@@ -121,6 +137,1181 @@ stage2-dwproton/misc/0011-*.patch
 stage2-dwproton/misc/0009-*.patch
 stage2-dwproton/misc/0010-*.patch
 "
+# Timed waits wake on time. macOS lets a timed wait of a normal thread end late by a quarter of its
+# length, up to 2 ms (timer coalescing; thread priority and latency QoS tiers do not change it), so
+# Sleep(1) took 1.26-1.5 ms and WaitForSingleObject(h, 8 or 16) 1-2 ms more than asked (p5.exe sleep
+# and prio, t5.exe table, round 5). A wait of up to 40 ms now asks the kernel for that much less (a
+# fifth less, or 2 ms less from 10 ms on), looks at the clock when it wakes and waits again for what
+# is left; Sleep asks for two thirds and sleeps the rest. Late by 10-50 us now; 64 threads looping on
+# 8/16 ms waits use 3% of a core more. A relative timeout now counts on the monotonic clock, as on
+# Windows, so a wait never ends before its deadline (0 early in 192000 waits).
+silver_timed_waits() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-timed-waits v4'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(name, pairs):
+    p = d + '/' + name
+    s = open(p, encoding='utf-8').read()
+    if mark in s:
+        print('already ' + mark + ' in ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: dlls/ntdll/unix/%s: %r is not where silver_timed_waits expects it' % (name, old.strip().splitlines()[0]))
+        s = s.replace(old, new)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('applied ' + mark + ' in ' + name)
+
+slice_fn = '''
+/* macOS ends a ulock wait late by a quarter of its length, 2 ms at most (timer coalescing). For a wait
+ * of up to 40 ms ask for that much less, so it ends about on time; the caller waits again for what is
+ * left, if anything, and asks for the last 0.3 ms as it is.  ''' + tag + ''' */
+static inline ULONGLONG silver_wait_slice( ULONGLONG ns )
+{
+    if (ns <= 300000 || ns > 40000000) return ns;
+    return ns >= 10000000 ? ns - 2000000 : ns / 5 * 4;
+}
+'''
+edit('msync.c', [
+    ('''static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    NtQuerySystemTime( &now );
+    timeleft = end - now.QuadPart;''', slice_fn + '''
+/* a relative timeout counts on the monotonic clock, as on Windows (the system clock can be slewed),
+ * marked by the top bit of the deadline  ''' + tag + ''' */
+#define SILVER_MONO_DEADLINE 0x8000000000000000ull
+
+static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    if (end & SILVER_MONO_DEADLINE)
+    {
+        NtQueryPerformanceCounter( &now, NULL );
+        timeleft = (LONGLONG)(end & ~SILVER_MONO_DEADLINE) - now.QuadPart;
+        if (timeleft < 0) timeleft = 0;
+        return timeleft;
+    }
+    NtQuerySystemTime( &now );
+    timeleft = end - now.QuadPart;'''),
+    ('''    if (timeout->QuadPart >= 0) *end = timeout->QuadPart;
+    else
+    {
+        NtQuerySystemTime( &now );
+        *end = (ULONGLONG)now.QuadPart - timeout->QuadPart;
+    }''', '''    if (timeout->QuadPart >= 0) *end = timeout->QuadPart;
+    else
+    {
+        NtQueryPerformanceCounter( &now, NULL );
+        *end = ((ULONGLONG)now.QuadPart - timeout->QuadPart) | SILVER_MONO_DEADLINE;
+    }'''),
+    ('''        MSYNC_COUNT( MSYNC_DIRECT_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, ns_timeleft );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+''', '''        MSYNC_COUNT( MSYNC_DIRECT_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, silver_wait_slice( ns_timeleft ) );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+        if (ret == -ETIMEDOUT && end && update_timeout( *end )) continue;  /* woke before the deadline: look again */
+'''),
+    ('''        MSYNC_COUNT( MSYNC_MULTI_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, addr, 1, ns_timeleft );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+''', '''        MSYNC_COUNT( MSYNC_MULTI_WAIT );
+        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, addr, 1, silver_wait_slice( ns_timeleft ) );
+        if (ret == -EINTR || ret == -EFAULT) continue;
+        if (ret == -ETIMEDOUT && end && update_timeout( *end )) continue;  /* woke before the deadline: look again */
+'''),
+])
+edit('sync.c', [
+    ('''            struct timeval tv;
+            NtQueryPerformanceCounter( &now, NULL );
+            diff = (when - now.QuadPart + 9) / 10;
+            if (diff <= 0) break;
+            tv.tv_sec = diff / 1000000;
+            tv.tv_usec = diff % 1000000;
+            if (select( 0, NULL, NULL, NULL, &tv ) != -1) break;
+''', '''            struct timeval tv;
+            BOOL half;
+            NtQueryPerformanceCounter( &now, NULL );
+            diff = (when - now.QuadPart + 9) / 10;
+            if (diff <= 0) break;
+            /* macOS ends the sleep late by up to half of it: ask for two thirds, then sleep the rest  ''' + tag + ''' */
+            if ((half = diff > 300 && diff <= 40000)) diff = diff / 3 * 2;
+            tv.tv_sec = diff / 1000000;
+            tv.tv_usec = diff % 1000000;
+            if (select( 0, NULL, NULL, NULL, &tv ) != -1 && !half) break;
+'''),
+])
+PY
+}
+# The low fragmentation heap (LFH) takes blocks up to 4 KiB once a size class is busy (about 17 live
+# blocks or 4096 allocations, as Windows turns a class on). Wine turned on classes above 1 KiB only
+# when more than 4 MiB of them were live at once, so 1-4 KiB blocks went through the heap lock: with
+# 4 threads calling HeapAlloc/HeapFree on them the process made 1/12 of the calls one thread made
+# alone. Now 3x faster on 1 thread and 110-150x on 4-8 (p5.exe heap, round 5). Windows goes up to
+# 16 KiB, but here that kept 100 MB more memory in an 8-thread churn test, 4 KiB 22 MB more.
+silver_heap_lfh() { # <dlls/ntdll>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-heap-lfh v1'
+p = d + '/heap.c'
+s = open(p, encoding='utf-8').read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+old = '''    else if (bin - heap->bins < 0x30 && alloc - freed > 0x10) enable = TRUE;
+    else if (alloc - freed > 0x400000 / block_size) enable = TRUE;
+'''
+new = '''    else if (bin - heap->bins < 0x30 && alloc - freed > 0x10) enable = TRUE;
+    /* up to 4 KiB: 17 live blocks or 4096 allocations */
+    else if (block_size <= 0x1000 && (alloc > 0x1000 || alloc - freed > 0x10)) enable = TRUE;  ''' + tag + '''
+    else if (alloc - freed > 0x400000 / block_size) enable = TRUE;
+'''
+if s.count(old) != 1:
+    sys.exit('ERROR: dlls/ntdll/heap.c: bin_try_enable is not as silver_heap_lfh expects it')
+s = s.replace(old, new)
+open(p, 'w', encoding='utf-8').write(s)
+print('applied ' + mark)
+PY
+}
+# TerminateThread on a thread waiting in WaitOnAddress, an SRW lock or a condition variable (all go
+# through RtlWaitOnAddress) left its wait entry, which lived on that thread's stack, linked in the
+# shared wait queue. Since silver_dead_stacks gives a killed thread's stack back, the next wait or
+# wake on that queue read freed memory (k5.exe, round 5: crash in 3 of 3 runs on both archs; the
+# same on arm64). Wait entries now come from pages that are never given back and are reused through
+# each queue's own free list, so an entry a killed thread leaves behind stays readable.
+# A thread killed in the few instructions while it held a queue's spin lock also took the lock with
+# it, and every later wait or wake on that queue spun for ever (k5.exe wake: 3 of 3 runs hung at 200%
+# CPU on sp16-beta3 and upstream code alike). A thread now marks a byte in its TEB while it may hold
+# one (ReservedForCodeCoverage, unused by Wine); the kill signal finding it set only marks a second
+# byte and returns, and the thread ends itself (NtTerminateThread) as soon as it has let go.
+# A kill that finds the thread suspended (SuspendThread, then TerminateThread) ends it in
+# wait_select_reply instead, where the same check is made now (k6.exe s: 3 of 3 runs hung on both
+# archs with only the signal handler checked).
+silver_futex_kill() { # <dlls/ntdll>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-futex-kill v2'
+names = ('sync.c', 'unix/signal_x86_64.c', 'unix/server.c')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll has only part of ' + mark + ': run fetch for a new tree')
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/%s: %r is not where silver_futex_kill expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('sync.c', '''struct futex_entry
+{
+    struct list entry;
+    const void *addr;
+    DWORD tid;
+};
+''', '''struct futex_entry
+{
+    struct list entry;
+    const void *addr;
+    DWORD tid;
+    struct futex_entry *next_free;  /* ''' + tag + ''' */
+};
+''')
+edit('sync.c', '''struct DECLSPEC_CACHEALIGN futex_queue
+{
+    struct list queue;
+    LONG state;
+};
+''', '''struct DECLSPEC_CACHEALIGN futex_queue
+{
+    struct list queue;
+    LONG state;
+    struct futex_entry *free;  /* entries to reuse, under the queue lock */
+};
+
+/* ''' + tag + ''':
+ * A wait entry must outlive a thread killed while it waits: TerminateThread leaves the entry
+ * linked and the thread's stack is given back. Entries come from pages that are never freed.
+ * While a thread may hold a queue lock, byte 0 of TEB->ReservedForCodeCoverage is set; the
+ * kill signal (unix quit_handler) then only sets byte 1, and the thread ends after unlocking. */
+static inline volatile BYTE *silver_futex_flags(void)
+{
+    return (volatile BYTE *)&NtCurrentTeb()->ReservedForCodeCoverage;
+}
+
+static inline BOOL silver_futex_doomed(void)
+{
+    return silver_futex_flags()[1] != 0;
+}
+
+static void silver_futex_doom_check(void)
+{
+    if (silver_futex_doomed()) NtTerminateThread( NtCurrentThread(), 0 );
+}
+
+#define SILVER_FUTEX_CHUNK 0x10000
+
+struct silver_futex_chunk
+{
+    LONG used;
+    struct futex_entry entries[1];
+};
+
+static struct silver_futex_chunk *silver_futex_chunk;
+
+static struct futex_entry *silver_futex_new_entry(void)
+{
+    const LONG count = (SILVER_FUTEX_CHUNK - offsetof(struct silver_futex_chunk, entries)) / sizeof(struct futex_entry);
+
+    for (;;)
+    {
+        struct silver_futex_chunk *chunk = ReadPointerAcquire( (void **)&silver_futex_chunk ), *new = NULL;
+        SIZE_T size = SILVER_FUTEX_CHUNK;
+        LONG i;
+
+        if (chunk && (i = InterlockedIncrement( &chunk->used ) - 1) < count) return &chunk->entries[i];
+        if (NtAllocateVirtualMemory( NtCurrentProcess(), (void **)&new, 0, &size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE ))
+            return NULL;
+        if (InterlockedCompareExchangePointer( (void **)&silver_futex_chunk, new, chunk ) != chunk)
+        {
+            size = 0;
+            NtFreeVirtualMemory( NtCurrentProcess(), (void **)&new, &size, MEM_RELEASE );
+        }
+    }
+}
+''')
+edit('sync.c', '''    /* Pair with the barrier before the waiter's locked comparison: the wake
+     * must read the queue state after the caller's store to the address. */
+    if (wake) MemoryBarrier();
+
+    for (;;)
+    {
+        state = ReadNoFence( &queue->state );
+        /* A locked queue may be empty but have a waiter about to publish. */
+        if (wake && !state) return FALSE;
+        if (!(state & FUTEX_QUEUE_LOCKED) &&
+            InterlockedCompareExchange( &queue->state, state | FUTEX_QUEUE_LOCKED, state ) == state)
+            return TRUE;
+        YieldProcessor();
+    }
+}
+
+static void unlock_futex_queue( struct futex_queue *queue )
+{
+    WriteRelease( &queue->state, queue->queue.next && !list_empty( &queue->queue ) ? FUTEX_QUEUE_NONEMPTY : 0 );
+}
+''', '''    /* Pair with the barrier before the waiter's locked comparison: the wake
+     * must read the queue state after the caller's store to the address. */
+    if (wake) MemoryBarrier();
+
+    silver_futex_flags()[0] = 1;  /* may hold the lock from here: a kill waits for the unlock */
+    __asm__ __volatile__( "" ::: "memory" );
+    for (;;)
+    {
+        state = ReadNoFence( &queue->state );
+        /* A locked queue may be empty but have a waiter about to publish. */
+        if (wake && !state) break;
+        if (!(state & FUTEX_QUEUE_LOCKED) &&
+            InterlockedCompareExchange( &queue->state, state | FUTEX_QUEUE_LOCKED, state ) == state)
+            return TRUE;
+        YieldProcessor();
+    }
+    __asm__ __volatile__( "" ::: "memory" );
+    silver_futex_flags()[0] = 0;
+    silver_futex_doom_check();
+    return FALSE;
+}
+
+static void unlock_futex_queue( struct futex_queue *queue )
+{
+    WriteRelease( &queue->state, queue->queue.next && !list_empty( &queue->queue ) ? FUTEX_QUEUE_NONEMPTY : 0 );
+    __asm__ __volatile__( "" ::: "memory" );
+    silver_futex_flags()[0] = 0;
+}
+''')
+edit('sync.c', '''    struct futex_queue *queue;
+    struct futex_entry entry;
+    NTSTATUS ret;
+
+    TRACE("addr %p cmp %p size %#Ix timeout %s\\n", addr, cmp, size, debugstr_timeout( timeout ));
+
+    if (size != 1 && size != 2 && size != 4 && size != 8)
+        return STATUS_INVALID_PARAMETER;
+    if (!compare_addr( addr, cmp, size )) return STATUS_SUCCESS;
+
+    queue = get_futex_queue( addr );
+    entry.addr = addr;
+    entry.tid = GetCurrentThreadId();
+
+    lock_futex_queue( queue, FALSE );
+
+    /* Publish the locked bit before rechecking the address. If a wake read
+     * zero, its preceding value store cannot also be missed by this recheck. */
+    MemoryBarrier();
+    if (!compare_addr( addr, cmp, size ))
+    {
+        unlock_futex_queue( queue );
+        return STATUS_SUCCESS;
+    }
+
+    if (!queue->queue.next)
+        list_init( &queue->queue );
+    list_add_tail( &queue->queue, &entry.entry );
+
+    unlock_futex_queue( queue );
+
+    ret = NtWaitForAlertByThreadId( NULL, timeout );
+
+    /* We may have already been removed by a call to RtlWakeAddressSingle() or RtlWakeAddressAll(). */
+    if (entry.addr)
+    {
+        lock_futex_queue( queue, FALSE );
+        if (entry.addr)
+            list_remove( &entry.entry );
+        unlock_futex_queue( queue );
+    }
+
+    TRACE("returning %#lx\\n", ret);
+''', '''    struct futex_queue *queue;
+    struct futex_entry stack_entry, *entry;
+    NTSTATUS ret;
+
+    TRACE("addr %p cmp %p size %#Ix timeout %s\\n", addr, cmp, size, debugstr_timeout( timeout ));
+
+    if (size != 1 && size != 2 && size != 4 && size != 8)
+        return STATUS_INVALID_PARAMETER;
+    if (!compare_addr( addr, cmp, size )) return STATUS_SUCCESS;
+
+    queue = get_futex_queue( addr );
+
+    lock_futex_queue( queue, FALSE );
+    /* the entry must outlive this thread if it is killed while it waits (''' + tag + ''') */
+    if ((entry = queue->free)) queue->free = entry->next_free;
+    else
+    {
+        unlock_futex_queue( queue );
+        silver_futex_doom_check();
+        if (!(entry = silver_futex_new_entry())) entry = &stack_entry;  /* out of memory: as before */
+        lock_futex_queue( queue, FALSE );
+    }
+    entry->addr = addr;
+    entry->tid = GetCurrentThreadId();
+
+    /* Publish the locked bit before rechecking the address. If a wake read
+     * zero, its preceding value store cannot also be missed by this recheck. */
+    MemoryBarrier();
+    if (!compare_addr( addr, cmp, size ))
+    {
+        if (entry != &stack_entry)
+        {
+            entry->next_free = queue->free;
+            queue->free = entry;
+        }
+        unlock_futex_queue( queue );
+        silver_futex_doom_check();
+        return STATUS_SUCCESS;
+    }
+
+    if (!queue->queue.next)
+        list_init( &queue->queue );
+    list_add_tail( &queue->queue, &entry->entry );
+
+    unlock_futex_queue( queue );
+
+    /* killed while it held the lock: take the entry out again, then end */
+    ret = silver_futex_doomed() ? STATUS_TIMEOUT : NtWaitForAlertByThreadId( NULL, timeout );
+
+    /* We may have already been removed by a call to RtlWakeAddressSingle() or RtlWakeAddressAll(). */
+    lock_futex_queue( queue, FALSE );
+    if (entry->addr)
+        list_remove( &entry->entry );
+    if (entry != &stack_entry)
+    {
+        entry->next_free = queue->free;
+        queue->free = entry;
+    }
+    unlock_futex_queue( queue );
+    silver_futex_doom_check();
+
+    TRACE("returning %#lx\\n", ret);
+''')
+edit('sync.c', '''    /* Try not to make a system call while holding a spinlock (even if that can be responsible for spurious wake
+     * up scenario). */
+    unlock_futex_queue( queue );
+    if (count)
+        NtAlertMultipleThreadByThreadId( tids, count, NULL, NULL );
+}
+''', '''    /* Try not to make a system call while holding a spinlock (even if that can be responsible for spurious wake
+     * up scenario). */
+    unlock_futex_queue( queue );
+    if (count)
+        NtAlertMultipleThreadByThreadId( tids, count, NULL, NULL );
+    silver_futex_doom_check();  /* ''' + tag + ''' */
+}
+''')
+edit('sync.c', '''    unlock_futex_queue( queue );
+
+    if (tid) NtAlertThreadByThreadId( (HANDLE)(DWORD_PTR)tid );
+}
+''', '''    unlock_futex_queue( queue );
+
+    if (tid) NtAlertThreadByThreadId( (HANDLE)(DWORD_PTR)tid );
+    silver_futex_doom_check();  /* ''' + tag + ''' */
+}
+''')
+edit('unix/server.c', '''/***********************************************************************
+ *              wait_select_reply
+''', '''/* ''' + tag + ''': the thread may hold a wait queue spin lock of the PE ntdll
+ * (64-bit or, in a 32-bit program, 32-bit): mark it to end itself once it has let go.
+ * The lock is only held in user mode, never across a system call. */
+BOOL silver_futex_doom( TEB *teb )
+{
+    volatile BYTE *flags = (volatile BYTE *)&teb->ReservedForCodeCoverage;
+    WOW_TEB *wow_teb = get_wow_teb( teb );
+
+    if (!flags[0] && wow_teb) flags = (volatile BYTE *)&wow_teb->ReservedForCodeCoverage;
+    if (!flags[0]) return FALSE;
+    flags[1] = 1;
+    return TRUE;
+}
+
+/***********************************************************************
+ *              wait_select_reply
+''')
+edit('unix/server.c', '''            if (!reply.cookie) abort_thread( reply.signaled );  /* thread got killed */
+''', '''            if (!reply.cookie)  /* thread got killed */
+            {
+                /* killed while suspended in user mode, in a wait queue lock: let it run on to the
+                 * unlock, where it ends (''' + mark + ''') */
+                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+                abort_thread( reply.signaled );
+            }
+''')
+edit('unix/signal_x86_64.c', '''/**********************************************************************
+ *		quit_handler
+ *
+ * Handler for SIGQUIT.
+ */
+static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+''', '''extern BOOL silver_futex_doom( TEB *teb );  /* ''' + tag + ''', in server.c */
+
+/**********************************************************************
+ *		quit_handler
+ *
+ * Handler for SIGQUIT.
+ */
+static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+
+    if (!is_inside_syscall( RSP_sig(ucontext) ) && silver_futex_doom( NtCurrentTeb() )) return;  /* ''' + mark + ''' */
+''')
+for n in names:
+    open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
+print('applied ' + mark)
+PY
+}
+# TerminateThread on a thread inside ntdll's Unix side could leave a lock taken for ever, after which
+# the process hung or, once macOS gave the dead thread's port name to a new thread, os_unfair_lock
+# trapped (illegal instruction) and CreateThread, ReadFile and other calls failed with 0xC000001D.
+# p7.exe (threads in RegNotifyChangeKeyValue or overlapped pipe I/O killed in a loop) hung or failed in
+# nearly every run, sp16-beta3 included; r7.exe w in 1 of 3. Three holes, all closed now:
+# - malloc, calloc, realloc, free and strdup called by ntdll count as holding a lock
+#   (silver-kill-in-section), so a kill there takes effect as soon as the call returns;
+# - mutex_lock counts the lock before it takes it, not after (a kill in between left it taken);
+# - msync's shared memory page lock is an ntdll mutex in an uninterrupted section, not an
+#   os_unfair_lock, and a kill that finds a thread suspended inside an ntdll lock waits for the unlock.
+silver_kill_in_libc() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-kill-in-libc v1'
+names = ('msync.c', 'server.c', 'unix_private.h')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: the Wine source has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: %s: %r is not where silver_kill_in_libc expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('msync.c', '''static os_unfair_lock shm_addrs_lock = OS_UNFAIR_LOCK_INIT;
+''', '''/* an ntdll mutex, not an os_unfair_lock: a thread killed while it holds it ends when it lets go */
+static pthread_mutex_t shm_addrs_mutex = PTHREAD_MUTEX_INITIALIZER;  ''' + tag + '''
+''')
+edit('msync.c', '''    void *addr;
+
+    os_unfair_lock_lock( &shm_addrs_lock );
+''', '''    void *addr;
+    sigset_t sigset;
+
+    server_enter_uninterrupted_section( &shm_addrs_mutex, &sigset );
+''')
+edit('msync.c', '''    os_unfair_lock_unlock( &shm_addrs_lock );
+    return addr;
+''', '''    server_leave_uninterrupted_section( &shm_addrs_mutex, &sigset );
+    return addr;
+''')
+edit('server.c', '''                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+                abort_thread( reply.signaled );
+''', '''                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+                /* killed while suspended holding an ntdll lock: it ends when it lets go */
+                if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;  ''' + tag + '''
+                abort_thread( reply.signaled );
+''')
+edit('unix_private.h', '''    if (process_exiting) return;
+    pthread_mutex_lock( mutex );
+    if ((data = silver_lock_data())) data->silver_locks++;
+}''', '''    if (process_exiting) return;
+    /* counted before it is taken: a kill between taking it and counting it left it taken for ever */
+    if ((data = silver_lock_data())) data->silver_locks++;  ''' + tag + '''
+    pthread_mutex_lock( mutex );
+}''')
+edit('unix_private.h', '''        abort_thread( 0 );  /* killed while it held a lock: it holds none any more */
+}
+''', '''        abort_thread( 0 );  /* killed while it held a lock: it holds none any more */
+}
+
+''' + tag + '''
+/* the allocator's lock counts as an ntdll lock: a thread killed in malloc or free ends right after */
+extern void *silver_malloc( size_t size );
+extern void *silver_calloc( size_t count, size_t size );
+extern void *silver_realloc( void *ptr, size_t size );
+extern void silver_free( void *ptr );
+extern char *silver_strdup( const char *str );
+#define malloc(size) silver_malloc(size)
+#define calloc(count, size) silver_calloc(count, size)
+#define realloc(ptr, size) silver_realloc(ptr, size)
+#define free(ptr) silver_free(ptr)
+#define strdup(str) silver_strdup(str)
+''')
+edit('server.c', '''/***********************************************************************
+ *           server_protocol_error
+ */''', ''' ''' + tag + '''
+static inline struct ntdll_thread_data *silver_alloc_enter(void)
+{
+    struct ntdll_thread_data *data = silver_lock_data();
+    if (data) data->silver_locks++;
+    return data;
+}
+
+static inline void silver_alloc_leave( struct ntdll_thread_data *data )
+{
+    if (data && data->silver_locks > 0 && !--data->silver_locks && data->silver_doomed == 1)
+    {
+        data->silver_doomed = 2;  /* once: frees on the way out must not end it again */
+        abort_thread( 0 );
+    }
+}
+
+void *silver_malloc( size_t size )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    void *ret = (malloc)( size );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+void *silver_calloc( size_t count, size_t size )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    void *ret = (calloc)( count, size );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+void *silver_realloc( void *ptr, size_t size )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    void *ret = (realloc)( ptr, size );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+void silver_free( void *ptr )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    (free)( ptr );
+    silver_alloc_leave( data );
+}
+
+char *silver_strdup( const char *str )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    char *ret = (strdup)( str );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+/***********************************************************************
+ *           server_protocol_error
+ */''')
+for n in names:
+    open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
+print('applied ' + mark)
+PY
+}
+
+# A thread killed (TerminateThread) while win32u.so held one of its pthread locks (the GDI lock,
+# the user lock, the font lock ...) or was inside malloc left that lock taken for ever: every other
+# thread that drew, made a DC or touched a window hung. g7.exe (memory-DC drawing threads killed
+# every 1-3 ms) hung within 1-3 rounds, 12 runs of 12. win32u.so now counts those locks and
+# allocations with ntdll's lock counter (silver-kill-in-section), so the kill takes effect at the
+# unlock; ntdll.so exports the counted allocator and silver_unix_lock_enter/leave for it.
+# gdi32's DeleteObject also took a lock on every call (obj_map_cs, for metafile DCs that want delete
+# notices); it now skips it until the first metafile DC asks. gs7.exe: same metafile records and
+# pixels as before, 8 + 2 threads of object and metafile churn clean on both archs.
+silver_kill_in_win32u() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-kill-in-win32u v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(path, old, new):
+    p = src + '/' + path
+    s = open(p).read()
+    if mark in s and (old not in s or new in s): return
+    if s.count(old) != 1: sys.exit('ERROR silver_kill_in_win32u: anchor not found once in ' + path)
+    open(p, 'w').write(s.replace(old, new))
+# ntdll.so: let win32u.so use the counted allocator and lock counter
+for fn in ('void *silver_malloc( size_t size )', 'void *silver_calloc( size_t count, size_t size )',
+           'void *silver_realloc( void *ptr, size_t size )', 'void silver_free( void *ptr )', 'char *silver_strdup( const char *str )'):
+    edit('dlls/ntdll/unix/server.c', '\n' + fn + '\n', '\nDECLSPEC_EXPORT ' + fn + '\n')
+edit('dlls/ntdll/unix/server.c', '''char *silver_strdup( const char *str )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    char *ret = (strdup)( str );
+    silver_alloc_leave( data );
+    return ret;
+}
+''', '''char *silver_strdup( const char *str )
+{
+    struct ntdll_thread_data *data = silver_alloc_enter();
+    char *ret = (strdup)( str );
+    silver_alloc_leave( data );
+    return ret;
+}
+
+/* ''' + tag + ''': win32u.so counts its own locks here, so a thread killed while it holds one ends when it lets go */
+DECLSPEC_EXPORT void silver_unix_lock_enter(void)
+{
+    silver_alloc_enter();
+}
+
+DECLSPEC_EXPORT void silver_unix_lock_leave(void)
+{
+    silver_alloc_leave( silver_lock_data() );
+}
+''')
+# win32u.so: route its allocations and pthread locks through the counter (defined before any struct, so member names stay consistent)
+edit('dlls/win32u/win32u_private.h', '''#include <stdarg.h>
+#include <stdlib.h>
+#include "windef.h"
+''', '''#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+
+/* ''' + tag + ''': a thread killed while win32u held the GDI or user lock, or was inside malloc,
+ * left that lock taken for ever and every other thread that drew or touched a window hung */
+extern void *silver_malloc( size_t size );
+extern void *silver_calloc( size_t count, size_t size );
+extern void *silver_realloc( void *ptr, size_t size );
+extern void silver_free( void *ptr );
+extern char *silver_strdup( const char *str );
+extern void silver_unix_lock_enter(void);
+extern void silver_unix_lock_leave(void);
+static inline int silver_pthread_mutex_lock( pthread_mutex_t *m ) { silver_unix_lock_enter(); return pthread_mutex_lock( m ); }
+static inline int silver_pthread_mutex_unlock( pthread_mutex_t *m ) { int r = pthread_mutex_unlock( m ); silver_unix_lock_leave(); return r; }
+static inline int silver_pthread_rwlock_rdlock( pthread_rwlock_t *l ) { silver_unix_lock_enter(); return pthread_rwlock_rdlock( l ); }
+static inline int silver_pthread_rwlock_wrlock( pthread_rwlock_t *l ) { silver_unix_lock_enter(); return pthread_rwlock_wrlock( l ); }
+static inline int silver_pthread_rwlock_unlock( pthread_rwlock_t *l ) { int r = pthread_rwlock_unlock( l ); silver_unix_lock_leave(); return r; }
+#define malloc silver_malloc
+#define calloc silver_calloc
+#define realloc silver_realloc
+#define free silver_free
+#define strdup silver_strdup
+#define pthread_mutex_lock silver_pthread_mutex_lock
+#define pthread_mutex_unlock silver_pthread_mutex_unlock
+#define pthread_rwlock_rdlock silver_pthread_rwlock_rdlock
+#define pthread_rwlock_wrlock silver_pthread_rwlock_wrlock
+#define pthread_rwlock_unlock silver_pthread_rwlock_unlock
+
+#include "windef.h"
+''')
+# gdi32 (PE): DeleteObject took obj_map_cs every time, so a thread killed inside it blocked every later DeleteObject;
+# the map only has entries once a metafile DC asked for delete notices, so skip the lock until then
+edit('dlls/gdi32/objects.c', '''static CRITICAL_SECTION obj_map_cs = { &obj_map_debug, -1, 0, 0, 0, 0 };
+''', '''static CRITICAL_SECTION obj_map_cs = { &obj_map_debug, -1, 0, 0, 0, 0 };
+static LONG obj_map_used;  /* ''' + tag + ''': set once the first DC asks for delete notices */
+''')
+edit('dlls/gdi32/objects.c', '''    EnterCriticalSection( &obj_map_cs );
+
+    if ((entry = wine_rb_get( &obj_map, obj )))
+    {
+        struct obj_map_entry *obj_entry = WINE_RB_ENTRY_VALUE( entry, struct obj_map_entry, entry );
+        wine_rb_remove( &obj_map, entry );
+        hdc_list = obj_entry->list;
+        HeapFree( GetProcessHeap(), 0, obj_entry );
+    }
+
+    LeaveCriticalSection( &obj_map_cs );
+''', '''    if (ReadNoFence( &obj_map_used ))  /* ''' + tag + ''' */
+    {
+    EnterCriticalSection( &obj_map_cs );
+
+    if ((entry = wine_rb_get( &obj_map, obj )))
+    {
+        struct obj_map_entry *obj_entry = WINE_RB_ENTRY_VALUE( entry, struct obj_map_entry, entry );
+        wine_rb_remove( &obj_map, entry );
+        hdc_list = obj_entry->list;
+        HeapFree( GetProcessHeap(), 0, obj_entry );
+    }
+
+    LeaveCriticalSection( &obj_map_cs );
+    }
+''')
+edit('dlls/gdi32/objects.c', '''    TRACE( "obj %p hdc %p\\n", obj, hdc );
+
+    EnterCriticalSection( &obj_map_cs );
+    if (!is_stock_object( obj ) && (entry = handle_entry( obj )))
+''', '''    TRACE( "obj %p hdc %p\\n", obj, hdc );
+
+    InterlockedExchange( &obj_map_used, 1 );  /* ''' + tag + ''' */
+    EnterCriticalSection( &obj_map_cs );
+    if (!is_stock_object( obj ) && (entry = handle_entry( obj )))
+''')
+print('silver_kill_in_win32u: done')
+PY
+}
+
+# CrossOver's 32-bit-bottle check in wow64 looked up WINEWOW6432BPREFIXMODE on every 32-bit file
+# call, which takes the 64-bit PEB lock; a 32-bit thread killed in there left the lock taken and
+# every later 32-bit file call hung (mkill.exe n, i686: 7 of 7). The variable is read once now.
+silver_wow64_redirect_env() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-wow64-redirect-env v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+p = src + '/dlls/wow64/file.c'
+s = open(p).read()
+old = '''    /* CW HACK 20810: disable FS redirection when 32-bit-only bottle is being used */
+    {
+        UNICODE_STRING val_str, name_str = RTL_CONSTANT_STRING( L"WINEWOW6432BPREFIXMODE" );
+
+        val_str.MaximumLength = 0;
+        if (RtlQueryEnvironmentVariable_U( NULL, &name_str, &val_str ) != STATUS_VARIABLE_NOT_FOUND)
+            return FALSE;
+    }
+'''
+new = '''    /* CW HACK 20810: disable FS redirection when 32-bit-only bottle is being used */
+    {
+        /* ''' + tag + ''': look the variable up once; every 32-bit file call took the PEB lock
+         * here, so a 32-bit thread killed inside one left it taken and all later file calls hung */
+        static LONG bprefix_mode = -1;
+        LONG mode = ReadNoFence( &bprefix_mode );
+        if (mode < 0)
+        {
+            UNICODE_STRING val_str, name_str = RTL_CONSTANT_STRING( L"WINEWOW6432BPREFIXMODE" );
+
+            val_str.MaximumLength = 0;
+            mode = RtlQueryEnvironmentVariable_U( NULL, &name_str, &val_str ) != STATUS_VARIABLE_NOT_FOUND;
+            WriteNoFence( &bprefix_mode, mode );
+        }
+        if (mode) return FALSE;
+    }
+'''
+if mark in s: print('silver_wow64_redirect_env: already'); sys.exit(0)
+if s.count(old) != 1: sys.exit('ERROR silver_wow64_redirect_env: anchor not found once in dlls/wow64/file.c')
+open(p, 'w').write(s.replace(old, new))
+print('silver_wow64_redirect_env: done')
+PY
+}
+
+# A thread killed while it was starting up (LdrInitializeThunk sending DLL_THREAD_ATTACH, often
+# inside the process heap) left the loader lock taken: no thread could start or end after it
+# (mkill.exe n: 0 of 14 with probes stuck in loader_section). While a new thread holds the loader
+# lock, byte 2 of TEB->ReservedForCodeCoverage is set; a kill then only marks it, its server calls
+# fail at once, and it ends itself right after the unlock (and the futex kill waits for that too).
+silver_kill_in_thread_init() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-kill-in-thread-init v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(path, old, new):
+    p = src + '/' + path
+    s = open(p).read()
+    if mark in s and (old not in s or new in s): return
+    if s.count(old) != 1: sys.exit('ERROR silver_kill_in_thread_init: anchor not found once in ' + path)
+    open(p, 'w').write(s.replace(old, new))
+# PE ntdll: a new thread holds the loader lock while it sends DLL_THREAD_ATTACH; byte 2 of
+# TEB->ReservedForCodeCoverage says so (bytes 0 and 1 belong to silver-futex-kill v2)
+edit('dlls/ntdll/loader.c', '''static RTL_CRITICAL_SECTION loader_section = { &critsect_debug, -1, 0, 0, 0, 0 };
+''', '''static RTL_CRITICAL_SECTION loader_section = { &critsect_debug, -1, 0, 0, 0, 0 };
+
+/* ''' + tag + ''': a thread killed while it started up held the loader lock (and often
+ * the process heap lock) for ever, and no thread could start or end after it. While a new thread
+ * holds the loader lock, byte 2 of TEB->ReservedForCodeCoverage is set (bytes 0 and 1 belong to
+ * silver-futex-kill v2); a kill then only sets byte 1 and the thread ends itself after the unlock. */
+static inline volatile BYTE *silver_init_flags(void)
+{
+    return (volatile BYTE *)&NtCurrentTeb()->ReservedForCodeCoverage;
+}
+
+static void silver_init_unlock(void)
+{
+    BYTE held = silver_init_flags()[2];
+
+    RtlLeaveCriticalSection( &loader_section );
+    __asm__ __volatile__( "" ::: "memory" );
+    silver_init_flags()[2] = 0;
+    __asm__ __volatile__( "" ::: "memory" );
+    if (held && silver_init_flags()[1]) NtTerminateThread( NtCurrentThread(), 0 );
+}
+''')
+edit('dlls/ntdll/loader.c', '''    RtlEnterCriticalSection( &loader_section );
+
+    if (!imports_fixup_done)
+''', '''    /* a new thread, marked before it takes the lock (a kill while it waits for it waits too): ''' + tag + ''' */
+    if (imports_fixup_done) silver_init_flags()[2] = 1;
+    __asm__ __volatile__( "" ::: "memory" );
+    RtlEnterCriticalSection( &loader_section );
+
+    if (!imports_fixup_done)
+''')
+edit('dlls/ntdll/loader.c', '''    RtlLeaveCriticalSection( &loader_section );
+    pWow64LdrpInitialize( context );
+''', '''    silver_init_unlock();  /* a 32-bit thread never comes back here: ''' + tag + ''' */
+    pWow64LdrpInitialize( context );
+''')
+edit('dlls/ntdll/loader.c', '''        if (NtCurrentTeb()->SkipThreadAttach)
+        {
+            RtlLeaveCriticalSection( &loader_section );
+            return;
+        }
+''', '''        if (NtCurrentTeb()->SkipThreadAttach)
+        {
+            silver_init_unlock();  /* ''' + tag + ''' */
+            return;
+        }
+''')
+edit('dlls/ntdll/loader.c', '''        if ((status = alloc_thread_tls()) != STATUS_SUCCESS)
+            NtTerminateThread( GetCurrentThread(), status );
+        thread_attach();
+        if (wm->ldr.TlsIndex == -1) call_tls_callbacks( wm->ldr.DllBase, DLL_THREAD_ATTACH );
+    }
+
+    RtlLeaveCriticalSection( &loader_section );
+}
+''', '''        if ((status = alloc_thread_tls()) != STATUS_SUCCESS)
+        {
+            silver_init_flags()[2] = 0;  /* ''' + tag + ''' */
+            NtTerminateThread( GetCurrentThread(), status );
+        }
+        thread_attach();
+        if (wm->ldr.TlsIndex == -1) call_tls_callbacks( wm->ldr.DllBase, DLL_THREAD_ATTACH );
+        silver_init_unlock();  /* ''' + tag + ''' */
+        return;
+    }
+
+    RtlLeaveCriticalSection( &loader_section );
+}
+''')
+# unix: defer the kill while byte 2 is set (in user mode or in a system call), fail its server calls meanwhile
+edit('dlls/ntdll/unix/server.c', '''/***********************************************************************
+ *              wait_select_reply
+''', '''/* ''' + tag + ''': the thread is starting up and holds the PE loader lock (byte 2, set by
+ * LdrInitializeThunk in its 64-bit or 32-bit TEB): mark it to end itself once it lets go */
+static volatile BYTE *silver_init_flags( TEB *teb )
+{
+    volatile BYTE *flags = (volatile BYTE *)&teb->ReservedForCodeCoverage;
+    WOW_TEB *wow_teb = get_wow_teb( teb );
+
+    if (flags[2]) return flags;
+    if (wow_teb && ((volatile BYTE *)&wow_teb->ReservedForCodeCoverage)[2]) return (volatile BYTE *)&wow_teb->ReservedForCodeCoverage;
+    return NULL;
+}
+
+BOOL silver_init_doom( TEB *teb )
+{
+    volatile BYTE *flags = silver_init_flags( teb );
+
+    if (!flags) return FALSE;
+    flags[1] = 1;
+    return TRUE;
+}
+
+static BOOL silver_init_doomed( TEB *teb )
+{
+    volatile BYTE *flags = silver_init_flags( teb );
+    return flags && flags[1];
+}
+
+/***********************************************************************
+ *              wait_select_reply
+''')
+edit('dlls/ntdll/unix/server.c', '''                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+''', '''                if (silver_init_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;  /* ''' + tag + ''' */
+                if (silver_futex_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;
+''')
+edit('dlls/ntdll/unix/server.c', '''    if (data && data->silver_doomed) return STATUS_THREAD_IS_TERMINATING;  /* its pipe is gone */
+''', '''    if (data && data->silver_doomed) return STATUS_THREAD_IS_TERMINATING;  /* its pipe is gone */
+    if (silver_init_doomed( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;  /* ''' + tag + ''' */
+''')
+edit('dlls/ntdll/unix/server.c', '''    if (errno == EPIPE)
+    {
+        if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;
+''', '''    if (errno == EPIPE)
+    {
+        if (silver_init_doom( NtCurrentTeb() )) return STATUS_THREAD_IS_TERMINATING;  /* ''' + tag + ''' */
+        if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;
+''')
+edit('dlls/ntdll/unix/server.c', '''    if (silver_section_doom()) return FALSE;
+    /* the server closed the connection; time to die... */
+''', '''    if (silver_init_doom( NtCurrentTeb() )) return FALSE;  /* ''' + tag + ''' */
+    if (silver_section_doom()) return FALSE;
+    /* the server closed the connection; time to die... */
+''')
+edit('dlls/ntdll/unix/signal_x86_64.c', '''    if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
+''', '''    if (silver_init_doom( NtCurrentTeb() )) return;  /* starting up, holds the loader lock (''' + tag + ''') */
+    if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
+''')
+edit('dlls/ntdll/unix/signal_x86_64.c', '''extern BOOL silver_futex_doom( TEB *teb );''', '''extern BOOL silver_init_doom( TEB *teb );  /* ''' + tag + ''', in server.c */
+extern BOOL silver_futex_doom( TEB *teb );''')
+edit('dlls/ntdll/unix/server.c', '''/***********************************************************************
+ *           server_protocol_error
+''', '''BOOL silver_init_doom( TEB *teb );  /* ''' + tag + ''' */
+static BOOL silver_init_doomed( TEB *teb );
+
+/***********************************************************************
+ *           server_protocol_error
+''')
+edit('dlls/ntdll/sync.c', '''static void silver_futex_doom_check(void)
+{
+    if (silver_futex_doomed()) NtTerminateThread( NtCurrentThread(), 0 );
+}
+''', '''static void silver_futex_doom_check(void)
+{
+    /* ''' + tag + ''': a thread that is starting up still holds the loader lock; it ends when it lets go of that */
+    if (silver_futex_doomed() && !silver_futex_flags()[2]) NtTerminateThread( NtCurrentThread(), 0 );
+}
+''')
+print('silver_kill_in_thread_init: done')
+PY
+}
+
+# On macOS setjmp/longjmp save and restore the signal mask with sigprocmask, and sigprocmask there sets the mask
+# of every thread of the process, not just the caller (longjmp-mask-macos.c: thread A's SIGUSR1 goes blocked when
+# thread B jumps back, also under Rosetta). The unix-side __TRY saves its place with setjmp and the segv handler
+# returns there through longjmp, so every fault caught by a __TRY (win32u's font and dib code, virtual.c's buffer
+# checks, a bad pointer from the program) reset the mask of all threads, also of threads inside a server call or a
+# kill-deferred section with signals blocked. try-fault-suspend (a faulting AddFontMemResourceEx in one thread,
+# server calls in a second, suspends of the second in a third): 32-bit hung 3 of 6, 64-bit server calls starved.
+# _setjmp/_longjmp leave the mask alone; the handler already returns through sigreturn, which puts back the mask
+# the thread had at the fault.
+silver_try_nomask() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-try-nomask v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+edits = [
+  ('include/wine/unixlib.h',
+   '''NTSYSAPI void ntdll_set_exception_jmp_buf( jmp_buf jmp );
+''',
+   '''/* ''' + tag + ''': __TRY uses _setjmp and the signal handler returns with _longjmp.
+ * On macOS setjmp/longjmp save and restore the signal mask with sigprocmask, which sets
+ * the mask of every thread of the process, so each caught fault let signals into other
+ * threads' server calls and blocked sections. */
+NTSYSAPI void ntdll_set_exception_jmp_buf( jmp_buf jmp );
+'''),
+  ('include/wine/unixlib.h',
+   '''             if (setjmp( __jmp )) { \\
+''',
+   '''             if (_setjmp( __jmp )) { \\
+'''),
+  ('dlls/ntdll/unix/signal_x86_64.c',
+   '''        RIP_sig(sigcontext) = (ULONG_PTR)longjmp;
+''',
+   '''        RIP_sig(sigcontext) = (ULONG_PTR)_longjmp;  /* see __TRY in wine/unixlib.h: ''' + tag + ''' */
+'''),
+  ('dlls/ntdll/unix/signal_i386.c',
+   '''        EIP_sig(sigcontext) = (DWORD)longjmp;
+''',
+   '''        EIP_sig(sigcontext) = (DWORD)_longjmp;  /* see __TRY in wine/unixlib.h: ''' + tag + ''' */
+'''),
+]
+done = 0
+for path, old, new in edits:
+    p = src + '/' + path
+    s = open(p).read()
+    if new in s: continue
+    if s.count(old) != 1: sys.exit('ERROR silver_try_nomask: anchor not found once in ' + path)
+    open(p, 'w').write(s.replace(old, new)); done += 1
+print('silver_try_nomask: ' + ('done' if done else 'already'))
+PY
+}
+
+# A thread killed while winemac.so held one of its pthread locks (device_data_mutex is taken for every new memory DC,
+# also win_data_mutex, the cursor cache and keyboard layout locks) or was inside malloc left that lock taken for ever:
+# every later CreateCompatibleDC hung. gdi-kill-probe (GDI threads on memory DCs killed every 1-3 ms until 18000 kills)
+# hung with silver-kill-in-win32u alone. winemac.so now counts those locks and allocations with ntdll's lock counter
+# like win32u.so does, so the kill takes effect at the unlock. Only the C side; the Cocoa side is not touched.
+silver_kill_in_winemac() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+src = sys.argv[1]
+mark = 'silver-kill-in-winemac v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+path = 'dlls/winemac.drv/macdrv.h'
+old = '''#include "macdrv_cocoa.h"
+
+#include "ntstatus.h"
+'''
+new = '''#include "macdrv_cocoa.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+
+/* ''' + tag + ''': a thread killed while winemac held one of its locks (device_data_mutex for
+ * every new memory DC) or was inside malloc left it taken for ever and every later
+ * CreateCompatibleDC hung; count them with ntdll's lock counter like win32u does */
+extern void *silver_malloc( size_t size );
+extern void *silver_calloc( size_t count, size_t size );
+extern void *silver_realloc( void *ptr, size_t size );
+extern void silver_free( void *ptr );
+extern char *silver_strdup( const char *str );
+extern void silver_unix_lock_enter(void);
+extern void silver_unix_lock_leave(void);
+static inline int silver_pthread_mutex_lock( pthread_mutex_t *m ) { silver_unix_lock_enter(); return pthread_mutex_lock( m ); }
+static inline int silver_pthread_mutex_unlock( pthread_mutex_t *m ) { int r = pthread_mutex_unlock( m ); silver_unix_lock_leave(); return r; }
+#define malloc silver_malloc
+#define calloc silver_calloc
+#define realloc silver_realloc
+#define free silver_free
+#define strdup silver_strdup
+#define pthread_mutex_lock silver_pthread_mutex_lock
+#define pthread_mutex_unlock silver_pthread_mutex_unlock
+
+#include "ntstatus.h"
+'''
+p = src + '/' + path
+s = open(p).read()
+if new in s: print('silver_kill_in_winemac: already'); sys.exit(0)
+if s.count(old) != 1: sys.exit('ERROR silver_kill_in_winemac: anchor not found once in ' + path)
+open(p, 'w').write(s.replace(old, new))
+print('silver_kill_in_winemac: done')
+PY
+}
+
+# A path longer than the Mac allows (1024 bytes in UTF-8, so about 340 Korean characters) made
+# CreateDirectoryW and CreateFileW fail with ERROR_GEN_FAILURE (31) and wineserver logged "can't
+# map error: File name too long". ENAMETOOLONG now maps to STATUS_NAME_TOO_LONG, which programs see
+# as ERROR_FILENAME_EXCED_RANGE (206), as Windows reports a path that is too long.
+# One name in a path longer than the Mac's 255 bytes (86 Korean characters and up) was cut to 255
+# bytes without a word, so two such names that differ only after the 85th character were one file:
+# the second CreateDirectoryW gave 183, CreateFileW CREATE_NEW 80, MoveFileW 183 (n6.exe, both
+# archs). The strict name conversion now fails when the name does not fit, and a new name that does
+# not fit gives STATUS_NAME_TOO_LONG (206); names of up to 255 bytes work as before.
+silver_name_too_long() { # <.>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-name-too-long v2'
+names = ('server/file.c', 'dlls/ntdll/unix/file.c', 'dlls/ntdll/unix/env.c')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: the Wine source has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: %s: %r is not where silver_name_too_long expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('server/file.c', '''    case ELOOP:     set_error( STATUS_REPARSE_POINT_NOT_RESOLVED ); break;
+#ifdef EOVERFLOW
+    case EOVERFLOW: set_error( STATUS_INVALID_PARAMETER ); break;
+#endif
+    default:
+        perror("wineserver: file_set_error() can't map error");''', '''    case ELOOP:     set_error( STATUS_REPARSE_POINT_NOT_RESOLVED ); break;
+#ifdef EOVERFLOW
+    case EOVERFLOW: set_error( STATUS_INVALID_PARAMETER ); break;
+#endif
+    case ENAMETOOLONG: set_error( STATUS_NAME_TOO_LONG ); break;  ''' + tag + '''
+    default:
+        perror("wineserver: file_set_error() can't map error");''')
+edit('dlls/ntdll/unix/file.c', '''    case ELOOP:     return STATUS_REPARSE_POINT_NOT_RESOLVED;
+#ifdef ETIME /* Missing on FreeBSD */''', '''    case ELOOP:     return STATUS_REPARSE_POINT_NOT_RESOLVED;
+    case ENAMETOOLONG: return STATUS_NAME_TOO_LONG;  ''' + tag + '''
+#ifdef ETIME /* Missing on FreeBSD */''')
+edit('dlls/ntdll/unix/env.c', '''        NTSTATUS status = utf8_wcstombs( dst, dstlen, &reslen, src, srclen );
+        if (strict && status == STATUS_SOME_NOT_MAPPED) return -1;
+''', '''        NTSTATUS status = utf8_wcstombs( dst, dstlen, &reslen, src, srclen );
+        if (strict && status == STATUS_SOME_NOT_MAPPED) return -1;
+        if (strict && status == STATUS_BUFFER_TOO_SMALL) return -1;  /* a cut name is another name */  ''' + tag + '''
+''')
+edit('dlls/ntdll/unix/file.c', '''                    ret = ntdll_wcstoumbs( name, end - name, unix_name + pos + 1, MAX_DIR_ENTRY_LEN + 1, TRUE );
+                    if (ret > 0 && ret <= MAX_DIR_ENTRY_LEN)
+                    {
+                        unix_name[pos] = '/';
+                        pos += ret + 1;
+                        if (end < next) unix_name[pos++] = '/';
+                        unix_name[pos] = 0;
+                        status = STATUS_NO_SUCH_FILE;
+                        break;
+                    }
+''', '''                    ret = ntdll_wcstoumbs( name, end - name, unix_name + pos + 1, MAX_DIR_ENTRY_LEN + 1, TRUE );
+                    if (ret > 0 && ret <= MAX_DIR_ENTRY_LEN)
+                    {
+                        unix_name[pos] = '/';
+                        pos += ret + 1;
+                        if (end < next) unix_name[pos++] = '/';
+                        unix_name[pos] = 0;
+                        status = STATUS_NO_SUCH_FILE;
+                        break;
+                    }
+                    if (ret < 0)  ''' + tag + '''
+                    {
+                        /* a new name longer than the Mac's 255 bytes can't be made */
+                        char longer[MAX_DIR_ENTRY_LEN + 4];
+                        if (ntdll_wcstoumbs( name, end - name, longer, sizeof(longer), FALSE ) > MAX_DIR_ENTRY_LEN)
+                        {
+                            status = STATUS_NAME_TOO_LONG;
+                            break;
+                        }
+                    }
+''')
+for n in names:
+    open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
+print('applied ' + mark)
+PY
+}
 # This script's own source edits, "function path|line for SOURCES.txt": the patch step runs each
 # function on its path in the Wine source, and the package's SOURCES.txt lists the second column.
 SILVER_EDITS="
@@ -137,13 +1328,35 @@ silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small s
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
+silver_native_fullscreen dlls/winemac.drv|winemac.drv: the game's window can go into a full-screen Space of its own (green button, Window > Enter Full Screen, Ctrl+Cmd+F), windowed or full screen (WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off)
+silver_cursor_hold dlls/winemac.drv|winemac.drv: in a full-screen game a mouse move over another app's overlay no longer brings the hidden Mac cursor back, and a cursor the game wants hidden is hidden again within 0.5 s if it shows (silver-cursor: lines in the log; WINE_SILVER_CURSOR_HOLD=0 turns it off)
+silver_wine_patches .|Wine: speed-ups from Endfield_FineWine at 1731f43 (runtime/patches/wine-cx26.3, see its README.md): displays re-read on activation only when changed, InternetGetConnectedState cache, msync skips wakes without waiters, shorter sync waits, ntdll timer overflow and flush hang, a full-screen game comes back after Command-Tab
+silver_guard_above_stack dlls/ntdll/unix|ntdll: a fault on the page right above a thread's stack is no longer taken for stack growth, so a PAGE_GUARD page there raises its exception
+silver_dead_stacks dlls/ntdll/unix|ntdll: a thread ended by TerminateThread gives back its stacks and 32-bit LDT entry when the next thread starts (the TEB stays), so programs that kill many threads no longer run out of address space
+silver_kill_in_section dlls/ntdll/unix|ntdll: a thread killed while it holds one of ntdll's own locks ends when it lets go of it, not with it (the whole process hung)
+silver_tlv_early dlls/ntdll/unix|ntdll: each thread gets its copy of ntdll.so's thread-local variables as it starts, so a thread killed in its first system call no longer leaves malloc locked (rare crash with TerminateThread)
+silver_join_gone dlls/ntdll/unix|ntdll: a thread's stacks are freed only once the Mac thread is really gone, not when pthread_join returns (32-bit programs that start and end many threads crashed now and then with 'Exception frame is not in stack limits')
+silver_alias_first dlls/ntdll/unix|ntdll: WaitForMultipleObjects with two handles to the same object reports the lower index, as on Windows
+silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms end within about 50 us of their time instead of up to 2 ms (Sleep 4 ms) late, and a relative timeout counts on the monotonic clock, so a wait never ends early
+silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
+silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
+silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
+silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
+silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
+silver_wow64_redirect_env .|wow64: the 32-bit bottle check reads its variable once instead of taking the PEB lock on every 32-bit file call (a 32-bit thread killed there hung all later file calls)
+silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no longer leaves the loader lock taken (no thread could start or end after it); it ends right after the unlock
+silver_try_nomask .|include, ntdll: a fault caught by a unix-side __TRY no longer resets the signal mask of every thread (macOS longjmp uses sigprocmask); signals got into other threads' server calls (32-bit hangs, wrong server replies)
+silver_kill_in_winemac .|winemac: a thread killed while winemac held one of its locks (device_data_mutex for every new memory DC) or was in malloc no longer leaves it taken (every later CreateCompatibleDC hung)
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
 SILVER_DXMT_EDITS="
+silver_dxmt_patches|DXMT: fixes from Endfield_FineWine for this DXMT version (runtime/patches/dxmt-<version>, see its README.md; none for v0.80)
 silver_dxmt_timestamp|DXMT d3d11: a TIMESTAMP query's value is ready once an event issued after it is signalled (the game reads it once, right then)
 silver_dxmt_getdata|DXMT d3d11: a thread spinning on one not-ready query waits for the GPU's next signal on DXMT's shared event (at most 1 ms a time) instead of polling on (WINE_SILVER_DXMT_POLL_WAIT_MS=0 turns it off)
 silver_dxmt_vram|DXMT dxgi: on unified memory one value from the RAM size is the adapter's video memory and the local budget; the non-local budget is 0
+silver_dxmt_encoder_hold|DXMT winemetal: every Metal command encoder is held until endEncoding, so a thread Wine ends from outside (force quit) no longer takes the whole process down (Metal: command encoder released without endEncoding)
+silver_dxmt_exit|DXMT: when the whole process ends, its DLLs skip their C++ clean-up, which could wait for ever on a thread that is already gone (game stays behind after it quits)
 "
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
@@ -163,7 +1376,9 @@ edit_base() { # <grep -F pattern> <sed expression>
 
 cmd_prepare() {
   # Done again whenever this script changes (its edits of the base script may have changed).
-  local stamp; stamp="$BASE/.prepared-$(sha_of "$0" | cut -c1-16)"
+  local stamp port="$HERE/patches/dxmt-${DXMT_VER:-v0.80}/dxmt-apply-v081.py"
+  stamp="$BASE/.prepared-$(sha_of "$0" | cut -c1-16)-dxmt${DXMT_VER:-v0.80}"
+  [ ! -f "$port" ] || stamp="$stamp-$(sha_of "$port" | cut -c1-16)"
   [ -f "$stamp" ] && [ -d "$PATCHES/x64" ] && [ -f "$PATCHES/LICENSE" ] && return 0
   say "Base scripts (azur-promilia-launcher @ $AZUR_REV)"
   rm -rf "$BASE"; mkdir -p "$BASE"
@@ -206,6 +1421,11 @@ scripts and patches in the repositories at the given commits.|'
   # This script's DXMT edits go in right after the base's DXMT patches (step dxmt-edits below).
   edit_base '  python3 -I "$HERE/patches/dxmt-apply.py" "$src"' \
     's|^  python3 -I "\$HERE/patches/dxmt-apply.py" "\$src"$|  python3 -I "$HERE/patches/dxmt-apply.py" "$src"; "$SILVER_SELF" dxmt-edits "$src"|'
+
+  if [ "${DXMT_VER:-v0.80}" = v0.81 ]; then
+    edit_base 'DXMT_URL="https://github.com/3Shain/dxmt/releases/download/' 's|\(^DXMT_URL=.*\)-builtin\.tar\.gz"$|\1.tar.gz"|'
+    python3 -I "$port" "$BASE/runtime/patches/dxmt-apply.py"
+  fi
 
   silver_sdl
 
@@ -361,6 +1581,525 @@ silver_patch_list() { # the patch files, in order
   for g in $SILVER_PATCHES; do
     for p in "$PATCHES"/x64/$g; do [ -f "$p" ] || die "no patch matches $g"; echo "$p"; done
   done
+}
+
+# A thread stack ends at StackBase, and is_inside_thread_stack() lets the end itself in (right for a
+# stack pointer). For a fault on the page that starts there, the page after the stack, a guard page
+# was then taken for stack growth and dropped without the program's exception: VirtualAlloc'ed memory
+# right above a thread's stack lost its PAGE_GUARD. Seen with a test that allocates 64 KB blocks with
+# PAGE_GUARD from 4 threads (7 of 12 runs on sp15 and sp16-beta3). Same fix as silver-wine 3ac20b2
+# (arm64_guard_above_stack).
+silver_guard_above_stack() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/virtual.c'
+mark = 'silver-guard-above-stack v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = '''        struct thread_stack_info stack_info;
+        if (!is_inside_thread_stack( page, &stack_info ))
+'''
+new = '''        struct thread_stack_info stack_info;
+        /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ''' + mark + '''.
+         * The end counts as inside for a stack pointer, but the page there is not part of the stack. */
+        if (!is_inside_thread_stack( page, &stack_info ) || page >= (char *)stack_info.end)
+'''
+if s.count(old) != 1:
+    sys.exit('ERROR: dlls/ntdll/unix/virtual.c: the guard page check is not where silver_guard_above_stack expects it')
+s = s.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# TerminateThread never gave back the killed thread's stack: abort_thread() just ends the pthread, and
+# only a thread that ends itself frees its TEB and stacks (exit_thread). A 32-bit program ran out of
+# address space after 1902 killed threads with 1 MB stacks, and 8000 kills left 16.6 GB of address
+# space in use in a 64-bit one (sp15 and sp16-beta3 alike). Windows frees the stack of a terminated
+# thread. Here a killed thread puts its TEB on a list on its way out (lock-free: it may have been
+# stopped anywhere, even inside malloc), and the next NtCreateThreadEx waits for those pthreads to end
+# and frees the program's stacks, 64-bit and WoW64, that were made for them, and the 1 MB kernel stack
+# the pthread ran on, and the LDT entry a 32-bit thread's %fs used. The TEB and its signal stack
+# stay: the loader may still have the TEB in a list. A thread that uses fibers, or whose stack is not
+# the one it was made with, keeps its stack. Like silver-wine f356b55 (arm64 own 0002),
+# fitted to CrossOver's thread code.
+silver_dead_stacks() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-dead-stacks v4'
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in ('unix_private.h', 'thread.c', 'virtual.c')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll/unix has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */\n'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/unix/%s: %r is not where silver_dead_stacks expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('unix_private.h', '''    void                     *jmp_buf;       /* setjmp buffer for exception handling */
+};
+''', '''    void                     *jmp_buf;       /* setjmp buffer for exception handling */
+    ''' + tag + '''    void                     *silver_stack;  /* program stack made with the thread (64-bit) */
+    ULONG                     silver_wow_stack; /* the same for WoW64 */
+    TEB                      *silver_next_dead; /* next killed thread whose stacks are still there */
+    int                       silver_ldt_freed; /* its 32-bit %fs LDT entry was given back */
+};
+''')
+edit('unix_private.h', 'extern void virtual_free_teb( TEB *teb );\n',
+     'extern void virtual_free_teb( TEB *teb );\nextern void silver_free_dead_stacks( TEB *teb );\n')
+
+edit('thread.c', '''/***********************************************************************
+ *              NtCreateThreadEx   (NTDLL.@)
+ */
+''', '''static TEB *silver_dead_threads;  ''' + tag + '''
+/* free what killed threads left behind; their pthreads are joined first, so none still runs on it */
+static void silver_free_dead_threads(void)
+{
+    TEB *next, *teb = InterlockedExchangePointer( (void **)&silver_dead_threads, NULL );
+
+    for ( ; teb; teb = next)
+    {
+        struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
+        next = thread_data->silver_next_dead;
+        if (thread_data->pthread_id && !pthread_join( thread_data->pthread_id, NULL ))
+        {
+            SIZE_T size = 0;
+            /* the pthread ran on its kernel stack and has ended: nothing uses it any more */
+            if (thread_data->kernel_stack && !process_exiting)
+                NtFreeVirtualMemory( GetCurrentProcess(), &thread_data->kernel_stack, &size, MEM_RELEASE );
+            thread_data->kernel_stack = NULL;
+        }
+        thread_data->pthread_id = 0;
+        silver_free_dead_stacks( teb );
+    }
+}
+
+/***********************************************************************
+ *              NtCreateThreadEx   (NTDLL.@)
+ */
+''')
+edit('thread.c', '''    if (InterlockedDecrement( &nb_threads ) <= 0) abort_process( status );
+    pthread_exit_wrapper( status );
+}
+''', '''    if (InterlockedDecrement( &nb_threads ) <= 0) abort_process( status );
+    {
+        struct ntdll_thread_data *thread_data = ntdll_get_thread_data();  ''' + tag + '''        TEB *next;
+
+        if (thread_data->silver_stack || thread_data->silver_wow_stack)
+        {
+            do
+            {
+                next = silver_dead_threads;
+                thread_data->silver_next_dead = next;
+            } while (InterlockedCompareExchangePointer( (void **)&silver_dead_threads, NtCurrentTeb(), next ) != next);
+        }
+    }
+    pthread_exit_wrapper( status );
+}
+''')
+edit('thread.c', '''    if (!access) access = THREAD_ALL_ACCESS;
+
+    SERVER_START_REQ( new_thread )
+''', '''    if (!access) access = THREAD_ALL_ACCESS;
+    if (silver_dead_threads) silver_free_dead_threads();
+
+    SERVER_START_REQ( new_thread )
+''')
+edit('thread.c', '''    if ((status = init_thread_stack( teb, get_zero_bits_limit( zero_bits ), stack_reserve, stack_commit )))
+    {
+        virtual_free_teb( teb );
+        goto done;
+    }
+''', '''    if ((status = init_thread_stack( teb, get_zero_bits_limit( zero_bits ), stack_reserve, stack_commit )))
+    {
+        virtual_free_teb( teb );
+        goto done;
+    }
+    {
+        struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;  ''' + tag + '''        WOW_TEB *wow = get_wow_teb( teb );
+        thread_data->silver_stack = teb->DeallocationStack;
+        thread_data->silver_wow_stack = wow ? wow->DeallocationStack : 0;
+        thread_data->silver_next_dead = NULL;
+    }
+''')
+edit('virtual.c', '''void virtual_free_teb( TEB *teb )
+{''', '''void silver_free_dead_stacks( TEB *teb )  ''' + tag.strip() + '''
+{
+    struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
+    WOW_TEB *wow_teb = get_wow_teb( teb );
+    void *ptr;
+    SIZE_T size;
+
+    if (!process_exiting && !teb->HasFiberData && thread_data->silver_stack &&
+        teb->DeallocationStack == thread_data->silver_stack)
+    {
+        ptr = teb->DeallocationStack;
+        size = 0;
+        teb->DeallocationStack = NULL;
+        NtFreeVirtualMemory( GetCurrentProcess(), &ptr, &size, MEM_RELEASE );
+    }
+    if (!process_exiting && wow_teb && !wow_teb->HasFiberData && thread_data->silver_wow_stack &&
+        wow_teb->DeallocationStack == thread_data->silver_wow_stack)
+    {
+        ptr = ULongToPtr( wow_teb->DeallocationStack );
+        size = 0;
+        wow_teb->DeallocationStack = 0;
+        NtFreeVirtualMemory( GetCurrentProcess(), &ptr, &size, MEM_RELEASE );
+    }
+    thread_data->silver_stack = NULL;
+    thread_data->silver_wow_stack = 0;
+    if (!process_exiting && !thread_data->silver_ldt_freed)
+    {
+        sigset_t sigset;
+        /* the LDT has 8192 entries: without this a 32-bit program could kill only about 8150 threads */
+        server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+        signal_free_thread( teb );
+        thread_data->silver_ldt_freed = 1;
+        server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+    }
+}
+
+void virtual_free_teb( TEB *teb )
+{''')
+for n, s in files.items():
+    with open(d + '/' + n, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A thread killed by TerminateThread while it held one of ntdll's own locks took the lock with it,
+# and the whole process hung: the next thread to close a handle or wait waited for fd_cache_mutex
+# forever (sampled on sp16-beta3: 15 of 600 runs of a test that kills 1200 threads each, sp15 too).
+# The kill signal (SIGQUIT) is not among the signals blocked inside those locks, and the server also
+# closes the thread's request pipe, so the thread ended (abort_thread) wherever it was, lock and all.
+# Now each thread counts the ntdll locks it holds (mutex_lock/mutex_unlock). A thread killed while it
+# holds one only takes note: the kill signal returns, a server call that finds the pipe closed
+# returns STATUS_THREAD_IS_TERMINATING and later ones fail the same way without trying, the code
+# unwinds as for any failed call, and the thread ends when it lets go of its last lock. Without a
+# lock nothing changes. Upstream Wine has the same gap.
+silver_kill_in_section() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-kill-in-section v3'
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in ('unix_private.h', 'server.c', 'signal_x86_64.c')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll/unix has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */\n'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/unix/%s: %r is not where silver_kill_in_section expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('unix_private.h', '''    void                     *jmp_buf;       /* setjmp buffer for exception handling */
+''', '''    ''' + tag + '''    int                       silver_locks;  /* ntdll locks the thread holds (mutex_lock) */
+    int                       silver_doomed; /* it was killed while it held one */
+    void                     *jmp_buf;       /* setjmp buffer for exception handling */
+''')
+edit('unix_private.h', '''static inline void mutex_lock( pthread_mutex_t *mutex )
+{
+    if (!process_exiting) pthread_mutex_lock( mutex );
+}
+
+static inline void mutex_unlock( pthread_mutex_t *mutex )
+{
+    if (!process_exiting) pthread_mutex_unlock( mutex );
+}
+''', '''static inline struct ntdll_thread_data *silver_lock_data(void)  ''' + tag + '''{
+    TEB *teb = teb_key ? pthread_getspecific( teb_key ) : NULL;  /* NULL in threads Wine did not make */
+    return teb ? (struct ntdll_thread_data *)&teb->GdiTebBatch : NULL;
+}
+
+extern BOOL silver_section_doom(void);
+
+static inline void mutex_lock( pthread_mutex_t *mutex )
+{
+    struct ntdll_thread_data *data;
+
+    if (process_exiting) return;
+    pthread_mutex_lock( mutex );
+    if ((data = silver_lock_data())) data->silver_locks++;
+}
+
+static inline void mutex_unlock( pthread_mutex_t *mutex )
+{
+    struct ntdll_thread_data *data;
+
+    if (process_exiting) return;
+    pthread_mutex_unlock( mutex );
+    if ((data = silver_lock_data()) && data->silver_locks > 0 && !--data->silver_locks && data->silver_doomed)
+        abort_thread( 0 );  /* killed while it held a lock: it holds none any more */
+}
+''')
+edit('server.c', '''/***********************************************************************
+ *           server_protocol_error
+''', '''/* the thread was killed while it held an ntdll lock: fail its server calls, end it when it lets go */
+BOOL silver_section_doom(void)  ''' + tag + '''{
+    struct ntdll_thread_data *data = silver_lock_data();
+    if (!data || data->silver_locks <= 0) return FALSE;
+    data->silver_doomed = 1;
+    return TRUE;
+}
+
+/***********************************************************************
+ *           server_protocol_error
+''')
+edit('server.c', '''    if (errno == EPIPE) abort_thread(0);
+    if (errno == EFAULT) return STATUS_ACCESS_VIOLATION;
+    server_protocol_perror( "write" );''', '''    if (errno == EPIPE)
+    {
+        if (silver_section_doom()) return STATUS_THREAD_IS_TERMINATING;
+        abort_thread(0);
+    }
+    if (errno == EFAULT) return STATUS_ACCESS_VIOLATION;
+    server_protocol_perror( "write" );''')
+edit('server.c', '''static void read_reply_data( void *buffer, size_t size )
+{''', '''static BOOL read_reply_data( void *buffer, size_t size )
+{''')
+edit('server.c', '''            if (!(size -= ret)) return;
+            buffer = (char *)buffer + ret;
+            continue;
+        }
+        if (!ret) break;
+        if (errno == EINTR) continue;
+        if (errno == EPIPE) break;
+        server_protocol_perror("read");
+    }
+    /* the server closed the connection; time to die... */
+    abort_thread(0);
+}''', '''            if (!(size -= ret)) return TRUE;
+            buffer = (char *)buffer + ret;
+            continue;
+        }
+        if (!ret) break;
+        if (errno == EINTR) continue;
+        if (errno == EPIPE) break;
+        server_protocol_perror("read");
+    }
+    if (silver_section_doom()) return FALSE;
+    /* the server closed the connection; time to die... */
+    abort_thread(0);
+}''')
+edit('server.c', '''    read_reply_data( &req->u.reply, sizeof(req->u.reply) );
+    if (req->u.reply.reply_header.reply_size)
+        read_reply_data( req->reply_data, req->u.reply.reply_header.reply_size );
+    return req->u.reply.reply_header.error;''', '''    if (!read_reply_data( &req->u.reply, sizeof(req->u.reply) )) return STATUS_THREAD_IS_TERMINATING;
+    if (req->u.reply.reply_header.reply_size &&
+        !read_reply_data( req->reply_data, req->u.reply.reply_header.reply_size ))
+        return STATUS_THREAD_IS_TERMINATING;
+    return req->u.reply.reply_header.error;''')
+edit('server.c', '''    unsigned int ret;
+
+    if ((ret = send_request( req ))) return ret;
+    return wait_reply( req );''', '''    struct ntdll_thread_data *data = silver_lock_data();
+    unsigned int ret;
+
+    if (data && data->silver_doomed) return STATUS_THREAD_IS_TERMINATING;  /* its pipe is gone */
+    if ((ret = send_request( req ))) return ret;
+    return wait_reply( req );''')
+edit('signal_x86_64.c', '''static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+
+''', '''static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+{
+    ucontext_t *ucontext = init_handler( sigcontext );
+
+    if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (''' + mark + ''') */
+''')
+for n, s in files.items():
+    with open(d + '/' + n, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# The first use of a __thread variable in a thread makes dyld allocate that thread's copy of all of
+# ntdll.so's thread-local variables, with malloc. ntdll.so has several (msync's Mach messages,
+# silver_yield, silver_tzpoll), first touched in the middle of a system call. A thread killed by
+# TerminateThread right then (here: a thread spinning on SwitchToThread, first NtYieldExecution)
+# died holding malloc's lock, and every thread that then allocated from the same magazine crashed
+# (os_unfair_lock_corruption_abort, "write: Bad file descriptor"; about 1 in 300 runs of a test that
+# kills 1200 threads, on sp15 and sp16-beta3 too). Now each thread touches one of ntdll.so's
+# thread-local variables as it starts, before the server knows its Unix thread and so before it can
+# be killed: dyld allocates the whole block then.
+silver_tlv_early() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/thread.c'
+mark = 'silver-tlv-early v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = '''static void start_thread( TEB *teb )
+{
+    struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
+    BOOL suspend;
+
+'''
+new = '''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ''' + mark + ''':
+ * touched as a thread starts, so dyld allocates ntdll.so's thread-local block before it can be killed */
+static __thread volatile int silver_tlv_touch;
+
+static void start_thread( TEB *teb )
+{
+    struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
+    BOOL suspend;
+
+    silver_tlv_touch = 1;
+'''
+if s.count(old) != 1:
+    sys.exit('ERROR: dlls/ntdll/unix/thread.c: start_thread is not where silver_tlv_early expects it')
+s = s.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# pthread_join() on macOS can return while the ended thread is still on its stack: libpthread wakes
+# the joiner before the thread's last call (__bsdthread_terminate), and under Rosetta that call
+# still touches the stack. exit_thread() frees the previous thread's TEB and stacks right after
+# pthread_join, so the dying thread could fault on its own freed stack, and the fault went to the
+# 64-bit exception dispatcher on the wrong stack ("Exception frame is not in stack limits", the
+# process ends). Seen in about 1 of 300 runs of a test whose 32-bit threads start and end 16 at a
+# time, on sp15 and sp16-beta3 too. Now each thread keeps a send right to its Mach thread, and the
+# joiner waits until that thread is really gone (its port is a dead name) before the stacks are
+# freed; if it is not gone within 200 ms they are left alone.
+silver_join_gone() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-join-gone v1'
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in ('unix_private.h', 'thread.c')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll/unix has only part of ' + mark + ': run fetch for a new tree')
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */\n'
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/unix/%s: %r is not where silver_join_gone expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('unix_private.h', '''    void                     *jmp_buf;       /* setjmp buffer for exception handling */
+''', '''    ''' + tag + '''    unsigned int              silver_mach_thread; /* send right to the thread's Mach thread, 0: none */
+    void                     *jmp_buf;       /* setjmp buffer for exception handling */
+''')
+edit('thread.c', '''    thread_data->pthread_id = pthread_self();
+''', '''    thread_data->pthread_id = pthread_self();
+#ifdef __APPLE__
+    thread_data->silver_mach_thread = mach_thread_self();  ''' + tag.strip() + '''
+#endif
+''')
+edit('thread.c', '''/***********************************************************************
+ *           start_thread
+''', '''/* after pthread_join: wait until the thread is off its stack for good; FALSE if it is not */
+static BOOL silver_thread_gone( struct ntdll_thread_data *thread_data )  ''' + tag + '''{
+#ifdef __APPLE__
+    mach_port_t port = thread_data->silver_mach_thread;
+    thread_basic_info_data_t info;
+    mach_msg_type_number_t count;
+    unsigned int i;
+
+    if (!port) return TRUE;
+    for (i = 0; i < 4000; i++)
+    {
+        count = THREAD_BASIC_INFO_COUNT;
+        if (thread_info( port, THREAD_BASIC_INFO, (thread_info_t)&info, &count ) != KERN_SUCCESS) break;
+        usleep( 50 );
+    }
+    if (i == 4000) return FALSE;
+    mach_port_deallocate( mach_task_self(), port );
+    thread_data->silver_mach_thread = 0;
+#endif
+    return TRUE;
+}
+
+/***********************************************************************
+ *           start_thread
+''')
+edit('thread.c', '''            pthread_join( thread_data->pthread_id, NULL );
+            virtual_free_teb( teb );
+''', '''            pthread_join( thread_data->pthread_id, NULL );
+            if (silver_thread_gone( thread_data )) virtual_free_teb( teb );
+''')
+if 'silver-dead-stacks' in files['thread.c']:
+    edit('thread.c', '''        if (thread_data->pthread_id && !pthread_join( thread_data->pthread_id, NULL ))
+        {''', '''        if (thread_data->pthread_id && !pthread_join( thread_data->pthread_id, NULL ) &&
+            silver_thread_gone( thread_data ))
+        {''')
+for n, s in files.items():
+    with open(d + '/' + n, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# WaitForMultipleObjects(WaitAny) on two handles to the same object must return the lower index,
+# as on Windows. MSync tries the handles one by one, so an object signalled between the checks of
+# its two handles was taken through the higher one (msync.exe "WaitAny picks first alias after
+# rearm", about 1 run in 100 when the Mac is busy). The index taken is now moved to the first
+# handle in the list for the same object.
+silver_alias_first() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-alias-first v1'
+p = d + '/msync.c'
+s = open(p, encoding='utf-8').read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ' */'
+head = 'NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,'
+if s.count(head) != 1:
+    sys.exit('ERROR: dlls/ntdll/unix/msync.c: msync_wait_objs is not where silver_alias_first expects it')
+s = s.replace(head, '''/* the first handle in a wait set for the same object as handle i: WaitAny reports the lowest index */
+static inline int silver_first_alias( void * const *shm, int i )  ''' + tag + '''
+{
+    int j;
+    for (j = 0; j < i; j++) if (shm[j] == shm[i]) return j;
+    return i;
+}
+
+''' + head)
+a, b = '/* Try to grab anything. */', '/* Looks like everything is contended, so wait. */'
+k = s.index(head)
+if s.count(a) != 1 or s.count(b) != 1 or not k < s.index(a) < s.index(b):
+    sys.exit('ERROR: dlls/ntdll/unix/msync.c: the WaitAny loop is not where silver_alias_first expects it')
+i0, i1 = s.index(a), s.index(b)
+r = s[i0:i1]
+n = 0
+for old, new in (('return i;', 'return silver_first_alias( objs_shm, i );'),
+                 ('STATUS_ABANDONED_WAIT_0 + i;', 'STATUS_ABANDONED_WAIT_0 + silver_first_alias( objs_shm, i );'),
+                 ('return ret + i;', 'return ret + silver_first_alias( objs_shm, i );')):
+    n += r.count(old)
+    r = r.replace(old, new)
+if not n:
+    sys.exit('ERROR: dlls/ntdll/unix/msync.c: no WaitAny return for silver_alias_first to change')
+s = s[:i0] + r + s[i1:]
+open(p, 'w', encoding='utf-8').write(s)
+print('applied %s (%d returns)' % (mark, n))
+PY
 }
 
 # The Endfield patches go in once, when fetch makes a new tree, and $src/.silver-endfield then says
@@ -868,6 +2607,425 @@ text = text.replace(loop_end, loop_end + hook)
 text = text.replace(func, helper + func)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(text)
+print('applied ' + mark)
+PY
+}
+
+# Mac cursor stays on screen during pad play (12/22 report, promo recording: the arrow shows on a
+# mouse or trackpad touch, then sits there through minutes of controller play and only goes away
+# on the next mouse touch). winemac.drv hides the Mac cursor with [NSCursor hide] and keeps its
+# own flag for it, and two things leave the arrow up while the game wants it hidden:
+#  1. handleMouseMove asks which window is under the pointer. If that is not a Wine window (an
+#     overlay or banner of another app above the full-screen game), updateCursor unhides, and the
+#     hide only comes back with the next mouse move over the game. With a pad that move never comes.
+#  2. macOS shows a hidden cursor again by itself (Dock zone, app switch) and Wine's flag still
+#     says hidden, so nothing hides it again.
+# With this edit: while the app is active and the front Wine window is full screen, a mouse move
+# over a non-Wine window no longer unhides a cursor the game wants hidden; and while the game
+# wants it hidden a 0.5 s timer puts the hide back (late hide, or hide again when macOS shows it).
+# Each case writes a "silver-cursor:" line (at most 40 a run) with the owner of the window under
+# the pointer, so the launcher's log says which one it was. WINE_SILVER_CURSOR_HOLD=0 turns it off.
+silver_cursor_hold() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-cursor-hold v1'
+path = sys.argv[1] + '/cocoa_app.m'
+with open(path, encoding='utf-8') as f:
+    text = f.read()
+if mark in text:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-cursor-hold' in text or 'silverCursor' in text:
+    sys.exit('ERROR: dlls/winemac.drv has another silver-cursor-hold: run fetch for a new tree')
+tag = '  /* ' + mark + ' */'
+head = '''    - (void) updateCursor:(BOOL)force
+    {
+        if (force || lastTargetWindow)
+        {
+'''
+other = '''        else
+        {
+            if (cursorIsCurrent)
+            {
+                [[NSCursor arrowCursor] set];
+                cursorIsCurrent = FALSE;
+            }
+            if (cursorHidden)
+'''
+unhide = '''                [NSCursor unhide];
+                cursorHidden = FALSE;
+'''
+want = '''        if (!clientWantsCursorHidden)
+        {
+            clientWantsCursorHidden = TRUE;
+'''
+statics = '''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ''' + mark + '''.
+ * The Mac cursor stayed on screen while the game wanted it hidden: a mouse move over a window of
+ * another app (an overlay above the full-screen game) unhid it until the next mouse move, and
+ * macOS can show a hidden cursor again by itself. See the methods before -updateCursor:.
+ * WINE_SILVER_CURSOR_HOLD=0 turns it off. */
+static NSTimer* silver_cursor_timer;
+static int silver_cursor_extra_hides;
+static int silver_cursor_notes;
+
+static BOOL silver_cursor_enabled(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char* env = getenv("WINE_SILVER_CURSOR_HOLD");
+        on = !(env && !strcmp(env, "0"));
+    }
+    return on;
+}
+
+static void silver_cursor_note(const char* what)
+{
+    NSPoint point = [NSEvent mouseLocation];
+    NSInteger number;
+    NSString* owner = nil;
+    long layer = 0;
+
+    if (silver_cursor_notes >= 40) return;
+    silver_cursor_notes++;
+
+    number = [NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0];
+    if (number > 0)
+    {
+        NSArray* list = [(NSArray*)CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow,
+                                                                (CGWindowID)number) autorelease];
+        NSDictionary* info = [list count] ? [list objectAtIndex:0] : nil;
+        owner = [info objectForKey:(NSString*)kCGWindowOwnerName];
+        layer = [[info objectForKey:(NSString*)kCGWindowLayer] longValue];
+    }
+    fprintf(stderr, "silver-cursor: %s (pointer %.0f,%.0f, window under it: %s, layer %ld)\\n", what,
+            point.x, point.y, owner ? [owner UTF8String] : "none", layer);
+}
+
+'''
+methods = '''    /* ''' + mark + ''': is the pointer where the game's hidden cursor counts? Yes while the
+     * app is active and the front Wine window is full screen (borderless over the screen or in a
+     * Space of its own), or the pointer is on the front Wine window itself. */
+    - (BOOL) silverCursorOverGame
+    {
+        WineWindow* front;
+        NSPoint point;
+
+        if (!silver_cursor_enabled() || ![NSApp isActive]) return NO;
+        front = [self frontWineWindow];
+        if (!front) return NO;
+        if (front.fullscreen || ([front styleMask] & NSWindowStyleMaskFullScreen)) return YES;
+
+        point = [NSEvent mouseLocation];
+        return NSMouseInRect(point, [front contentRectForFrameRect:[front frame]], NO) &&
+               [NSWindow windowNumberAtPoint:point belowWindowWithWindowNumber:0] == [front windowNumber];
+    }
+
+    - (void) silverCursorUnhide
+    {
+        [NSCursor unhide];
+        for (; silver_cursor_extra_hides > 0; silver_cursor_extra_hides--)
+            [NSCursor unhide];
+    }
+
+    - (void) silverCursorCheck:(NSTimer*)timer
+    {
+        if (!clientWantsCursorHidden || !silver_cursor_enabled())
+        {
+            [silver_cursor_timer invalidate];
+            [silver_cursor_timer release];
+            silver_cursor_timer = nil;
+            return;
+        }
+        if (![self silverCursorOverGame]) return;
+
+        if (!cursorHidden)
+        {
+            [NSCursor hide];
+            cursorHidden = TRUE;
+            silver_cursor_note("hidden late, the game wanted it hidden and it was left showing");
+        }
+        else
+        {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            BOOL visible = CGCursorIsVisible();
+#pragma clang diagnostic pop
+            if (visible && silver_cursor_extra_hides < 8)
+            {
+                [NSCursor hide];
+                silver_cursor_extra_hides++;
+                silver_cursor_note("hidden again, macOS was showing it");
+            }
+        }
+    }
+
+    - (void) silverCursorWatch
+    {
+        if (silver_cursor_timer || !silver_cursor_enabled()) return;
+        silver_cursor_timer = [[NSTimer timerWithTimeInterval:0.5
+                                                       target:self
+                                                     selector:@selector(silverCursorCheck:)
+                                                     userInfo:nil
+                                                      repeats:YES] retain];
+        [[NSRunLoop mainRunLoop] addTimer:silver_cursor_timer forMode:NSRunLoopCommonModes];
+    }
+
+'''
+hold = '''        else if (clientWantsCursorHidden && cursorHidden && [self silverCursorOverGame])''' + tag + '''
+        {
+            /* the pointer is over a window that is not Wine's, above the full-screen game:
+               keep the game's cursor hidden */
+            static NSTimeInterval last;
+            NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
+            if (now - last > 5)
+            {
+                last = now;
+                silver_cursor_note("kept hidden over a window that is not the game's");
+            }
+        }
+'''
+impl = '@implementation WineApplicationController\n'
+ok = (text.count(head) == 1 and text.count(other) == 1 and text.count(unhide) == 2 and
+      text.count(want) == 1 and text.count(impl) == 1 and 'frontWineWindow' in text and
+      text.index(impl) < text.index(head) < text.index(other) < text.index(want))
+if not ok:
+    sys.exit('ERROR: dlls/winemac.drv: the cursor code in cocoa_app.m is not as this edit expects it')
+text = text.replace(unhide, '''                [self silverCursorUnhide];''' + tag + '''
+                cursorHidden = FALSE;
+''')
+text = text.replace(other, hold + other)
+text = text.replace(want, want + '''            [self silverCursorWatch];''' + tag + '\n')
+text = text.replace(head, methods + head)
+text = text.replace(impl, statics + impl)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(text)
+print('applied ' + mark)
+PY
+}
+
+# Native macOS full screen for the game (beta, 12/20 ask "macOS 네이티브 전체화면 지원 (초록 버튼, 스페이스)").
+# winemac.drv gives a window the green full-screen button and Window > Enter Full Screen only when
+# it is resizable (WS_THICKFRAME or a maximize box). The game's window is neither: windowed it has a
+# title bar with a greyed green button, full screen it is a borderless window over the screen, so
+# it could never go into a Space of its own. With this edit, in the game's process
+# (SilverPalaceClient*, WINE_SILVER_NATIVE_FULLSCREEN=1 for every process, 0 off), a top-level
+# window with a title bar, or a borderless one that covers a screen, can go full screen: green
+# button, Window > Enter Full Screen and Ctrl+Cmd+F (Wine's own shortcut is Ctrl+Opt+Cmd+F, kept in
+# other processes). While it is in the Space the Cocoa window is titled and resizable, which is
+# what AppKit needs to take it in and bring it back (SDL does the same); Windows still gets its own
+# style, and the sizes sent to Windows are worked out with that style. Leaving the Space puts the
+# window's own style back. The hot corners edge inset (silver_fullscreen_corners) also counts a
+# window in a Space as full screen. What the game makes of the new size is its business: windowed,
+# it gets the Space's size like a resized window; on a Mac with a notch the Space is the part below it.
+silver_native_fullscreen() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-native-fullscreen v1'
+win_path = sys.argv[1] + '/cocoa_window.m'
+app_path = sys.argv[1] + '/cocoa_app.m'
+with open(win_path, encoding='utf-8') as f:
+    win = f.read()
+with open(app_path, encoding='utf-8') as f:
+    app = f.read()
+if mark in win and mark in app:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-native-fullscreen' in win or 'silver-native-fullscreen' in app or 'silverSpace' in win:
+    sys.exit('ERROR: dlls/winemac.drv has another silver-native-fullscreen: run fetch for a new tree')
+
+def once(text, old, new, what):
+    if text.count(old) != 1:
+        sys.exit('ERROR: dlls/winemac.drv: ' + what + ' is not as this edit expects it')
+    return text.replace(old, new)
+
+tag = '  /* ' + mark + ' */'
+
+# --- cocoa_window.m ---
+impl = '@implementation WineWindow\n'
+head = '''/* Silver Palace (runtime/build-wine.sh), ''' + mark + '''.
+ * Lets the game's window go into a full-screen Space even though Windows calls it fixed-size:
+ * a titled window or a borderless one over a screen gets NSWindowCollectionBehaviorFullScreenPrimary,
+ * and while it is in the Space the Cocoa window is titled and resizable (silverSpace), with the
+ * style Wine wants kept in silverWineStyle until it comes back out.
+ * WINE_SILVER_NATIVE_FULLSCREEN=0 off, =1 every process; else the game's process only. */
+BOOL silver_native_fullscreen_process(void)
+{
+    static int wanted = -1;
+
+    if (wanted < 0)
+    {
+        const char* env = getenv("WINE_SILVER_NATIVE_FULLSCREEN");
+
+        if (env && !strcmp(env, "0"))
+            wanted = 0;
+        else if (env && !strcmp(env, "1"))
+            wanted = 1;
+        else
+        {
+            NSString* bundle = [[[NSBundle mainBundle] bundlePath] lastPathComponent];
+            NSString* name = [[NSProcessInfo processInfo] processName];
+            NSString* exe = @"SilverPalaceClient";
+
+            wanted = (bundle && [bundle rangeOfString:exe options:NSCaseInsensitiveSearch].location != NSNotFound) ||
+                     (name && [name rangeOfString:exe options:NSCaseInsensitiveSearch].location != NSNotFound);
+        }
+    }
+    return wanted;
+}
+
+@interface WineWindow ()
+{
+    BOOL silverSpace;               /* ''' + mark + ''': in a Space with the style below put aside */
+    NSUInteger silverWineStyle;
+}
+@end
+
+
+'''
+win = once(win, impl, head + impl, '@implementation WineWindow')
+
+old = '''    - (BOOL) preventResizing
+    {
+'''
+new = '''    /* ''' + mark + ''': may this window go full screen though Windows does not let it resize? */
+    - (BOOL) silverFullscreenWanted:(NSUInteger)style
+    {
+        if (silverSpace) return YES;
+        if (!silver_native_fullscreen_process() || (style & NSWindowStyleMaskUtilityWindow)) return NO;
+        return (style & NSWindowStyleMaskTitled) || fullscreen;
+    }
+
+    /* ''' + mark + ''': AppKit takes a window into a Space and back only if it is titled and
+     * resizable. Called as the window starts to go in; silverSpaceEnd puts Wine's style back. */
+    - (void) silverSpaceBegin
+    {
+        const NSUInteger need = NSWindowStyleMaskTitled | NSWindowStyleMaskResizable;
+        NSUInteger style = [self styleMask];
+
+        if (silverSpace || (style & need) == need || !silver_native_fullscreen_process()) return;
+        silverWineStyle = style & ~NSWindowStyleMaskFullScreen;
+        silverSpace = YES;
+        [self setStyleMask:style | need];
+        if ([[self contentView] acceptsFirstResponder])
+            [self makeFirstResponder:[self contentView]];
+        [self adjustFeaturesForState];
+    }
+
+    - (void) silverSpaceEnd
+    {
+        NSString* title;
+
+        if (!silverSpace) return;
+        silverSpace = NO;
+        title = [[[self title] copy] autorelease];
+        [self setStyleMask:silverWineStyle & ~NSWindowStyleMaskFullScreen];
+        if ([[self contentView] acceptsFirstResponder])
+            [self makeFirstResponder:[self contentView]];
+        if ([[self title] length] == 0 && [title length] > 0)
+            [self setTitle:title];
+        [self adjustFullScreenBehavior:[self collectionBehavior]];
+        [self adjustFeaturesForState];
+    }
+
+    - (BOOL) preventResizing
+    {
+'''
+win = once(win, old, new, 'preventResizing')
+
+old = '''        return ([self styleMask] & NSWindowStyleMaskResizable) && (disabled || !resizable || preventForClipping);
+'''
+new = '''        if (silverSpace) return NO;''' + tag + '''
+''' + old
+win = once(win, old, new, 'preventResizing')
+
+old = '''        if (style & NSWindowStyleMaskResizable)
+            [[self standardWindowButton:NSWindowZoomButton] setEnabled:!self.disabled];
+'''
+new = old + '''        else if (([self collectionBehavior] & NSWindowCollectionBehaviorFullScreenPrimary) &&
+                 silver_native_fullscreen_process())''' + tag + '''
+            [[self standardWindowButton:NSWindowZoomButton] setEnabled:!self.disabled];
+'''
+win = once(win, old, new, 'adjustFeaturesForState')
+
+old = '''            style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&'''
+new = '''            (style & NSWindowStyleMaskResizable || [self silverFullscreenWanted:style]) &&''' + tag + '''
+            !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&'''
+win = once(win, old, new, 'adjustFullScreenBehavior')
+
+old = '''        NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
+'''
+new = old + '''
+        if (silverSpace)''' + tag + '''
+        {
+            silverWineStyle = newStyle & ~NSWindowStyleMaskFullScreen;
+            newStyle |= NSWindowStyleMaskTitled | NSWindowStyleMaskResizable;
+        }
+'''
+win = once(win, old, new, 'setWindowFeatures')
+
+old = '''            fullscreen = nowFullscreen;
+'''
+new = old + '''            if (silver_native_fullscreen_process())''' + tag + '''
+                [self adjustFullScreenBehavior:[self collectionBehavior]];
+'''
+win = once(win, old, new, 'updateFullscreen')
+
+old = '''        macdrv_event* event;
+        NSUInteger style = self.styleMask;
+'''
+new = '''        macdrv_event* event;
+        NSUInteger style = silverSpace ? silverWineStyle : self.styleMask;''' + tag + '''
+'''
+win = once(win, old, new, 'postWindowFrameChanged')
+
+old = '''        enteringFullScreen = TRUE;
+        nonFullscreenFrame = self.wine_fractionalFrame;
+'''
+win = once(win, old, old + '        [self silverSpaceBegin];' + tag + '\n', 'windowWillEnterFullScreen')
+
+old = '''    - (void) windowDidExitFullScreen:(NSNotification*)notification
+    {
+        exitingFullScreen = FALSE;
+'''
+win = once(win, old, old + '        [self silverSpaceEnd];' + tag + '\n', 'windowDidExitFullScreen')
+
+old = '''        enteringFullScreen = FALSE;
+        enteredFullScreenTime = 0;
+'''
+win = once(win, old, old + '        [self silverSpaceEnd];' + tag + '\n', 'windowDidFailToEnterFullScreen')
+
+# --- cocoa_app.m ---
+impl = '@implementation WineApplicationController\n'
+app = once(app, impl, 'BOOL silver_native_fullscreen_process(void);' + tag + '\n\n' + impl,
+           '@implementation WineApplicationController')
+
+old = '''            [item setKeyEquivalentModifierMask:NSEventModifierFlagCommand |
+                                               NSEventModifierFlagOption |
+                                               NSEventModifierFlagControl];
+'''
+new = '''            [item setKeyEquivalentModifierMask:silver_native_fullscreen_process() ?''' + tag + '''
+                                               NSEventModifierFlagCommand | NSEventModifierFlagControl :
+                                               NSEventModifierFlagCommand |
+                                               NSEventModifierFlagOption |
+                                               NSEventModifierFlagControl];
+'''
+app = once(app, old, new, 'the Window menu')
+
+# silver_fullscreen_corners (if this tree has it): a window in a Space is full screen too.
+old = '''    if (!front || !front.fullscreen) return FALSE;
+'''
+new = '''    if (!front || !(front.fullscreen || ([front styleMask] & NSWindowStyleMaskFullScreen))) return FALSE;''' + tag + '''
+'''
+if app.count(old) == 1:
+    app = app.replace(old, new)
+else:
+    print('note: no silver-fullscreen-corners in this tree, edge inset part skipped')
+
+with open(win_path, 'w', encoding='utf-8') as f:
+    f.write(win)
+with open(app_path, 'w', encoding='utf-8') as f:
+    f.write(app)
 print('applied ' + mark)
 PY
 }
@@ -1521,6 +3679,200 @@ for old, new, keep in edits:
     s = s.replace(old, new if keep is None else new + old)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# When Wine ends a thread from outside (the launcher's force quit runs wineserver -k, and
+# TerminateThread/TerminateProcess do the same), the thread leaves through pthread_exit, and macOS
+# then empties the thread's autorelease pools. DXMT's encode thread does its work inside such a
+# pool, and Metal's command encoders come out of the command buffer autoreleased: one that was still
+# open (between its creation and endEncoding) is freed right there, and Metal stops the whole
+# process with "Command encoder released without endEncoding" (SIGTRAP, a macOS crash report, seen
+# 3 times on the owner's Mac, x86_64 and arm64 alike, always at a force quit). This edit has
+# winemetal keep its own reference to every encoder it hands out and drop it right after
+# endEncoding, so in normal use nothing changes (the pool still frees the encoder), and an encoder
+# that was still open when its thread is ended is left alone instead of freed (the process is going
+# away anyway).
+# Fixes other people made for DXMT, as patch files in runtime/patches/dxmt-$DXMT_VER (one folder per DXMT
+# version they apply to, in name order, before this script's own DXMT edits). No folder: nothing to do.
+# Patch files kept in runtime/patches/wine-cx26.3 (Endfield_FineWine ones that fit this tree as they
+# are). They go in after the edits above; $src/.silver-wine-patches says which are in.
+silver_wine_patches() { # <Wine source directory>
+  local dir f n=0
+  dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches/wine-cx26.3"
+  [ -d "$dir" ] || { echo "no Wine patch files"; return 0; }
+  for f in "$dir"/*.patch; do
+    [ -f "$f" ] || continue
+    if grep -qxF "$(basename "$f")" "$1/.silver-wine-patches" 2>/dev/null; then
+      echo "already $(basename "$f")"
+    else
+      patch -d "$1" -p1 -s -f -N --dry-run < "$f" >/dev/null 2>&1 ||
+        die "Wine patch $(basename "$f") does not fit $1 (nothing of it applied)"
+      patch -d "$1" -p1 -s -f -N --no-backup-if-mismatch < "$f" || die "Wine patch $(basename "$f") failed in $1"
+      basename "$f" >> "$1/.silver-wine-patches"
+      n=$((n + 1))
+    fi
+  done
+  echo "applied $n Wine patches from $(basename "$dir")"
+}
+
+silver_dxmt_patches() { # <DXMT source directory>
+  local dir f n=0
+  dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches/dxmt-${DXMT_VER:-v0.80}"
+  [ -d "$dir" ] || { echo "no DXMT patches for ${DXMT_VER:-v0.80}"; return 0; }
+  for f in "$dir"/*.patch; do
+    [ -f "$f" ] || continue
+    if grep -qxF "$(basename "$f")" "$1/.silver-dxmt-patches" 2>/dev/null; then   # a later patch can touch the same lines,
+      echo "already $(basename "$f")"                                            # so a reverse dry run can't tell
+    else
+      patch -d "$1" -p1 -s -f -N --no-backup-if-mismatch < "$f" || die "DXMT patch $(basename "$f") does not apply to $1"
+      basename "$f" >> "$1/.silver-dxmt-patches"
+      n=$((n + 1))
+    fi
+  done
+  echo "applied $n DXMT patches from $(basename "$dir")"
+}
+
+silver_dxmt_encoder_hold() { # <DXMT source directory>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/src/winemetal/unix/winemetal_unix.c'
+mark = 'silver-dxmt-encoder-hold v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver' in s.lower():
+    sys.exit('ERROR: winemetal_unix.c has parts of another silver edit: build DXMT from a new clone')
+hold = '  SilverHoldEncoder(params->ret); /* ' + mark + ' */\n'
+edits = [
+    # the helper, in front of the first function that makes an encoder
+    ('''static NTSTATUS
+_MTLCommandBuffer_blitCommandEncoder(void *obj) {
+''', '''/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ''' + mark + '''.
+ * Every encoder handed out gets one more reference, dropped right after endEncoding. An encoder
+ * that is still open when Wine ends its thread from outside (pthread_exit empties the thread's
+ * autorelease pools) is then not freed, which Metal answers with "Command encoder released
+ * without endEncoding" and a stop of the whole process. */
+static inline void
+SilverHoldEncoder(obj_handle_t encoder) {
+  if (encoder)
+    [(id)encoder retain];
+}
+
+''', 'before'),
+    ('''  params->ret = (obj_handle_t)[(id<MTLCommandBuffer>)params->handle blitCommandEncoder];
+''', hold, 'after'),
+    ('''      computeCommandEncoderWithDispatchType:params->arg ? MTLDispatchTypeConcurrent : MTLDispatchTypeSerial];
+''', hold, 'after'),
+    ('''  params->ret = (obj_handle_t)[(id<MTLCommandBuffer>)params->handle renderCommandEncoderWithDescriptor:descriptor];
+''', hold, 'after'),
+    ('''  params->ret = (obj_handle_t)[cmdbuf blitCommandEncoderWithDescriptor:blit_desc];
+''', hold, 'after'),
+    ('''  [(id<MTLCommandEncoder>)params->handle endEncoding];
+''', '''  [(id<MTLCommandEncoder>)params->handle release]; /* ''' + mark + ''' */
+''', 'after'),
+]
+for old, new, how in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: %s is not as this edit expects it (%s)' % (path, old.splitlines()[-1].strip()))
+for old, new, how in edits:
+    s = s.replace(old, old + new if how == 'after' else new + old)
+# every place that makes an encoder must hold it, or endEncoding would drop a reference it never had
+makers = s.count('CommandEncoder]') + s.count('EncoderWithDescriptor:') + s.count('EncoderWithDispatchType:')
+holds = s.count(hold)
+if makers != holds:
+    sys.exit('ERROR: %s makes %d encoders but this edit holds %d' % (path, makers, holds))
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+silver_dxmt_exit() { # <DXMT source directory>
+  python3 -I - "$1" <<'PY'
+import os
+import sys
+src = sys.argv[1] + '/src/'
+mark = 'silver-dxmt-exit v1'
+
+
+def read(p):
+    with open(src + p, encoding='utf-8') as f:
+        return f.read()
+
+
+if os.path.exists(src + 'util/silver_dll_entry.c'):
+    if mark in read('util/silver_dll_entry.c'):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: another silver_dll_entry.c is there: build DXMT from a new clone')
+out = {'util/silver_dll_entry.c': '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + """.
+ * When the whole process ends, Windows has already ended every other thread, wherever it was, and
+ * the DLLs are told with a non-null third argument. The C++ clean-up then has nothing to give back
+ * and can wait for ever: libstdc++ keeps std::atomic's waiters in static condition variables, and
+ * winpthreads' pthread_cond_destroy waits for a thread that was ended inside such a wait. The
+ * process stayed behind without a window. So DllMain still runs, the C++ clean-up does not. */
+#include <windows.h>
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved);
+BOOL WINAPI DllMainCRTStartup(HINSTANCE instance, DWORD reason, LPVOID reserved);
+
+BOOL WINAPI silver_dll_entry(HINSTANCE instance, DWORD reason, LPVOID reserved) {
+  if (reason == DLL_PROCESS_DETACH && reserved)
+    return DllMain(instance, reason, reserved);
+  return DllMainCRTStartup(instance, reason, reserved);
+}
+"""}
+
+
+def edit(p, pairs):
+    s = out.get(p) or read(p)
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: %s is not as this edit expects it (%s)' % (p, old.strip().splitlines()[-1].strip()))
+        s = s.replace(old, new)
+    out[p] = s
+
+
+# built with MinGW (GCC, x86 and x86_64) only: LLVM's C++ library waits another way, and ARM64EC
+# has other names for entry points
+edit('util/meson.build', [("util_lib = static_library(", """if dxmt_crossbuild
+  util_src += files(['silver_dll_entry.c']) # """ + mark + """
+endif
+
+util_lib = static_library(""")])
+for name, d in (('d3d11', 'd3d11'), ('dxgi', 'dxgi'), ('d3d10', 'd3d10'), ('nvngx', 'nvngx'), ('d3d12', 'd3d12')):
+    p = d + '/meson.build'
+    if not os.path.exists(src + p):
+        continue
+    line = name + '_link_depends = []\n'
+    edit(p, [(line, line + """if dxmt_crossbuild and cpp.get_id() == 'gcc' # """ + mark + """
+  """ + name + """_ld_args += ['-Wl,-e,' + (cpu_family == 'x86' ? '_silver_dll_entry@12' : 'silver_dll_entry')]
+endif
+""")])
+# what the DLL logged is still written out, as the clean-up did (never waiting for the log's lock)
+for p, old in (('d3d11/d3d11.cpp', "LPVOID reserved) {  \n  if (reason != DLL_PROCESS_ATTACH)\n    return TRUE;\n"),
+               ('dxgi/dxgi.cpp', "LPVOID reserved) {\n  if (reason != DLL_PROCESS_ATTACH)\n    return TRUE;\n")):
+    edit(p, [(old, old.split('\n')[0] + '\n  if (reason == DLL_PROCESS_DETACH && reserved)\n    dxmt::Logger::flushAtExit(); /* ' + mark + ' */\n'
+              + old.split('\n', 1)[1])])
+edit('util/log/log.hpp', [("  static void log(LogLevel level, const std::string &message);\n",
+     "  static void log(LogLevel level, const std::string &message);\n\n  static void flushAtExit(); /* " + mark + " */\n")])
+edit('util/log/log.cpp', [("void Logger::emitMsg(", """/* """ + mark + """: the process ends and a thread may have been ended inside emitMsg */
+void Logger::flushAtExit() {
+  if (!s_instance.m_mutex.try_lock())
+    return;
+  if (s_instance.m_fileStream)
+    s_instance.m_fileStream.flush();
+  s_instance.m_mutex.unlock();
+}
+
+void Logger::emitMsg(""")])
+for p, s in out.items():
+    with open(src + p, 'w', encoding='utf-8') as f:
+        f.write(s)
 print('applied ' + mark)
 PY
 }
@@ -2200,11 +4552,11 @@ helper = (
 '        pthread_attr_init( &tattr );\n'
 '        pthread_attr_setdetachstate( &tattr, PTHREAD_CREATE_DETACHED );\n'
 '        if (pthread_create( &thread, &tattr, silver_reap, (void *)(intptr_t)pid ))\n'
-'            WARN( "no thread to wait for process %d\\n", (int)pid );\n'
+'            ERR( "no thread to wait for process %d\\n", (int)pid );\n'
 '        pthread_attr_destroy( &tattr );\n'
 '        pthread_sigmask( SIG_SETMASK, &old, NULL );\n'
 '    }\n'
-'    else WARN( "posix_spawn failed (%d), using fork\\n", ret );\n'
+'    else ERR( "posix_spawn failed (%d), using fork\\n", ret );\n'
 '\n'
 '    posix_spawn_file_actions_destroy( &fa );\n'
 '    posix_spawnattr_destroy( &attr );\n'

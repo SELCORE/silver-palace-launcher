@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · **Deutsch** · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.4.8). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt fünf Tabs: **Allgemein**, **Grafik** und **Spiel** für den Alltag, **Erweitert** und **Experimentell** für die Fehlersuche. Keine Ahnung, wo du anfangen sollst? Drück **Erweitert > Fehlerbehebung > Launcher reparieren**, dann **Alles prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
+Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Bevor du anfängst](#bevor-du-anfängst) (9)
 - [Installation und Download](#installation-und-download) (18)
@@ -62,7 +62,7 @@ Der Launcher prüft den freien Speicher vor dem ersten Download. Ist es zu wenig
 
 `softwareupdate --install-rosetta --agree-to-license`
 
-Geh danach zurück zum Launcher und drück den großen Knopf noch einmal. Das ist nur einmal nötig. Ob es installiert ist, siehst du unter **Erweitert > Prüfung > Alles prüfen**.
+Geh danach zurück zum Launcher und drück den großen Knopf noch einmal. Das ist nur einmal nötig. Ob es installiert ist, siehst du unter **Fehlerbehebung > Nur prüfen**.
 
 ### 7. Kann ich das Spiel von meinem Windows-PC übernehmen?
 
@@ -84,7 +84,7 @@ Wine, die Windows-Umgebung, das Spiel, Einstellungen und Protokolle liegen alle 
 
 `~/Library/Application Support/Silver Palace Launcher`
 
-Unter **Spiel > Datenordner** siehst du die Größe, mit **Im Finder zeigen** öffnest du ihn. Lösch oder verschieb darin nichts von Hand. Zum Umziehen nimm **Auf ein anderes Laufwerk verschieben …**, zum Aufräumen **Aufräumen**.
+Unter **Speicher > Datenordner** siehst du die Größe, mit **Im Finder zeigen** öffnest du ihn. Lösch oder verschieb darin nichts von Hand. Zum Umziehen nimm **Auf eine externe SSD verschieben …**, zum Aufräumen **Aufräumen**.
 
 ## Installation und Download
 
@@ -117,7 +117,7 @@ Das passiert, wenn die Platte voll läuft oder die Einrichtung mittendrin abgebr
 
 - Aktualisier den Launcher auf 0.4.6 oder neuer. Er erkennt eine halb fertige Umgebung und baut sie neu.
 - Mach mindestens 2,5 GB frei.
-- Drück den großen Knopf noch einmal oder **Erweitert > Fehlerbehebung > Launcher reparieren**.
+- Drück den großen Knopf noch einmal oder **Fehlerbehebung > Automatisch reparieren**.
 - Der Aufbau dauert 1 bis 2 Minuten. Beende dabei nichts.
 
 Danach musst du dich vielleicht neu anmelden.
@@ -178,7 +178,7 @@ Der Download ist fertig und der offizielle Launcher entpackt gerade. Der Ordner 
 
 ### 23. Kann ich es auf einer externen SSD installieren?
 
-Ja. Am schnellsten geht es, wenn du **Spiel > Auf ein anderes Laufwerk verschieben …** vor dem Spiel-Download nutzt.
+Ja. Am schnellsten geht es, wenn du **Speicher > Auf eine externe SSD verschieben …** vor dem Spiel-Download nutzt.
 
 - Die Platte muss **APFS** oder **Mac OS Extended** sein. exFAT und NTFS gehen nicht. Beim Formatieren im Festplattendienstprogramm wird alles gelöscht, also mach vorher ein Backup.
 - Lass sie beim Spielen angeschlossen. Fehlt sie, sagt dir der Launcher, welche Platte er braucht.
@@ -186,7 +186,7 @@ Ja. Am schnellsten geht es, wenn du **Spiel > Auf ein anderes Laufwerk verschieb
 
 ### 24. Ich möchte das installierte Spiel auf eine andere Platte verschieben
 
-Drück **Spiel > Auf ein anderes Laufwerk verschieben …** und wähl einen Ort. Wine, die Windows-Umgebung und das Spiel ziehen zusammen um, am alten Ort bleibt nur ein Link. Der Launcher prüft zuerst den Platz, kopiert, vergleicht mit dem Original und räumt erst dann den alten Ort. Schlägt das Kopieren fehl, bleiben deine Daten, wie sie waren.
+Drück **Speicher > Auf eine externe SSD verschieben …** und wähl einen Ort. Wine, die Windows-Umgebung und das Spiel ziehen zusammen um, am alten Ort bleibt nur ein Link. Der Launcher prüft zuerst den Platz, kopiert, vergleicht mit dem Original und räumt erst dann den alten Ort. Schlägt das Kopieren fehl, bleiben deine Daten, wie sie waren.
 
 Beende vorher das Spiel und den offiziellen Launcher. Beende den Launcher nicht und zieh die Platte nicht ab, bis alles fertig ist. Zurück geht es an derselben Stelle mit **Zurück auf diesen Mac**.
 
@@ -199,13 +199,13 @@ Der freie Speicher wurde bei Pfaden auf externen Platten falsch gelesen. Behoben
 Der Launcher weiß nicht mehr, wo das Spiel liegt. Probier das der Reihe nach, bevor du neu lädst. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Bei einer externen Platte: prüf, ob sie angeschlossen ist
-- Drück **Erweitert > Spiel finden und prüfen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
+- Drück **Erweitert > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
 - Wähl an derselben Stelle mit **Ausführbare Dateien manuell wählen** die Programmdatei des Spiels
 - Liegt der Spielordner woanders, nimm **Spiel > Spielordner importieren …**
 
 ### 27. Wie prüfe oder repariere ich die Spieldateien?
 
-Um die Spieldateien kümmert sich der offizielle Launcher. Öffne sein Fenster mit **Launcher anzeigen** im Hauptfenster und mach es dort. **Launcher reparieren** und **Alles prüfen** in diesem Launcher sehen sich nur Wine und die Umgebung an, nicht, ob Spieldateien innen kaputt sind.
+Um die Spieldateien kümmert sich der offizielle Launcher. Öffne sein Fenster mit **Launcher anzeigen** im Hauptfenster und mach es dort. **Automatisch reparieren** und **Nur prüfen** in diesem Launcher sehen sich nur Wine und die Umgebung an, nicht, ob Spieldateien innen kaputt sind.
 
 ## Updates
 
@@ -256,12 +256,12 @@ Nein, das macht der Launcher. Gibt es ein neues Silver Wine, tauscht er es aus, 
 ### 36. Das Spiel startet nicht. Was zuerst?
 
 - Lies die Meldung neben dem großen Knopf, dort steht meist der Grund.
-- Drück **Erweitert > Fehlerbehebung > Launcher reparieren**. Die Spieldateien bleiben, wie sie sind.
-- Drück **Erweitert > Prüfung > Alles prüfen**. Erscheint neben einer Zeile ein Knopf, drück ihn
+- Drück **Fehlerbehebung > Automatisch reparieren**. Die Spieldateien bleiben, wie sie sind.
+- Drück **Fehlerbehebung > Nur prüfen**. Erscheint neben einer Zeile ein Knopf, drück ihn
 - Hast du macOS 26.2 oder älter, aktualisier macOS
 - Öffne mit **Launcher anzeigen** den offiziellen Launcher und schau, ob dort ein weiteres Fenster oder ein Fehler wartet
 - Starte den Mac neu und versuch es noch einmal
-- Geht es immer noch nicht, nimm **Erweitert > Fehlerbehebung > Problem melden …**
+- Geht es immer noch nicht, nimm **Fehlerbehebung > Problem melden …**
 
 ### 37. Wie lange dauert es, bis das Spielfenster erscheint?
 
@@ -273,7 +273,7 @@ Ist **Erweitert > Spielstart und offizieller Launcher > Bei fehlgeschlagenem Sta
 
 ### 39. Es erscheint „no Qt platform plugin could be initialized“
 
-Nach dem Wechsel der Grafik-Engine fehlt eine Datei, die der offizielle Launcher braucht (d3d9.dll). Aktuelle Versionen legen sie zurück, wenn du **Spielen** drückst. Kommt die Meldung weiter, drück **Erweitert > Fehlerbehebung > Launcher reparieren**.
+Nach dem Wechsel der Grafik-Engine fehlt eine Datei, die der offizielle Launcher braucht (d3d9.dll). Aktuelle Versionen legen sie zurück, wenn du **Spielen** drückst. Kommt die Meldung weiter, drück **Fehlerbehebung > Automatisch reparieren**.
 
 ### 40. Das Spielfenster erscheint nie, aber der Speicherverbrauch steigt immer weiter
 
@@ -302,7 +302,7 @@ Die genaue Ursache suchen wir noch.
 ### 44. Das Spiel beendet sich kurz nach dem Start
 
 - Aktualisier den Launcher auf 0.4.6 oder neuer. Früher konnte Raytracing in den Einstellungen des Spiels an bleiben, obwohl es im Launcher aus war, und das Spiel stürzte binnen einer Minute ab. Das ist behoben.
-- Schalte **Erweitert > Fehlerbehebung > Low-Spec-Modus** ein und versuch es noch einmal. Läuft es damit, liegt es an einer Grafikeinstellung.
+- Schalte **Fehlerbehebung > Low-Spec-Modus** ein und versuch es noch einmal. Läuft es damit, liegt es an einer Grafikeinstellung.
 - Hast du etwas in **Erweitert > Umgebungsvariablen** eingetragen, leer das Feld.
 - Beendet es sich weiter, melde das Problem direkt danach. Die Daten der letzten Sitzung sind dann dabei.
 
@@ -310,7 +310,7 @@ Die genaue Ursache suchen wir noch.
 
 Drück das rote **Sofort beenden** im Hauptfenster oder ⌃⌥⌘G. Das beendet das Spiel, den versteckten offiziellen Launcher und alle übrigen Wine-Prozesse dieses Launchers, auch wenn Wine selbst hängt. Andere Apps bleiben unberührt. Nicht gespeicherter Fortschritt kann verloren gehen.
 
-Automatisch geht es mit **Erweitert > Fehlerbehebung > Eingefrorenes Spiel automatisch beenden**. Reagiert das Spiel im Vordergrund länger als 30 Sekunden nicht, wartet der Launcher noch eine Minute und schließt es dann.
+Automatisch geht es mit **Fehlerbehebung > Eingefrorenes Spiel automatisch beenden**. Reagiert das Spiel im Vordergrund länger als 30 Sekunden nicht, wartet der Launcher noch eine Minute und schließt es dann.
 
 ### 46. Wine-Prozesse laufen weiter, nachdem ich das Spiel beendet habe
 
@@ -446,7 +446,7 @@ Die Grafik-Engine baut ihren Shader-Cache auf. Am meisten ruckelt es, wenn du ei
 
 ### 68. Kann ich den Shader-Cache sichern oder umziehen?
 
-Ja, in **Erweitert > Shader-Cache**.
+Ja, in **Speicher > Shader-Cache**.
 
 - **Sichern**: behält die letzten 2 Sicherungen im Launcher. Zurück geht es mit **Sicherung wiederherstellen**.
 - **Exportieren…** / **Importieren …**: auf einen anderen Mac umziehen. Wird nur genutzt, wenn GPU-Generation und D3DMetal-Version gleich sind.
@@ -475,7 +475,7 @@ Ist es eingefroren, hilft Warten nicht. Nimm **Sofort beenden**.
 
 ### 72. Zwischensequenzen hängen oder das Bild ist kaputt
 
-Schalte zuerst **Erweitert > Fehlerbehebung > Low-Spec-Modus** ein. Dieser eine Schalter schaltet Metal 4, MetalFX, Raytracing und FSR-Bildgenerierung aus, senkt den Grafikspeicher, stellt die Spielgrafik auf **Leise** und wählt das schlanke Wine. Schaltest du ihn aus, kommen deine alten Einstellungen zurück.
+Schalte zuerst **Fehlerbehebung > Low-Spec-Modus** ein. Dieser eine Schalter schaltet Metal 4, MetalFX, Raytracing und FSR-Bildgenerierung aus, senkt den Grafikspeicher, stellt die Spielgrafik auf **Leise** und wählt das schlanke Wine. Schaltest du ihn aus, kommen deine alten Einstellungen zurück.
 
 Hilft es, schalte alles einzeln wieder ein, dann findest du die Ursache.
 
@@ -604,11 +604,11 @@ Schalte **Grafik > Spielgrafik > Im Akkubetrieb ‚Leise‘ verwenden** ein. Ein
 ### 97. 16 GB Speicher oder weniger, und es ruckelt oder stürzt ab
 
 - Schließ Browser, Discord und andere Apps
-- Schalte **Erweitert > Grafik > Grafikspeicher auf 16-GB-Macs verringern** ein. Dem Spiel wird dann nur die Hälfte des Mac-Speichers als Grafikspeicher gemeldet. Wird nur auf Macs mit 16 GB oder weniger angezeigt und gilt nur für D3DMetal
+- Schalte **Grafik > Grafikspeicher auf 16-GB-Macs verringern** ein. Dem Spiel wird dann nur die Hälfte des Mac-Speichers als Grafikspeicher gemeldet. Wird nur auf Macs mit 16 GB oder weniger angezeigt und gilt nur für D3DMetal
 - Senk im Spiel die Texturqualität
 - Schalte **Retina-Auflösung (schärfer, aber aufwendiger)** aus
 
-Alles auf einmal geht mit **Erweitert > Fehlerbehebung > Low-Spec-Modus**.
+Alles auf einmal geht mit **Fehlerbehebung > Low-Spec-Modus**.
 
 ### 98. Je länger ich spiele, desto langsamer wird es
 
@@ -632,23 +632,23 @@ Hast du den Schalter für den Spielmodus genutzt, ist der Modus vielleicht noch 
 
 ### 102. Ich möchte Speicherplatz freimachen
 
-Unter **Spiel > Aufräumen** kannst du Protokolle, temporäre Dateien und alte Wine-Versionen löschen. Spiel und Einstellungen werden nicht gelöscht. Beende vorher Spiel und offiziellen Launcher.
+Unter **Speicher > Aufräumen** kannst du Protokolle, temporäre Dateien und alte Wine-Versionen löschen. Spiel und Einstellungen werden nicht gelöscht. Beende vorher Spiel und offiziellen Launcher.
 
-Damit sich keine Protokolle ansammeln, leg in **Erweitert > Protokolle und Problemberichte automatisch löschen** fest, wie lange und wie groß sie sein dürfen. Standardmäßig ist das aus.
+Damit sich keine Protokolle ansammeln, leg in **Speicher > Protokolle und Problemberichte automatisch löschen** fest, wie lange und wie groß sie sein dürfen. Standardmäßig ist das aus.
 
 ## Wine und erweiterte Einstellungen
 
-### 103. Was macht „Launcher reparieren“? Löscht es mein Spiel?
+### 103. Was macht „Automatisch reparieren“? Löscht es mein Spiel?
 
-Dein Spiel wird nicht gelöscht. **Erweitert > Fehlerbehebung > Launcher reparieren** beendet übrige Wine-Prozesse, installiert Wine neu, falls es kaputt ist, und stellt die Windows-Einstellungen und Grafikdateien wieder her. Während das Spiel läuft oder lädt, geht das nicht. Wenn etwas nicht stimmt, kannst du diesen Knopf bedenkenlos zuerst drücken.
+Dein Spiel wird nicht gelöscht. **Fehlerbehebung > Automatisch reparieren** beendet übrige Wine-Prozesse, installiert Wine neu, falls es kaputt ist, und stellt die Windows-Einstellungen und Grafikdateien wieder her. Während das Spiel läuft oder lädt, geht das nicht. Wenn etwas nicht stimmt, kannst du diesen Knopf bedenkenlos zuerst drücken.
 
-### 104. Was macht „Alles prüfen“?
+### 104. Was macht „Nur prüfen“?
 
-**Erweitert > Prüfung > Alles prüfen** prüft Wine, die Windows-Umgebung, Rosetta, macOS, Speicher, Grafik-Engine, Ort des Spiels, freien Platz und Internet. Es schaut nur und ändert nichts. Was sich beheben lässt, bekommt einen Knopf daneben.
+**Fehlerbehebung > Nur prüfen** prüft Wine, die Windows-Umgebung, Rosetta, macOS, Speicher, Grafik-Engine, Ort des Spiels, freien Platz und Internet. Es schaut nur und ändert nichts. Was sich beheben lässt, bekommt einen Knopf daneben.
 
 ### 105. Wie installiere ich Wine neu?
 
-Beende das Spiel und den offiziellen Launcher, dann drück **Erweitert** > Wine > **Silver Wine neu installieren**. Spiel, Anmeldung und Shader-Cache bleiben. **Launcher reparieren** geht schneller, probier das zuerst.
+Beende das Spiel und den offiziellen Launcher, dann drück **Erweitert** > Wine > **Silver Wine neu installieren**. Spiel, Anmeldung und Shader-Cache bleiben. **Automatisch reparieren** geht schneller, probier das zuerst.
 
 ### 106. Kann ich ein anderes Wine oder CrossOver nutzen?
 
@@ -706,7 +706,7 @@ Schalte **Allgemein > Video der offiziellen Website als Hintergrund** ein. Das V
 
 ### 115. Wie melde ich ein Problem?
 
-- Drück **Erweitert > Fehlerbehebung > Problem melden …** direkt, nachdem es passiert ist.
+- Drück **Fehlerbehebung > Problem melden …** direkt, nachdem es passiert ist.
 - Wähl die Art des Problems und schreib in einer beliebigen Sprache, was passiert ist.
 - Drück **Issue auf GitHub öffnen**, dann öffnet sich eine ausgefüllte Seite. Lies sie durch und schick sie ab.
 - Ist der Bericht zu lang, erscheint eine Datei im Finder. Zieh sie in das Feld für den Launcher-Bericht ganz unten auf der Seite.
@@ -723,7 +723,7 @@ E-Mail-Adressen, dein Benutzername, der Pfad deines Benutzerordners und Start-To
 
 ### 118. Wann nutze ich das Diagnoseprotokoll?
 
-Nur wenn das Spiel nicht startet und du nicht weißt warum, oder wenn wir darum bitten. Schalte **Erweitert > Fehlerbehebung > Diagnoseprotokoll (macht das Spiel langsamer)** ein, starte das Spiel einmal, damit das Problem auftritt, und schick dann einen Bericht. Es macht das Spiel langsamer und die Protokolle groß, schalte es danach also aus.
+Nur wenn das Spiel nicht startet und du nicht weißt warum, oder wenn wir darum bitten. Schalte **Fehlerbehebung > Diagnoseprotokoll (macht das Spiel langsamer)** ein, starte das Spiel einmal, damit das Problem auftritt, und schick dann einen Bericht. Es macht das Spiel langsamer und die Protokolle groß, schalte es danach also aus.
 
 ### 119. Wo sind die Protokolle?
 
@@ -735,10 +735,10 @@ Es ist kostenlos. Wer es verkauft, betrügt dich. Am meisten hilfst du, wenn du 
 
 ### 121. Keine Ahnung, repariert es einfach
 
-Ehrlich, dann spiel auf einem Windows-PC. Das hier ist ein inoffizieller Mac-Launcher ohne offiziellen Support, der ein Windows-Spiel mit Wine ausführt. Probleme gehören dazu. Um sie zu beheben, müssen wir wissen, was passiert ist, und du musst **Erweitert > Fehlerbehebung > Problem melden …** schicken. Ist dir auch das zu viel, ist Windows viel einfacher und die richtige Wahl.
+Ehrlich, dann spiel auf einem Windows-PC. Das hier ist ein inoffizieller Mac-Launcher ohne offiziellen Support, der ein Windows-Spiel mit Wine ausführt. Probleme gehören dazu. Um sie zu beheben, müssen wir wissen, was passiert ist, und du musst **Fehlerbehebung > Problem melden …** schicken. Ist dir auch das zu viel, ist Windows viel einfacher und die richtige Wahl.
 
 ## Immer noch nicht gelöst?
 
-- Schick einen Bericht über **Erweitert > Fehlerbehebung > Problem melden …** (jede Sprache ist okay).
+- Schick einen Bericht über **Fehlerbehebung > Problem melden …** (jede Sprache ist okay).
 - Frag in der [Discord-Community](https://discord.gg/y9mxJv2ctT).
 - Bekannte Probleme und andere Berichte: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

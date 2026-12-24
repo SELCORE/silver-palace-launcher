@@ -1,8 +1,8 @@
 #!/bin/bash
-# Ray tracing off really off, and the "gpu work ignored by macos" watch (#18). Temp folder, no Wine, no game.
+# Ray tracing off really off, hdr kept blocked on dxmt, and the "gpu work ignored by macos" watch (#18). Temp folder, no Wine, no game.
 #   test/play-guards.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home" PATH="$T/bin:$PATH"; mkdir -p "$HOME" "$T/bin"
 if [ "$(uname)" != Darwin ]; then
@@ -35,6 +35,26 @@ echo d3dmetal > "$W/.silver-engine"; rm "$INI"; ok "no settings file: no error" 
 head -c 5000 /dev/urandom > "$INI"; before="$(cksum "$INI")"; ok "garbage file: no error, untouched" "$(fn 'rt_off_apply; echo rc=$?') $(cksum "$INI")" "rc=0 $before"
 set_ini True; chmod 555 "$(dirname "$INI")"; chmod 444 "$INI"
 fn '( rt_off_apply ) >/dev/null 2>&1 || true; echo go on' > "$T/o"; ok "read-only file: game start goes on" "$(tail -1 "$T/o")" "go on"; chmod -R u+w "$G"
+
+echo "== dxmt config (hdr stays blocked)"
+: > "$SILVER_HOME/settings.conf"; echo dxmt > "$W/.silver-engine"
+dc() { fn 'wine_env env' | grep '^DXMT_CONFIG=' | cut -d= -f2-; }   # every DXMT_CONFIG line the game would get
+S='dxgi.forceSDR=True;'
+ok "dxmt: hdr blocked" "$(dc)" "$S"
+echo d3dmetal > "$W/.silver-engine"; ok "d3dmetal: same value, an engine switch can't lose it" "$(dc)" "$S"; echo dxmt > "$W/.silver-engine"
+echo dxmt_fps=60 > "$SILVER_HOME/settings.conf"; ok "with the frame cap: one value with both" "$(dc)" "${S}d3d11.preferredMaxFrameRate=60;"
+echo dxmt_fps=auto > "$SILVER_HOME/settings.conf"; ok "auto cap on a 120 hz screen" "$(SILVER_REFRESH=120 dc)" "${S}d3d11.preferredMaxFrameRate=60;"
+printf 'dxmt_fps=60\nenv_vars=DXMT_CONFIG=d3d11.preferredMaxFrameRate=30\n' > "$SILVER_HOME/settings.conf"
+ok "own cap in env_vars comes last, so it wins" "$(dc)" "${S}d3d11.preferredMaxFrameRate=60;d3d11.preferredMaxFrameRate=30"
+echo 'env_vars=A=1 DXMT_CONFIG=d3d11.metalSpatialUpscaleFactor=2 B=2' > "$SILVER_HOME/settings.conf"
+ok "own other option: hdr block stays in front" "$(dc)" "${S}d3d11.metalSpatialUpscaleFactor=2"
+echo 'env_vars=DXMT_CONFIG=dxgi.forceSDR=False' > "$SILVER_HOME/settings.conf"; ok "own forceSDR=False comes last (the way back to hdr)" "$(dc)" "${S}dxgi.forceSDR=False"
+: > "$SILVER_HOME/settings.conf"; ok "a value from outside the launcher can't replace it" "$(DXMT_CONFIG='d3d11.preferredMaxFrameRate=24' dc)" "$S"
+head -c 3000 /dev/urandom > "$SILVER_HOME/settings.conf"; ok "garbage settings file" "$(dc 2>/dev/null)" "$S"
+printf 'dxmt_fps=999\nenv_vars=DXMT_CONFIG\n' > "$SILVER_HOME/settings.conf"; ok "bad values in settings" "$(dc)" "$S"
+: > "$SILVER_HOME/settings.conf"; echo arch=arm64 > "$W/.silver-wine"; ok "arm64 wine too" "$(dc)" "$S"; rm "$W/.silver-wine"
+# only one place may put DXMT_CONFIG together (a second one would replace the first and drop the hdr block)
+ok "silverctl builds DXMT_CONFIG in one place" "$(grep -c 'extra+=(.*DXMT_CONFIG=' "${CTL:-$PWD/silverctl.sh}")" 1
 
 echo "== stalled gpu watch"
 P="$SILVER_HOME/playtime"; mkdir -p "$P"

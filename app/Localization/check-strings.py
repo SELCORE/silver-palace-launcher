@@ -6,7 +6,9 @@
 - Every translation uses the same format specifiers as its key (%1$@ and %@ count as the same).
 - Every Korean string literal in app/*.swift has an entry, except Text(verbatim:) text, silverctl protocol values
   (PROTOCOL below) and lines marked "l10n: ignore".
-- Every Korean message template silverctl.sh prints through say/warn/die/progress has an entry.
+- Every Korean message template silverctl.sh prints through say/warn/die/note/progress has an entry.
+- So does every Korean word silverctl.sh passes to them as an argument ("${x:-못 찾음}" or '실패'): the app translates
+  arguments too, but only when they are a key.
 - Every entry is still used: by a Swift literal, a silverctl.sh message template, or a value silverctl.sh prints or
   passes as a message argument (the key appears in silverctl.sh as written).
 """
@@ -127,10 +129,10 @@ def swift_literals(path):
 
 
 def shell_templates(path):
-    """First message argument of say/warn/die/progress calls, as written (variables must not be in it)."""
+    """First message argument of say/warn/die/note/progress calls, as written (variables must not be in it)."""
     out = []
-    # progress takes the percentage first (a number, $var or "$var"); say/warn/die take the message first.
-    call = re.compile(r'\b(?:say|warn|die|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
+    # progress takes the percentage first (a number, $var or "$var"); say/warn/die/note take the message first.
+    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0]
         for m in call.finditer(code):
@@ -138,6 +140,52 @@ def shell_templates(path):
             if HANGUL.search(text) and "l10n: ignore" not in line:
                 out.append((no, text, "$" in text))
     return out
+
+
+def args_end(code, i):
+    """Index where the command whose arguments start at i ends: an unquoted ; | & or a ) that closes something earlier."""
+    stack = []
+    while i < len(code):
+        c, top = code[i], stack[-1] if stack else ""
+        if top == "'":
+            if c == "'":
+                stack.pop()
+        elif c == "\\":
+            i += 1
+        elif c == '"':
+            stack.pop() if top == '"' else stack.append('"')
+        elif c == "'" and top != '"':
+            stack.append("'")
+        elif code[i:i + 2] in ("$(", "${"):
+            stack.append(")" if code[i + 1] == "(" else "}")
+            i += 1
+        elif c in ")}" and c == top:
+            stack.pop()
+        elif not stack and c in ";|&)":
+            return i
+        i += 1
+    return i
+
+
+def shell_arguments(path):
+    """Korean words given as arguments after the template of the same calls."""
+    out = []
+    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"(?:[^"\\]|\\.)*"')
+    word = re.compile(r""":-([^}"$]*)\}|'([^']*)'|"([^"$]*)\"""")
+    for no, line in enumerate(open(path, encoding="utf-8"), 1):
+        code = line.split(" # ")[0].rstrip("\n")
+        for m in call.finditer(code):
+            rest = code[m.end():args_end(code, m.end())]
+            for w in word.finditer(rest):
+                text = w.group(1) or w.group(2) or w.group(3) or ""
+                if HANGUL.search(text) and "l10n: ignore" not in line:
+                    out.append((no, text))
+            if HANGUL.search(word.sub("", rest)):
+                out.append((no, rest.strip()))   # korean mixed with a variable can never be a key
+    return out
+
+
+TABS = ["일반", "그래픽", "게임", "저장 공간", "문제 해결", "고급", "실험"]
 
 
 def main():
@@ -162,6 +210,9 @@ def main():
                 errors.append(f"{lang}: {k!r} -> {v!r}: format specifiers differ")
             if not v.strip():
                 errors.append(f"{lang}: {k!r} is empty")
+            for t in TABS:   # "Settings > Graphics" in a sentence has to be what the settings window really says
+                if re.search(rf"(?<!시스템 )설정 > {t}", k) and "설정" in table and f"{table['설정']} > {table[t]}" not in v:
+                    errors.append(f"{lang}: {k!r}: the settings path should read {table['설정']} > {table[t]}")
             if "%s" in k:   # L10n.message looks silverctl templates up with %s turned into %@
                 errors.append(f"{lang}: {k!r}: write %@ instead of %s in keys")
     known = {normalize(k) for k in en}
@@ -181,6 +232,9 @@ def main():
                 errors.append(f"silverctl.sh:{no}: put variables in arguments, not in the message: {text!r}")
             elif normalize(text) not in known:
                 errors.append(f"silverctl.sh:{no}: no translation for {text!r}")
+        for no, text in shell_arguments(ctl):
+            if text not in en:
+                errors.append(f"silverctl.sh:{no}: no translation for the argument {text!r}")
         source = open(ctl, encoding="utf-8").read()
         for k in sorted(en):
             if normalize(k) not in used and k not in source:

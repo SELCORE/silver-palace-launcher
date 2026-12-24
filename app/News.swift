@@ -23,8 +23,7 @@ final class OfficialNews: ObservableObject {
     var siteNewsURL: URL { URL(string: "\(Self.site)/\(lang)/news")! }
 
     var home: URL {
-        ProcessInfo.processInfo.environment["SILVER_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Silver Palace Launcher")
+        AppChannel.home
     }
     var cacheFile: URL { home.appendingPathComponent("cache/news-\(lang).json") }
 
