@@ -36,6 +36,16 @@ the launcher speaks the game's 12 languages: korean, english, japanese, simplifi
 
 small focused PRs are easiest to review and test. for anything bigger than a bug fix (new setting, new screen, changing how the game gets started) open an issue or ask on discord first so we agree on the approach before you put time in.
 
+checks you can run on any machine with python3 and [shellcheck](https://www.shellcheck.net), CI runs them too:
+
+```
+python3 test/lint.py
+shellcheck -S warning $(git ls-files '*.sh')
+git config core.hooksPath .githooks   # once, runs the lint and a commit check before every push
+```
+
+`test/lint.py` blocks things that already broke the launcher more than once. each message says what to write instead. when the same mistake happens twice, add a rule or a test for it there, not a note in a doc.
+
 ## building
 
 you need an apple silicon mac with:

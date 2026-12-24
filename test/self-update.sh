@@ -5,7 +5,7 @@
 # Everything happens in a temp folder used as HOME: a fake app, a fake GitHub (curl shim) and a fake `open`.
 # The real launcher, its data and /Applications are never touched.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 CTL="${CTL:-$PWD/silverctl.sh}"; ROUNDS="${1:-10}"
 T="$(cd "$(mktemp -d)" && pwd -P)"; export HOME="$T/home"
 case "$HOME" in /private/var/folders/*|/private/tmp/*|/tmp/*) ;; *) echo "temp folder in an unexpected place: $T"; exit 1 ;; esac
@@ -94,7 +94,7 @@ fresh; prepare >/dev/null; start_app; ctl self-update --app "$APP" --wait-pid $P
 ok "background swap" "$(ver) $(whole)" "0.4.6 yes"; ok "reopened without a window" "$(cat "$FAKE/opened")" "-g -j $APP --args --silver-background"
 
 echo "== launcher opened again while the swap waits ($ROUNDS rounds)"
-n=0; for _ in $(seq "$ROUNDS"); do fresh; prepare >/dev/null; start_app; a=$P
+n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; prepare >/dev/null; start_app; a=$P
   o="$(ctl self-update --app "$APP" --wait-pid $a --on-quit)"; start_app; b=$P; kill $a; settle
   [[ "$o" == *update-ready=* ]] && [ "$(ver)" = 0.4.5 ] && [ -z "$(result)" ] && n=$((n + 1)); kill $b; done
 ok "not swapped under a running app" $n "$ROUNDS"
@@ -110,7 +110,7 @@ fresh; prepare >/dev/null; start_app; ctl self-update --app "$APP" --wait-pid $P
 pkill -TERM -f "$UP/finish.sh"; pkill -HUP -f "$UP/finish.sh"; kill $P; settle; ok "app is whole" "$(ver) $(whole)" "0.4.6 yes"
 
 echo "== two swaps at once ($ROUNDS rounds)"
-n=0; for _ in $(seq "$ROUNDS"); do fresh; prepare >/dev/null; start_app
+n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; prepare >/dev/null; start_app
   ctl self-update --app "$APP" --wait-pid $P --on-quit >/dev/null & ctl self-update --app "$APP" --wait-pid $P >/dev/null & wait %1 %2 2>/dev/null; sleep 0.3
   kill $P; settle; r="$(ver) $(whole) $(result)"; [ "$r" = "0.4.6 yes ok 0.4.6" ] && n=$((n + 1)) || echo "    $r"; done
 ok "app is whole and new" $n "$ROUNDS"
@@ -126,7 +126,7 @@ echo x >> "$UP/new/$NAME/Contents/Resources/blob"; ctl self-update --app "$APP" 
 ok "damaged one is fetched again" "$(prepare | tail -1) $(downloads)" "update-prepared=0.4.6 3"
 
 echo "== two downloads at once ($ROUNDS rounds)"
-n=0; for _ in $(seq "$ROUNDS"); do fresh; prepare >/dev/null & prepare >/dev/null & wait %1 %2 2>/dev/null
+n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; prepare >/dev/null & prepare >/dev/null & wait %1 %2 2>/dev/null
   prepare >/dev/null; ctl self-update --app "$APP" --on-quit >/dev/null; [ "$(ver) $(whole)" = "0.4.6 yes" ] && n=$((n + 1)); done
 ok "app is whole and new" $n "$ROUNDS"
 

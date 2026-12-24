@@ -3,7 +3,7 @@
 # Real keeper and real signals on a fake official launcher (a bash process), temp folders, no Wine. About 3 minutes.
 #   test/update-apply.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'for p in $(cat "$T"/*/pids 2>/dev/null); do kill -KILL "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
 export PATH="$T/bin:$PATH"; mkdir -p "$T/bin"
