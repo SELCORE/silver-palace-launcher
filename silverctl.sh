@@ -79,8 +79,11 @@ unset WINEPREFIX WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEFSYNC CX_ROOT CX
 # 베타 앱(Beta Silver Palace Launcher.app, build-app.sh CHANNEL=beta)은 이 스크립트 옆에 channel 파일(beta)이 있어요.
 # 정식 앱과 섞이지 않게 데이터 폴더도 따로 쓰고(처음 켤 때 정식 앱 폴더를 APFS로 복제해요, beta_home_seed), 베타 파일(앱 업데이트와
 # 베타 Wine)은 GitHub이 아니라 비공개 베타 서버(beta/worker.js, Cloudflare R2)에서 베타 코드를 보여 주고 받아요 (beta_*).
-CHANNEL="$(cat "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/channel" 2>/dev/null | tr -cd 'a-z' || true)"
-[ "$CHANNEL" = beta ] || CHANNEL=stable
+# 이 스크립트가 있는 폴더. 여기부터 status까지는 앱이 몇 초마다 다시 돌려서, 파일은 read로 읽고 프로그램은 띄우지 않아요
+# (맥에서 프로그램 하나 띄우는 데 2ms쯤, 하위 셸 하나가 1ms쯤 들어요. test/poll-cost.sh가 세요).
+case "${BASH_SOURCE[0]}" in */*) SELF_DIR="${BASH_SOURCE[0]%/*}" ;; *) SELF_DIR=. ;; esac
+CHANNEL=""; if [ -f "$SELF_DIR/channel" ]; then IFS= read -r CHANNEL < "$SELF_DIR/channel" 2>/dev/null || true; fi
+[ "${CHANNEL//[^a-z]/}" = beta ] && CHANNEL=beta || CHANNEL=stable
 STABLE_HOME_NAME="Silver Palace Launcher"
 if [ "$CHANNEL" = beta ]; then APP_HOME_NAME="Beta Silver Palace Launcher"; else APP_HOME_NAME="$STABLE_HOME_NAME"; fi
 APP_HOME="${SILVER_HOME:-$HOME/Library/Application Support/$APP_HOME_NAME}"
@@ -169,7 +172,7 @@ SILVER_FAIL=""
 silver_report() { # <끝 코드>
   local rc="${1:-0}"
   if [ "$rc" = 0 ] || [ "$rc" = 3 ] || [ "$rc" -ge 128 ] || [ "${BASH_SUBSHELL:-0}" != 0 ] || [ -f "$SILVER_DIED" ]; then
-    [ "${BASH_SUBSHELL:-0}" != 0 ] || rm -f "$SILVER_DIED" 2>/dev/null || true
+    [ "${BASH_SUBSHELL:-0}" != 0 ] || [ ! -e "$SILVER_DIED" ] || rm -f "$SILVER_DIED" 2>/dev/null || true
     return 0
   fi
   [ -z "$SILVER_FAIL" ] || printf 'failed_at=%s\n' "$SILVER_FAIL" >&2
@@ -195,6 +198,39 @@ write_from() { # <파일> <명령...>
   rm -f "$t" 2>/dev/null; return 1
 }
 trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # <파일> <줄 수>  끝의 몇 줄만 남겨요
+
+# ---------- 몇 초마다 도는 명령(status, download-status, settings)용 도우미 ----------
+# 값을 찍지 않고 REPLY에 담아요: 프로그램도 하위 셸도 띄우지 않아요. REPLY는 다음 도우미가 바로 덮어쓰니 받자마자
+# 다른 변수로 옮겨요. 이름이 _read로 끝나는 함수가 이 꼴이고, 같은 이름에서 _read를 뺀 함수는 그 값을 찍어요.
+# 참/거짓만 답하는 함수가 안에서 이 도우미를 쓸 때는 local REPLY로 부른 쪽의 REPLY를 지켜요.
+first_line() { # <파일> [못 읽을 때 값]  작은 글 파일의 첫 줄 ($(cat 파일) 대신). 빈 파일이면 빈칸
+  REPLY="${2-}"
+  [ -f "$1" ] && [ -r "$1" ] || return 0
+  IFS= read -r REPLY < "$1" 2>/dev/null || true
+}
+kv_read() { # <파일> <이름>  "이름=값" 줄의 값 (그 이름의 첫 줄만. 끝에 줄바꿈이 없는 마지막 줄도 읽어요)
+  local l
+  REPLY=""
+  [ -f "$1" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in "$2="*) REPLY="${l#*=}"; return 0 ;; "$2") REPLY="$l"; return 0 ;; esac
+  done 2>/dev/null < "$1" || true
+}
+has_line() { # <파일> <줄>  그 줄이 그대로 있나요 (grep -qx 대신)
+  local l
+  [ -f "$1" ] || return 1
+  while IFS= read -r l || [ -n "$l" ]; do [ "$l" != "$2" ] || return 0; done 2>/dev/null < "$1" || true
+  return 1
+}
+dir_of() { # <경로>  dirname과 같은 답
+  local p="$1"
+  while [ "$p" != / ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  case "$p" in
+    */*) p="${p%/*}"; while [ "${p%/}" != "$p" ]; do p="${p%/}"; done; REPLY="${p:-/}" ;;
+    *) REPLY=. ;;
+  esac
+}
+flag01() { local k="$1"; shift; if "$@"; then echo "$k=1"; else echo "$k=0"; fi; }   # <이름> <명령…>  "<이름>=1" 또는 "<이름>=0"
 sha_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 progress() { local n="$1"; shift; printf 'progress=%s %s\n' "$n" "$(fmt "$@")"; }   # 앱의 진행 막대용
 note() { printf '%s\n' "$(fmt "$@")"; }   # 그냥 알리는 한 줄 (앱에서는 런처 언어로 보여요)
@@ -237,20 +273,15 @@ setting_default() {
 # 한 판만 다른 값으로 켜기 (안전 모드): SILVER_OVERRIDE="이름=값 이름=값"에 있는 설정은 설정 파일 대신 그 값을 써요.
 # 게임을 켜는 silverctl과 거기서 뜨는 감시꾼만 이 값을 물려받고, 설정 파일은 그대로예요.
 setting_read() { # <이름>  값을 REPLY에 담아요. 찍으려면 setting
-  local l v
+  local v
   REPLY=""
   if [ -n "${SILVER_OVERRIDE:-}" ]; then
     case " $SILVER_OVERRIDE " in *" $1="*) v=" $SILVER_OVERRIDE "; v="${v#* "$1"=}"; REPLY="${v%% *}"; return 0 ;; esac
   fi
-  if [ -f "$SETTINGS" ]; then
-    # 그 이름의 첫 줄만 봐요. 끝에 줄바꿈이 없는 마지막 줄도 읽어요. 못 읽는 파일이면 기본값으로 가요
-    while IFS= read -r l || [ -n "$l" ]; do
-      case "$l" in "$1="*) REPLY="${l#*=}"; break ;; "$1") REPLY="$l"; break ;; esac
-    done 2>/dev/null < "$SETTINGS" || true
-  fi
+  kv_read "$SETTINGS" "$1"   # 못 읽는 파일이면 기본값으로 가요
   [ -n "$REPLY" ] || setting_default "$1"
 }
-setting() { setting_read "$1"; echo "$REPLY"; }   # <이름>
+setting() { local REPLY; setting_read "$1"; echo "$REPLY"; }   # <이름>
 settings_with() { { grep -v "^$1=" "$SETTINGS" || [ $? = 1 ]; } && printf '%s=%s\n' "$1" "$2"; }   # <이름> <값>  그 값으로 바꾼 설정 파일 내용
 cmd_set() { # <이름> <값>
   local k="${1:?설정 이름}" v="${2-}"
@@ -491,15 +522,20 @@ dxmt_fps_value() {
 # 그래픽 메모리 상한 (MB, 0이면 걸지 않아요): D3DMetal을 쓰고 설정 vram_cap이 켜져 있고 맥 메모리가 16GB 이하일 때 맥 메모리의 절반.
 # 16GB 맥은 8GB예요. 시험용으로 SILVER_VRAM_CAP_MB를 주면 맥 메모리와 상관없이 그 값을 써요 (0이면 끔).
 VRAM_CAP_MAX_RAM_MB=16384
-vram_cap_mb() {
+vram_cap_mb_read() {
   local ram
-  if [ "$(engine_current)" != d3dmetal ] || [ "$(setting vram_cap)" != 1 ]; then echo 0; return; fi
+  first_line "$WINE_DIR/.silver-engine" none
+  if [ "$REPLY" != d3dmetal ]; then REPLY=0; return 0; fi
+  setting_read vram_cap
+  if [ "$REPLY" != 1 ]; then REPLY=0; return 0; fi
   if [ -n "${SILVER_VRAM_CAP_MB:-}" ]; then
-    [[ "$SILVER_VRAM_CAP_MB" =~ ^[0-9]+$ ]] && echo "$SILVER_VRAM_CAP_MB" || echo 0; return
+    if [[ "$SILVER_VRAM_CAP_MB" =~ ^[0-9]+$ ]]; then REPLY="$SILVER_VRAM_CAP_MB"; else REPLY=0; fi
+    return 0
   fi
   ram="$(mac_memory_mb)"
-  if [ "$ram" -le "$VRAM_CAP_MAX_RAM_MB" ]; then echo $(( ram / 2 )); else echo 0; fi
+  if [ "$ram" -le "$VRAM_CAP_MAX_RAM_MB" ]; then REPLY=$(( ram / 2 )); else REPLY=0; fi
 }
+vram_cap_mb() { local REPLY; vram_cap_mb_read; echo "$REPLY"; }
 w() { wine_env "$WINE_DIR/bin/wine" "$@"; }
 wserver() { wine_env "$WINE_DIR/bin/wineserver" "$@"; }
 reg_add() { WINEDLLOVERRIDES="mscoree,mshtml=${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: %s" "$*"; }
@@ -511,7 +547,20 @@ need_prefix() { need_wine; prefix_free; [ -d "$DRIVE_C" ] || die "게임 실행 
 # 확인된 맥이 한 대라 막지는 않고 알리기만 해요. 런처 자체는 macOS 14부터 돌아요.
 MACOS_GAME_MIN="26 3"   # 이 버전(26.3)보다 낮으면 '안 켜졌다는 보고'를 알려요. Features.swift의 MacNotice.needed와 같은 값
 MACOS_RECOMMENDED=27    # 이 버전보다 낮으면 점검에서 업데이트를 권해요. MacNotice.recommended와 같은 값
-macos_version() { sw_vers -productVersion 2>/dev/null || echo 0; }
+# macOS 판과 빌드 번호는 한 번만 물어요 (sw_vers 한 번이 맥에서 5ms쯤). 하위 셸에서 물은 값은 남지 않으니, 여러 번 볼
+# 명령은 먼저 macos_load를 불러 둬요 (sw_vers 한 번으로 둘 다 읽어요. 그 꼴이 아니면 따로 물어요).
+MACOS_V=""; MACOS_B=""
+macos_load() {
+  local k v
+  if [ -n "$MACOS_V" ] && [ -n "$MACOS_B" ]; then return 0; fi
+  while read -r k v; do
+    case "$k" in ProductVersion:) MACOS_V="$v" ;; BuildVersion:) MACOS_B="$v" ;; esac
+  done < <(sw_vers 2>/dev/null || true)
+  [ -n "$MACOS_V" ] || MACOS_V="$(sw_vers -productVersion 2>/dev/null || echo 0)"
+  [ -n "$MACOS_B" ] || MACOS_B="$(sw_vers -buildVersion 2>/dev/null || echo -)"
+}
+macos_version() { if [ -n "$MACOS_V" ]; then echo "$MACOS_V"; else sw_vers -productVersion 2>/dev/null || echo 0; fi; }
+macos_build() { if [ -n "$MACOS_B" ]; then echo "$MACOS_B"; else sw_vers -buildVersion 2>/dev/null || echo -; fi; }
 macos_below_recommended() { local M; M="$(macos_version)"; M="${M%%.*}"; [[ "$M" =~ ^[0-9]+$ ]] && [ "$M" -gt 0 ] && [ "$M" -lt $MACOS_RECOMMENDED ]; }
 macos_old() { # 모르는 버전이면 거짓
   local v M m rest
@@ -591,7 +640,7 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
 
 # ---------- Wine 런타임 ----------
 # Wine은 언제나 $WINE_DIR 하나예요. 새 판이 나오면 그 자리에서 바꾸고, 예전 것은 남기지 않아요.
-runtime_active() { cat "$WINE_DIR/.silver-runtime" 2>/dev/null || true; }
+runtime_active() { local REPLY; first_line "$WINE_DIR/.silver-runtime"; [ -z "$REPLY" ] || echo "$REPLY"; }
 runtime_migrate() { # 예전 판은 그래픽 백업을 engines/ 아래에 뒀어요
   [ -x "$WINE_DIR/bin/wine" ] || return 0
   if [ -d "$ENGINE_DIR/dxmt-backup" ] && [ ! -d "$GFX_BK" ]; then mkdir -p "$WINE_DIR/.silver"; mv "$ENGINE_DIR/dxmt-backup" "$GFX_BK"; fi
@@ -729,18 +778,21 @@ WINE_PREV="$APP_HOME/wine-previous"
 RUNTIME_HOLD="$APP_HOME/.runtime-hold"
 RUNTIME_UPDATED="$APP_HOME/.runtime-updated"   # 마지막으로 Wine을 바꾼 때 (epoch)
 runtime_flavor_of() { # <wine 폴더>  standard|lite|arm64|custom
+  local REPLY
   [ -f "$1/.silver-custom" ] && { echo custom; return 0; }
-  grep -qx 'arch=arm64' "$1/.silver-wine" 2>/dev/null && { echo arm64; return 0; }
-  case "$(cat "$1/.silver-runtime" 2>/dev/null)" in *-lite) echo lite ;; *) echo standard ;; esac
+  has_line "$1/.silver-wine" 'arch=arm64' && { echo arm64; return 0; }
+  first_line "$1/.silver-runtime"
+  case "$REPLY" in *-lite) echo lite ;; *) echo standard ;; esac
 }
 prev_runtime() { # 되돌릴 수 있는 이전 Wine 이름 (없으면 실패)
-  local n
+  local n REPLY
   [ -x "$WINE_PREV/bin/wine" ] && [ -x "$WINE_DIR/bin/wine" ] || return 1
-  n="$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)"; [ -n "$n" ] && [ "$n" != "$(runtime_active)" ] || return 1
+  first_line "$WINE_PREV/.silver-runtime"; n="$REPLY"; first_line "$WINE_DIR/.silver-runtime"
+  [ -n "$n" ] && [ "$n" != "$REPLY" ] || return 1
   [ "$(runtime_flavor_of "$WINE_PREV")" = "$(runtime_flavor_of "$WINE_DIR")" ] || return 1
   echo "$n"
 }
-runtime_held() { [ -f "$RUNTIME_HOLD" ] && [ "$(cat "$RUNTIME_HOLD" 2>/dev/null)" = "$RUNTIME_NAME" ]; }
+runtime_held() { local REPLY; [ -f "$RUNTIME_HOLD" ] || return 1; first_line "$RUNTIME_HOLD"; [ "$REPLY" = "$RUNTIME_NAME" ]; }
 cmd_runtime_rollback() { # [--check]
   local pv cur tmp="$APP_HOME/.runtime-old"
   if [ "${1:-}" = --check ]; then echo "runtime_rollback=$(prev_runtime || true)"; return 0; fi
@@ -782,20 +834,21 @@ snap_load() { # <id>  meta를 SM_* 변수로 (상태 확인이 자주 불러서 
   [[ "$SM_when" =~ ^[0-9]+$ ]] || SM_when=0
   SM_key="$SM_game|$SM_wine"
 }
-snap_ids() { # [종류]  다 만들어진 것만, 새것부터
-  local d n
+snap_ids() { # [종류]  다 만들어진 것만, 새것부터 (이름이 날짜라서 이름순의 거꾸로예요)
+  local d n i ids=()
   for d in "$SNAP_DIR"/[0-9]*/; do
     [ -f "$d/meta" ] || continue
     n="${d%/}"; n="${n##*/}"
     [ -z "${1:-}" ] || [ "${n##*-}" = "$1" ] || continue
-    echo "$n"
-  done | sort -r
+    ids+=("$n")
+  done
+  for ((i = ${#ids[@]} - 1; i >= 0; i--)); do echo "${ids[i]}"; done
 }
 runtime_arch() { if runtime_arm64; then echo arm64; else echo x86_64; fi; }
 snap_usable() { # <id> <지금 Wine의 종류>  snap_load 뒤에. arm64와 기본 Wine은 시스템 DLL이 달라서 섞을 수 없어요
   [ "$SM_ok" = 1 ] && [ "$SM_arch" = "$2" ] && [ -s "$SNAP_DIR/$1/windows/system32/kernel32.dll" ]
 }
-snap_key() { echo "$(game_version)|$(runtime_active)"; }
+snap_key() { local REPLY k; game_version_read; k="$REPLY"; first_line "$WINE_DIR/.silver-runtime"; echo "$k|$REPLY"; }
 snap_make() { # <종류>  Wine이 꺼져 있을 때만 불러요. 만든 id를 찍어요 (2: 공간 부족)
   local kind="$1" id tmp ok=0 fb i arch=x86_64
   [ -d "$DRIVE_C/windows" ] || return 1
@@ -1004,12 +1057,17 @@ runtime_activated() {
 runtime_sha_ready() { [[ "$RUNTIME_SHA256" =~ ^[0-9a-f]{64}$ ]]; }
 runtime_custom() { [ -f "$WINE_DIR/.silver-custom" ]; }   # install-runtime --from 으로 깐 Wine
 # 새 실버 와인으로 바꿀 차례인지: 깔린 Wine이 이 판의 기본 런타임이 아니고, 직접 깐 Wine도 아닐 때
-runtime_outdated() { [ -x "$WINE_DIR/bin/wine" ] && runtime_sha_ready && ! runtime_custom && [ "$(runtime_active)" != "$RUNTIME_NAME" ] && ! runtime_held; }
+runtime_outdated() {
+  local REPLY
+  [ -x "$WINE_DIR/bin/wine" ] && runtime_sha_ready && ! runtime_custom || return 1
+  first_line "$WINE_DIR/.silver-runtime"
+  [ "$REPLY" != "$RUNTIME_NAME" ] && ! runtime_held
+}
 # 실버 와인은 ACE 패치가 처음부터 들어 있어요: 폴더 맨 위 .silver-wine에 ace=builtin (한 줄에 key=value 하나,
 # 모르는 key는 무시해요)
-runtime_kv() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$WINE_DIR/.silver-wine" 2>/dev/null || true; }
-runtime_arm64() { [ "$(runtime_kv arch)" = arm64 ]; }   # 깔린 Wine이 arm64 시험판인가요
-ace_builtin() { [ "$(runtime_kv ace)" = builtin ]; }
+runtime_kv() { local REPLY; kv_read "$WINE_DIR/.silver-wine" "$1"; [ -z "$REPLY" ] || echo "$REPLY"; }
+runtime_arm64() { local REPLY; kv_read "$WINE_DIR/.silver-wine" arch; [ "$REPLY" = arm64 ]; }   # 깔린 Wine이 arm64 시험판인가요
+ace_builtin() { local REPLY; kv_read "$WINE_DIR/.silver-wine" ace; [ "$REPLY" = builtin ]; }
 
 # Windows 환경을 쓸 수 있나요: drive_c는 Wine이 wineboot보다 먼저 만들어서, wineboot이 중간에 실패해도 남아요. 그러면 예전에는
 # 준비가 끝난 걸로 보고 2단계(공식 실행기 설치)로 넘어갔는데, 설치 프로그램이 "could not load kernel32.dll"로 켜지지도 않았어요 (이슈 #17).
@@ -1018,10 +1076,11 @@ prefix_ok() { [ -s "$DRIVE_C/windows/system32/kernel32.dll" ] && [ ! -e "$PREFIX
 # 레지스트리 파일(system.reg, user.reg)이 있는데 비었거나 머리가 깨졌으면(디스크가 가득 찬 채 꺼지는 등) 환경이 망가진 거예요.
 # 아직 없는 파일은 Wine이 만들어서 괜찮아요. 망가졌으면 준비 단추가 환경을 다시 만들어요 (이슈 #17과 같은 길)
 reg_files_ok() {
-  local f
+  local f h
   for f in "$PREFIX/system.reg" "$PREFIX/user.reg"; do
     [ -e "$f" ] || continue
-    grep -q '^WINE REGISTRY Version' < <(head -c 64 "$f" 2>/dev/null) || return 1
+    h=""; IFS= read -r -d '' -n 64 h < "$f" 2>/dev/null || true   # 앞 64글자 안에 그 머리줄이 있어야 해요
+    case $'\n'"$h" in *$'\n''WINE REGISTRY Version'*) ;; *) return 1 ;; esac
   done
   return 0
 }
@@ -1264,22 +1323,24 @@ cmd_gptk_import() { # [dmg | 볼륨 | 폴더]
 }
 # D3DMetal 4(GPTK 4.0 베타)가 기본이에요. macOS 27부터 돌아서, 그 맥에서 3을 가져오면 알려요.
 D3DMETAL_MIN_MACOS=27
-macos_major() { local M; M="$(macos_version)"; M="${M%%.*}"; [[ "$M" =~ ^[0-9]+$ ]] && echo "$M" || echo 0; }
+macos_major_read() { local M="$MACOS_V"; [ -n "$M" ] || M="$(macos_version)"; M="${M%%.*}"; if [[ "$M" =~ ^[0-9]+$ ]]; then REPLY="$M"; else REPLY=0; fi; }
+macos_major() { local REPLY; macos_major_read; echo "$REPLY"; }
 # d3dmetal_pick <4|3>: 그 판의 D3DMETAL_* 값을 정해요. 이 맥에서 받을 수 없으면(체크섬 없음, macOS가 낮음) 거짓
 d3dmetal_pick() {
-  local v t a s l m o
+  local v t a s l m o REPLY
   while read -r v t a s l m o; do
     [ "$v" = "$1" ] || continue
     D3DMETAL_ARCHIVE="$a"; D3DMETAL_SHA256="$s"; D3DMETAL_LICENSE_SHA256="$l"; D3DMETAL_MB="$m"
     D3DMETAL_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$t/$a"
     D3DMETAL_LICENSE_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$t/License.rtf"
-    [[ "$s" =~ ^[0-9a-f]{64}$ ]] && [[ "$l" =~ ^[0-9a-f]{64}$ ]] && [ "$(macos_major)" -ge "$o" ]
+    macos_major_read
+    [[ "$s" =~ ^[0-9a-f]{64}$ ]] && [[ "$l" =~ ^[0-9a-f]{64}$ ]] && [ "$REPLY" -ge "$o" ]
     return
   done <<< "$D3DMETAL_RELEASES"
   return 1
 }
 # 이 맥에서 받을 수 있는 판 (쉼표로)
-d3dmetal_dl_list() { local v out=""; for v in 4 3; do d3dmetal_pick "$v" && out="${out:+$out,}$v"; done; echo "$out"; }
+d3dmetal_dl_list() { local v out=""; for v in 4 3; do if d3dmetal_pick "$v"; then out="${out:+$out,}$v"; fi; done; echo "$out"; }
 d3dmetal_default_ver() { if d3dmetal_pick 4; then echo 4; else echo 3; fi; }
 d3dmetal_license_file() { # <판>  받은 사용권 파일 경로를 찍어요 (체크섬 확인)
   local f
@@ -1336,12 +1397,14 @@ engine_auto_dxmt() { cmd_set engine dxmt >/dev/null; date +%s > "$ENGINE_AUTO" 2
 # 게임이 DXMT로 그려질 까닭: auto(D3DMetal이 없어서 런처가 바꿈) missing(설정은 D3DMetal인데 파일이 없음) chosen(직접 고름)
 # arm64(이 Wine은 늘 DXMT). D3DMetal로 그려지거나 다음 게임시작 때 저절로 맞춰지면 빈칸
 dxmt_why() {
+  local REPLY
   [ -x "$WINE_DIR/bin/wine" ] || return 0
-  if runtime_arm64; then echo arm64
-  elif [ "$(setting engine)" = dxmt ]; then if [ -f "$ENGINE_AUTO" ]; then echo auto; else echo chosen; fi
+  if runtime_arm64; then echo arm64; return 0; fi
+  setting_read engine
+  if [ "$REPLY" = dxmt ]; then if [ -f "$ENGINE_AUTO" ]; then echo auto; else echo chosen; fi
   elif [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then echo missing; fi
 }
-engine_current() { cat "$WINE_DIR/.silver-engine" 2>/dev/null || echo none; }
+engine_current() { local REPLY; first_line "$WINE_DIR/.silver-engine" none; [ -z "$REPLY" ] || echo "$REPLY"; }
 # 가져와 둔 D3DMetal(engines/)과 Wine에 넣은 것이 다른가요: 새 판을 다시 가져오면 엔진 이름은 같아도 파일을 다시 넣어야 해요
 d3dmetal_stale() {
   local a="$ENGINE_DIR/d3dmetal/external" b="$WINE_DIR/lib/external" f
@@ -1419,6 +1482,13 @@ cmd_engine() {
 # 런처가 받아 둔 공식 설치 파일(데이터 폴더의 cache/installer)을 찾아요. 가장 최근 것 하나.
 # 다운로드 폴더와 바탕화면은 보지 않아요: 상태를 볼 때마다 읽으면 macOS가 런처를 켤 때마다(새 버전마다) 접근 권한을 물어요.
 # 사용자가 직접 받은 설치 파일은 ‘설치 파일로 설치…’에서 고르면 돼요.
+installer_any() { # 받아 둔 설치 파일이 하나라도 있나요 (없으면 installer_find가 find를 띄울 일도 없어요)
+  local f
+  for f in "$INSTALLER_DIR"/*.[eE][xX][eE] "$INSTALLER_DIR"/*/*.[eE][xX][eE] "$INSTALLER_DIR"/.*.[eE][xX][eE] "$INSTALLER_DIR"/.*/*.[eE][xX][eE]; do
+    if [ -e "$f" ]; then return 0; fi
+  done
+  return 1
+}
 installer_find() {
   local f n t best="" bt=0
   if [ -d "$INSTALLER_DIR" ]; then
@@ -1663,10 +1733,10 @@ exes_note() { # <까닭> <새 game> <새 launcher>
 # 부르니 30초에 한 번까지만 찾아요.
 EXES_RESCAN="$APP_HOME/.exes-rescan"
 exes_refresh() {
-  local g l now last=0
+  local g l now last=0 REPLY
   [ -d "$DRIVE_C" ] && [ -f "$APP_HOME/exes.conf" ] || return 0   # 없으면 exe_of가 처음 찾아요
-  grep -qx 'manual=1' "$APP_HOME/exes.conf" 2>/dev/null && return 0
-  g="$(exe_of game)"; l="$(exe_of launcher)"
+  has_line "$APP_HOME/exes.conf" 'manual=1' && return 0
+  exe_read game; g="$REPLY"; exe_read launcher; l="$REPLY"
   if [ -n "$g" ] && [ -f "$g" ] && [ -n "$l" ] && [ -f "$l" ]; then return 0; fi
   now="$(date +%s)"; if [ -f "$EXES_RESCAN" ]; then read -r last < "$EXES_RESCAN" || true; fi
   [[ "$last" =~ ^[0-9]+$ ]] || last=0
@@ -1674,7 +1744,17 @@ exes_refresh() {
   echo "$now" > "$EXES_RESCAN"
   EXES_WHY=rescan find_exes >/dev/null 2>&1 || true
 }
-exe_of() { [ -s "$APP_HOME/exes.conf" ] || find_exes >/dev/null 2>&1 || true; awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print}' "$APP_HOME/exes.conf"; }
+exe_read() { # <game|launcher>  exes.conf에 적힌 경로를 REPLY에 (없으면 먼저 찾아요)
+  local l n=0
+  REPLY=""
+  [ -s "$APP_HOME/exes.conf" ] || find_exes >/dev/null 2>&1 || true
+  [ -f "$APP_HOME/exes.conf" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in "$1="*) l="${l#*=}" ;; "$1") ;; *) continue ;; esac
+    if [ "$n" = 0 ]; then REPLY="$l"; else REPLY="$REPLY"$'\n'"$l"; fi; n=1
+  done 2>/dev/null < "$APP_HOME/exes.conf" || true
+}
+exe_of() { local REPLY; exe_read "$1"; echo "$REPLY"; }
 
 # 게임 폴더 검사: 사전 다운로드가 열리면 가장 먼저 돌려 볼 명령이에요.
 cmd_probe() { # [폴더]
@@ -2024,14 +2104,42 @@ cmd_gfx_probe() {
 spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 GAME_PAT='SilverPalaceClient(-Win64-Shipping)?\.exe'
 # <패턴>(기본 LAUNCHER_PAT)에 맞는 공식 실행기 프로세스. 명령줄이 게임 패턴에도 맞는 프로세스(게임)는 빼요.
+# 한 번에 찾기: pgrep 한 번이 맥에서 12ms쯤이라, 몇 초마다 도는 status와 download-status는 처음에 proc_snap으로 게임,
+# 공식 실행기, 이 런처의 wineserver를 한 번에 찾아 두고, game_up, launcher_pids, launcher_up, wine_running, procs_named가
+# 그걸 봐요. 찾아 둔 건 1~2초만 믿어요 (SECONDS: 이 스크립트가 켜진 뒤 흐른 초). 그래서 오래 도는 명령과, 무언가를
+# 끄기 전의 확인은 예전처럼 그때그때 다시 찾아요.
+PROC_AT=-100; PROC_GAME=0; PROC_LAUNCHERS=""; PROC_NAMED=0; PROC_WINE=0
+proc_list() { # <패턴>  "pid 명령줄" 줄들 (명령줄까지 찍는 pgrep 옵션이 맥은 -lf, 리눅스는 -af예요)
+  case "$OSTYPE" in darwin*) pgrep -lf "$1" 2>/dev/null || true ;; *) pgrep -af "$1" 2>/dev/null || true ;; esac
+}
+proc_snap() {
+  local pid args real base mid lib
+  PROC_GAME=0; PROC_LAUNCHERS=""; PROC_NAMED=0; PROC_WINE=0
+  real="$(home_real)/wine"
+  while read -r pid args; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    # launcher_pids처럼: 게임 이름에도 맞는 프로세스는 게임이에요
+    if [[ "$args" =~ $GAME_PAT ]]; then PROC_GAME=1; PROC_NAMED=1
+    elif [[ "$args" =~ $LAUNCHER_PAT ]]; then PROC_LAUNCHERS="$PROC_LAUNCHERS$pid"$'\n'; PROC_NAMED=1; fi
+    case "$args" in *bin/wineserver*)   # wine_running의 패턴을 풀어 쓴 것
+      for base in "$WINE_DIR" "$real"; do for mid in "" "wine.app/Contents/SharedSupport/wine/"; do for lib in "" "lib/wine/../../"; do
+        case "$args" in *"$base/$mid${lib}bin/wineserver"*) PROC_WINE=1 ;; esac
+      done; done; done ;;
+    esac
+  done < <(proc_list "$GAME_PAT|$LAUNCHER_PAT|bin/wineserver")
+  PROC_AT=$SECONDS
+}
+proc_fresh() { [ $((SECONDS - PROC_AT)) -le 1 ]; }
+procs_named() { if proc_fresh; then [ "$PROC_NAMED" = 1 ]; else pgrep -f "$GAME_PAT|$LAUNCHER_PAT" >/dev/null 2>&1; fi; }   # 게임이나 실행기 이름의 프로세스가 하나라도 있나요
 launcher_pids() {
   local p g
+  if [ $# = 0 ] && proc_fresh; then printf '%s' "$PROC_LAUNCHERS"; return 0; fi
   g=" $(pgrep -f "$GAME_PAT" 2>/dev/null | tr '\n' ' ' || true)"
   for p in $(pgrep -f "${1:-$LAUNCHER_PAT}" 2>/dev/null || true); do
     case "$g" in *" $p "*) ;; *) echo "$p" ;; esac
   done
 }
-launcher_up() { [ -n "$(launcher_pids)" ]; }
+launcher_up() { if proc_fresh; then [ -n "$PROC_LAUNCHERS" ]; else [ -n "$(launcher_pids)" ]; fi; }
 # 이 런처의 Wine에서 도는 프로세스인가요? 작업 폴더가 이 prefix 안이거나 (보통), 이 런처의 Wine 파일을 올려 쓰고 있으면요
 # (설치 프로그램이 다운로드 폴더에서 띄운 실행기는 작업 폴더가 거기일 수 있어요). CrossOver 같은 다른 Wine은 둘 다 아니에요
 pid_ours() { # <pid>
@@ -2040,23 +2148,28 @@ pid_ours() { # <pid>
   [ "$(timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$1" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ]
 }
 launcher_ours() { local p; for p in $(launcher_pids); do pid_ours "$p" && return 0; done; return 1; }   # 이 런처의 Wine에서 도는 실행기만
-game_up() { pgrep -f "$GAME_PAT" >/dev/null 2>&1; }
-game_dir() { # 게임이 놓이는(놓일) 폴더
-  local g l; g="$(exe_of game)"; l="$(exe_of launcher)"
+game_up() { if proc_fresh; then [ "$PROC_GAME" = 1 ]; else pgrep -f "$GAME_PAT" >/dev/null 2>&1; fi; }
+game_dir_read() { # 게임이 놓이는(놓일) 폴더를 REPLY에
+  local g l
+  exe_read game; g="$REPLY"; exe_read launcher; l="$REPLY"
   if [ -n "$g" ] && [ -f "$g" ]; then
-    case "$g" in *-Win64-Shipping.exe) (cd "$(dirname "$g")/../../.." && pwd) ;; *) dirname "$g" ;; esac
-  elif [ -n "$l" ]; then echo "$(dirname "$l")/Silver Palace"
-  else echo "$GAME_ROOT"; fi
+    dir_of "$g"
+    case "$g" in *-Win64-Shipping.exe) REPLY="$(cd "$REPLY/../../.." && pwd)" ;; esac
+  elif [ -n "$l" ]; then dir_of "$l"; REPLY="$REPLY/Silver Palace"
+  else REPLY="$GAME_ROOT"; fi
 }
+game_dir() { local REPLY; game_dir_read; echo "$REPLY"; }
 # 게임을 처음 받는 데 더 필요한 공간 (바이트): 공식 요구 사양에서 게임 폴더에 이미 받아 둔 만큼을 빼요.
 # 게임이 깔려 있거나 공식 실행기가 떠 있으면(받거나 패치하는 중) 0이에요. 그때는 재지도, 막지도 않아요.
-space_need() {
-  local g have need
-  g="$(exe_of game)"; if { [ -n "$g" ] && [ -f "$g" ]; } || launcher_up; then echo 0; return 0; fi
-  have=$(( $(kb_of "$(game_dir)") * 1024 ))
-  need=$(( GAME_SPACE_GIB * 1073741824 - have )); [ "$need" -gt 0 ] || need=0
-  echo "$need"
+space_need_read() {
+  local have
+  exe_read game
+  if { [ -n "$REPLY" ] && [ -f "$REPLY" ]; } || launcher_up; then REPLY=0; return 0; fi
+  game_dir_read; have=$(( $(kb_of "$REPLY") * 1024 ))
+  REPLY=$(( GAME_SPACE_GIB * 1073741824 - have ))
+  if [ "$REPLY" -le 0 ]; then REPLY=0; fi
 }
+space_need() { local REPLY; space_need_read; echo "$REPLY"; }
 # 받기를 시작하는 명령(get-game, game-update)이 먼저 공간을 봐요. 모자라면 space_short=<남은>|<필요>|<요구 사양 GiB>
 # 줄(바이트)과 주의를 찍고 3으로 끝나요. 앱이 알리고, ‘그래도 받기’를 누르면 --force로 다시 해요.
 space_check() {
@@ -2068,51 +2181,62 @@ space_check() {
   warn "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 999999999) / 1000000000 ))" "$((free / 1000000000))"
   exit 3
 }
-cmd_download_status() {
-  local dir dl now bytes=0 parts=0 last=0 lastb=0 changed=0 state rate=0
-  dir="$(game_dir)"; dl="$dir/Downloading"; now="$(date +%s)"
+# 받는 폴더를 한 번 재서 DLS_* 변수에 담아요 (download-status와 dl_state가 같이 써요). 지난번 잰 값과 견줘서 받는 중인지,
+# 푸는 중인지, 멈췄는지 정하고, 이번 값을 표본 파일에 적어요. DL_PEEK=1이면 견주기만 하고 적지 않아요: status가 3초마다
+# 도는 download-status 사이에 끼어 표본을 새로 쓰면, 바로 뒤의 download-status가 0초 사이를 재서 속도가 0으로 나와요.
+dl_sample() {
+  local now last=0 lastb=0 changed=0
+  proc_fresh || proc_snap
+  DLS_bytes=0; DLS_parts=0; DLS_rate=0; DLS_state=""
+  game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="$(date +%s)"
   [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" || true
-  if [ -d "$dl" ]; then
-    bytes=$(( $(kb_of "$dl") * 1024 ))
-    parts="$(find "$dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
-    if [ "$last" -gt 0 ] && [ "$bytes" -gt "$lastb" ]; then
-      state=downloading; changed=$now
-      [ "$now" -gt "$last" ] && rate=$(( (bytes - lastb) / (now - last) / 1048576 ))
-    elif [ "$last" -gt 0 ] && [ "$bytes" -lt "$lastb" ]; then state=installing; changed=$now
-    elif [ "$last" -eq 0 ]; then state=downloading   # 첫 표본: 아직 비교할 게 없어요
+  if [ -d "$DLS_dl" ]; then
+    DLS_bytes=$(( $(kb_of "$DLS_dl") * 1024 ))
+    DLS_parts="$(find "$DLS_dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
+    if [ "$last" -gt 0 ] && [ "$DLS_bytes" -gt "$lastb" ]; then
+      DLS_state=downloading; changed=$now
+      [ "$now" -gt "$last" ] && DLS_rate=$(( (DLS_bytes - lastb) / (now - last) / 1048576 ))
+    elif [ "$last" -gt 0 ] && [ "$DLS_bytes" -lt "$lastb" ]; then DLS_state=installing; changed=$now
+    elif [ "$last" -eq 0 ]; then DLS_state=downloading   # 첫 표본: 아직 비교할 게 없어요
     # 그대로인 채로 실행기가 꺼져 있으면 30초, 떠 있으면 90초(푸는 중이나 잠깐 쉬는 틈일 수 있어요) 넘으면 멈춘 거예요
-    elif ! launcher_up && [ $(( now - ${changed:-0} )) -gt 30 ]; then state=paused
+    elif ! launcher_up && [ $(( now - ${changed:-0} )) -gt 30 ]; then DLS_state=paused
     elif [ $(( now - ${changed:-0} )) -gt 90 ]; then
-      if ! launcher_up; then state=paused
+      if ! launcher_up; then DLS_state=paused
       # 다 받고 나면 공식 실행기는 ‘설치 중’에 받은 조각을 먼저 읽어 확인하고 풀어요. 그동안 받는 폴더 크기는 그대로라
       # 멈춘 것처럼 보여요(2026-12-16 보고: 44.1 GB에서 ‘멈춤’, 공식 실행기는 Installing). 그때는 푸는 중이에요.
-      elif dl_busy "$dir" "$dl"; then state=installing
-      else state=stalled; fi
-    else state=downloading; fi
+      elif dl_busy "$DLS_dir" "$DLS_dl"; then DLS_state=installing
+      else DLS_state=stalled; fi
+    else DLS_state=downloading; fi
     [ "${changed:-0}" -gt 0 ] || changed=$now
     if launcher_up; then dl_apply_note 0 0; fi   # 이 폴더가 없어진 뒤에도 푸는 중인지 dl_applying이 봐요
   else
-    if dl_applying "$dir" "$now"; then state=installing
-    elif [ -f "$dir/SilverPalaceClient.exe" ]; then state='done'; else state=none; fi
+    if dl_applying "$DLS_dir" "$now"; then DLS_state=installing
+    elif [ -f "$DLS_dir/SilverPalaceClient.exe" ]; then DLS_state='done'; else DLS_state=none; fi
     changed=$now
   fi
   # 예약 시간 밖이라 런처가 멈춰 둔 받기
-  if [ -f "$DL_HELD" ] && pid_file_alive "$DL_GOV_PID" && [ -d "$dl" ]; then state=scheduled; changed=$now; fi
-  mkdir -p "$CACHE_DIR"; echo "$now $bytes $changed" > "$DL_SAMPLE"
-  echo "state=$state"
-  echo "dl_hours=$(setting dl_hours)"
-  echo "dl_limit=$(setting dl_limit)"
-  echo "bytes=$bytes"
-  echo "gb=$(awk -v b="$bytes" 'BEGIN {printf "%.1f", b / 1073741824}')"
-  echo "parts=$parts"
-  echo "rate_mb=$rate"
-  echo "launcher=$(launcher_up && echo running || echo off)"
-  echo "window=$([ -f "$SHOW_FLAG" ] && echo shown || echo hidden)"
-  echo "game_dir=$dir"
+  if [ -f "$DL_HELD" ] && pid_file_alive "$DL_GOV_PID" && [ -d "$DLS_dl" ]; then DLS_state=scheduled; changed=$now; fi
+  [ "${DL_PEEK:-0}" != 1 ] || return 0
+  [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
+  echo "$now $DLS_bytes $changed" > "$DL_SAMPLE"
+}
+cmd_download_status() {
+  local t="" d tenths
+  dl_sample
+  echo "state=$DLS_state"
+  setting_read dl_hours; echo "dl_hours=$REPLY"
+  setting_read dl_limit; echo "dl_limit=$REPLY"
+  echo "bytes=$DLS_bytes"
+  tenths=$(( (DLS_bytes * 10 + 536870912) / 1073741824 )); echo "gb=$((tenths / 10)).$((tenths % 10))"   # GB, 소수 한 자리로 반올림
+  echo "parts=$DLS_parts"
+  echo "rate_mb=$DLS_rate"
+  if launcher_up; then echo "launcher=running"; else echo "launcher=off"; fi
+  if [ -f "$SHOW_FLAG" ]; then echo "window=shown"; else echo "window=hidden"; fi
+  echo "game_dir=$DLS_dir"
   # 새 버전 패치(사전 다운로드 포함)는 Downloading/<지금 버전>_<새 버전>/ 에 큰 임시 파일로 받아요
-  local t; t="$(ls -1d "$dl"/*_*/ 2>/dev/null | head -1 || true)"; t="${t%/}"; t="${t##*/}"
+  for d in "$DLS_dl"/*_*/; do [ -d "$d" ] || continue; t="${d%/}"; t="${t##*/}"; break; done
   echo "target=${t:+${t#*_}}"
-  [ -f "$DL_RESULT" ] && echo "last_result=$(cat "$DL_RESULT")"
+  if [ -f "$DL_RESULT" ]; then first_line "$DL_RESULT"; echo "last_result=$REPLY"; fi
   return 0
 }
 # 이어 받기: 받다 멈춘(일시정지했거나 중간에 끈) 받기를 공식 실행기의 ‘계속 다운로드’ 단추로 다시 시작해요. 게임시작처럼
@@ -2199,7 +2323,7 @@ cmd_launcher_window() { # show|hide|list
   esac
 }
 # 공식 실행기가 게임을 받거나 풀고 있나요?
-dl_state() { cmd_download_status 2>/dev/null | awk -F= '$1=="state" {print $2}'; }   # downloading installing stalled paused done none
+dl_state() { dl_sample >/dev/null 2>&1; echo "$DLS_state"; }   # downloading installing stalled paused done none scheduled. 늘 $(dl_state)로 불러요
 launcher_downloading() { case "$(dl_state)" in downloading|installing|stalled|scheduled) return 0 ;; esac; return 1; }
 cmd_launcher_quit() { # [--warm]  --warm: 미리 켜 둔 실행기만 꺼요 (런처 앱을 닫을 때). 게임 중, 받는 중, 창을 연 실행기는 둬요
   if [ "${1:-}" = --warm ]; then
@@ -2699,8 +2823,10 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
   note "실행기 화면을 확인하려면 ‘실행기 보기’를 눌러요."
 }
 
+# 앱이 6초마다 돌려요. 그래서 프로그램과 하위 셸을 되도록 띄우지 않아요: 파일은 first_line과 read로 읽고, 없는 파일을 읽으려고
+# awk를 띄우지 않고, 프로세스는 proc_snap으로 한 번만 찾아요. test/poll-cost.sh가 띄운 수를 세서 상한을 넘으면 실패해요.
 cmd_status() {
-  local need
+  local need now v l gup=0 lup=0
   echo "home=$APP_HOME"
   if home_missing; then   # 데이터 폴더를 옮겨 둔 디스크가 빠져 있어요
     echo "home_missing=1"; echo "home_real=$(readlink "$APP_HOME")"
@@ -2708,53 +2834,67 @@ cmd_status() {
     echo "runtime=없음"; echo "prefix=없음"; echo "game_running=0"; echo "launcher_running=0"; echo "running=0"
     return 0
   fi
+  proc_snap; macos_load
   play_close_stale
   exes_refresh
-  echo "runtime=$(cat "$WINE_DIR/.silver-runtime" 2>/dev/null || echo 없음)"
-  echo "engine=$(engine_current) (설정 $(setting engine))"
-  echo "d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 없음)"
-  echo "vram_cap_mb=$(vram_cap_mb)"
-  echo "d3dmetal_dl=$(d3dmetal_dl_list)"
-  echo "d3dmetal_chosen=$([ -f "$ENGINE_DIR/d3dmetal/.chosen" ] && echo 1 || echo 0)"
-  echo "ace=$(ace_builtin && echo 내장 || echo 없음)"
+  now="$(date +%s)"
+  if game_up; then gup=1; fi
+  if launcher_up; then lup=1; fi
+  first_line "$WINE_DIR/.silver-runtime" 없음; echo "runtime=$REPLY"
+  first_line "$WINE_DIR/.silver-engine" none; v="$REPLY"; setting_read engine; echo "engine=$v (설정 $REPLY)"
+  first_line "$ENGINE_DIR/d3dmetal/VERSION" 없음; echo "d3dmetal=$REPLY"
+  vram_cap_mb_read; echo "vram_cap_mb=$REPLY"
+  v=""; if d3dmetal_pick 4; then v=4; fi; if d3dmetal_pick 3; then v="${v:+$v,}3"; fi; echo "d3dmetal_dl=$v"   # d3dmetal_dl_list
+  flag01 d3dmetal_chosen test -f "$ENGINE_DIR/d3dmetal/.chosen"
+  if ace_builtin; then echo "ace=내장"; else echo "ace=없음"; fi
   echo "runtime_latest=$RUNTIME_NAME"
-  echo "runtime_flavor=$(setting runtime_flavor)"
-  echo "low_spec=$([ -f "$LOW_SPEC_SAVED" ] && echo 1 || echo 0)"
-  echo "runtime_lite=$(lite_ready && echo 1 || echo 0)"
-  echo "runtime_arm64=$(arm64_ready && echo 1 || { [ -n "$ARM64_SHA256" ] && echo macos || echo 0; })"   # macos: 나와 있지만 이 macOS에서는 안 돼요
-  need="$(space_need)"; echo "disk_need=$need"
-  echo "disk_free=$([ "$need" -gt 0 ] && free_bytes "$(game_dir)")"   # 더 받을 게 있을 때만 재요
-  echo "runtime_update=$(runtime_outdated && echo 1 || echo 0)"
-  echo "runtime_custom=$(runtime_custom && echo 1 || echo 0)"
-  echo "runtime_rollback=$(prev_runtime || true)"   # 되돌릴 수 있는 이전 Wine (설정 > 일반 > 업데이트 되돌리기)
-  echo "runtime_held=$(runtime_held && echo 1 || echo 0)"
+  setting_read runtime_flavor; echo "runtime_flavor=$REPLY"
+  flag01 low_spec test -f "$LOW_SPEC_SAVED"
+  flag01 runtime_lite lite_ready
+  if arm64_ready; then echo "runtime_arm64=1"; elif [ -n "$ARM64_SHA256" ]; then echo "runtime_arm64=macos"; else echo "runtime_arm64=0"; fi   # macos: 나와 있지만 이 macOS에서는 안 돼요
+  space_need_read; need="$REPLY"; echo "disk_need=$need"
+  if [ "$need" -gt 0 ]; then game_dir_read; echo "disk_free=$(free_bytes "$REPLY")"; else echo "disk_free="; fi   # 더 받을 게 있을 때만 재요
+  flag01 runtime_update runtime_outdated
+  flag01 runtime_custom runtime_custom
+  v=""; if [ -x "$WINE_PREV/bin/wine" ]; then v="$(prev_runtime || true)"; fi
+  echo "runtime_rollback=$v"   # 되돌릴 수 있는 이전 Wine (설정 > 일반 > 업데이트 되돌리기)
+  flag01 runtime_held runtime_held
   echo "dxmt_why=$(dxmt_why)"
-  echo "snapshot_before=$(snap_before)"   # "<id> <때>": 게임이나 Wine이 업데이트되기 전 스냅샷 (없으면 빈칸)
-  echo "moving=$([ -f "$MOVE_LOG" ] && move_live && echo 1 || echo 0)"
-  echo "runtime_updated_at=$(cat "$RUNTIME_UPDATED" 2>/dev/null || echo 0)"
-  echo "prefix=$(prefix_ok && [ ! -f "$PREFIX_PENDING" ] && echo 있음 || echo 없음)"   # drive_c만 있고 시스템 파일이 없으면 없음: 준비 시작이 다시 만들어요 (이슈 #17)
-  if [ -s "$APP_HOME/exes.conf" ] && grep -E '^(game|launcher)=' "$APP_HOME/exes.conf"; then :; else echo "game="; echo "launcher="; fi
-  echo "installer=$(installer_find)"
-  echo "game_running=$(game_up && echo 1 || echo 0)"
-  echo "launcher_running=$(launcher_up && echo 1 || echo 0)"
-  echo "launcher_paused=$([ -f "$PAUSED_FLAG" ] && echo 1 || echo 0)"
+  v=""; if [ -d "$SNAP_DIR" ]; then v="$(snap_before)"; fi
+  echo "snapshot_before=$v"   # "<id> <때>": 게임이나 Wine이 업데이트되기 전 스냅샷 (없으면 빈칸)
+  if [ -f "$MOVE_LOG" ] && move_live; then echo "moving=1"; else echo "moving=0"; fi
+  first_line "$RUNTIME_UPDATED" 0; echo "runtime_updated_at=$REPLY"
+  if prefix_ok && [ ! -f "$PREFIX_PENDING" ]; then echo "prefix=있음"; else echo "prefix=없음"; fi   # drive_c만 있고 시스템 파일이 없으면 없음: 준비 시작이 다시 만들어요 (이슈 #17)
+  v=0
+  if [ -s "$APP_HOME/exes.conf" ]; then
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in game=*|launcher=*) echo "$l"; v=1 ;; esac; done 2>/dev/null < "$APP_HOME/exes.conf" || true
+  fi
+  if [ "$v" = 0 ]; then echo "game="; echo "launcher="; fi
+  v=""; if [ -d "$INSTALLER_DIR" ] && installer_any; then v="$(installer_find)"; fi
+  echo "installer=$v"
+  echo "game_running=$gup"
+  echo "launcher_running=$lup"
+  flag01 launcher_paused test -f "$PAUSED_FLAG"
   # running: Wine이 떠 있어요. wine_busy: Wine을 바꾸거나 정리하려면 기다려야 해요 (쉬고 있는 실행기만 떠 있으면 아니에요)
   if wine_running; then
-    echo "running=1"; echo "wine_busy=$(launcher_releasable && echo 0 || echo 1)"
-  elif pgrep -f "$GAME_PAT|$LAUNCHER_PAT" >/dev/null 2>&1 && [ -n "$(wine_orphans)" ]; then
+    echo "running=1"
+    local DL_PEEK=1   # 받는 중인지는 보기만 해요 (dl_sample)
+    if launcher_releasable; then echo "wine_busy=0"; else echo "wine_busy=1"; fi
+  elif procs_named && [ -n "$(wine_orphans)" ]; then
     # wineserver 없이 남은 이 런처의 .exe (멈춘 게임 같은): 강제 종료 단추가 보이게 돌고 있다고 알려요
     echo "running=1"; echo "wine_busy=0"; echo "leftover=1"
   else
     echo "running=0"; echo "wine_busy=0"
   fi
-  echo "home_moved=$([ -L "$APP_HOME" ] && echo 1 || echo 0)"
-  echo "play_open=$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null || true)"
-  echo "game_hung=$([ -f "$HUNG_FLAG" ] && echo 1 || echo 0)"
-  echo "gpu_stall=$([ -f "$GPUSTALL_FLAG" ] && echo 1 || echo 0)"
+  flag01 home_moved test -L "$APP_HOME"
+  v=""; if [ -f "$PLAY_OPEN" ]; then read -r v _ < "$PLAY_OPEN" 2>/dev/null || true; fi
+  echo "play_open=$v"
+  flag01 game_hung test -f "$HUNG_FLAG"
+  flag01 gpu_stall test -f "$GPUSTALL_FLAG"
   # 멈춤이 판 시작 몇 초 뒤였는지: 앱이 타이틀·로그인 단계(진행이 사라질 게 없을 때)의 멈춤만 저절로 다시 켜요
   local gsa=""; if [ -f "$GPUSTALL_FLAG" ] && [ -f "$PLAY_OPEN" ]; then gsa=$(( $(cat "$GPUSTALL_FLAG" 2>/dev/null || echo 0) - $(awk '{print $1+0; exit}' "$PLAY_OPEN" 2>/dev/null || echo 0) )); fi
   echo "gpu_stall_after=$gsa"
-  echo "auto_quit_at=$(cat "$AUTOQUIT_FLAG" 2>/dev/null || echo 0)"
+  first_line "$AUTOQUIT_FLAG" 0; echo "auto_quit_at=$REPLY"
   local mqt="" mqm=""
   if [ -f "$MEMQUIT_FLAG" ]; then read -r mqt mqm _ < "$MEMQUIT_FLAG" || true; fi
   echo "mem_quit=${mqt:+$mqt $mqm}"   # "<때> <MB>"
@@ -2762,41 +2902,55 @@ cmd_status() {
   if [ -f "$GPUCRASH_FLAG" ]; then read -r gct gcm gc4 _ < "$GPUCRASH_FLAG" || true; fi
   echo "gpu_crash=${gct:+$gct $gcm $gc4}"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"
   # 최근 2주 GPU 멈춤 "<때>:<MetalFX>:<Metal 4>,..." (앱이 두 번째 멈춤 뒤 게임시작 때 끄자고 물어봐요)
-  echo "gpu_hangs=$(awk -v t0="$(( $(date +%s) - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"
-  echo "metal4_reset=$(awk '$2 == 1 {print $1}' "$METAL4_RESET" 2>/dev/null || true)"   # "<때>": 켜 두었던 Metal 4를 한 번 끈 때 (없으면 빈칸)
+  v=""; if [ -f "$GPU_HANGS" ]; then v="$(awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
+  echo "gpu_hangs=$v"
+  v=""; if [ -f "$METAL4_RESET" ]; then read -r v l _ < "$METAL4_RESET" 2>/dev/null || true; [ "$l" = 1 ] || v=""; fi
+  echo "metal4_reset=$v"   # "<때>": 켜 두었던 Metal 4를 한 번 끈 때 (없으면 빈칸). 파일은 "<때> <1|0>" 한 줄이에요
   local crt=""
   if [ -f "$CRASH_FLAG" ]; then read -r crt _ < "$CRASH_FLAG" || true; fi
   echo "crash=${crt}"   # "<때>": 마지막으로 크래시 기록이 남은 판
   # "<때> <원인>": 지난 판이 꺼진 원인 (앱이 한 번 알리고 고치는 단추를 보여요). 2주 지난 건 내보내지 않아요
-  echo "crash_cause=$(awk -v t0="$(( $(date +%s) - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"
+  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
+  echo "crash_cause=$v"
   # 최근 24시간에 잘못 끝난 판 "<때>:<원인>:<안전 0/1>,..." (보통 판에서 되풀이되면 앱이 안전 모드를 권해요)
-  echo "bad_ends=$(awk -v t0="$(( $(date +%s) - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"
-  echo "safe_run=$([ -f "$SAFE_RUN" ] && game_up && echo 1 || echo 0)"   # 지금 켜진 게임이 안전 모드예요
-  echo "safe_result=$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"   # "<끝난 때> <논 초> <ok|bad>"
+  v=""; if [ -f "$BAD_ENDS" ]; then v="$(awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
+  echo "bad_ends=$v"
+  if [ -f "$SAFE_RUN" ] && [ "$gup" = 1 ]; then echo "safe_run=1"; else echo "safe_run=0"; fi   # 지금 켜진 게임이 안전 모드예요
+  v=""; if [ -f "$SAFE_RESULT" ]; then v="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"; fi
+  echo "safe_result=$v"   # "<끝난 때> <논 초> <ok|bad>"
   local spl=""
-  if game_up && [ -f "$SHADER_PREP" ]; then
+  if [ "$gup" = 1 ] && [ -f "$SHADER_PREP" ]; then
     spl="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && ($2 == "building" || $2 == "settled") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9]+$/ && $5 ~ /^-?[0-9]+$/ { print $1, $2, $3, $4, $5, $6 + 0 }' "$SHADER_PREP" 2>/dev/null || true)"
-    [ -n "$spl" ] && [ $(( $(date +%s) - ${spl%% *} )) -le 60 ] || spl=""
+    [ -n "$spl" ] && [ $(( now - ${spl%% *} )) -le 60 ] || spl=""
   fi
   echo "shader_prep=${spl#* }"   # "<building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분 KB> <오래 걸리는 첫 준비 0/1>" (셰이더를 새로 만드는 판에서만)
-  echo "rec_fps_applied=$(awk 'NR == 1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { sub(/\..*/, "", $1); print $1 }' "$REC_MARK" 2>/dev/null || true)"   # 녹화 모드가 게임 설정에 넣어 둔 프레임 제한
-  echo "game_mode_forced=$([ -f "$GM_FORCED" ] && echo 1 || echo 0)"
-  echo "incident=$(incident_latest)"
+  v=""; if [ -f "$REC_MARK" ]; then v="$(awk 'NR == 1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { sub(/\..*/, "", $1); print $1 }' "$REC_MARK" 2>/dev/null || true)"; fi
+  echo "rec_fps_applied=$v"   # 녹화 모드가 게임 설정에 넣어 둔 프레임 제한
+  flag01 game_mode_forced test -f "$GM_FORCED"
+  v=""; if [ -d "$INCIDENT_DIR" ]; then v="$(incident_latest)"; fi
+  echo "incident=$v"   # "<때> <종류> <zip>": 멈춤이나 크래시 순간에 떠 둔 마지막 보고서
   local lv=""
-  if game_up && [ -f "$LIVE_FILE" ]; then lv="$(cat "$LIVE_FILE" 2>/dev/null || true)"; [[ "${lv%% *}" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - ${lv%% *} )) -le 30 ] || lv=""; fi
+  if [ "$gup" = 1 ] && [ -f "$LIVE_FILE" ]; then first_line "$LIVE_FILE"; lv="$REPLY"; [[ "${lv%% *}" =~ ^[0-9]+$ ]] && [ $(( now - ${lv%% *} )) -le 30 ] || lv=""; fi
   echo "live=${lv#* }"   # "<FPS|-> <게임 MB|-> <CPU °C|-> <GPU °C|->" (메뉴 막대, 게임 중일 때만)
-  echo "shader_warm_due=$(shader_warm_due && echo 1 || echo 0)"
-  echo "shader_warm_running=$(warm_running && echo 1 || echo 0)"   # "<때> <종류> <zip>": 멈춤이나 크래시 순간에 떠 둔 마지막 보고서
-  cmd_playtime | grep -E '^(playtime_(total|today|week|sessions)|fps_(avg|low|games)|power_(cpu_w|gpu_w|games)|temp_(cpu|gpu)_c|sensor_games)='
+  flag01 shader_warm_due shader_warm_due
+  flag01 shader_warm_running warm_running
+  playtime_lines "$now" status
 }
 # 한 번에 점검: "check=<항목>|<ok|warn|fail>|<값>" 줄을 찍어요 (앱이 항목마다 설명과 고치기 단추를 붙여요).
 # 아무것도 켜거나 바꾸지 않아요. 항목: disk runtime prefix rosetta graphics game launcher download space leftovers network
 diag() { echo "check=$1|$2|${3:-}"; }
 # 게임 폴더의 게임 버전 (Saved/Version/Version.txt, 없으면 빈칸)
-game_version() {
-  local v; v="$(find "$(game_dir)" -maxdepth 4 -path '*Saved/Version/Version.txt' 2>/dev/null | head -1 || true)"
-  if [ -n "$v" ]; then head -c 40 "$v" | tr -d '\r\n'; fi
+game_version_read() {
+  local f v=""
+  game_dir_read
+  f="$REPLY/SilverPalace/Saved/Version/Version.txt"   # 늘 여기 있어요. 없을 때만 찾아봐요
+  [ -f "$f" ] || f="$(find "$REPLY" -maxdepth 4 -path '*Saved/Version/Version.txt' 2>/dev/null | head -1 || true)"
+  REPLY=""
+  [ -n "$f" ] && [ -f "$f" ] || return 0
+  IFS= read -r -d '' -n 40 v < "$f" 2>/dev/null || true   # 앞 40글자, 줄바꿈은 빼요
+  v="${v//$'\r'/}"; REPLY="${v//$'\n'/}"
 }
+game_version() { local REPLY; game_version_read; printf '%s' "$REPLY"; }
 # 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 winecfg나 터미널 같은 Wine 도구도 쓰지 않을 때
 leftover_wine() {
   wine_running && ! game_up && ! launcher_up && ! play_starting \
@@ -4651,31 +4805,46 @@ launcher_bg() { # <1|0>
   for p in $(launcher_pids "$LAUNCHER_EXE_PAT"); do taskpolicy "$flag" -p "$p" >/dev/null 2>&1 || true; done
   return 0
 }
-midnight() { date -j -f '%Y%m%d%H%M%S' "$(date +%Y%m%d)000000" +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }
-cmd_playtime() { # 모두, 오늘, 최근 7일, 판 수, 마지막 판 (초)
-  local now t0
-  play_close_stale
-  now="$(date +%s)"; t0="$(midnight)"
-  { cat "$PLAY_LOG" 2>/dev/null || true; awk -v n="$now" '{print $1, n; exit}' "$PLAY_OPEN" 2>/dev/null || true; } |
-    awk -v t0="$t0" -v w0="$((now - 7 * 86400))" '
-      $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 > $1 {
-        tot += $2 - $1; n++
-        s = ($1 > t0 ? $1 : t0); if ($2 > s) today += $2 - s
-        s = ($1 > w0 ? $1 : w0); if ($2 > s) week += $2 - s
-        if ($2 > le) { le = $2; ld = $2 - $1 }
+midnight() { date -j -v0H -v0M -v0S +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }   # 오늘 0시 (앞은 맥, 뒤는 리눅스의 date)
+# <지금> [status]  플레이 시간과 최근 5판의 FPS, 전력, 온도 줄. status면 playtime_last 줄은 빼요 (앱의 상태 확인에는 안 써요)
+playtime_lines() {
+  local now="$1" t0 os="" log=/dev/null last=1
+  [ "${2:-}" != status ] || last=0
+  t0="$(midnight)"
+  if [ -f "$PLAY_LOG" ] && [ -r "$PLAY_LOG" ]; then log="$PLAY_LOG"; fi
+  if [ -f "$PLAY_OPEN" ]; then read -r os _ < "$PLAY_OPEN" 2>/dev/null || true; fi   # 열려 있는 판은 지금까지로 쳐요
+  awk -v t0="$t0" -v w0="$((now - 7 * 86400))" -v os="$os" -v now="$now" -v last="$last" '
+      function add(a, b,   s) {
+        if (a !~ /^[0-9]+$/ || b !~ /^[0-9]+$/ || !(b + 0 > a + 0)) return
+        a += 0; b += 0; tot += b - a; n++
+        s = (a > t0 + 0 ? a : t0 + 0); if (b > s) today += b - s
+        s = (a > w0 + 0 ? a : w0 + 0); if (b > s) week += b - s
+        if (b > le) { le = b; ld = b - a }
       }
-      END { printf "playtime_total=%d\nplaytime_today=%d\nplaytime_week=%d\nplaytime_sessions=%d\nplaytime_last=%d %d\n", tot, today, week, n, le, ld }'
-  # 최근 5판의 FPS: 잰 분만큼 무게를 둔 평균, 판마다 가장 낮은 1초의 평균, 판 수
-  tail -n 5 "$FPS_HISTORY" 2>/dev/null | LC_ALL=C awk '$2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $4 > 0 { g++; m += $4; s += $2 * $4; l += $3 }
-    END { if (g) printf "fps_avg=%.0f\nfps_low=%.0f\nfps_games=%d\n", s / m, l / g, g; else print "fps_games=0" }' || true
-  # 최근 5판의 전력과 온도 (0.4.4부터 적어요): 잰 분만큼 무게를 둔 CPU/GPU 평균 전력, 판마다 가장 높았던 온도의 평균
-  tail -n 5 "$FPS_HISTORY" 2>/dev/null | LC_ALL=C awk '$4 ~ /^[0-9]+$/ && $4 > 0 && NF >= 8 {
-      if ($5 != "-") { cm += $4; c += $5 * $4; pc++ } if ($6 != "-") { gm += $4; g += $6 * $4; pgg++ }
-      if ($7 != "-") { ct += $7; nct++ } if ($8 != "-") { gt += $8; ngt++ } }
-    END { if (pc) printf "power_cpu_w=%.1f\n", c / cm; if (pgg) printf "power_gpu_w=%.1f\n", g / gm   # 맥에 따라 CPU 전력은 못 읽어요 (M5 Pro)
-          pg = pc > pgg ? pc : pgg; if (pg) printf "power_games=%d\n", pg
-          if (nct) printf "temp_cpu_c=%.0f\n", ct / nct; if (ngt) printf "temp_gpu_c=%.0f\n", gt / ngt
-          print "sensor_games=" (pg > nct ? (pg > ngt ? pg : ngt) : (nct > ngt ? nct : ngt)) }' || true
+      { add($1, $2) }
+      END { if (os != "") add(os, now)
+            printf "playtime_total=%d\nplaytime_today=%d\nplaytime_week=%d\nplaytime_sessions=%d\n", tot, today, week, n
+            if (last) printf "playtime_last=%d %d\n", le, ld }' < "$log"
+  if [ ! -f "$FPS_HISTORY" ]; then echo "fps_games=0"; echo "sensor_games="; return 0; fi
+  # 최근 5판(파일의 끝 5줄)의 FPS: 잰 분만큼 무게를 둔 평균, 판마다 가장 낮은 1초의 평균, 판 수.
+  # 전력과 온도 (0.4.4부터 적어요): 잰 분만큼 무게를 둔 CPU/GPU 평균 전력, 판마다 가장 높았던 온도의 평균
+  LC_ALL=C awk '{ r[NR % 5] = $0 }
+    END {
+      for (i = (NR > 5 ? NR - 4 : 1); i <= NR; i++) { $0 = r[i % 5]
+        if ($2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $4 > 0) { fg++; fm += $4; fs += $2 * $4; fl += $3 }
+        if ($4 ~ /^[0-9]+$/ && $4 > 0 && NF >= 8) {
+          if ($5 != "-") { cm += $4; c += $5 * $4; pc++ } if ($6 != "-") { gm += $4; g += $6 * $4; pgg++ }
+          if ($7 != "-") { ct += $7; nct++ } if ($8 != "-") { gt += $8; ngt++ } }
+      }
+      if (fg) printf "fps_avg=%.0f\nfps_low=%.0f\nfps_games=%d\n", fs / fm, fl / fg, fg; else print "fps_games=0"
+      if (pc) printf "power_cpu_w=%.1f\n", c / cm; if (pgg) printf "power_gpu_w=%.1f\n", g / gm   # 맥에 따라 CPU 전력은 못 읽어요 (M5 Pro)
+      pg = pc > pgg ? pc : pgg; if (pg) printf "power_games=%d\n", pg
+      if (nct) printf "temp_cpu_c=%.0f\n", ct / nct; if (ngt) printf "temp_gpu_c=%.0f\n", gt / ngt
+      print "sensor_games=" (pg > nct ? (pg > ngt ? pg : ngt) : (nct > ngt ? nct : ngt)) }' "$FPS_HISTORY" 2>/dev/null || true
+}
+cmd_playtime() { # 모두, 오늘, 최근 7일, 판 수, 마지막 판 (초)
+  play_close_stale
+  playtime_lines "$(date +%s)"
 }
 
 # ---------- 문제 보고서 ----------
@@ -4922,9 +5091,13 @@ incidents_prune() {
   return 0
 }
 incident_latest() { # "<때> <종류> <zip>" (없으면 빈칸)
-  local z b t k
-  z="$(ls -1t "$INCIDENT_DIR"/report-*.zip 2>/dev/null | head -n 1 || true)"; [ -n "$z" ] || return 0
-  b="$(basename "$z" .zip)"; k="${b#report-????????-??????-}"
+  local f z="" b t k
+  for f in "$INCIDENT_DIR"/report-*.zip; do   # 가장 새 것 (같은 때면 이름이 앞선 것)
+    [ -e "$f" ] || continue
+    if [ -z "$z" ] || [ "$f" -nt "$z" ]; then z="$f"; fi
+  done
+  [ -n "$z" ] || return 0
+  b="${z##*/}"; b="${b%.zip}"; k="${b#report-????????-??????-}"
   t="$(stat -f%m "$z" 2>/dev/null || echo 0)"
   echo "$t $k $z"
 }
@@ -5289,13 +5462,22 @@ cmd_profile() { # export | show <코드> | import <코드>
 SHADER_WARM_FILE="$APP_HOME/shader-warm"   # 마지막으로 데운(또는 게임 창까지 켠) 때의 "<게임>|<Wine>|<엔진>|<D3DMetal>|<macOS 빌드>"
 WARM_RUN="$PLAY_DIR/warm-run"              # 데우는 중인 silverctl pid
 SHADER_WARM_SECS=100                       # 게임 창이 뜬 뒤 타이틀에 두는 시간 (초)
-shader_warm_key() { echo "$(game_version)|$(runtime_active)|$(engine_current)|$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo -)|$(sw_vers -buildVersion 2>/dev/null || echo -)"; }
+shader_warm_key_read() {
+  local gv rt en
+  game_version_read; gv="$REPLY"; first_line "$WINE_DIR/.silver-runtime"; rt="$REPLY"; first_line "$WINE_DIR/.silver-engine" none; en="$REPLY"
+  first_line "$ENGINE_DIR/d3dmetal/VERSION" -
+  REPLY="$gv|$rt|$en|$REPLY|$(macos_build)"
+}
+shader_warm_key() { local REPLY; shader_warm_key_read; echo "$REPLY"; }
 shader_warm_mark() { mkdir -p "$APP_HOME"; shader_warm_key > "$SHADER_WARM_FILE"; }
 # 참: 지난번 뒤로 바뀐 게 있어요. 기록이 없으면 지금 값을 적고 거짓이에요 (이미 하던 사람에게 처음부터 묻지 않게)
 shader_warm_due() {
-  [ -n "$(game_version)" ] && [ -f "$(exe_of game)" ] || return 1
+  local REPLY k
+  game_version_read; [ -n "$REPLY" ] || return 1
+  exe_read game; [ -f "$REPLY" ] || return 1
   if [ ! -f "$SHADER_WARM_FILE" ]; then shader_warm_mark 2>/dev/null; return 1; fi
-  [ "$(cat "$SHADER_WARM_FILE" 2>/dev/null)" != "$(shader_warm_key)" ]
+  shader_warm_key_read; k="$REPLY"; first_line "$SHADER_WARM_FILE"
+  [ "$REPLY" != "$k" ]
 }
 warm_running() { pid_file_alive "$WARM_RUN"; }
 cmd_shader_warm() { # [--skip]  --skip: 이번 업데이트는 데우지 않고 넘겨요
@@ -5380,6 +5562,7 @@ home_real() { (cd "$APP_HOME" 2>/dev/null && pwd -P) || echo "$APP_HOME"; }
 re_escape() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
 wine_running() { # 이 런처의 Wine(wineserver)이 떠 있나요? 데이터 폴더를 옮겼으면 진짜 경로로도 찾아요
   local a b
+  if proc_fresh; then [ "$PROC_WINE" = 1 ]; return; fi
   a="$(re_escape "$WINE_DIR")"; b="$(re_escape "$(home_real)/wine")"
   # arm64 시험판 Wine은 wine.app/Contents/SharedSupport/wine/ 아래에 있어요 (맥 2026-12-19)
   pgrep -f "($a|$b)/(wine\.app/Contents/SharedSupport/wine/)?(lib/wine/\.\./\.\./)?bin/wineserver" >/dev/null 2>&1
@@ -5991,13 +6174,14 @@ cmd_update_result() { local f="$UPDATE_DIR/result"; [ -f "$f" ] || return 0; ech
 # 고른 런타임 종류(runtime_flavor)에 맞춰 RUNTIME_* 를 정해요. 저사양이 아직 없거나 arm64를 못 쓰는 맥이면 기본을 써요.
 lite_ready() { [ -n "$LITE_TAG" ] && [ -n "$LITE_NAME" ] && [[ "$LITE_SHA256" =~ ^[0-9a-f]{64}$ ]]; }
 arm64_ready() {
-  local M; M="$(macos_version)"; M="${M%%.*}"
-  [[ "$ARM64_SHA256" =~ ^[0-9a-f]{64}$ ]] && [[ "$M" =~ ^[0-9]+$ ]] && [ "$M" -ge "$ARM64_MACOS_MIN" ]
+  local REPLY; macos_major_read
+  [[ "$ARM64_SHA256" =~ ^[0-9a-f]{64}$ ]] && [ "$REPLY" -ge "$ARM64_MACOS_MIN" ]
 }
 runtime_select() {
-  if [ "$(setting runtime_flavor)" = lite ] && lite_ready; then
+  setting_read runtime_flavor
+  if [ "$REPLY" = lite ] && lite_ready; then
     RUNTIME_TAG="$LITE_TAG"; RUNTIME_NAME="$LITE_NAME"; RUNTIME_SHA256="$LITE_SHA256"; RUNTIME_MB="$LITE_MB"
-  elif [ "$(setting runtime_flavor)" = arm64 ] && arm64_ready; then
+  elif [ "$REPLY" = arm64 ] && arm64_ready; then
     RUNTIME_TAG="$ARM64_TAG"; RUNTIME_NAME="$ARM64_NAME"; RUNTIME_SHA256="$ARM64_SHA256"; RUNTIME_MB="$ARM64_MB"
   fi
   RUNTIME_URL="https://github.com/SELCORE/silver-palace-launcher/releases/download/$RUNTIME_TAG/$RUNTIME_NAME.tar.xz"
@@ -6010,8 +6194,8 @@ runtime_select() {
 # 주소는 앱에 든 beta-url 파일(build-app.sh CHANNEL=beta BETA_URL=…), 베타 코드는 데이터 폴더의 .beta-code(600, 앱의 설정 > 일반에서 넣어요).
 # 코드는 명령줄에 싣지 않고(ps에 보여서) 머리줄 파일(600)로 curl에 넘겨요. 목록(v1/manifest)은 cache/beta-manifest.json에 받아 두고,
 # Wine을 고를 때는 그 받아 둔 목록만 봐요 (명령마다 네트워크를 타지 않게). 목록 꼴은 beta/README.md.
-BETA_API="$(tr -d ' \r\n' 2>/dev/null < "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/beta-url" || true)"
-BETA_API="${BETA_API%/}"
+BETA_API=""; if [ -f "$SELF_DIR/beta-url" ]; then IFS= read -r BETA_API < "$SELF_DIR/beta-url" 2>/dev/null || true; fi
+BETA_API="${BETA_API//[[:space:]]/}"; BETA_API="${BETA_API%/}"
 BETA_CODE_FILE="$APP_HOME/.beta-code"
 BETA_MANIFEST="$CACHE_DIR/beta-manifest.json"
 beta_auth_file() { # 베타 코드가 든 curl 머리줄 파일을 만들어 찍어요 (쓴 쪽이 지워요)
