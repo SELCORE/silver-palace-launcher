@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · **Bahasa Indonesia**
 
-Cari sesuai masalahmu. Tiap jawaban berisi penyebab, cara memperbaiki, dan pengaturan yang dipakai (launcher 0.4.8). Buka pengaturan lewat tombol **Pengaturan** di layar utama atau ⌘,. Ada lima tab: **Umum**, **Grafis**, dan **Game** untuk sehari-hari, lalu **Lanjutan** dan **Eksperimental** untuk mengatasi masalah. Bingung mulai dari mana? Tekan **Lanjutan > Pemecahan masalah > Perbaiki Launcher**, lalu **Periksa Semua**. Kalau masih gagal, laporkan masalahnya atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
+Cari sesuai masalahmu. Tiap jawaban berisi penyebab, cara memperbaiki, dan pengaturan yang dipakai (launcher 0.5.0). Buka pengaturan lewat tombol **Pengaturan** di layar utama atau ⌘,. Ada tujuh tab: **Umum**, **Grafis**, **Game**, dan **Ruang** untuk sehari-hari, lalu **Pemecahan masalah**, **Lanjutan**, dan **Eksperimental** untuk mengatasi masalah. Bingung mulai dari mana? Tekan **Pemecahan masalah > Perbaiki otomatis**, lalu **Periksa saja**. Kalau masih gagal, laporkan masalahnya atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Sebelum mulai](#sebelum-mulai) (9)
 - [Instalasi dan unduhan](#instalasi-dan-unduhan) (18)
@@ -62,7 +62,7 @@ Buka Terminal, tempel baris ini, lalu tekan Return.
 
 `softwareupdate --install-rosetta --agree-to-license`
 
-Setelah selesai, kembali ke launcher dan tekan lagi tombol besarnya. Cukup sekali saja. Kamu bisa mengecek sudah terpasang atau belum lewat **Lanjutan > Pemeriksaan > Periksa Semua**.
+Setelah selesai, kembali ke launcher dan tekan lagi tombol besarnya. Cukup sekali saja. Kamu bisa mengecek sudah terpasang atau belum lewat **Pemecahan masalah > Periksa saja**.
 
 ### 7. Bisa memindahkan game dari PC Windows?
 
@@ -84,7 +84,7 @@ Wine, lingkungan Windows, game, pengaturan, dan log semuanya ada di satu folder.
 
 `~/Library/Application Support/Silver Palace Launcher`
 
-Di **Game > Folder data** kamu bisa melihat ukurannya, dan dengan **Tampilkan di Finder** membukanya. Jangan hapus atau pindahkan isinya sendiri. Untuk memindahkan pakai **Pindahkan ke disk lain…**, untuk mengosongkan ruang pakai **Pembersihan**.
+Di **Ruang > Folder data** kamu bisa melihat ukurannya, dan dengan **Tampilkan di Finder** membukanya. Jangan hapus atau pindahkan isinya sendiri. Untuk memindahkan pakai **Pindahkan ke SSD eksternal…**, untuk mengosongkan ruang pakai **Pembersihan**.
 
 ## Instalasi dan unduhan
 
@@ -117,7 +117,7 @@ Ini terjadi kalau disk penuh atau persiapan terputus di tengah. Dalam uji kami, 
 
 - Perbarui launcher ke 0.4.6 atau lebih baru. Ia mengenali lingkungan yang setengah jadi dan membuatnya ulang.
 - Sediakan ruang kosong minimal 2,5 GB.
-- Tekan lagi tombol besarnya, atau tekan **Lanjutan > Pemecahan masalah > Perbaiki Launcher**.
+- Tekan lagi tombol besarnya, atau tekan **Pemecahan masalah > Perbaiki otomatis**.
 - Pembuatannya 1 sampai 2 menit. Jangan tutup apa pun selama itu.
 
 Setelah itu kamu mungkin perlu login lagi.
@@ -178,7 +178,7 @@ Unduhannya selesai dan launcher resmi sedang mengekstrak file. Ukuran folder tid
 
 ### 23. Bisa dipasang di SSD eksternal?
 
-Bisa. Cara tercepat adalah memakai **Game > Pindahkan ke disk lain…** sebelum mengunduh game.
+Bisa. Cara tercepat adalah memakai **Ruang > Pindahkan ke SSD eksternal…** sebelum mengunduh game.
 
 - Disk harus **APFS** atau **Mac OS Extended**. exFAT dan NTFS tidak bisa. Memformat dengan Utilitas Disk menghapus semua isinya, jadi cadangkan dulu.
 - Biarkan terhubung selama main. Kalau tidak ada, launcher memberi tahu disk mana yang dibutuhkan.
@@ -186,7 +186,7 @@ Bisa. Cara tercepat adalah memakai **Game > Pindahkan ke disk lain…** sebelum 
 
 ### 24. Ingin memindahkan game yang sudah terpasang ke disk lain
 
-Tekan **Game > Pindahkan ke disk lain…** dan pilih tempatnya. Wine, lingkungan Windows, dan game pindah bersama, dan di tempat lama hanya tersisa tautan. Ruang kosong diperiksa dulu, file disalin, dibandingkan dengan aslinya, baru tempat lama dikosongkan. Kalau penyalinan gagal, datamu tetap seperti semula.
+Tekan **Ruang > Pindahkan ke SSD eksternal…** dan pilih tempatnya. Wine, lingkungan Windows, dan game pindah bersama, dan di tempat lama hanya tersisa tautan. Ruang kosong diperiksa dulu, file disalin, dibandingkan dengan aslinya, baru tempat lama dikosongkan. Kalau penyalinan gagal, datamu tetap seperti semula.
 
 Tutup dulu game dan launcher resmi. Jangan menutup launcher atau mencabut disk sampai selesai. Untuk mengembalikan, tekan **Pindahkan kembali ke Mac ini** di tempat yang sama.
 
@@ -199,13 +199,13 @@ Ruang kosong salah dibaca untuk lokasi di disk eksternal. Sudah diperbaiki di Si
 Launcher kehilangan lokasi game. Sebelum mengunduh ulang, coba berurutan. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Kalau memakai disk eksternal, pastikan sudah terhubung
-- Tekan **Lanjutan > Cari dan periksa game > Cari lagi** (selama launcher terbuka, ia juga mencari sendiri tiap 30 detik)
+- Tekan **Lanjutan > Mencari game > Cari lagi** (selama launcher terbuka, ia juga mencari sendiri tiap 30 detik)
 - Di tempat yang sama, pilih program game dengan **Pilih file eksekusi secara manual**
 - Kalau folder game ada di tempat lain, pakai **Game > Impor folder game…**
 
 ### 27. Bagaimana memeriksa atau memperbaiki file game?
 
-File game diurus launcher resmi. Buka jendelanya dengan **Tampilkan launcher** di layar utama dan lakukan di sana. **Perbaiki Launcher** dan **Periksa Semua** di launcher ini hanya melihat Wine dan lingkungannya, bukan apakah isi file game rusak.
+File game diurus launcher resmi. Buka jendelanya dengan **Tampilkan launcher** di layar utama dan lakukan di sana. **Perbaiki otomatis** dan **Periksa saja** di launcher ini hanya melihat Wine dan lingkungannya, bukan apakah isi file game rusak.
 
 ## Pembaruan
 
@@ -256,12 +256,12 @@ Tidak, launcher yang mengurus. Kalau ada Silver Wine baru, ia menggantinya saat 
 ### 36. Game tidak mau terbuka. Apa dulu yang dilakukan?
 
 - Baca pesan di dekat tombol besar, biasanya alasannya ada di sana.
-- Tekan **Lanjutan > Pemecahan masalah > Perbaiki Launcher**. File game tidak berubah.
-- Tekan **Lanjutan > Pemeriksaan > Periksa Semua**. Kalau muncul tombol di samping sebuah baris, tekan tombol itu
+- Tekan **Pemecahan masalah > Perbaiki otomatis**. File game tidak berubah.
+- Tekan **Pemecahan masalah > Periksa saja**. Kalau muncul tombol di samping sebuah baris, tekan tombol itu
 - Kalau macOS kamu 26.2 atau lebih lama, perbarui macOS
 - Buka launcher resmi dengan **Tampilkan launcher** dan lihat apakah ada jendela lain atau kesalahan
 - Mulai ulang Mac lalu coba lagi
-- Masih gagal? Pakai **Lanjutan > Pemecahan masalah > Laporkan masalah…**
+- Masih gagal? Pakai **Pemecahan masalah > Laporkan masalah…**
 
 ### 37. Berapa lama sampai jendela game muncul?
 
@@ -273,7 +273,7 @@ Kalau **Lanjutan > Mulai game dan launcher resmi > Coba lagi jika Main gagal** m
 
 ### 39. Muncul "no Qt platform plugin could be initialized"
 
-Setelah mesin grafis diganti, file yang dibutuhkan launcher resmi (d3d9.dll) hilang. Versi sekarang mengembalikannya saat kamu menekan **Main**. Kalau masih muncul, tekan **Lanjutan > Pemecahan masalah > Perbaiki Launcher**.
+Setelah mesin grafis diganti, file yang dibutuhkan launcher resmi (d3d9.dll) hilang. Versi sekarang mengembalikannya saat kamu menekan **Main**. Kalau masih muncul, tekan **Pemecahan masalah > Perbaiki otomatis**.
 
 ### 40. Jendela game tidak pernah muncul, tapi memori terus naik
 
@@ -302,7 +302,7 @@ Penyebab pastinya masih kami cari.
 ### 44. Game tertutup tak lama setelah dibuka
 
 - Perbarui launcher ke 0.4.6 atau lebih baru. Dulu ray tracing bisa tetap menyala di pengaturan game walau sudah dimatikan di launcher, dan game mati dalam satu menit. Itu sudah diperbaiki.
-- Nyalakan **Lanjutan > Pemecahan masalah > Mode spesifikasi rendah** dan coba lagi. Kalau berhasil, penyebabnya pengaturan grafis.
+- Nyalakan **Pemecahan masalah > Mode spesifikasi rendah** dan coba lagi. Kalau berhasil, penyebabnya pengaturan grafis.
 - Kalau pernah mengisi sesuatu di **Lanjutan > Variabel lingkungan**, kosongkan.
 - Kalau masih tertutup, laporkan segera setelahnya. Data sesi terakhir akan ikut di laporan.
 
@@ -310,7 +310,7 @@ Penyebab pastinya masih kami cari.
 
 Tekan **Paksa keluar** merah di layar utama atau ⌃⌥⌘G. Ini menutup game, launcher resmi yang tersembunyi, dan semua proses Wine milik launcher ini yang tersisa, walau Wine-nya sendiri macet. Aplikasi lain tidak terpengaruh. Kemajuan yang belum tersimpan bisa hilang.
 
-Supaya otomatis, nyalakan **Lanjutan > Pemecahan masalah > Tutup otomatis game yang macet**. Kalau game di depan tidak merespons lebih dari 30 detik, launcher menunggu 1 menit lagi lalu menutupnya.
+Supaya otomatis, nyalakan **Pemecahan masalah > Tutup otomatis game yang macet**. Kalau game di depan tidak merespons lebih dari 30 detik, launcher menunggu 1 menit lagi lalu menutupnya.
 
 ### 46. Proses Wine masih ada setelah game ditutup
 
@@ -446,7 +446,7 @@ Mesin grafis sedang membuat cache shader. Paling terasa saat pertama kali meliha
 
 ### 68. Bisa mencadangkan atau memindahkan cache shader?
 
-Bisa, di **Lanjutan > Cache shader**.
+Bisa, di **Ruang > Cache shader**.
 
 - **Cadangkan**: menyimpan 2 cadangan terakhir di launcher. Kembalikan dengan **Pulihkan cadangan**.
 - **Ekspor…** / **Impor…**: pindahkan ke Mac lain. Hanya dipakai kalau generasi GPU dan versi D3DMetal sama.
@@ -475,7 +475,7 @@ Setelah membeku, menunggu tidak membantu. Pakai **Paksa keluar**.
 
 ### 72. Cutscene macet atau gambarnya rusak
 
-Nyalakan dulu **Lanjutan > Pemecahan masalah > Mode spesifikasi rendah**. Satu tombol ini mematikan Metal 4, MetalFX, ray tracing, dan frame generation FSR, mengurangi memori grafis, mengatur grafis game ke **Senyap**, dan memilih Wine ringan. Kalau dimatikan, pengaturan lamamu kembali.
+Nyalakan dulu **Pemecahan masalah > Mode spesifikasi rendah**. Satu tombol ini mematikan Metal 4, MetalFX, ray tracing, dan frame generation FSR, mengurangi memori grafis, mengatur grafis game ke **Senyap**, dan memilih Wine ringan. Kalau dimatikan, pengaturan lamamu kembali.
 
 Kalau membaik, nyalakan lagi satu per satu untuk menemukan penyebabnya.
 
@@ -604,11 +604,11 @@ Nyalakan **Grafis > Grafis game > Pakai ‘Senyap’ saat memakai baterai**. Kal
 ### 97. Memori 16 GB atau kurang, dan tersendat atau tertutup
 
 - Tutup browser, Discord, dan aplikasi lain
-- Nyalakan **Lanjutan > Grafis > Kurangi memori grafis di Mac 16 GB**. Game diberi tahu bahwa memori grafis hanya setengah memori Mac. Hanya muncul di Mac 16 GB atau kurang, dan hanya berlaku untuk D3DMetal
+- Nyalakan **Grafis > Kurangi memori grafis di Mac 16 GB**. Game diberi tahu bahwa memori grafis hanya setengah memori Mac. Hanya muncul di Mac 16 GB atau kurang, dan hanya berlaku untuk D3DMetal
 - Turunkan kualitas tekstur di game
 - Matikan **Resolusi Retina (lebih tajam tetapi lebih berat)**
 
-Untuk melakukan semuanya sekaligus, nyalakan **Lanjutan > Pemecahan masalah > Mode spesifikasi rendah**.
+Untuk melakukan semuanya sekaligus, nyalakan **Pemecahan masalah > Mode spesifikasi rendah**.
 
 ### 98. Makin lama main makin lambat
 
@@ -632,23 +632,23 @@ Kalau kamu memakai tombol Mode Game, mode itu mungkin masih menyala, dan aplikas
 
 ### 102. Ingin mengosongkan ruang disk
 
-Di **Game > Pembersihan** kamu bisa memilih menghapus log, file sementara, dan Wine lama. Game dan pengaturan tidak dihapus. Tutup dulu game dan launcher resmi.
+Di **Ruang > Pembersihan** kamu bisa memilih menghapus log, file sementara, dan Wine lama. Game dan pengaturan tidak dihapus. Tutup dulu game dan launcher resmi.
 
-Supaya log tidak menumpuk, pilih lama simpan dan ukuran maksimumnya di **Lanjutan > Hapus otomatis log dan laporan masalah**. Bawaannya mati.
+Supaya log tidak menumpuk, pilih lama simpan dan ukuran maksimumnya di **Ruang > Hapus otomatis log dan laporan masalah**. Bawaannya mati.
 
 ## Wine dan pengaturan lanjutan
 
-### 103. Apa yang dilakukan "Perbaiki Launcher"? Game saya terhapus?
+### 103. Apa yang dilakukan "Perbaiki otomatis"? Game saya terhapus?
 
-Game tidak terhapus. **Lanjutan > Pemecahan masalah > Perbaiki Launcher** menutup proses Wine yang tersisa, memasang ulang Wine kalau rusak, dan mengembalikan pengaturan Windows serta file grafis. Tidak bisa dipakai saat game berjalan atau mengunduh. Kalau ada yang aneh, tombol ini aman ditekan pertama.
+Game tidak terhapus. **Pemecahan masalah > Perbaiki otomatis** menutup proses Wine yang tersisa, memasang ulang Wine kalau rusak, dan mengembalikan pengaturan Windows serta file grafis. Tidak bisa dipakai saat game berjalan atau mengunduh. Kalau ada yang aneh, tombol ini aman ditekan pertama.
 
-### 104. Apa itu "Periksa Semua"?
+### 104. Apa itu "Periksa saja"?
 
-**Lanjutan > Pemeriksaan > Periksa Semua** melihat Wine, lingkungan Windows, Rosetta, macOS, memori, mesin grafis, lokasi game, ruang kosong, dan internet. Hanya melihat, tidak mengubah apa pun. Yang bisa diperbaiki akan punya tombol di sampingnya.
+**Pemecahan masalah > Periksa saja** melihat Wine, lingkungan Windows, Rosetta, macOS, memori, mesin grafis, lokasi game, ruang kosong, dan internet. Hanya melihat, tidak mengubah apa pun. Yang bisa diperbaiki akan punya tombol di sampingnya.
 
 ### 105. Bagaimana memasang ulang Wine?
 
-Tutup game dan launcher resmi, lalu tekan **Lanjutan** > Wine > **Pasang ulang Silver Wine**. Game, login, dan cache shader tetap ada. **Perbaiki Launcher** lebih cepat, jadi coba itu dulu.
+Tutup game dan launcher resmi, lalu tekan **Lanjutan** > Wine > **Pasang ulang Silver Wine**. Game, login, dan cache shader tetap ada. **Perbaiki otomatis** lebih cepat, jadi coba itu dulu.
 
 ### 106. Bisa memakai Wine lain atau CrossOver?
 
@@ -706,7 +706,7 @@ Nyalakan **Umum > Gunakan video situs resmi sebagai latar**. Videonya diunduh se
 
 ### 115. Bagaimana melaporkan masalah?
 
-- Tekan **Lanjutan > Pemecahan masalah > Laporkan masalah…** segera setelah masalahnya terjadi.
+- Tekan **Pemecahan masalah > Laporkan masalah…** segera setelah masalahnya terjadi.
 - Pilih jenis masalah dan tulis apa yang terjadi, dalam bahasa apa pun.
 - Tekan **Buka issue di GitHub**, dan halaman yang sudah terisi akan terbuka. Periksa lalu kirim.
 - Kalau laporannya terlalu panjang, sebuah file muncul di Finder. Seret ke kolom laporan launcher di paling bawah halaman.
@@ -723,7 +723,7 @@ Email, nama pengguna, lokasi folder rumah, dan token pembuka disamarkan, dan aku
 
 ### 118. Kapan memakai log diagnosis?
 
-Hanya kalau game tidak mau terbuka tanpa alasan yang jelas, atau kalau kami minta. Nyalakan **Lanjutan > Pemecahan masalah > Log diagnostik (game jadi lebih lambat)**, buka game sekali supaya masalahnya terulang, lalu kirim laporan. Ini membuat game lebih lambat dan log lebih besar, jadi matikan setelahnya.
+Hanya kalau game tidak mau terbuka tanpa alasan yang jelas, atau kalau kami minta. Nyalakan **Pemecahan masalah > Log diagnostik (game jadi lebih lambat)**, buka game sekali supaya masalahnya terulang, lalu kirim laporan. Ini membuat game lebih lambat dan log lebih besar, jadi matikan setelahnya.
 
 ### 119. Log ada di mana?
 
@@ -735,10 +735,10 @@ Gratis. Kalau ada yang menjualnya, itu penipuan. Yang paling membantu adalah mem
 
 ### 121. Saya tidak paham, pokoknya perbaiki saja
 
-Jujur saja, kalau begitu main di PC Windows. Ini launcher Mac tidak resmi tanpa dukungan resmi, yang menjalankan game Windows dengan Wine, jadi masalah pasti ada. Untuk memperbaikinya, kami perlu tahu apa yang terjadi dan kamu perlu mengirim **Lanjutan > Pemecahan masalah > Laporkan masalah…**. Kalau itu pun terlalu merepotkan, Windows jauh lebih mudah dan itu pilihan yang tepat.
+Jujur saja, kalau begitu main di PC Windows. Ini launcher Mac tidak resmi tanpa dukungan resmi, yang menjalankan game Windows dengan Wine, jadi masalah pasti ada. Untuk memperbaikinya, kami perlu tahu apa yang terjadi dan kamu perlu mengirim **Pemecahan masalah > Laporkan masalah…**. Kalau itu pun terlalu merepotkan, Windows jauh lebih mudah dan itu pilihan yang tepat.
 
 ## Masih belum beres?
 
-- Kirim laporan lewat **Lanjutan > Pemecahan masalah > Laporkan masalah…** (bahasa apa pun boleh).
+- Kirim laporan lewat **Pemecahan masalah > Laporkan masalah…** (bahasa apa pun boleh).
 - Tanya di [komunitas Discord](https://discord.gg/y9mxJv2ctT).
 - Masalah yang diketahui dan laporan lain: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).

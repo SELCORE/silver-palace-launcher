@@ -16,13 +16,7 @@ Kamu butuh Mac dengan chip M1 atau lebih baru, sebaiknya macOS 27, dan ruang kos
    - Buka launcher dari **Aplikasi**. Pertama kali macOS akan memblokirnya, itu normal. Klik **Selesai**.
    - Buka **Pengaturan Sistem** > **Privasi & Keamanan**, gulir sampai paling bawah, lalu klik **Tetap Buka**.
    - Klik **Tetap Buka** sekali lagi. Mac mungkin meminta kata sandi atau sidik jari.
-4. Klik tombol besar. Pilih bahasa, lalu **Pengaturan cepat (disarankan)** dan **Lanjut**. Klik tombol besar di kanan bawah. Kalau namanya berubah, klik lagi. Kalau jendela instalasi muncul, setujui ketentuannya lalu instal.
-
-Muncul pesan Rosetta 2 tidak ada? Buka app Terminal, tempel baris ini, tekan Return, lalu klik tombol besar lagi:
-
-```
-softwareupdate --install-rosetta --agree-to-license
-```
+4. Klik tombol besar. Pilih bahasa, lalu **Pengaturan cepat (disarankan)** dan **Lanjut**. Klik **Instal** di kanan bawah, lalu tunggu saja. Kalau jendela instalasi muncul, setujui ketentuannya lalu instal.
 
 ## Game tidak mau terbuka?
 
@@ -30,8 +24,8 @@ softwareupdate --install-rosetta --agree-to-license
 
 Coba berurutan. Berhenti begitu game terbuka.
 
-1. Klik **Perbaiki Launcher**. Ada di **Pengaturan** > **Lanjutan**.
-2. Klik **Periksa Semua**. Ada tepat di bawahnya. Kalau ada tombol di samping sebuah baris, klik tombol itu.
+1. Klik **Pemecahan masalah**. Klik **Pemecahan masalah** di layar utama. Semuanya diperiksa dan diperbaiki kalau bisa.
+2. Klik **Main dengan mode aman**. Game dibuka dengan pengaturan paling sederhana.
 3. Klik **Laporkan masalah…**. Tulis apa yang terjadi dalam bahasa apa pun, lalu klik **Buka issue di GitHub**. [Tidak punya akun GitHub? Tanya di Discord.](https://discord.gg/y9mxJv2ctT)
 
 [Ada pertanyaan lain? Lihat FAQ](FAQ.id.md) · [Discord](https://discord.gg/y9mxJv2ctT)

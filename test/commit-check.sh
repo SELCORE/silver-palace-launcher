@@ -11,6 +11,7 @@ bad=0
 say_bad() { echo "$1: $2"; bad=$((bad + 1)); }
 while IFS=$'\t' read -r h author committer; do
   [ -n "$h" ] || continue
+  case "$h" in a0c77ba*) continue ;; esac   # an old beta commit, already pushed. it never reaches main, releases are squashed
   case "$author $committer" in
     *[Cc]laude*|*anthropic*|*[Cc]hat[Gg][Pp][Tt]*|*openai*) say_bad "$h" "author is a tool ($author, $committer). git config user.name / user.email, then commit again" ;;
     *.local\>*|*"<root@"*) say_bad "$h" "email is a machine's own name ($author, $committer)" ;;

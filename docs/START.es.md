@@ -16,13 +16,7 @@ Necesitas un Mac con chip M1 o posterior, macOS 27 si puedes y unos 125 GB libre
    - Abre el launcher desde **Aplicaciones**. La primera vez macOS lo bloquea, es normal. Pulsa **Aceptar**.
    - Abre **Ajustes del Sistema** > **Privacidad y seguridad**, baja hasta el final y pulsa **Abrir igualmente**.
    - Pulsa **Abrir igualmente** otra vez. El Mac puede pedirte la contraseña o la huella.
-4. Pulsa el botón grande. Elige tu idioma y luego **Configuración rápida (recomendada)** y **Continuar**. Pulsa el botón grande de abajo a la derecha. Cuando cambie de nombre, púlsalo otra vez. Si se abre una ventana de instalación, acepta las condiciones e instala.
-
-¿Dice que falta Rosetta 2? Abre la app Terminal, pega esta línea, pulsa Retorno y vuelve a pulsar el botón grande:
-
-```
-softwareupdate --install-rosetta --agree-to-license
-```
+4. Pulsa el botón grande. Elige tu idioma y luego **Configuración rápida (recomendada)** y **Continuar**. Pulsa **Instalar** abajo a la derecha y espera. Si se abre una ventana de instalación, acepta las condiciones e instala.
 
 ## ¿El juego no se abre?
 
@@ -30,8 +24,8 @@ softwareupdate --install-rosetta --agree-to-license
 
 Prueba en orden. Para en cuanto el juego se abra.
 
-1. Pulsa **Reparar el lanzador**. Está en **Configuración** > **Avanzado**.
-2. Pulsa **Comprobar todo**. Está justo debajo. Si una línea tiene un botón al lado, púlsalo.
+1. Pulsa **Solución de problemas**. Pulsa **Solución de problemas** en la pantalla principal. Lo revisa todo y arregla lo que puede.
+2. Pulsa **Jugar en modo seguro**. El juego se abre con los ajustes más simples.
 3. Pulsa **Informar de un problema…**. Escribe qué pasó en cualquier idioma y pulsa **Abrir un issue en GitHub**. [¿No tienes cuenta de GitHub? Pregunta en Discord.](https://discord.gg/y9mxJv2ctT)
 
 [¿Más preguntas? Mira las preguntas frecuentes](FAQ.es.md) · [Discord](https://discord.gg/y9mxJv2ctT)

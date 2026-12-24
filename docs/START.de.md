@@ -16,13 +16,7 @@ Du brauchst einen Mac mit M1-Chip oder neuer, möglichst macOS 27 und etwa 125 G
    - Öffne den Launcher aus **Programme**. Beim ersten Mal blockiert macOS ihn, das ist normal. Klicke auf **Fertig**.
    - Öffne **Systemeinstellungen** > **Datenschutz & Sicherheit**, scrolle ganz nach unten und klicke auf **Dennoch öffnen**.
    - Klicke noch einmal auf **Dennoch öffnen**. Der Mac fragt vielleicht nach Passwort oder Fingerabdruck.
-4. Den großen Knopf klicken. Wähle deine Sprache, dann **Schnelleinrichtung (empfohlen)** und **Weiter**. Klicke unten rechts auf den großen Knopf. Wenn sich sein Name ändert, klicke wieder. Wenn ein Installationsfenster aufgeht, stimme den Bedingungen zu und installiere.
-
-Es heißt, Rosetta 2 fehlt? Öffne die App Terminal, füge diese Zeile ein, drücke Return und klicke dann wieder auf den großen Knopf:
-
-```
-softwareupdate --install-rosetta --agree-to-license
-```
+4. Den großen Knopf klicken. Wähle deine Sprache, dann **Schnelleinrichtung (empfohlen)** und **Weiter**. Klicke unten rechts auf **Installieren** und warte einfach. Wenn ein Installationsfenster aufgeht, stimme den Bedingungen zu und installiere.
 
 ## Spiel startet nicht?
 
@@ -30,8 +24,8 @@ softwareupdate --install-rosetta --agree-to-license
 
 Probiere es der Reihe nach. Sobald das Spiel startet, bist du fertig.
 
-1. **Launcher reparieren** klicken. Du findest es unter **Einstellungen** > **Erweitert**.
-2. **Alles prüfen** klicken. Gleich darunter. Steht neben einer Zeile ein Knopf, klicke ihn.
+1. **Fehlerbehebung** klicken. Klicke im Hauptfenster auf **Fehlerbehebung**. Alles wird geprüft und, wenn möglich, repariert.
+2. **Im abgesicherten Modus spielen** klicken. Das Spiel startet mit den einfachsten Einstellungen.
 3. **Problem melden …** klicken. Schreib in beliebiger Sprache, was passiert ist, und klicke auf **Issue auf GitHub öffnen**. [Kein GitHub-Konto? Frag auf Discord.](https://discord.gg/y9mxJv2ctT)
 
 [Noch Fragen? Zur FAQ](FAQ.de.md) · [Discord](https://discord.gg/y9mxJv2ctT)

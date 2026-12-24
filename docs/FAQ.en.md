@@ -2,7 +2,7 @@
 
 **English** · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Look for your symptom. Each answer says why it happens, how to fix it and which setting it is (written for launcher 0.4.8). Open Settings with the **Settings** button on the main screen or ⌘,. There are five tabs: **General**, **Graphics** and **Game** for everyday use, **Advanced** and **Experimental** for troubleshooting. No idea where to start? Press **Advanced > Troubleshooting > Repair Launcher**, then **Check Everything**. Still stuck? Send a problem report or ask on [Discord](https://discord.gg/y9mxJv2ctT).
+Look for your symptom. Each answer says why it happens, how to fix it and which setting it is (written for launcher 0.5.0). Open Settings with the **Settings** button on the main screen or ⌘,. There are seven tabs: **General**, **Graphics**, **Game** and **Storage** for everyday use, **Troubleshooting**, **Advanced** and **Experimental** for troubleshooting. No idea where to start? Press **Troubleshooting > Fix Automatically**, then **Check Only**. Still stuck? Send a problem report or ask on [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Before you start](#before-you-start) (9)
 - [Installing and downloading](#installing-and-downloading) (18)
@@ -62,7 +62,7 @@ Open the Terminal app, paste this line and press Return.
 
 `softwareupdate --install-rosetta --agree-to-license`
 
-When it's done, go back to the launcher and press the big button again. You only do this once. **Advanced > Check-up > Check Everything** shows whether it's installed.
+When it's done, go back to the launcher and press the big button again. You only do this once. **Troubleshooting > Check Only** shows whether it's installed.
 
 ### 7. Can I bring the game over from my Windows PC?
 
@@ -84,7 +84,7 @@ Wine, the Windows environment, the game, settings and logs are all in one folder
 
 `~/Library/Application Support/Silver Palace Launcher`
 
-**Game > Data Folder** shows its size, and **Show in Finder** opens it. Don't delete or move things in there by hand. Use **Move to Another Disk…** to move it and **Clean Up** to free up space.
+**Storage > Data Folder** shows its size, and **Show in Finder** opens it. Don't delete or move things in there by hand. Use **Move to an External SSD…** to move it and **Clean Up** to free up space.
 
 ## Installing and downloading
 
@@ -117,7 +117,7 @@ This happens when the disk fills up or something cuts it off while the Windows e
 
 - Update the launcher to 0.4.6 or newer. It notices a half-made environment and makes a new one.
 - Free up at least 2.5 GB.
-- Press the big button again, or **Advanced > Troubleshooting > Repair Launcher**.
+- Press the big button again, or **Troubleshooting > Fix Automatically**.
 - Leave it alone for the 1 to 2 minutes it takes.
 
 You might have to log in again afterwards.
@@ -178,7 +178,7 @@ The download is done and the official launcher is unpacking. The folder doesn't 
 
 ### 23. Can I install it on an external SSD?
 
-Yes. The quickest way is to use **Game > Move to Another Disk…** before you download the game.
+Yes. The quickest way is to use **Storage > Move to an External SSD…** before you download the game.
 
 - The disk has to be **APFS** or **Mac OS Extended**. exFAT and NTFS don't work. Formatting in Disk Utility wipes the disk, so back it up first.
 - Keep it plugged in whenever you play. If it's missing, the launcher tells you which disk it wants.
@@ -186,7 +186,7 @@ Yes. The quickest way is to use **Game > Move to Another Disk…** before you do
 
 ### 24. I want to move an installed game to another disk
 
-Press **Game > Move to Another Disk…** and pick the place. Wine, the Windows environment and the game all move together, and a link stays behind. It checks free space first, copies, compares the copy with the original and only then clears the old spot. If the copy fails, the original is untouched.
+Press **Storage > Move to an External SSD…** and pick the place. Wine, the Windows environment and the game all move together, and a link stays behind. It checks free space first, copies, compares the copy with the original and only then clears the old spot. If the copy fails, the original is untouched.
 
 Quit the game and the official launcher first, and don't quit the launcher or unplug the disk until it's done. To go back, press **Move Back to This Mac** in the same place.
 
@@ -199,13 +199,13 @@ It misread the free space on external disk paths. That's fixed in Silver Wine sp
 It lost track of where the game is. Before downloading again, try these in order. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - If you use an external disk, check that it's connected
-- Press **Advanced > Find and Check the Game > Search Again** (it also looks by itself every 30 seconds while open)
+- Press **Advanced > Finding the Game > Search Again** (it also looks by itself every 30 seconds while open)
 - Pick the game's exe with **Choose Executables Manually** in the same place
 - If the game folder is somewhere else, use **Game > Import Game Folder…**
 
 ### 27. How do I check or repair the game files?
 
-The official launcher takes care of the game files. Open its window with **Show Launcher** on the main screen and do it there. This launcher's **Repair Launcher** and **Check Everything** only look at Wine and the setup, they don't check whether the game's files are damaged.
+The official launcher takes care of the game files. Open its window with **Show Launcher** on the main screen and do it there. This launcher's **Fix Automatically** and **Check Only** only look at Wine and the setup, they don't check whether the game's files are damaged.
 
 ## Updates
 
@@ -256,12 +256,12 @@ No, the launcher does it. When a new Silver Wine is out, it swaps it in while th
 ### 36. The game won't start. What do I try first?
 
 - Read the message near the big button. It usually says why.
-- Press **Advanced > Troubleshooting > Repair Launcher**. Your game files stay as they are.
-- Press **Advanced > Check-up > Check Everything**, and if a line gets a button next to it, press that
+- Press **Troubleshooting > Fix Automatically**. Your game files stay as they are.
+- Press **Troubleshooting > Check Only**, and if a line gets a button next to it, press that
 - On macOS 26.2 or older, update macOS
 - Open the official launcher with **Show Launcher** and look for another window or an error
 - Restart the Mac and try once more
-- Still nothing? **Advanced > Troubleshooting > Report a Problem…**
+- Still nothing? **Troubleshooting > Report a Problem…**
 
 ### 37. How long does it take until the game window shows up?
 
@@ -273,7 +273,7 @@ With **Advanced > Game Start and Official Launcher > Retry when Play fails** on 
 
 ### 39. I get “no Qt platform plugin could be initialized”
 
-A file the official launcher needs (d3d9.dll) went missing after switching the graphics engine. Current versions put it back when you press **Play**. If you still get it, press **Advanced > Troubleshooting > Repair Launcher**.
+A file the official launcher needs (d3d9.dll) went missing after switching the graphics engine. Current versions put it back when you press **Play**. If you still get it, press **Troubleshooting > Fix Automatically**.
 
 ### 40. The game window never shows up and memory keeps growing
 
@@ -302,7 +302,7 @@ We're still looking for the exact cause.
 ### 44. The game quits shortly after starting
 
 - Update the launcher to 0.4.6 or newer. Ray tracing could stay on in the game's own settings even with it off in the launcher, and crash within a minute. That's fixed.
-- Turn on **Advanced > Troubleshooting > Low-spec mode** and try again. If that works, it's a graphics setting.
+- Turn on **Troubleshooting > Low-spec mode** and try again. If that works, it's a graphics setting.
 - If you put anything in **Advanced > Environment variables**, clear it.
 - Still quitting? Send a report right after it happens, it includes the log of the last session.
 
@@ -310,7 +310,7 @@ We're still looking for the exact cause.
 
 Press the red **Force Quit** on the main screen or ⌃⌥⌘G. It stops the game, the hidden official launcher and all of this launcher's leftover Wine processes, even when Wine itself is stuck. Other apps aren't touched. You may lose progress that wasn't saved.
 
-To have it done for you, turn on **Advanced > Troubleshooting > Quit a frozen game automatically**. If the game is in front and doesn't respond for 30 seconds, it waits one more minute and quits it.
+To have it done for you, turn on **Troubleshooting > Quit a frozen game automatically**. If the game is in front and doesn't respond for 30 seconds, it waits one more minute and quits it.
 
 ### 46. I quit the game but Wine processes are still there
 
@@ -446,7 +446,7 @@ The graphics engine is building its shader cache. It's worst when you see a new 
 
 ### 68. Can I back up or move the shader cache?
 
-Yes, in **Advanced > Shader cache**.
+Yes, in **Storage > Shader cache**.
 
 - **Back up**: keeps the last 2 inside the launcher. **Restore backup** restores one.
 - **Export…** / **Import…**: move it to another Mac. It's only used if the GPU generation and D3DMetal version match.
@@ -475,7 +475,7 @@ Once it's frozen, waiting won't fix it. Use **Force Quit**.
 
 ### 72. It freezes in cutscenes or the graphics are broken
 
-Try **Advanced > Troubleshooting > Low-spec mode** first. One switch turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics to **Quiet** and picks the low-spec Wine. Turning it off brings back exactly what you had.
+Try **Troubleshooting > Low-spec mode** first. One switch turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics to **Quiet** and picks the low-spec Wine. Turning it off brings back exactly what you had.
 
 If it helped, turn things back on one at a time to find the culprit.
 
@@ -604,11 +604,11 @@ Turn on **Graphics > Game graphics > Use ‘Quiet’ on battery**. Starting on b
 ### 97. I have 16 GB of memory or less and it stutters or quits
 
 - Close apps like browsers and Discord
-- Turn on **Advanced > Graphics > Lower graphics memory on 16 GB Macs**. It tells the game it has half of your Mac's memory as graphics memory. It only shows on Macs with 16 GB or less and only works with D3DMetal
+- Turn on **Graphics > Lower graphics memory on 16 GB Macs**. It tells the game it has half of your Mac's memory as graphics memory. It only shows on Macs with 16 GB or less and only works with D3DMetal
 - Lower texture quality in the game
 - Turn off **Retina resolution (sharper but heavier)**
 
-To do it all at once, turn on **Advanced > Troubleshooting > Low-spec mode**.
+To do it all at once, turn on **Troubleshooting > Low-spec mode**.
 
 ### 98. It gets slower the longer I play
 
@@ -632,23 +632,23 @@ If you use the Game Mode switch, Game Mode may have stayed on. While it's on, ev
 
 ### 102. I want to free up disk space
 
-**Game > Clean Up** lets you pick logs, temporary files and old Wine versions to delete. It never deletes the game or your settings. Quit the game and the official launcher first.
+**Storage > Clean Up** lets you pick logs, temporary files and old Wine versions to delete. It never deletes the game or your settings. Quit the game and the official launcher first.
 
-To stop logs from piling up, choose how long and how much to keep in **Advanced > Auto-delete logs and problem reports**. It's off by default.
+To stop logs from piling up, choose how long and how much to keep in **Storage > Auto-delete logs and problem reports**. It's off by default.
 
 ## Wine and advanced settings
 
-### 103. What does Repair Launcher do? Will it delete my game?
+### 103. What does Fix Automatically do? Will it delete my game?
 
-Your game stays. **Advanced > Troubleshooting > Repair Launcher** stops leftover Wine processes, reinstalls Wine if it's broken, and puts the Windows settings and graphics files back in place. You can't use it while the game is running or downloading. It's fine to press it first whenever something's wrong.
+Your game stays. **Troubleshooting > Fix Automatically** stops leftover Wine processes, reinstalls Wine if it's broken, and puts the Windows settings and graphics files back in place. You can't use it while the game is running or downloading. It's fine to press it first whenever something's wrong.
 
 ### 104. What's the one-click check-up?
 
-**Advanced > Check-up > Check Everything** looks at Wine, the Windows environment, Rosetta, macOS, memory, the graphics engine, where the game is, free space and your internet. It only looks and changes nothing. Things that can be fixed get a button next to them.
+**Troubleshooting > Check Only** looks at Wine, the Windows environment, Rosetta, macOS, memory, the graphics engine, where the game is, free space and your internet. It only looks and changes nothing. Things that can be fixed get a button next to them.
 
 ### 105. How do I reinstall Wine?
 
-Quit the game and the official launcher, then press **Advanced** > Wine > **Reinstall Silver Wine**. Your game, login and shader cache stay. **Repair Launcher** is quicker, so try that first.
+Quit the game and the official launcher, then press **Advanced** > Wine > **Reinstall Silver Wine**. Your game, login and shader cache stay. **Fix Automatically** is quicker, so try that first.
 
 ### 106. Can I use a different Wine or CrossOver with it?
 
@@ -706,7 +706,7 @@ Turn on **General > Use the official site's video as the background**. It downlo
 
 ### 115. How do I send a problem report?
 
-- Press **Advanced > Troubleshooting > Report a Problem…** right after it happens.
+- Press **Troubleshooting > Report a Problem…** right after it happens.
 - Choose the kind of problem and write what happened, in any language.
 - Press **Open an Issue on GitHub** and a filled-in page opens. Look it over and submit.
 - If the report is long, a file shows up in Finder. Drag it into the launcher report field at the bottom of the page.
@@ -723,7 +723,7 @@ Emails, your user name, home folder paths and launch tokens are masked, and save
 
 ### 118. When should I use the diagnostic log?
 
-Only when the game won't start and nobody knows why, or when we ask for it. Turn on **Advanced > Troubleshooting > Diagnostic log (slows the game down)**, start the game once to make the problem happen and send a report. It slows the game down and makes big logs, so turn it off afterwards.
+Only when the game won't start and nobody knows why, or when we ask for it. Turn on **Troubleshooting > Diagnostic log (slows the game down)**, start the game once to make the problem happen and send a report. It slows the game down and makes big logs, so turn it off afterwards.
 
 ### 119. Where are the logs?
 
@@ -735,10 +735,10 @@ It's free. Anyone selling it is a scam. What helps most is sharing how it runs w
 
 ### 121. I don't get any of this, just fix it for me
 
-Honestly, then just play on a Windows PC. This is an unofficial Mac launcher with no official support, running a Windows game through Wine, so stuff will break sometimes. To fix anything we need you to tell us what happened and send **Advanced > Troubleshooting > Report a Problem…**. If that's too much hassle, Windows is way easier and that's the right call.
+Honestly, then just play on a Windows PC. This is an unofficial Mac launcher with no official support, running a Windows game through Wine, so stuff will break sometimes. To fix anything we need you to tell us what happened and send **Troubleshooting > Report a Problem…**. If that's too much hassle, Windows is way easier and that's the right call.
 
 ## Still not fixed?
 
-- Send a report with **Advanced > Troubleshooting > Report a Problem…** (any language is fine).
+- Send a report with **Troubleshooting > Report a Problem…** (any language is fine).
 - Ask in the [Discord community](https://discord.gg/y9mxJv2ctT).
 - Known problems and other reports: [GitHub Issues](https://github.com/SELCORE/silver-palace-launcher/issues).
