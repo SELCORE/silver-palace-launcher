@@ -788,3 +788,5 @@
 "이미 최신이에요 (v%@)." = "Already up to date (v%@).";
 "런처를 껐다가 v%@ 으로 다시 열어요." = "Closing the launcher and reopening it as v%@.";
 "실행기: %@" = "Official launcher: %@";
+"못 찾음" = "not found";
+"버전 확인 실패" = "couldn't check the version";

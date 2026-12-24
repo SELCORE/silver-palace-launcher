@@ -788,3 +788,5 @@
 "이미 최신이에요 (v%@)." = "Déjà à jour (v%@).";
 "런처를 껐다가 v%@ 으로 다시 열어요." = "Fermeture du lanceur et réouverture en v%@.";
 "실행기: %@" = "Lanceur officiel : %@";
+"못 찾음" = "introuvable";
+"버전 확인 실패" = "version impossible à vérifier";

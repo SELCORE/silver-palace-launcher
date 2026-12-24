@@ -788,3 +788,5 @@
 "이미 최신이에요 (v%@)." = "Bereits aktuell (v%@).";
 "런처를 껐다가 v%@ 으로 다시 열어요." = "Der Launcher wird beendet und als v%@ neu geöffnet.";
 "실행기: %@" = "Offizieller Launcher: %@";
+"못 찾음" = "nicht gefunden";
+"버전 확인 실패" = "Version konnte nicht geprüft werden";

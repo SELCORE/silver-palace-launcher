@@ -788,3 +788,5 @@
 "이미 최신이에요 (v%@)." = "Sudah versi terbaru (v%@).";
 "런처를 껐다가 v%@ 으로 다시 열어요." = "Launcher akan ditutup lalu dibuka lagi sebagai v%@.";
 "실행기: %@" = "Launcher resmi: %@";
+"못 찾음" = "tidak ditemukan";
+"버전 확인 실패" = "versi tidak dapat diperiksa";

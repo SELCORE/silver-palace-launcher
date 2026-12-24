@@ -7,6 +7,8 @@
 - Every Korean string literal in app/*.swift has an entry, except Text(verbatim:) text, silverctl protocol values
   (PROTOCOL below) and lines marked "l10n: ignore".
 - Every Korean message template silverctl.sh prints through say/warn/die/note/progress has an entry.
+- So does every Korean word silverctl.sh passes to them as an argument ("${x:-못 찾음}" or '실패'): the app translates
+  arguments too, but only when they are a key.
 - Every entry is still used: by a Swift literal, a silverctl.sh message template, or a value silverctl.sh prints or
   passes as a message argument (the key appears in silverctl.sh as written).
 """
@@ -140,6 +142,49 @@ def shell_templates(path):
     return out
 
 
+def args_end(code, i):
+    """Index where the command whose arguments start at i ends: an unquoted ; | & or a ) that closes something earlier."""
+    stack = []
+    while i < len(code):
+        c, top = code[i], stack[-1] if stack else ""
+        if top == "'":
+            if c == "'":
+                stack.pop()
+        elif c == "\\":
+            i += 1
+        elif c == '"':
+            stack.pop() if top == '"' else stack.append('"')
+        elif c == "'" and top != '"':
+            stack.append("'")
+        elif code[i:i + 2] in ("$(", "${"):
+            stack.append(")" if code[i + 1] == "(" else "}")
+            i += 1
+        elif c in ")}" and c == top:
+            stack.pop()
+        elif not stack and c in ";|&)":
+            return i
+        i += 1
+    return i
+
+
+def shell_arguments(path):
+    """Korean words given as arguments after the template of the same calls."""
+    out = []
+    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"(?:[^"\\]|\\.)*"')
+    word = re.compile(r""":-([^}"$]*)\}|'([^']*)'|"([^"$]*)\"""")
+    for no, line in enumerate(open(path, encoding="utf-8"), 1):
+        code = line.split(" # ")[0].rstrip("\n")
+        for m in call.finditer(code):
+            rest = code[m.end():args_end(code, m.end())]
+            for w in word.finditer(rest):
+                text = w.group(1) or w.group(2) or w.group(3) or ""
+                if HANGUL.search(text) and "l10n: ignore" not in line:
+                    out.append((no, text))
+            if HANGUL.search(word.sub("", rest)):
+                out.append((no, rest.strip()))   # korean mixed with a variable can never be a key
+    return out
+
+
 def main():
     errors = []
     tables = {}
@@ -181,6 +226,9 @@ def main():
                 errors.append(f"silverctl.sh:{no}: put variables in arguments, not in the message: {text!r}")
             elif normalize(text) not in known:
                 errors.append(f"silverctl.sh:{no}: no translation for {text!r}")
+        for no, text in shell_arguments(ctl):
+            if text not in en:
+                errors.append(f"silverctl.sh:{no}: no translation for the argument {text!r}")
         source = open(ctl, encoding="utf-8").read()
         for k in sorted(en):
             if normalize(k) not in used and k not in source:
