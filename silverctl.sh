@@ -465,8 +465,9 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   else
     prefix_restore || { rm -rf "$tmp"; die "Wine을 바꾸지 못했어요."; }
   fi
+  kk_retire "$tmp/x/wine"
   runtime_swap "$tmp/x/wine"
-  rm -rf "$tmp" "$KK_CACHE"   # 드라이버가 바뀌면 예전 셰이더 저장분은 못 읽어서 자리만 차지해요
+  rm -rf "$tmp" "$KK_CACHE.old"
   runtime_activated
   runtime_arm64 || rm -rf "$ARM64_BK"   # 기본 Wine으로 다 돌아왔으면 떠 둔 건 필요 없어요
 }
@@ -483,6 +484,17 @@ runtime_migrate() { # 예전 판은 그래픽 백업을 engines/ 아래에 뒀�
 # 못 켜요. 그래서 arm64로 바꾸기 전에 windows 폴더와 레지스트리를 떠 두고, 돌아올 때 되돌려요. APFS에서는 복제라 자리를 거의 안 써요.
 ARM64_BK="$APP_HOME/prefix-before-arm64"
 KK_CACHE="$APP_HOME/cache/kosmickrisp"   # arm64 Wine DX12 셰이더 저장분 (지워도 돼요, 다시 만들어요)
+# Wine을 바꿔도 드라이버 파일이 한 바이트도 안 다르면 저장분을 그대로 써요 (다시 만드는 데 20분 넘게 걸린다는 제보). 다르거나, 없거나, 못 읽으면
+# 버려요. 드라이버도 자기 빌드 번호(LC_UUID)로 저장분을 가려 읽어서, 남겨 봐야 자리만 차지해요. 새 Wine을 끼우기 전에 치워 둬서
+# 도중에 끊겨도 예전 저장분이 새 드라이버 옆에 남지 않아요.
+KK_DRIVER="lib/external/libvulkan_kosmickrisp.dylib"
+kk_retire() { # <새 wine 폴더>
+  local cur="$WINE_DIR"
+  [ -e "$KK_CACHE" ] || return 0
+  [ -d "$cur" ] || cur="$APP_HOME/.runtime-old"   # 지난번에 바꿔 끼우다 끊겼으면 쓰던 Wine은 여기 있어요 (runtime_swap)
+  if [ -s "$cur/$KK_DRIVER" ] && cmp -s "$cur/$KK_DRIVER" "$1/$KK_DRIVER"; then return 0; fi
+  rm -rf "$KK_CACHE.old"; mv "$KK_CACHE" "$KK_CACHE.old" 2>/dev/null || rm -rf "$KK_CACHE"
+}
 prefix_arm64() { # Windows 환경의 시스템 DLL이 arm64인가요 (PE 머리의 machine 값, aa64)
   local f="$DRIVE_C/windows/system32/kernel32.dll" off
   [ -f "$f" ] || return 1
@@ -3818,7 +3830,7 @@ cmd_shader_cache() { # info | backup [--to <파일>] | restore [<파일>] | impo
     clear)   # 지금 캐시를 다 지워요 (런처 안 백업은 그대로). 다음 게임시작부터 다시 만들어져요
       game_up && die "게임을 끈 뒤에 해 주세요. 게임이 캐시 파일을 쓰는 중이에요."
       for r in $SHADER_RELS; do rm -rf "${c:?}/$r"; done
-      rm -rf "$KK_CACHE"
+      rm -rf "$KK_CACHE" "$KK_CACHE.old"
       echo "shader_cleared=1" ;;
     *) die "shader-cache 뒤에 info, backup, restore, import, clear 가운데 하나를 주세요." ;;
   esac
