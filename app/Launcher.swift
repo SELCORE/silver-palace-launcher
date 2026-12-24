@@ -86,21 +86,24 @@ final class Runner: ObservableObject {
 
     // MARK: 시작과 주기적인 확인
     private var timer: Timer?
-    private var tick = 0
+    private var dlGate = PollGate(), statusGate = PollGate()   // one each for download-status and status (Poll.swift)
+    private var newsSeen = Date.distantPast
     private var statusLoaded = false
     private var autoPlayChecked = false
     private var runtimeUpdateTried = false
     private var runtimeUpdateRetried = false   // 자동 시도가 막 켜진 공식 실행기에 막히면 한 번만 조용히 다시 해요
 
-    /// 앱이 켜질 때 한 번: 상태를 읽고, 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    /// 앱이 켜질 때 한 번: 상태를 읽고, 그 뒤로 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    /// 아무 일도 없을 때는 덜 자주 봐요 (pollDue).
     func start() {
         guard timer == nil else { return }
         refresh(); readUpdateResult { self.checkUpdate() }; poll()   // 되돌린 결과를 읽은 뒤에 확인해요 (되돌린 버전을 다시 깔지 않게)
         run(["logs-prune"], quiet: true)   // 오래된 로그와 보고서 지우기 (설정 > 고급)
         checkRollback()   // 멈춤 알림의 ‘되돌리기’ 단추가 써요
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
-            MainActor.assumeIsolated { Runner.shared.poll() }
+        timer = Timer.scheduledTimer(withTimeInterval: PollPace.tick, repeats: true) { _ in
+            MainActor.assumeIsolated { Runner.shared.pollDue() }
         }
+        timer?.tolerance = PollGate.slack
         HotKeys.shared.apply()
         Power.watch()
     }
@@ -439,6 +442,7 @@ final class Runner: ObservableObject {
     }
 
     func refresh(done: (() -> Void)? = nil) {
+        statusGate.ranElsewhere()
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
         run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out); self.syncGameLang() }
     }
@@ -562,11 +566,39 @@ final class Runner: ObservableObject {
         return String(localized: "\(state) · 오늘 \(Fmt.duration(playedToday)) 플레이")
     }
 
-    /// 3초마다: 받기 상태, 6초마다: 전체 상태. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
-    func poll() {
-        tick += 1
+    /// Nothing is going on that the background status commands could show a change in soon: no task, game, Game
+    /// Start, download or shader warm-up, and the official launcher is off or kept paused. Then they run less often.
+    private var atRest: Bool {
+        statusLoaded && !dl.isEmpty && !busy && !fixing && !gameRunning && !wineBusy && !downloading
+            && (!launcherRunning || launcherPaused) && !shaderWarming && playRetry == nil
+    }
+    /// The timer's turn, every 3 s: starts whichever of the two status commands is due. Active they run every 3 s
+    /// (download-status) and 6 s (status) as before, at rest less often (PollPace), and never a second one while
+    /// the first is still going (PollGate).
+    private func pollDue() {
+        let pace = PollPace(atRest: atRest, windowOpen: windowOpen)
+        if dlGate.begin(every: pace.download) { readDownload() }
+        if !busy, statusGate.begin(every: pace.status) {
+            run(["status"], quiet: true) { out, _ in
+                _ = self.statusGate.finished()
+                self.applyStatus(Runner.parse(out))
+            }
+        }
+        // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
+        if !windowOpen && GameAlerts.enabled && newsSeen.timeIntervalSinceNow < -Self.newsInterval {
+            newsSeen = Date()
+            Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+        }
+    }
+    static let newsInterval: TimeInterval = 30 * 60
+    /// Reads the download state now: called right after anything that changes it, such as starting or quitting the
+    /// official launcher. If a read is still going, one more follows it.
+    func poll() { if dlGate.beginNow() { readDownload() } }
+    /// 받기 상태를 읽어요. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
+    private func readDownload() {
         let before = dlState
         run(["download-status"], quiet: true) { out, _ in
+            let more = self.dlGate.finished()
             self.dl = Runner.parse(out)
             self.noteDownloadEnd(from: before)
             self.logDownload()
@@ -577,11 +609,7 @@ final class Runner: ObservableObject {
             self.tryPatchCheck()
             self.tryUpdateCheck()
             self.tryAutoUpdate()
-        }
-        if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
-        // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
-        if tick % 600 == 1 && !windowOpen && GameAlerts.enabled {
-            Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+            if more { self.poll() }
         }
     }
 
@@ -604,6 +632,7 @@ final class Runner: ObservableObject {
     }
     /// 공식 소식에서 새 점검·업데이트 공지(패치 노트 칸의 글)를 찾으면 한 번 알려요. 처음 볼 때는 지금까지의 글을 본 것으로만 적어요.
     func noteNews(_ items: [NewsItem]) {
+        newsSeen = Date()
         let d = UserDefaults.standard
         let patches = items.filter(OfficialNews.isPatch)
         guard let newest = patches.map(\.time).max(), newest > 0 else { return }
@@ -830,7 +859,10 @@ final class Runner: ObservableObject {
         warmTried = Date()
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
-    func windowOpened() { windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate() }
+    func windowOpened() {
+        windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate()
+        pollDue()   // closed, the state may be up to 30 s old
+    }
     // 창을 닫은 때 (메뉴 막대에만 있는 동안의 패치 확인, 업데이트에 써요). 업데이트 뒤 창 없이 열렸으면 켠 때부터.
     private var windowClosedAt: Date? = CommandLine.arguments.contains("--silver-background") ? Date() : nil
 

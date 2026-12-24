@@ -84,6 +84,9 @@ jobs:
       - name: The status commands the app repeats every few seconds, on the mac's own bash and tools (temp folders, fake processes)
         if: ${{ !cancelled() }}
         run: ./test/poll-cost.sh
+      - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/poll-gate.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         if: ${{ !cancelled() }}
         run: brew install mingw-w64
