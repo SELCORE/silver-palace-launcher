@@ -26,11 +26,14 @@ WHY = {
                  "runs at once mix their files",
     "pipe-to-write_file": "if the command before the pipe dies, write_file still gets half a text and keeps it. use "
                           "write_from <file> <command>",
-    "bash-3.2": "does not work in the mac's /bin/bash 3.2 (or its seq): use a while read loop, tr, or for ((i = 0; ...))",
+    "bash-3.2": "does not work in the mac's /bin/bash 3.2 (or its seq): use a while read loop, tr, for ((i = 0; ...)), or (a) in a case "
+                "inside $( )",
     "kill-by-name": "hits other people's processes too (another wine, the beta next to the stable app). use the pids this "
                     "launcher checked itself (pid_ours, wine_pids_lsof)",
     "untranslated": "the app shows this line as it is, in korean, to everyone. use note/say/warn/die and add the text to "
                     "app/Localization",
+    "app-reads-text": "the app gets this line translated, or not at all, so it never matches. print a key=value line with echo in "
+                      "silverctl.sh and read that",
     "home-path": "this repo is public: use $HOME, or /Users/you in an example",
 }
 
@@ -47,6 +50,7 @@ BASH32 = [
     r"\bwait\s+-n\b",
     r"\b(?:EPOCHSECONDS|EPOCHREALTIME)\b",
     r"bash\s+-c\s+[^\n]*BASH_SOURCE",
+    r"\$\((?:[^()]|\$\([^()]*\))*?\bcase\s[^\n]*?\sin\s+(?=[^\s(])",   # $(case x in a) ...) ends at that ), $(case x in (a) ...) is fine
 ]
 EARLY = re.compile(r"\|\s*(?:LC_ALL=C\s+)?(?:head\b|grep\s+-\w*[qm]|sed\s+-n\s+\S*\d+q|awk\b(?!.*\bEND\b).*\bexit\b)", re.S)
 
@@ -188,6 +192,18 @@ def scan(path, text):
     return sorted(found)
 
 
+def app_reads(swift, ctl):
+    """(line number, rule) where the app looks for a line that silverctl.sh doesn't print that way."""
+    texts = re.findall(r'\bnote\s+"([^"%$]*)', ctl)
+    found = set()
+    for m in re.finditer(r'\.(?:hasPrefix|contains)\("([^"\\]+)"\)', swift):
+        lit = m.group(1)
+        key = re.fullmatch(r"([a-z][a-z0-9_-]*=).*", lit)
+        if any(t.startswith(lit) for t in texts if len(lit) > 1) or (key and key.group(1) not in ctl):
+            found.add((swift.count("\n", 0, m.start()) + 1, "app-reads-text"))
+    return sorted(found)
+
+
 def tracked():
     out = subprocess.run(["git", "ls-files", "*.sh", "*.swift", "*.c", "*.m", "*.py", "*.js", "*.mjs", "*.yml", "*.md", "*.json"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     return [os.path.join(ROOT, p) for p in out.split()]
@@ -203,8 +219,10 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                   ['[ -f "$d/Engine.ini" ] || : > "$d/Engine.ini"', 'echo a >> "$SETUP_LOG"', 'echo a > "$f.tmp.$$"', 'echo a 2> "$f.tmp"']),
     "pipe-to-write_file": (['tail -n 9 "$f" | write_file "$f"', 'if a; then sed x "$f" | write_file "$f"; fi'],
                            ['echo a | write_file "$f"', '{ echo a; echo b; } | write_file "$f"', 'x && echo "$(b; c)" | write_file "$f"']),
-    "bash-3.2": (['mapfile -t a < f', 'declare -A m', 'echo "${x,,}"', '. <(echo a)', '[[ $x =~ ^a{8,3000}$ ]]', 'for i in $(seq "$n"); do :; done', 'a &>> f'],
-                 ['done < <(list)', 'for i in $(seq 20); do :; done', '[[ $x =~ ^a{1,255}$ ]]', 'echo "${x:-a}"', '# mapfile']),
+    "bash-3.2": (['mapfile -t a < f', 'declare -A m', 'echo "${x,,}"', '. <(echo a)', '[[ $x =~ ^a{8,3000}$ ]]', 'for i in $(seq "$n"); do :; done', 'a &>> f',
+                  'x="$(case "$(b c)" in *a*) echo y ;; esac)"'],
+                 ['done < <(list)', 'for i in $(seq 20); do :; done', '[[ $x =~ ^a{1,255}$ ]]', 'echo "${x:-a}"', '# mapfile',
+                  'x="$(case "$y" in (*a*) echo y ;; esac)"', 'case "$(b)" in a) c ;; esac']),
     "kill-by-name": (['pkill -f SilverPalace', 'a || killall wineserver'], ['pgrep -f a', 'kill "$pid"']),
     "untranslated": (['  echo "안녕"', 'a && { echo "끝 $x"; }', 'x) printf \'안녕\\n\' ;;'],
                      ['note "안녕"', 'echo "runtime=없음"', 'echo "받기 끝" > "$f"', 'echo hi  # 안녕']),
@@ -212,16 +230,24 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
 }
 
 
+READS = (['l.hasPrefix("Wine: ")', 'out.contains("gone=")'], ['l.hasPrefix("name=")', 'l.hasPrefix("==> ")'])   # app-reads-text
+
+
 def selftest():
     bad = 0
+    for want, samples in zip((True, False), READS):
+        for sample in samples:
+            if bool(app_reads(sample, 'note "Wine: %s" "$n"\necho "name=$n"')) != want:
+                bad += 1
+                print(f"[app-reads-text] should {'be caught' if want else 'be fine'}: {sample}")
     for rule, (catch, leave) in SELFTEST.items():
         for want, samples in ((True, catch), (False, leave)):
             for sample in samples:
                 if (rule in {r for _, r in scan("silverctl.sh", HEAD + sample + "\n")}) != want:
                     bad += 1
                     print(f"[{rule}] should {'be caught' if want else 'be fine'}: {sample}")
-    print(f"selftest: {sum(len(a) + len(b) for a, b in SELFTEST.values())} samples, {bad} wrong")
-    return 1 if bad or set(SELFTEST) != set(WHY) else 0
+    print(f"selftest: {sum(len(a) + len(b) for a, b in [*SELFTEST.values(), READS])} samples, {bad} wrong")
+    return 1 if bad or {*SELFTEST, "app-reads-text"} != set(WHY) else 0
 
 
 def main(argv):
@@ -235,10 +261,11 @@ def main(argv):
             if line.strip() and not line.startswith("#"):
                 known[line.rstrip("\n")] = known.get(line.rstrip("\n"), 0) + 1
     old, errors = [], []
+    ctl = open(os.path.join(ROOT, "silverctl.sh"), encoding="utf-8").read()
     for path in files:
         text = open(path, encoding="utf-8").read()
         lines, rel = text.split("\n"), os.path.relpath(path, ROOT)
-        for no, rule in scan(path, text):
+        for no, rule in scan(path, text) + (app_reads(text, ctl) if path.endswith(".swift") else []):
             line = lines[no - 1].strip()
             if re.search(r"# lint: ok " + re.escape(rule) + r" \S", line):
                 continue
