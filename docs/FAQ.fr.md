@@ -390,7 +390,7 @@ Tu peux aussi télécharger toi-même « Evaluation environment for Windows game
 
 ### 59. D3DMetal 4.0 bêta ou 3.0 ?
 
-Sous macOS 27, 4.0 bêta est la version par défaut. Si l'image se fige ou que le jeu ne démarre pas, passe à 3.0 dans **Graphismes > Version de D3DMetal**. Cette version est téléchargée et remplacée. Les shaders sont refaits après le changement, donc ça peut saccader les premières fois. **Rendu avec Metal 4** et les options expérimentales de génération d'images ne marchent qu'avec la 4.0.
+Sous macOS 27, 4.0 bêta est la version par défaut. Si l'image se fige, que des lignes bleues clignotent ou que le jeu ne démarre pas, passe à 3.0 dans **Graphismes > Version de D3DMetal**. Cette version est téléchargée et remplacée. Les shaders sont refaits après le changement, donc ça peut saccader les premières fois. **Rendu avec Metal 4** et les options expérimentales de génération d'images ne marchent qu'avec la 4.0.
 
 ### 60. DirectX : Automatique, DX11 ou DX12 ?
 
@@ -478,6 +478,8 @@ Une fois figé, attendre ne sert à rien. Utilise **Forcer à quitter**.
 Active d'abord **Dépannage > Mode basse config**. Ce seul bouton coupe Metal 4, MetalFX, le ray tracing et la génération d'images FSR, réduit la mémoire graphique, met les graphismes du jeu sur **Silencieux** et prend le Wine allégé. En le désactivant, tu retrouves tes réglages.
 
 Si ça va mieux, réactive les options une par une pour trouver la cause.
+
+Des lignes bleu vif clignotent à l'écran ? Passe à 3.0 dans **Graphismes > Version de D3DMetal**. Le problème a été signalé sur un Mac M6 avec la 4.0 bêta, et la 3.0 l'a réglé, même avec MetalFX activé.
 
 ### 73. Le texte est minuscule ou l'image est floue
 

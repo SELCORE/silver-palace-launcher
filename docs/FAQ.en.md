@@ -390,7 +390,7 @@ You can also download “Evaluation environment for Windows games” from Apple 
 
 ### 59. D3DMetal 4.0 beta or 3.0?
 
-On macOS 27 the 4.0 beta is the default. If the picture freezes or the game won't start, switch to 3.0 in **Graphics > D3DMetal version**. It downloads that version and swaps it in. Shaders are built again after a switch, so the first sessions may stutter. **Render with Metal 4** and the frame generation experiment only work on 4.0.
+On macOS 27 the 4.0 beta is the default. If the picture freezes, blue lines flicker or the game won't start, switch to 3.0 in **Graphics > D3DMetal version**. It downloads that version and swaps it in. Shaders are built again after a switch, so the first sessions may stutter. **Render with Metal 4** and the frame generation experiment only work on 4.0.
 
 ### 60. DirectX: auto, DX11 or DX12?
 
@@ -478,6 +478,8 @@ Once it's frozen, waiting won't fix it. Use **Force Quit**.
 Try **Troubleshooting > Low-spec mode** first. One switch turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics to **Quiet** and picks the low-spec Wine. Turning it off brings back exactly what you had.
 
 If it helped, turn things back on one at a time to find the culprit.
+
+Bright blue lines flickering in the scene? Switch **Graphics > D3DMetal version** to 3.0. We got this report from an M6 Mac on the 4.0 beta, and 3.0 fixed it there, even with MetalFX on.
 
 ### 73. Text is tiny or the picture is blurry
 

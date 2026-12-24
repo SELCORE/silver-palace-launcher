@@ -390,7 +390,7 @@ Du kannst auch „Evaluation environment for Windows games“ selbst bei Apple l
 
 ### 59. D3DMetal 4.0 Beta oder 3.0?
 
-Unter macOS 27 ist 4.0 Beta der Standard. Friert das Bild ein oder startet das Spiel nicht, wechsel in **Grafik > D3DMetal-Version** auf 3.0. Die Version wird geladen und ausgetauscht. Danach werden die Shader neu erstellt, die ersten Male kann es also ruckeln. **Mit Metal 4 rendern** und die experimentellen Bildgenerierungen gehen nur mit 4.0.
+Unter macOS 27 ist 4.0 Beta der Standard. Friert das Bild ein, flackern blaue Linien oder startet das Spiel nicht, wechsel in **Grafik > D3DMetal-Version** auf 3.0. Die Version wird geladen und ausgetauscht. Danach werden die Shader neu erstellt, die ersten Male kann es also ruckeln. **Mit Metal 4 rendern** und die experimentellen Bildgenerierungen gehen nur mit 4.0.
 
 ### 60. DirectX: Automatisch, DX11 oder DX12?
 
@@ -478,6 +478,8 @@ Ist es eingefroren, hilft Warten nicht. Nimm **Sofort beenden**.
 Schalte zuerst **Fehlerbehebung > Low-Spec-Modus** ein. Dieser eine Schalter schaltet Metal 4, MetalFX, Raytracing und FSR-Bildgenerierung aus, senkt den Grafikspeicher, stellt die Spielgrafik auf **Leise** und wählt das schlanke Wine. Schaltest du ihn aus, kommen deine alten Einstellungen zurück.
 
 Hilft es, schalte alles einzeln wieder ein, dann findest du die Ursache.
+
+Flackern helle blaue Linien im Bild? Stell **Grafik > D3DMetal-Version** auf 3.0. Gemeldet wurde das von einem M6-Mac mit der 4.0 Beta, und mit 3.0 waren sie dort weg, auch mit MetalFX.
 
 ### 73. Der Text ist winzig oder das Bild unscharf
 
