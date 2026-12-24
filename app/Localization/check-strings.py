@@ -6,7 +6,7 @@
 - Every translation uses the same format specifiers as its key (%1$@ and %@ count as the same).
 - Every Korean string literal in app/*.swift has an entry, except Text(verbatim:) text, silverctl protocol values
   (PROTOCOL below) and lines marked "l10n: ignore".
-- Every Korean message template silverctl.sh prints through say/warn/die/progress has an entry.
+- Every Korean message template silverctl.sh prints through say/warn/die/note/progress has an entry.
 - Every entry is still used: by a Swift literal, a silverctl.sh message template, or a value silverctl.sh prints or
   passes as a message argument (the key appears in silverctl.sh as written).
 """
@@ -127,10 +127,10 @@ def swift_literals(path):
 
 
 def shell_templates(path):
-    """First message argument of say/warn/die/progress calls, as written (variables must not be in it)."""
+    """First message argument of say/warn/die/note/progress calls, as written (variables must not be in it)."""
     out = []
-    # progress takes the percentage first (a number, $var or "$var"); say/warn/die take the message first.
-    call = re.compile(r'\b(?:say|warn|die|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
+    # progress takes the percentage first (a number, $var or "$var"); say/warn/die/note take the message first.
+    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0]
         for m in call.finditer(code):
