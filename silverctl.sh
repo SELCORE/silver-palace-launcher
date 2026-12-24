@@ -482,7 +482,6 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   else
     prefix_restore || { rm -rf "$tmp"; die "Wine을 바꾸지 못했어요."; }
   fi
-  kk_retire "$tmp/x/wine"
   runtime_swap "$tmp/x/wine"
   rm -rf "$tmp" "$KK_CACHE.old"
   runtime_activated
@@ -507,10 +506,14 @@ KK_CACHE="$APP_HOME/cache/kosmickrisp"   # arm64 Wine DX12 셰이더 저장분 (
 KK_DRIVER="lib/external/libvulkan_kosmickrisp.dylib"
 kk_retire() { # <새 wine 폴더>
   local cur="$WINE_DIR"
+  rm -rf "$KK_CACHE.old"
   [ -e "$KK_CACHE" ] || return 0
   [ -d "$cur" ] || cur="$APP_HOME/.runtime-old"   # 지난번에 바꿔 끼우다 끊겼으면 쓰던 Wine은 여기 있어요 (runtime_swap)
   if [ -s "$cur/$KK_DRIVER" ] && cmp -s "$cur/$KK_DRIVER" "$1/$KK_DRIVER"; then return 0; fi
-  rm -rf "$KK_CACHE.old"; mv "$KK_CACHE" "$KK_CACHE.old" 2>/dev/null || rm -rf "$KK_CACHE"
+  mv "$KK_CACHE" "$KK_CACHE.old" 2>/dev/null || rm -rf "$KK_CACHE"
+}
+kk_restore() { # 새 Wine을 못 끼워서 쓰던 Wine이 남았으면 치워 둔 저장분도 도로 둬요
+  [ -e "$KK_CACHE" ] || [ ! -e "$KK_CACHE.old" ] || mv "$KK_CACHE.old" "$KK_CACHE" 2>/dev/null || true
 }
 prefix_arm64() { # Windows 환경의 시스템 DLL이 arm64인가요 (PE 머리의 machine 값, aa64)
   local f="$DRIVE_C/windows/system32/kernel32.dll" off
@@ -556,13 +559,15 @@ prefix_wow() {
 }
 runtime_swap() { # <새 wine 폴더>  쓰던 Wine을 새 것으로 바꿔 끼워요
   local new="$1" old="$APP_HOME/.runtime-old"
+  [ ! -d "$WINE_DIR" ] || prefix_stop
+  kk_retire "$new"   # $old를 지우기 전에: 지난번에 끊겼으면 견줄 드라이버가 거기 있어요
   rm -rf "$old"
   if [ -d "$WINE_DIR" ]; then
-    prefix_stop
-    mv "$WINE_DIR" "$old" || die "Wine을 바꾸지 못했어요."
+    mv "$WINE_DIR" "$old" || { kk_restore; die "Wine을 바꾸지 못했어요."; }
   fi
   if ! mv "$new" "$WINE_DIR"; then
-    [ -d "$old" ] && mv "$old" "$WINE_DIR"
+    [ ! -d "$old" ] || mv "$old" "$WINE_DIR" || true
+    kk_restore
     die "Wine을 바꾸지 못했어요."
   fi
   rm -rf "$old"

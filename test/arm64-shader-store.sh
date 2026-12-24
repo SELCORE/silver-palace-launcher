@@ -46,6 +46,12 @@ inst a3; ok "store is a link, other driver: gone" "$(st)" "a3 gone"
 echo "== broken on purpose"
 from a1; head -c 200 "$T/a3.tar.xz" > "$T/cut.tar.xz"; inst cut; ok "package cut short: nothing changes" "$(st)" "a1 kept"
 if [ "$(id -u)" != 0 ]; then from a1; chmod 000 "$W/$D"; inst a2; ok "old driver can't be read: gone" "$(st)" "a2 gone"; fi
+# the swap itself fails: the old Wine stays, so its store has to stay too
+real="$(command -v mv)"
+for part in "*/wine\\ */.runtime-old:old Wine can't be moved away" "*/x/wine\\ *:new Wine can't be moved in"; do
+  from a1; printf '#!/bin/bash\ncase "$*" in %s) exit 1 ;; esac\nexec %s "$@"\n' "${part%%:*}" "$real" > "$T/bin/mv"; chmod +x "$T/bin/mv"; hash -r
+  inst a3; rm -f "$T/bin/mv"; hash -r; ok "${part#*:}: old Wine and its store both stay" "$(st)" "a1 kept"
+done
 # killed at each file command of the swap: the new driver must never sit next to the old store
 bad=0 kills=0 lost=0
 for want in a2 a3; do for cmd in mv rm; do for n in 1 2 3 4 5 6 7 8; do
