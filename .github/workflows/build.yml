@@ -39,9 +39,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, play-guards, setup-break, update-apply]
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, play-guards, poll-cost, setup-break, update-apply]
     steps:
       - uses: actions/checkout@v4
+      - name: strace (poll-cost counts the processes a command starts with it)
+        if: matrix.test == 'poll-cost'
+        run: command -v strace || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
       - run: ./test/${{ matrix.test }}.sh
   app:
     runs-on: macos-15
@@ -78,6 +81,9 @@ jobs:
       - name: Download limit, display settings, crash notice, snapshots and uninstall (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/beta-merge.sh
+      - name: The status commands the app repeats every few seconds, on the mac's own bash and tools (temp folders, fake processes)
+        if: ${{ !cancelled() }}
+        run: ./test/poll-cost.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         if: ${{ !cancelled() }}
         run: brew install mingw-w64
