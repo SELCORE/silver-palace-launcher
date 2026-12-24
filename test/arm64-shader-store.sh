@@ -57,8 +57,7 @@ bad=0 kills=0 lost=0
 for want in a2 a3; do for cmd in mv rm; do for n in 1 2 3 4 5 6 7 8; do
   from a1; echo 0 > "$T/n"; real="$(command -v $cmd)"
   printf '#!/bin/bash\ncase "$*" in *kosmickrisp*|*/wine\\ *|*/wine|*.runtime-*) n=$(($(cat "%s") + 1)); echo $n > "%s"; [ $n != %s ] || { kill -9 $PPID; exit 1; } ;; esac\nexec %s "$@"\n' "$T/n" "$T/n" "$n" "$real" > "$T/bin/$cmd"; chmod +x "$T/bin/$cmd"
-  inst "$want" 2>/dev/null; [ "$(cat "$T/n")" -lt "$n" ] || kills=$((kills + 1)); "$real" -f "$T/bin/$cmd" 2>/dev/null || rm -f "$T/bin/$cmd"; hash -r
-  [ ! -e "$T/bin/$cmd" ] || /bin/rm -f "$T/bin/$cmd"
+  inst "$want" 2>/dev/null; [ "$(cat "$T/n")" -lt "$n" ] || kills=$((kills + 1)); /bin/rm -f "$T/bin/$cmd"; hash -r
   now="$(st)"; case "$want $now" in "a3 a3 kept"*) bad=$((bad + 1)); echo "    $cmd $n: $now" ;; a2*gone*) lost=$((lost + 1)); echo "    $cmd $n: $now" ;; esac
   inst "$want"; now="$(st)"; case "$want $now" in "a3 a3 gone"|"a2 a2 kept") ;; *) bad=$((bad + 1)); echo "    $cmd $n, again: $now" ;; esac
 done; done; done 2>/dev/null

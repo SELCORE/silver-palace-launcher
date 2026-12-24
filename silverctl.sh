@@ -137,9 +137,7 @@ die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; printf '오류: %s\n' "$(fmt "$@"
 SILVER_ERR=""   # 마지막 오류 문장 (준비가 실패하면 기록에 남겨요: setup_end)
 # 작은 글 파일을 통째로 바꿀 때: 표준 입력을 옆 파일에 다 쓴 다음에만 바꿔 넣어요 (디스크가 가득 차도 반쪽 파일이 남지 않아요)
 write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
-  local t="$1.tmp.$$"
-  if cat > "$t" 2>/dev/null && mv -f "$t" "$1" 2>/dev/null; then return 0; fi
-  rm -f "$t" 2>/dev/null; return 1
+  write_from "$1" cat
 }
 # 같은 일이지만 글을 만드는 명령이 도중에 죽어도 안 바꿔요 (파이프로 받으면 반쪽 글이 들어와도 끝난 줄 알아요)
 write_from() { # <파일> <명령...>
@@ -189,6 +187,7 @@ setting() { # <이름>
   [ -f "$SETTINGS" ] && v="$(awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$SETTINGS")"
   if [ -n "$v" ]; then echo "$v"; else setting_default "$1"; fi
 }
+settings_with() { { grep -v "^$1=" "$SETTINGS" || [ $? = 1 ]; } && printf '%s=%s\n' "$1" "$2"; }   # <이름> <값>  그 값으로 바꾼 설정 파일 내용
 cmd_set() { # <이름> <값>
   local k="${1:?설정 이름}" v="${2-}"
   case "$k" in
@@ -225,11 +224,7 @@ cmd_set() { # <이름> <값>
     sleep 0.1
   done
   # 새 파일을 다 쓴 다음에만 바꿔 넣어요: 디스크가 가득 차서 반만 써진 파일이 설정을 통째로 지우지 않게 (grep 1은 남은 줄 없음)
-  if ! { { grep -v "^$k=" "$SETTINGS" || [ $? = 1 ]; } && printf '%s=%s\n' "$k" "$v"; } > "$SETTINGS.tmp.$$" 2>/dev/null \
-     || ! mv -f "$SETTINGS.tmp.$$" "$SETTINGS" 2>/dev/null; then
-    rm -f "$SETTINGS.tmp.$$"; rmdir "$SETTINGS.lock" 2>/dev/null || true
-    die "설정 파일을 쓸 수 없어요: %s" "$SETTINGS"
-  fi
+  write_from "$SETTINGS" settings_with "$k" "$v" || { rmdir "$SETTINGS.lock" 2>/dev/null || true; die "설정 파일을 쓸 수 없어요: %s" "$SETTINGS"; }
   rmdir "$SETTINGS.lock" 2>/dev/null || true
   [ "$k" != dx ] || touch "$DX_CHOSEN"   # 0.3.27부터 고른 DirectX는 진짜로 게임에 적용돼요 (dx_apply)
   # 게임 모드 강제는 게임이 켜져 있으면 바로 바꿔요
@@ -1580,7 +1575,7 @@ cmd_download_status() {
   dir="$(game_dir)"; dl="$dir/Downloading"; now="$(date +%s)"
   [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" || true
   if [ -d "$dl" ]; then
-    bytes=$(( $(kb_of "$dl" || true) * 1024 ))
+    bytes=$(( $(kb_of "$dl") * 1024 ))
     parts="$(find "$dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
     if [ "$last" -gt 0 ] && [ "$bytes" -gt "$lastb" ]; then
       state=downloading; changed=$now
@@ -1622,7 +1617,6 @@ cmd_download_status() {
 # 숨긴 실행기가 자기 단추를 누르게 해요(같은 자리). 그 단추는 누를 때마다 받기와 일시정지가 바뀌어서, 누르기 전에
 # 4초 동안 받는 폴더가 그대로인지 보고(커지거나 줄면 이미 받거나 푸는 중이라 누르지 않아요), 딱 한 번만 누른 뒤
 # 폴더가 다시 커지는지 10초 동안 확인해요.
-dl_kb() { du -sk "$1" 2>/dev/null | awk '{print $1 + 0}'; }
 # <게임 폴더> <받는 폴더>: 받는 폴더 크기가 그대로여도 공식 실행기가 받은 걸 다루고 있나요? 받은 조각을 읽기 전용으로 열어
 # 두었거나(확인하거나 푸는 중), 받는 폴더 밖 게임 폴더에 2분 안에 바뀐 파일이 있으면(풀어 놓는 중) 그래요. ctime을 봐요:
 # 푼 파일에 원래 날짜를 붙여도 ctime은 바뀌어요.
@@ -1636,8 +1630,8 @@ dl_busy() {
 # 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요. Saved(설정)와 로그는 보지 않아요.
 # 받는 걸 본 뒤에만 살펴요. 평소에 게임 폴더를 매번 훑지 않게요.
 dl_apply_note() { # <없어진 때> <마지막으로 본 때>  (앱과 숨김 지기가 같이 써서 바꿔치기로 적어요)
-  local t="$DL_APPLY.$$"
-  { mkdir -p "$CACHE_DIR" && echo "$1 $2" > "$t" && mv -f "$t" "$DL_APPLY"; } 2>/dev/null || rm -f "$t" 2>/dev/null || true
+  mkdir -p "$CACHE_DIR" 2>/dev/null || true
+  echo "$1 $2" | write_file "$DL_APPLY" || true
 }
 dl_applying() { # <게임 폴더> <지금>
   local gone="" seen="" now="$2"
@@ -1680,7 +1674,7 @@ cmd_download_resume() {
     game_update_start 0 >/dev/null
     spwin /wait 45 >/dev/null 2>&1 || die "공식 실행기 창이 뜨지 않았어요. ‘실행기 보기’로 실행기를 확인해 주세요."
   fi
-  b0="$(dl_kb "$dl")"; sleep 4; b1="$(dl_kb "$dl")"
+  b0="$(kb_of "$dl")"; sleep 4; b1="$(kb_of "$dl")"
   if [ "$b1" != "$b0" ]; then echo "download_resume=already"; return 0; fi
   # 다 받고 푸는(설치 중인) 실행기에는 누를 단추가 없어요. 누르지 않고 기다리게 해요
   if dl_busy "$(game_dir)" "$dl"; then say "공식 실행기가 받은 파일을 풀고 있어요. 끝날 때까지 기다려 주세요."; echo "download_resume=installing"; return 0; fi
@@ -1688,7 +1682,7 @@ cmd_download_resume() {
   SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 8 "$(winpath "$dl")" >/dev/null 2>&1 || true
   for i in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
-    [ "$(dl_kb "$dl")" -gt "$b1" ] && { echo "download_resume=ok"; return 0; }
+    [ "$(kb_of "$dl")" -gt "$b1" ] && { echo "download_resume=ok"; return 0; }
   done
   die "이어 받지 못했어요. ‘실행기 보기’로 공식 실행기에서 계속 다운로드를 눌러 주세요."
 }
@@ -3871,7 +3865,7 @@ cmd_shader_cache() { # info | backup [--to <파일>] | restore [<파일>] | impo
     *) die "shader-cache 뒤에 info, backup, restore, import, clear 가운데 하나를 주세요." ;;
   esac
 }
-kb_of() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
+kb_of() { { du -sk "$@" 2>/dev/null || true; } | awk '{s += $1} END {print s + 0}'; }
 paths_kb() { local p k=0; while IFS= read -r p; do [ -e "$p" ] && k=$((k + $(kb_of "$p"))); done; echo "$k"; }
 cmd_cleanup() { # [--apply <항목,항목>]   항목: logs runtime temp crashes update
   local apply="" n kb total=0 p real
