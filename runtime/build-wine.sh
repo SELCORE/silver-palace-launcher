@@ -1314,6 +1314,106 @@ PY
 }
 # This script's own source edits, "function path|line for SOURCES.txt": the patch step runs each
 # function on its path in the Wine source, and the package's SOURCES.txt lists the second column.
+# A view mapped without write access is a MAP_SHARED mapping of the file on macOS (map_file_into_view: a read-only
+# MAP_PRIVATE mapping need not show later changes of the file there). Setting such a view to PAGE_WRITECOPY or
+# PAGE_EXECUTE_WRITECOPY, as WriteProcessMemory does for an executable view, changed only the page protection, so the
+# write went into the file and every other view of the section (sp16, s4-r9 writecopy test: 12 of 52 checks failed
+# on both archs, 11 of them leaks), and on a file opened read-only VirtualProtect failed. From athei/wine df1277f66d3c (lgpl-2.1-or-later):
+# the pages get a private copy-on-write mapping first (mach_vm_protect with VM_PROT_COPY), only the pages asked for,
+# so the rest of the view still follows the file. WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off.
+silver_writecopy_private() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/virtual.c'
+mark = 'silver-writecopy-private v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+s = open(path).read()
+if mark in s:
+    print('silver_writecopy_private: already'); sys.exit(0)
+edits = [
+  ('''/***********************************************************************
+ *           set_protection
+ *
+ * Set page protections on a range of pages
+ */
+''',
+   '''/***********************************************************************
+ *           make_pages_private
+ *
+ * ''' + tag + ''', from athei/wine df1277f66d3c (lgpl-2.1-or-later).
+ * Replace the shared pages in a range of a view without write access with a private copy-on-write
+ * mapping of the same pages. virtual_mutex must be held by caller.
+ * WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off (the write then reaches the file, as before).
+ */
+static BOOL make_pages_private( void *base, size_t size )
+{
+#ifdef __APPLE__
+    static int enabled = -1;
+    char *start, *addr = ROUND_ADDR( base, host_page_mask );
+    char *end = addr + ROUND_SIZE( base, size, host_page_mask );
+    kern_return_t kr;
+
+    if (enabled < 0)
+    {
+        const char *env = getenv( "WINE_SILVER_WRITECOPY_PRIVATE" );
+        enabled = !(env && env[0] == '0' && !env[1]);
+    }
+    if (!enabled) return TRUE;
+
+    while (addr < end)
+    {
+        /* VM_PROT_COPY loses writes that other threads make to the page during the call. A page that is
+         * copy-on-write already is private and may be written, any other page of such a view is not
+         * writable. */
+        for (start = addr; addr < end; addr += host_page_size)
+            if (get_host_page_vprot( addr ) & VPROT_WRITECOPY) break;
+
+        if (start == addr)
+        {
+            addr += host_page_size;
+            continue;
+        }
+        if ((kr = mach_vm_protect( mach_task_self(), (mach_vm_address_t)start, addr - start, FALSE,
+                                   VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY )))
+        {
+            ERR( "failed to make %p-%p private, error %d\\n", start, addr, kr );
+            mprotect_range( base, size, 0, 0 );
+            return FALSE;
+        }
+    }
+#endif
+    return TRUE;
+}
+
+
+/***********************************************************************
+ *           set_protection
+ *
+ * Set page protections on a range of pages
+ */
+'''),
+  ('''    if (!set_vprot( view, base, size, vprot | VPROT_COMMITTED )) return STATUS_ACCESS_DENIED;
+    return STATUS_SUCCESS;
+}
+''',
+   '''    /* ''' + mark + ''': map_file_into_view() may have mapped a view without write access shared, and a
+     * write to its copy-on-write pages would then reach the file and the other views */
+    if ((vprot & VPROT_WRITECOPY) && !(view->protect & (VPROT_WRITE | VPROT_WRITECOPY)) &&
+        !make_pages_private( base, size ))
+        return STATUS_ACCESS_DENIED;
+    if (!set_vprot( view, base, size, vprot | VPROT_COMMITTED )) return STATUS_ACCESS_DENIED;
+    return STATUS_SUCCESS;
+}
+'''),
+]
+for old, new in edits:
+    if s.count(old) != 1: sys.exit('ERROR silver_writecopy_private: anchor not found once in dlls/ntdll/unix/virtual.c')
+    s = s.replace(old, new)
+open(path, 'w').write(s)
+print('silver_writecopy_private: done')
+PY
+}
+
 SILVER_EDITS="
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
@@ -1347,6 +1447,7 @@ silver_wow64_redirect_env .|wow64: the 32-bit bottle check reads its variable on
 silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no longer leaves the loader lock taken (no thread could start or end after it); it ends right after the unlock
 silver_try_nomask .|include, ntdll: a fault caught by a unix-side __TRY no longer resets the signal mask of every thread (macOS longjmp uses sigprocmask); signals got into other threads' server calls (32-bit hangs, wrong server replies)
 silver_kill_in_winemac .|winemac: a thread killed while winemac held one of its locks (device_data_mutex for every new memory DC) or was in malloc no longer leaves it taken (every later CreateCompatibleDC hung)
+silver_writecopy_private dlls/ntdll/unix|ntdll: a write through PAGE_WRITECOPY (or WriteProcessMemory) on a view mapped without write access stays in that view, as on Windows, instead of reaching the file and the section's other views, and VirtualProtect to PAGE_WRITECOPY works on a file opened read-only (from athei/wine df1277f66d3c; WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off)
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
