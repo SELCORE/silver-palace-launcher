@@ -346,7 +346,14 @@ wine_env() {
   # DX11 프레임 제한 (설정 dxmt_fps, DXMT일 때만): DXMT가 화면에 내보내는 프레임 수를 묶어요. auto는 화면 주사율을
   # 60 근처로 나눠 떨어지게 (120Hz -> 60, 144Hz -> 72, 60Hz -> 60). 주사율은 앱이 SILVER_REFRESH로 넘겨요.
   local fc; fc="$(dxmt_fps_value)"
-  if [ "$fc" -gt 0 ]; then extra+=("DXMT_CONFIG=d3d11.preferredMaxFrameRate=$fc;"); fi
+  # DXMT에 넘기는 값은 여기 한 군데(dc)에 모아 DXMT_CONFIG 하나로 보내요. 같은 이름을 두 번 넣으면 뒤의 것만 남아서예요.
+  # ';'로 잇고, 같은 항목이 두 번 나오면 DXMT는 뒤의 값을 써요 (그래서 사용자가 직접 넣은 값은 아래에서 뒤에 붙여요).
+  # HDR 막기 (dxgi.forceSDR): DXMT는 XDR 화면을 게임에 HDR10 화면이라고 알려서, 게임이 HDR로 그리면 화면이 하얗게 뜬 것처럼
+  # 뿌옇게 나와요. 게임 설정의 HDR을 꺼 두는 것(hdr_off_apply)만으로는 게임 안에서 다시 켜는 걸 못 막아서, 화면을 늘 일반(SDR)
+  # 화면으로 알려요. D3DMetal은 이 값을 안 봐요.
+  local dc="dxgi.forceSDR=True;"
+  if [ "$fc" -gt 0 ]; then dc+="d3d11.preferredMaxFrameRate=$fc;"; fi
+  extra+=("DXMT_CONFIG=$dc")
   # 프록시 (설정 proxy, 고급 탭): curl을 쓰는 프로그램이 읽는 환경 값으로 넘겨요 (Windows 인터넷 설정 쪽은 apply_settings).
   # 게임 쪽 HeSDK와 언리얼이 이 값을 따르는지는 아직 확인하지 못했어요.
   local px; px="$(setting proxy)"
@@ -364,10 +371,10 @@ wine_env() {
   local nv; nv="$(arm64_nvext_rule)"
   if [ -n "$nv" ]; then extra+=("WINE_COMPATDB=$nv${WINE_COMPATDB:+$'\n'$WINE_COMPATDB}"); fi
   # 사용자가 고급 탭에 넣은 환경 변수는 맨 끝에: 같은 이름이면 위 값보다 이겨요
-  # DXMT_CONFIG를 직접 넣었으면 프레임 제한 값을 앞에 붙여 합쳐요 (사용자가 직접 프레임 제한을 적었으면 그 값만 둬요)
+  # DXMT_CONFIG를 직접 넣었으면 런처 값(dc) 뒤에 붙여 합쳐요: 런처 값은 남고, 같은 항목을 직접 적었으면 그 값이 이겨요
   while IFS= read -r uv; do
     [ -n "$uv" ] || continue
-    if [ "$fc" -gt 0 ] && [[ "$uv" == DXMT_CONFIG=* ]] && [[ "$uv" != *preferredMaxFrameRate* ]]; then uv="DXMT_CONFIG=d3d11.preferredMaxFrameRate=$fc;${uv#DXMT_CONFIG=}"; fi
+    if [[ "$uv" == DXMT_CONFIG=* ]]; then uv="DXMT_CONFIG=$dc${uv#DXMT_CONFIG=}"; fi
     # WINEDLLOVERRIDES는 합쳐요: 사용자 값 뒤에 런처 값(wineboot의 mscoree,mshtml=, FSR 다리)을 둬서 그게 이겨요
     if [[ "$uv" == WINEDLLOVERRIDES=* ]] && [ -n "$ov" ]; then uv="$uv;$ov"; fi
     if [ -n "$nv" ] && [[ "$uv" == WINE_COMPATDB=* ]]; then uv="WINE_COMPATDB=$nv"$'\n'"${uv#WINE_COMPATDB=}"; fi
