@@ -22,8 +22,8 @@ HANGUL = re.compile("[가-힣]")
 WHY = {
     "silent-exit": "with set -e + pipefail this assignment stops the whole script, without a message, when a command in it "
                    "fails (find on a file that just vanished) or is cut off by head. add || true inside the $( )",
-    "half-file": "use write_file / write_from. a direct > leaves half a file on a full disk, and a fixed .tmp name lets two "
-                 "runs at once mix their files",
+    "half-file": "use write_file / write_from. a direct > leaves half a file on a full disk, a command that reads the file at "
+                 "that moment gets an empty one, and a fixed .tmp name lets two runs at once mix their files",
     "pipe-to-write_file": "if the command before the pipe dies, write_file still gets half a text and keeps it. use "
                           "write_from <file> <command>",
     "bash-3.2": "does not work in the mac's /bin/bash 3.2 (or its seq): use a while read loop, tr, for ((i = 0; ...)), or (a) in a case "
@@ -42,7 +42,7 @@ WHY = {
 }
 
 # files that must never be half written: settings and records the launcher or the game reads back
-STATE = r'(?:\$\{?(?:SETTINGS|APPLIED|EXES_HISTORY|FPS_HISTORY|SETUP_LOG)\}?|[^"\s]*(?:exes\.conf|\.ini|\.reg|Common\.json))'
+STATE = r'(?:\$\{?(?:SETTINGS|APPLIED|EXES_HISTORY|FPS_HISTORY|SETUP_LOG|DL_SAMPLE|DL_APPLY|LIVE_FILE)\}?|[^"\s]*(?:exes\.conf|\.ini|\.reg|Common\.json))'
 BASH32 = [
     r"\b(?:mapfile|readarray)\b",
     r"\b(?:declare|local|typeset)\s+-[a-zA-Z]*[An]\b",
@@ -230,7 +230,7 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                      'x="$(ps ax | awk \'{print $1; exit}\')"', 'x="$(find "$d" \\\n  -name a | sort)"'],
                     ['x="$(find "$d" | head -1 || true)"', 'x="$(find "$d")" || x=""', 'local x="$(find "$d" | head -1)"',
                      'echo "a=$(find "$d" | head -1)"', '# x="$(find "$d" | head -1)"', "echo 'x=$(find . | head -1)'"]),
-    "half-file": (['echo a > "$SETTINGS"', '{ echo a; } > "$APP_HOME/exes.conf"', 'sed s/a/b/ "$f" > "$f.tmp" && mv "$f.tmp" "$f"'],
+    "half-file": (['echo a > "$SETTINGS"', 'echo "$now $b" > "$DL_SAMPLE"', '{ echo a; } > "$APP_HOME/exes.conf"', 'sed s/a/b/ "$f" > "$f.tmp" && mv "$f.tmp" "$f"'],
                   ['[ -f "$d/Engine.ini" ] || : > "$d/Engine.ini"', 'echo a >> "$SETUP_LOG"', 'echo a > "$f.tmp.$$"', 'echo a 2> "$f.tmp"']),
     "pipe-to-write_file": (['tail -n 9 "$f" | write_file "$f"', 'if a; then sed x "$f" | write_file "$f"; fi'],
                            ['echo a | write_file "$f"', '{ echo a; echo b; } | write_file "$f"', 'x && echo "$(b; c)" | write_file "$f"']),

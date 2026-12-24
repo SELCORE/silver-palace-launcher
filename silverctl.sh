@@ -2189,7 +2189,9 @@ dl_sample() {
   proc_fresh || proc_snap
   DLS_bytes=0; DLS_parts=0; DLS_rate=0; DLS_state=""
   game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="$(date +%s)"
-  [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" || true
+  [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" 2>/dev/null || true
+  [[ "$last" =~ ^[0-9]{1,12}$ && "$lastb" =~ ^[0-9]{1,18}$ ]] || { last=0; lastb=0; changed=0; }   # 없거나 깨진 표본은 첫 표본처럼 다뤄요
+  [[ "$changed" =~ ^[0-9]{1,12}$ ]] || changed=0
   if [ -d "$DLS_dl" ]; then
     DLS_bytes=$(( $(kb_of "$DLS_dl") * 1024 ))
     DLS_parts="$(find "$DLS_dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
@@ -2218,7 +2220,8 @@ dl_sample() {
   if [ -f "$DL_HELD" ] && pid_file_alive "$DL_GOV_PID" && [ -d "$DLS_dl" ]; then DLS_state=scheduled; changed=$now; fi
   [ "${DL_PEEK:-0}" != 1 ] || return 0
   [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
-  echo "$now $DLS_bytes $changed" > "$DL_SAMPLE"
+  # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
+  write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true
 }
 cmd_download_status() {
   local t="" d tenths

@@ -6,11 +6,14 @@
 #   test/poll-cost.sh              counts with strace (linux, CI). without strace (a mac) it only times the commands
 #   CTL=<other silverctl.sh>       measure another version, RUNS=<n> timed runs per command (default 10)
 #   SAME_AS=<other silverctl.sh>   also check that both versions print the same lines in every state here
+#   QUIET=1                        only the first state, no fake processes: for a mac where the real launcher may be
+#                                  open, it would take a fake process for the game
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 CTL="${CTL:-$PWD/silverctl.sh}"; RUNS="${RUNS:-10}"
 T="$(cd "$(mktemp -d)" && pwd -P)"; PIDS=""
-trap 'kill $PIDS 2>/dev/null; rm -rf "$T"' EXIT
+trap 'quit; rm -rf "$T"' EXIT
+quit() { [ -z "$PIDS" ] || { kill $PIDS 2>/dev/null; wait $PIDS 2>/dev/null; }; PIDS=""; }   # ends the fake processes. wait: no "Terminated" lines in the log
 export HOME="$T/user" SILVER_HOME="$T/home" PATH="$T/bin:$PATH"; mkdir -p "$HOME" "$T/bin"
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$1" = -f%%z ] && { shift; exec /usr/bin/stat -c %%s "$@"; }; [ "$1" = -f%%m ] && { shift; exec /usr/bin/stat -c %%Y "$@"; }; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"
@@ -82,15 +85,28 @@ procs() {
   if [ "$shared" = "$each" ] && [ "${shared:0:7}" = "$2" ]; then PASS=$((PASS + 1)); else
     FAIL=$((FAIL + 1)); echo "  FAIL $1: game launcher wine named should be $2. shared lookup says '$shared', separate lookups say '$each'"; fi
 }
+# sixty download-status at once, three times: each one has to read a whole sample file. written with a plain > it is
+# empty for a moment, and a command that reads it right then prints errors and reports a wrong state
+atonce() {
+  local r i ps bad=0
+  for r in 1 2 3; do
+    ps=""; for ((i = 0; i < 60; i++)); do bash "$CTL" download-status > "$T/at.$i" 2>&1 & ps="$ps $!"; done
+    head -c 100000 /dev/zero >> "$G/Downloading/a.zip.001"; wait $ps
+    for ((i = 0; i < 60; i++)); do { grep -qx 'state=downloading' "$T/at.$i" && ! grep -q 'line [0-9]*:' "$T/at.$i"; } || bad=$((bad + 1)); done
+    sleep 1
+  done
+  if [ "$bad" = 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL 60 download-status at once: $bad of 180 printed an error or a wrong state"; fi
+}
 # limits: what was counted on 2026-12-24 plus a little room. v0.5.0 was at 45 / 197 / 154 / 18 in the first state
 echo "== installed, nothing running ($(basename "$CTL"), $(uname -s), bash ${BASH_VERSION%%(*})"
 cost download-status 8; cost status 28; cost settings 6; cost update-result 0; same "nothing running"; procs "nothing running" "0 0 0 0"
+if [ "${QUIET:-0}" = 1 ]; then echo; echo "$PASS passed, $FAIL failed (QUIET=1: only the first state)"; [ "$FAIL" = 0 ]; exit; fi
 echo "== only look-alikes: another Wine's wineserver, one process with both the game's and the launcher's name"
 fake "/Applications/Other.app/Contents/SharedSupport/wine/bin/wineserver"; sleep 0.3
 procs "another wine" "0 0 0 0"
 fake 'C:\x\SilverPalaceLauncherGlobal.exe --run SilverPalaceClient.exe'; sleep 0.3
 procs "both names in one process: it is the game" "1 0 0 1"
-kill $PIDS 2>/dev/null; PIDS=""; sleep 0.3
+quit; sleep 0.3
 echo "== window open: the official launcher is kept ready, paused"
 fake "$W/bin/wineserver"; fake 'C:\Games\SilverPalaceLauncherGlobal\SilverPalaceLauncherGlobal.exe'; sleep 0.3; : > "$H/.launcher-paused"
 cost download-status 8; cost status 34; same "launcher kept ready"; procs "launcher kept ready" "0 1 1 1"
@@ -100,12 +116,12 @@ echo "$((NOW - 600))" > "$P/open"; ( exec -a play-watch sleep 300 ) & echo $! > 
 echo "$(date +%s) 118 3500 71 65" > "$P/live"; rm -f "$H/.launcher-paused"
 cost download-status 8; cost status 36; same "game running"; procs "game running" "1 1 1 1"
 echo "== downloading a patch"
-kill $PIDS 2>/dev/null; PIDS=""; rm -f "$P/open" "$P/watch.pid" "$P/live"; sleep 0.3
+quit; rm -f "$P/open" "$P/watch.pid" "$P/live"; sleep 0.3
 fake "$W/bin/wineserver"; fake 'C:\Games\SilverPalaceLauncherGlobal\SilverPalaceLauncherGlobal.exe'; sleep 0.3
 mkdir -p "$G/Downloading/1.0.1.13_1.0.2.0"; head -c 300000 /dev/zero > "$G/Downloading/a.zip.001"
-cost download-status 20; cost status 50; same "downloading"; procs "downloading" "0 1 1 1"
+cost download-status 20; cost status 50; same "downloading"; procs "downloading" "0 1 1 1"; atonce
 # the data folder moved to another disk: the home is a link, Wine runs from the real path
-kill $PIDS 2>/dev/null; PIDS=""; sleep 0.3; mv "$H" "$T/real"; ln -s "$T/real" "$H"
+quit; sleep 0.3; mv "$H" "$T/real"; ln -s "$T/real" "$H"
 fake "$T/real/wine/wine.app/Contents/SharedSupport/wine/lib/wine/../../bin/wineserver"; sleep 0.3
 procs "home moved, wine at its real path" "0 0 1 0"
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
