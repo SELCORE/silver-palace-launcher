@@ -170,7 +170,7 @@ settings:
 
 ## wine runtime
 
-the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.80-sp15`), built just for this game from crossover 26.3 sources with DXMT 0.80 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp15` release (and `wine-sp15-lite` for slower macs). the launcher checks its SHA-256 before installing.
+the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp16`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp16` release (and `wine-sp16-lite` for slower macs). the launcher checks its SHA-256 before installing.
 
 what changed over time:
 - sp3: a game window you can't see (behind other windows, or screen locked) draws at most 60 fps, same as a visible one on a 60 Hz display. on the title screen behind another window that saved ~0.8 cpu core
@@ -180,6 +180,7 @@ what changed over time:
 - sp13: dock and menu bar stay hidden while the game is full screen and in front, so touching the bottom edge doesn't bring up the dock and the mac cursor
 - sp14: in a fullscreen game the pointer stays 2 pt inside the screen edges, so hot corners don't fire. new processes start with posix_spawn instead of fork (fork froze the game + its sound for up to 0.25 s when it started a web helper), and the game's audio buffer is at least 60 ms with a fade instead of a click if it runs dry
 - sp15: dx11 (dxmt) burns way less cpu at the title: dxmt waits on an event instead of spinning on a not-ready query, and a thread that keeps yielding gets a tiny sleep. 325% -> 165% cpu on my mac, no change on d3dmetal
+- sp16: a thread that gets killed at a bad moment doesn't leave a lock behind anymore (the game could hang, crash or stay behind after quitting), short timed waits wake up on time so frame timing is steadier, and dxmt is 0.81 now
 
 how swapping works:
 - `install-runtime` replaces the wine in `wine/` in place. it refuses while the game, the official launcher or any other wine program is running, and puts the old wine back if the swap fails
@@ -197,4 +198,4 @@ bug reports, results from your mac, translation fixes and PRs are all welcome. [
 
 ## license
 
-the launcher's own code is [MIT](LICENSE). the silver wine runtime it downloads is built from wine (LGPL 2.1+), DXMT 0.80 (MIT) and the Endfield_FineWine patches (GPL 3.0), so each runtime archive is GPL 3.0. sources and details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). silver palace and its official launcher belong to happy elements, this project has nothing to do with them.
+the launcher's own code is [MIT](LICENSE). the silver wine runtime it downloads is built from wine (LGPL 2.1+), DXMT 0.81 (MIT) and the Endfield_FineWine patches (GPL 3.0), so each runtime archive is GPL 3.0. sources and details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). silver palace and its official launcher belong to happy elements, this project has nothing to do with them.
