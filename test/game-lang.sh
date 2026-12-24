@@ -2,7 +2,7 @@
 # Game text language number in the game's Common.json. Temp folder, no Wine, no game.
 #   test/game-lang.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home"; mkdir -p "$HOME"
 grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"

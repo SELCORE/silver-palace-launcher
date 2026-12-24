@@ -4,7 +4,7 @@
 # Real play watch on fake processes, temp folders, no Wine, no game. About 2 minutes.
 #   test/hotfix-restart.sh         CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'for p in $(cat "$T"/*/pids 2>/dev/null); do kill -KILL "$p" 2>/dev/null; done; chmod -R u+w "$T"; rm -rf "$T"' EXIT
 export RUN=$$ PATH="$T/bin:$PATH"; mkdir -p "$T/bin"

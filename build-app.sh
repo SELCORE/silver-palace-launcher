@@ -1,23 +1,25 @@
 #!/bin/bash
 # Builds the launcher app: ./build-app.sh  ->  build/Silver Palace Launcher.app
+# STRICT=1 (CI): compiler warnings stop the build. Off by default, a newer Xcode may warn about more.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${VERSION:-0.2.0}"
 APP="build/Silver Palace Launcher.app"
+SWIFT_STRICT=() C_STRICT=(); if [ "${STRICT:-0}" = 1 ]; then SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror); fi
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -target arm64-apple-macos14.0 \
+swiftc ${SWIFT_STRICT[@]+"${SWIFT_STRICT[@]}"} -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/*.swift
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
 # spvram.dylib: loaded into Wine on Macs with 16 GB or less so D3DMetal tells the game a smaller graphics memory budget
-clang -O2 -Wall -fno-objc-arc -dynamiclib -arch x86_64 -arch arm64 -mmacosx-version-min=14.0 -lobjc \
+clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fno-objc-arc -dynamiclib -arch x86_64 -arch arm64 -mmacosx-version-min=14.0 -lobjc \
   -o "$APP/Contents/Resources/spvram.dylib" app/spvram.m
 # Translations: app/Localization/<code>.lproj (Localizable.strings for the UI; the app name stays English)
 for d in app/Localization/*.lproj; do [ -d "$d" ] && ditto "$d" "$APP/Contents/Resources/$(basename "$d")"; done
 # spwin.exe: Win32 helper run inside Wine that hides the official launcher window (needs mingw-w64: brew install mingw-w64)
 if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-  x86_64-w64-mingw32-gcc -O2 -Wall -municode -mconsole -s -o "$APP/Contents/Resources/spwin.exe" app/spwin.c
+  x86_64-w64-mingw32-gcc ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -municode -mconsole -s -o "$APP/Contents/Resources/spwin.exe" app/spwin.c
   # spgfx.exe: graphics check-up run inside Wine with no game (./silverctl.sh gfx-probe; its output goes into problem reports)
-  x86_64-w64-mingw32-gcc -O1 -Wall -mconsole -s -o "$APP/Contents/Resources/spgfx.exe" app/spgfx.c -ldxgi -ld3d11 -ldxguid -luuid
+  x86_64-w64-mingw32-gcc ${C_STRICT[@]+"${C_STRICT[@]}"} -O1 -Wall -mconsole -s -o "$APP/Contents/Resources/spgfx.exe" app/spgfx.c -ldxgi -ld3d11 -ldxguid -luuid
   # FSR frame generation -> MetalFX bridge, loaded as a Wine builtin only when the user turns on fsr_metalfx (app/fsrmfx/README.md)
   app/fsrmfx/build.sh "$PWD/$APP/Contents/Resources/fsrmfx/x86_64-windows"
 else

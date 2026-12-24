@@ -2,7 +2,7 @@
 # Ray tracing off really off, and the "gpu work ignored by macos" watch (#18). Temp folder, no Wine, no game.
 #   test/play-guards.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home" PATH="$T/bin:$PATH"; mkdir -p "$HOME" "$T/bin"
 if [ "$(uname)" != Darwin ]; then

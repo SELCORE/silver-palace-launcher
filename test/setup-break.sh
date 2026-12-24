@@ -4,7 +4,7 @@
 # Everything lives in a temp folder. The fake Wine acts like the real one did on a Mac: it writes system.reg when the
 # server is stopped, and once that file is there it never makes the windows folder again.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 CTL="${CTL:-$PWD/silverctl.sh}"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 case "$T" in /private/var/folders/*|/private/tmp/*|/tmp/*) ;; *) echo "temp folder in an unexpected place: $T"; exit 1 ;; esac
@@ -101,7 +101,7 @@ fresh; touch "$T/fail"; ctl setup > "$T/out"; ok "setup says no" $? 1
 ctl report > "$T/out"; R="$(sed -n 's/^report=//p' "$T/out")"
 has "report: exit code and counts" "FAILED: wineboot exit 1" "$R"; has "report: wine's own words" "out of space" "$R"
 has "report: which step" "setup stopped at 'windows environment'" "$R"; has "report: free space" "Free disk space (data folder): [0-9]" "$R"; has "report: state line" "Windows environment: HALF MADE" "$R"
-ok "evidence comes in the first 6000 characters" "$(head -c 6000 "$R" | grep -q 'FAILED: wineboot' && echo yes)" yes
+head -c 6000 "$R" > "$T/top"; has "evidence comes in the first 6000 characters" "FAILED: wineboot" "$T/top"
 ok "no home folder path in the report" "$(grep -c "$HOME" "$R")" 0
 rm -f "$T/fail"; ctl repair > "$T/out"; ok "repair fixes it" "$(prefix) $(files)" "있음 50"
 ctl report > "$T/out"; R="$(sed -n 's/^report=//p' "$T/out")"; has "old failure is still in the report" "FAILED: wineboot" "$R"
