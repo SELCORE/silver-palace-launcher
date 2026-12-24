@@ -390,7 +390,7 @@ Você também pode baixar o "Evaluation environment for Windows games" da Apple 
 
 ### 59. D3DMetal 4.0 beta ou 3.0?
 
-No macOS 27 o padrão é a 4.0 beta. Se a imagem congelar, linhas azuis piscarem ou o jogo não abrir, mude para a 3.0 em **Gráficos > Versão do D3DMetal**. Ela é baixada e trocada. Depois da troca os shaders são refeitos, então pode engasgar nas primeiras vezes. **Renderizar com Metal 4** e os recursos experimentais de geração de quadros só funcionam na 4.0.
+No macOS 27 o padrão é a 4.0 beta. Se a imagem congelar ou o jogo não abrir, mude para a 3.0 em **Gráficos > Versão do D3DMetal**. Ela é baixada e trocada. Depois da troca os shaders são refeitos, então pode engasgar nas primeiras vezes. **Renderizar com Metal 4** e os recursos experimentais de geração de quadros só funcionam na 4.0. Se linhas azuis piscarem, atualize o macOS primeiro e tente a 3.0 se elas continuarem.
 
 ### 60. DirectX: Automático, DX11 ou DX12?
 
@@ -479,7 +479,7 @@ Primeiro ligue **Solução de problemas > Modo para Macs mais fracos**. Esse bot
 
 Se melhorar, ligue uma coisa de cada vez para achar a causa.
 
-Linhas azuis brilhantes piscando na imagem? Mude para a 3.0 em **Gráficos > Versão do D3DMetal**. O relato veio de um Mac M6 com a 4.0 beta, e com a 3.0 elas sumiram, mesmo com o MetalFX ligado.
+Linhas azuis brilhantes piscando na imagem? Atualize o macOS primeiro (**Ajustes do Sistema > Geral > Atualização de Software**). Se continuarem, mude para a 3.0 em **Gráficos > Versão do D3DMetal**. O relato veio de um Mac M6 com a 4.0 beta: com a 3.0 elas sumiram, e depois de atualizar o macOS sumiram também na 4.0.
 
 ### 73. O texto está minúsculo ou a imagem está borrada
 

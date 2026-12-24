@@ -390,7 +390,7 @@ Kamu juga bisa mengunduh sendiri "Evaluation environment for Windows games" dari
 
 ### 59. D3DMetal 4.0 beta atau 3.0?
 
-Di macOS 27 bawaannya 4.0 beta. Kalau layar membeku, garis biru berkedip, atau game tidak mau terbuka, ganti ke 3.0 di **Grafis > Versi D3DMetal**. Versi itu diunduh lalu dipasang. Setelah diganti, shader dibuat ulang, jadi beberapa kali pertama bisa tersendat. **Render dengan Metal 4** dan fitur eksperimental frame generation hanya jalan di 4.0.
+Di macOS 27 bawaannya 4.0 beta. Kalau layar membeku atau game tidak mau terbuka, ganti ke 3.0 di **Grafis > Versi D3DMetal**. Versi itu diunduh lalu dipasang. Setelah diganti, shader dibuat ulang, jadi beberapa kali pertama bisa tersendat. **Render dengan Metal 4** dan fitur eksperimental frame generation hanya jalan di 4.0. Kalau garis biru berkedip, perbarui macOS dulu, lalu coba 3.0 kalau masih muncul.
 
 ### 60. DirectX: Otomatis, DX11, atau DX12?
 
@@ -479,7 +479,7 @@ Nyalakan dulu **Pemecahan masalah > Mode spesifikasi rendah**. Satu tombol ini m
 
 Kalau membaik, nyalakan lagi satu per satu untuk menemukan penyebabnya.
 
-Ada garis biru terang yang berkedip di gambar? Ganti ke 3.0 di **Grafis > Versi D3DMetal**. Laporannya datang dari Mac M6 dengan 4.0 beta, dan di 3.0 garisnya hilang, bahkan dengan MetalFX menyala.
+Ada garis biru terang yang berkedip di gambar? Perbarui macOS dulu (**Pengaturan Sistem > Umum > Pembaruan Perangkat Lunak**). Kalau masih ada, ganti ke 3.0 di **Grafis > Versi D3DMetal**. Laporannya datang dari Mac M6 dengan 4.0 beta: di 3.0 garisnya hilang, dan setelah macOS diperbarui juga hilang di 4.0.
 
 ### 73. Teks sangat kecil atau gambar buram
 

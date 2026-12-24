@@ -569,7 +569,7 @@
 "D3DMetal 받기…" = "Obter D3DMetal…";
 "D3DMetal 판" = "Versão do D3DMetal";
 "4.0 베타 (기본)" = "4.0 beta (padrão)";
-"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 파란 줄이 깜빡이거나 게임이 안 켜지면 3.0으로 바꿔 보세요." = "Ao mudar, essa versão é baixada e entra em uso na hora. Uma mudança feita durante o jogo vale a partir do próximo início do jogo. Se a imagem travar, linhas azuis piscarem ou o jogo não abrir no 4.0 beta, tente o 3.0.";
+"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요. 파란 줄이 깜빡이면 macOS부터 업데이트하고, 그래도 보이면 3.0으로 바꿔 보세요." = "Ao mudar, essa versão é baixada e entra em uso na hora. Uma mudança feita durante o jogo vale a partir do próximo início do jogo. Se a imagem travar ou o jogo não abrir no 4.0 beta, tente o 3.0. Se linhas azuis piscarem, atualize o macOS primeiro e tente o 3.0 se elas continuarem.";
 "D3DMetal 판은 4 또는 3" = "A versão do D3DMetal deve ser 4 ou 3";
 "내 플레이" = "Meu jogo";
 "%@판" = "%@ partidas";
