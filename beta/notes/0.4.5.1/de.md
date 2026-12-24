@@ -1,0 +1,2 @@
+- Die Ersteinrichtung bleibt nicht mehr bei Schritt 2 hängen. Wenn die Windows-Umgebung unvollständig ist, erstellt der Launcher sie neu (gleicher Fix wie im normalen 0.4.5). Danach musst du dich eventuell neu anmelden.
+- Alles aus 0.4.4.3 ist weiterhin dabei.

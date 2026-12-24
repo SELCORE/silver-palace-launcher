@@ -1,0 +1,3 @@
+- Las actualizaciones del lanzador ahora se instalan solas. La versión nueva se descarga en segundo plano en cuanto sale, incluso jugando, y se cambia cuando la ventana lleva un minuto cerrada, al salir del lanzador o justo al abrirlo. Nunca mientras juegas o descargas. Revisa cada 30 minutos en vez de cada 3 horas, así los hotfixes llegan rápido.
+- Para apagarlo: Configuración > General > Actualizar el lanzador automáticamente.
+- Todo lo de 0.4.5.3 sigue dentro.

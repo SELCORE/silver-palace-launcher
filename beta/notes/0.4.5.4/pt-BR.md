@@ -1,0 +1,3 @@
+- As atualizações do launcher agora se instalam sozinhas. A versão nova é baixada em segundo plano assim que sai, até no meio do jogo, e troca quando a janela fica fechada por um minuto, quando você sai do launcher ou logo ao abrir. Nunca enquanto você joga ou baixa. Verifica a cada 30 minutos em vez de 3 horas, então os hotfixes chegam rápido.
+- Para desligar: Ajustes > Geral > Atualizar o launcher automaticamente.
+- Tudo da 0.4.5.3 continua aqui.

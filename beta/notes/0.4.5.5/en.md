@@ -1,0 +1,10 @@
+- Mac notifications: you get one when a game update finishes downloading. When a new maintenance or update notice shows up on the official site you get told once, then the launcher checks for the patch every 15 minutes for 12 hours and tells you again once maintenance is over and the update is in. Settings > General > Mac notifications.
+- Unplugging switches the game graphics to Quiet right away now (if "Quiet on battery" is on), plugging back in undoes it. If the game is running it switches at the next Play.
+- A game window you can't see (covered, minimized, other desktop) draws at most 30 fps on the normal Wine too, was 60. Settings > Graphics > FPS when the game is hidden.
+- Menu bar shows FPS, the hottest CPU/GPU temp and the game's memory while you play, every 10 s. Turn it off in Settings > General. Average watts and peak temps per game are on the main screen too.
+- Screenshots: ⌘⇧0 opens the folder, you can pick your own folder, and a banner pops up after each shot, click it to see the file in Finder.
+- Plug in or unplug a monitor and the game resolution fits the new main display at Play. Each display remembers its last resolution. If your frame limit matched the old display's Hz it follows the new one. The Hz is read from the display mode now, so external monitors report right.
+- Settings > Game > Check game files: read only look for missing or empty game files and leftover download pieces. Repair opens the official launcher, its own Repair re-downloads only broken files. The launcher never touches game files itself.
+- First run shows your Mac's chip, memory and GPU cores with recommended settings, quick setup puts them in. Also in Settings > Graphics > Mac check.
+- First run has one Install button now (setup, official launcher, game), plus Fix Automatically, plainer check-up texts, and Rosetta installs from a password prompt.
+- Everything from 0.4.5.4 is still in.

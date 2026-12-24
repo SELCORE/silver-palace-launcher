@@ -1,0 +1,10 @@
+- Wenn es in Spielen mit MetalFX oder Metal 4 zweimal einen Grafik-Hänger gibt (GPU reagiert nicht), fragt der nächste Spielstart einmal, ob du beides ausschalten willst. Ein Klick reicht, und in den Einstellungen kannst du es wieder einschalten.
+- Shader vorwärmen: Nach einer Änderung von Spiel, Wine oder macOS kann der Launcher das Spiel nur bis zum Titelbildschirm öffnen, 100 Sekunden warten und es schließen, damit die erste echte Runde weniger ruckelt. Auswahl in den erweiterten Einstellungen. Standard ist „Fragen“, es startet also nie von selbst.
+- Wenn das Spiel hängt oder abstürzt, sichert der Launcher sofort Bericht, Logs und macOS-GPU-Fehler von genau diesem Moment. Klick im Problembericht auf „Auf Discord posten“ und es geht in den Beta-Berichtskanal. Gesendet wird nur auf Klick, ohne Login-Daten.
+- Update zurücknehmen: Ein Wine-Update behält jetzt die vorige Version, und unter Einstellungen > Allgemein geht es mit einem Klick zurück. Hängt oder stürzt das Spiel innerhalb von 3 Tagen nach einem Update ab, hat die Meldung auch Knöpfe zum Zurücksetzen von Wine/Launcher.
+- Einstellungen teilen: Einstellungen > Allgemein > Einstellungen teilen kopiert deine Grafikeinstellungen als einen SPP1-Code und lädt Codes von anderen. Chip, Speicher und macOS-Version gehen mit, kein Konto und keine Pfade.
+- Download-Tempolimit und Zeitplan: Unter Einstellungen > Spiel kannst du ein Tempolimit (MB/s) und Download-Zeiten festlegen, etwa nachts von 1 bis 7 Uhr. Außerhalb davon wartet er, oder du klickst auf „Jetzt laden“.
+- Das Warnfenster des offiziellen Launchers wegen zu schwacher Hardware wird jetzt automatisch geschlossen (versteckter Launcher, Installation, erster Download).
+- Hänger durch D3DMetal-Fehler mit Raytracing werden auch erkannt, mit dem Angebot, Raytracing auszuschalten.
+- Beta-Wine ist jetzt sp16-beta2, arm64 ist a6-beta2. Beide haben nur Tests außerhalb des Spiels bestanden und liefen noch nicht im Spiel. Lass Raytracing aus: der Hänger vom 12/20 mit Raytracing ist mit diesem Build nicht behoben.
+- Alles aus 0.4.5.2 ist weiterhin drin.

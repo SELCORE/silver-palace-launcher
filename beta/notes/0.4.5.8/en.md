@@ -1,0 +1,4 @@
+- When the game downloads a hotfix it closes itself and the official launcher starts it again. If the launcher had already closed the hidden official launcher, the game just stayed closed. Now it waits until the game's update check is done, and if the game still quits after an update with nothing to restart it, the launcher starts it again.
+- Play time, freeze and GPU watch keep going when the game restarts itself after a hotfix, instead of ending the session.
+- Wine sp16-beta3: on DXMT the game could stay behind as a process after you quit. Fixed.
+- Everything from 0.4.5.7 is still in.

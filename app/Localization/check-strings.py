@@ -185,6 +185,9 @@ def shell_arguments(path):
     return out
 
 
+TABS = ["일반", "그래픽", "게임", "저장 공간", "문제 해결", "고급", "실험"]
+
+
 def main():
     errors = []
     tables = {}
@@ -207,6 +210,9 @@ def main():
                 errors.append(f"{lang}: {k!r} -> {v!r}: format specifiers differ")
             if not v.strip():
                 errors.append(f"{lang}: {k!r} is empty")
+            for t in TABS:   # "Settings > Graphics" in a sentence has to be what the settings window really says
+                if re.search(rf"(?<!시스템 )설정 > {t}", k) and "설정" in table and f"{table['설정']} > {table[t]}" not in v:
+                    errors.append(f"{lang}: {k!r}: the settings path should read {table['설정']} > {table[t]}")
             if "%s" in k:   # L10n.message looks silverctl templates up with %s turned into %@
                 errors.append(f"{lang}: {k!r}: write %@ instead of %s in keys")
     known = {normalize(k) for k in en}

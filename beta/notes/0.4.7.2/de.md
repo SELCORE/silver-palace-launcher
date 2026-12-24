@@ -1,0 +1,3 @@
+- Nach einem Update des ARM64-Wine werden DX12-Shader nicht mehr von vorn erstellt. Ist der Grafiktreiber derselbe, bleiben die fertigen erhalten. Ändert sich der Treiber, werden sie einmal neu erstellt.
+- Der Launcher sagt jetzt, dass die erste Shader-Vorbereitung mit dem ARM64-Wine über 20 Minuten dauern kann, und sagt es erneut, wenn du vorher beendest.
+- Alles aus 0.4.7.1 ist weiterhin dabei.

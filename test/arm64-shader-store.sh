@@ -64,4 +64,35 @@ done; done; done 2>/dev/null
 ok "killed halfway ($kills kills): old store never next to a new driver, next install is clean" "$bad" 0
 ok "killed halfway, same driver: store never lost" "$lost" 0
 ok "the kills really happened" "$([ $kills -ge 12 ] && echo yes || echo "$kills")" yes
+
+echo "== the 'preparing shaders' notice"
+grep -v '^main "\$@"$' "$CTL" > "$T/lib.sh"
+cat > "$T/run.sh" <<'R'
+. "$1"; LIVE_EVERY=1; kb_of() { cat "$KB" 2>/dev/null || echo 0; }; shader_cache_root() { :; }; shader_warm_key() { echo key; }
+R
+fn() { KB="$T/kb" /bin/bash "$T/run2.sh" "$T/lib.sh" 2>&1; }
+call() { { cat "$T/run.sh"; printf '%s\n' "$1"; } > "$T/run2.sh"; fn; }
+long() { echo "$1" > "$T/kb"; call 'if shader_long; then echo yes; else echo no; fi' | tail -1; }
+from a1; ok "arm64, store still small: long" "$(long 5)" yes; ok "arm64, half done: still long" "$(long 700000)" yes; ok "arm64, full store: not long" "$(long 1400000)" no
+echo dx=11 > "$SILVER_HOME/settings.conf"; ok "arm64 on dx11: not long" "$(long 5)" no; rm "$SILVER_HOME/settings.conf"
+from std; ok "normal Wine: not long" "$(long 5)" no
+# a real play watch on a fake game that has been up for 10 minutes and quits while the store still grows
+watch() { # <wine>
+  from "$1"; mkdir -p "$SILVER_HOME/playtime"; rm -f "$SILVER_HOME/shader-built"; echo "$(( $(date +%s) - 600 )) $(date +%s)" > "$SILVER_HOME/playtime/open"; echo 5000 > "$T/kb"
+  sleep 11 & G=$!; ( while kill -0 $G 2>/dev/null; do echo $(( $(cat "$T/kb") + 9000 )) > "$T/kb.n"; mv "$T/kb.n" "$T/kb"; sleep 1; done ) &
+  ( sleep 8; cp "$SILVER_HOME/playtime/shader-prep" "$T/prep" 2>/dev/null ) & rm -f "$T/prep"
+  { cat "$T/run.sh"; cat <<R
+game_up() { kill -0 $G 2>/dev/null; }; game_pid() { game_up && echo $G || true; }; wine_running() { game_up; }; launcher_up() { false; }; spwin() { :; }; gamewin_now() { return 1; }; front_pid() { echo 1; }
+mem_guard_check() { return 1; }; wine_mem_sample() { echo "1 1 1 1"; }; gpu_live_start() { :; }; dl_state() { echo done; }; launcher_bg() { :; }; sensors_start() { :; }; keep_awake_on() { :; }; game_version() { echo 1; }
+( sleep 5; date +%s > "\$GAMEWIN_FLAG" ) &
+cmd_play_watch
+R
+  } > "$T/run2.sh"; fn > "$T/watch.out"; sleep 1
+}
+watch a1; ok "arm64: the app is told it takes long" "$(awk '{print $2, $6}' "$T/prep")" "building 1"
+ok "arm64: quit before it settled, told again next time" "$([ -f "$SILVER_HOME/shader-built" ] && echo marked || echo again)" again
+watch std; ok "normal Wine: the usual notice" "$(awk '{print $2, $6}' "$T/prep")" "building 0"
+ok "normal Wine: 3 minutes are enough, as before" "$([ -f "$SILVER_HOME/shader-built" ] && echo marked || echo again)" marked
+from a1; echo key > "$SILVER_HOME/shader-built"; inst a2; ok "store kept: no new notice from the install" "$([ -f "$SILVER_HOME/shader-built" ] && echo marked)" marked
+inst a3; ok "store gone: notice comes back" "$([ -f "$SILVER_HOME/shader-built" ] && echo marked || echo again)" again
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

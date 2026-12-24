@@ -1,0 +1,10 @@
+- Notifikasi Mac: kamu dapat satu saat pembaruan game selesai diunduh. Saat ada pengumuman pemeliharaan atau pembaruan baru di situs resmi kamu diberi tahu sekali; lalu launcher memeriksa patch tiap 15 menit selama 12 jam dan memberi tahu lagi saat pemeliharaan selesai dan pembaruan sudah masuk. Pengaturan > Umum > Notifikasi Mac.
+- Mencabut kabel sekarang langsung mengubah grafis game ke Senyap (kalau “Senyap saat pakai baterai” menyala), mencolok lagi membatalkannya. Kalau game sedang jalan, berubah di Main berikutnya.
+- Jendela game yang tidak terlihat (tertutup, diminimalkan, di desktop lain) menggambar paling banyak 30 FPS juga di Wine biasa, dulu 60. Pengaturan > Grafis > FPS saat game tidak terlihat.
+- Saat bermain, bar menu menampilkan FPS, suhu CPU/GPU terpanas, dan memori game tiap 10 detik. Matikan di Pengaturan > Umum. Rata-rata daya dan suhu puncak tiap sesi juga ada di layar utama.
+- Tangkapan layar: ⌘⇧0 membuka foldernya, kamu bisa memilih folder sendiri, dan muncul notifikasi setelah tiap tangkapan, klik untuk melihat filenya di Finder.
+- Colok atau cabut monitor dan resolusi game menyesuaikan layar utama yang baru saat Main. Tiap layar mengingat resolusi terakhirnya. Kalau batas frame sama dengan Hz layar lama, batas itu ikut layar baru. Hz sekarang dibaca dari mode layar, jadi monitor eksternal benar.
+- Pengaturan > Game > Periksa file game: hanya membaca untuk mencari file yang hilang atau kosong dan sisa potongan unduhan. Perbaiki membuka launcher resmi, dan perbaikan miliknya hanya mengunduh ulang file yang rusak. Launcher ini tidak pernah menyentuh file game.
+- Saat pertama dibuka, chip, memori, dan inti GPU Mac tampil dengan pengaturan yang disarankan, dan penyiapan cepat memasangnya. Juga ada di Pengaturan > Grafis > Pemeriksaan Mac.
+- Pertama kali sekarang cukup satu tombol Instal (penyiapan, launcher resmi, game), plus Perbaiki otomatis, teks pemeriksaan yang lebih mudah, dan Rosetta terpasang lewat jendela kata sandi.
+- Semua dari 0.4.5.4 masih ada.

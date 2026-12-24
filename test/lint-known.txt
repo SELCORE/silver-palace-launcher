@@ -1,15 +1,10 @@
 # old findings of test/lint.py that are not fixed yet: rule, file, line. this list only gets shorter
-silent-exit	silverctl.sh	bytes="$(find "$1" -type f -print0 2>/dev/null | xargs -0 stat -f%z 2>/dev/null | awk '{s += $1} END {printf "%.0f", s}')"
-silent-exit	silverctl.sh	files="$(find "$1" -type f 2>/dev/null | wc -l | tr -d ' ')"
-silent-exit	silverctl.sh	links="$(find "$1" -type l 2>/dev/null | wc -l | tr -d ' ')"
 untranslated	silverctl.sh	*)       [ -n "$ac" ] || echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
 untranslated	silverctl.sh	[ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 untranslated	silverctl.sh	ace)     echo "판정: ACE가 있어요. 지금 Wine($(runtime_active))에는 ACE 패치가 없어서 막힐 가능성이 높아요."
 untranslated	silverctl.sh	blocked) echo "판정: 커널 안티치트가 있어서 Wine으로는 돌 가능성이 낮아요. GeForce NOW/클라우드나 iOS판(맥에서 실행 허용 시)을 먼저 보세요." ;;
 untranslated	silverctl.sh	echo "      ACE 패치가 든 실버 와인으로 바꾸려면: ./silverctl.sh install-runtime" ;;
 untranslated	silverctl.sh	echo "렌더러: D3D11 $([ $dx11 = 1 ] && echo 있음 || echo 없음) / D3D12 $([ $dx12 = 1 ] && echo 있음 || echo 없음) / SM6 셰이더 $([ $sm6 = 1 ] && echo 있음 || echo 없음)"
-untranslated	silverctl.sh	echo "설치 창이 뜨면 안내대로 진행해요. 설치 위치는 C:\\Program Files\\SilverPalaceLauncherGlobal 그대로 두세요 (Z:\\Volumes\\… 경로를 고르면 남은 공간이 -1B로 나와요)."
-untranslated	silverctl.sh	echo "설치가 끝나고 창을 닫으면 런처가 실행 파일을 찾아요."
 untranslated	silverctl.sh	echo "안티치트: ${ac%, }"
 untranslated	silverctl.sh	echo "엔진: UE Shipping exe를 못 찾았어요 (아직 실행기만 있거나 다른 엔진)"
 untranslated	silverctl.sh	echo "엔진: Unreal Engine ($(basename "$exe"), $(du -h "$exe" | cut -f1))"

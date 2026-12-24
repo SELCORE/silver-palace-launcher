@@ -49,12 +49,24 @@ struct SetupModePicker: View {
     var choicePage: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("시작하기").font(.system(size: 15, weight: .bold)).padding(.bottom, 8)
+            // 이 맥의 사양과 빠른 설정이 넣을 추천값 (silverctl mac-check)
+            MacCheckSummary(r: r)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .padding(.bottom, 8)
             choice("빠른 설정 (추천)", "권장값으로 바로 시작", on: !pickCustom) { pickCustom = false }
             choice("커스텀 설정", "그래픽·입력 직접 고르기", on: pickCustom) { pickCustom = true }
             Text("어떤 걸 골라도 나중에 설정에서 바꿀 수 있어요.")
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 .padding(.top, 8).padding(.horizontal, 10)
-            HStack { Spacer(); flatButton("계속") { if pickCustom { custom = true } else { done() } } }
+            HStack { Spacer(); flatButton("계속") {
+                if pickCustom { custom = true } else {
+                    // 빠른 설정: 이 맥에 맞춘 추천값을 한 번에 넣어요 (진단을 못 읽었으면 기본값 그대로)
+                    if !r.macSpec.isEmpty { r.applyMacCheck(quietly: true) }
+                    done()
+                }
+            } }
             .padding(.top, 14)
         }
         .padding(20)
@@ -201,4 +213,75 @@ struct FirstRunSetup: ViewModifier {
 
 extension View {
     func firstRunSetup(_ r: Runner) -> some View { modifier(FirstRunSetup(r: r)) }
+}
+
+/// 맥 사양 진단 (silverctl mac-check): 칩, 메모리, GPU 코어와 그에 맞춘 추천 설정을 두 줄로 보여 줘요.
+/// 처음 켜는 화면의 빠른 설정과 설정 > 그래픽의 진단 창이 같이 써요.
+struct MacCheckSummary: View {
+    @ObservedObject var r: Runner
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if r.macSpec.isEmpty {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("이 맥을 살펴보는 중…").font(.system(size: 12)) }
+            } else {
+                Text(verbatim: Self.specLine(r.macSpec)).font(.system(size: 12.5, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: Self.recLine(r.macSpec)).font(.system(size: 12)).opacity(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task { if r.macSpec.isEmpty { r.macCheck() } }
+    }
+
+    static func specLine(_ m: [String: String]) -> String {
+        let chip = (m["spec_chip"] ?? "?").replacingOccurrences(of: "Apple ", with: "")
+        let mem = m["spec_mem_gb"] ?? "?", gpu = m["spec_gpu_cores"] ?? "?", os = m["spec_macos"] ?? "?"
+        var line = String(localized: "\(chip) · 메모리 \(mem)GB · GPU 코어 \(gpu)개 · macOS \(os)")
+        if m["spec_air"] == "1" { line += " · " + String(localized: "팬 없는 맥북 에어") }
+        return line
+    }
+    static func recLine(_ m: [String: String]) -> String {
+        var items: [String] = []
+        switch m["rec_preset"] {
+        case "quiet": items.append(String(localized: "게임 그래픽 ‘조용히’"))
+        case "balanced": items.append(String(localized: "게임 그래픽 ‘균형’"))
+        case "performance": items.append(String(localized: "게임 그래픽 ‘성능’"))
+        default: break
+        }
+        items.append(m["rec_retina"] == "1" ? String(localized: "Retina 켬") : String(localized: "Retina 끔"))
+        if m["rec_vram_cap"] == "1" { items.append(String(localized: "그래픽 메모리 상한")) }
+        if m["rec_runtime_flavor"] == "lite" { items.append(String(localized: "저사양 Wine")) }
+        if m["rec_power_preset"] == "1" { items.append(String(localized: "배터리일 때 ‘조용히’")) }
+        if let f = m["rec_bg_fps"] { items.append(String(localized: "안 보일 때 \(f) FPS")) }
+        return String(localized: "추천: \(items.joined(separator: ", "))")
+    }
+}
+
+/// 설정 > 그래픽의 ‘맥 사양 진단과 추천 설정…’
+struct MacCheckSheet: View {
+    @ObservedObject var r: Runner
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("맥 사양 진단").font(.system(size: 15, weight: .bold))
+            MacCheckSummary(r: r)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 계정 정지 위험이 있는 실험 설정과 MetalFX는 건드리지 않아요.")
+                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("추천 설정 넣기") { r.applyMacCheck(); dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(r.macSpec.isEmpty || r.busy || r.gameRunning)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .onAppear { r.macCheck() }
+    }
 }

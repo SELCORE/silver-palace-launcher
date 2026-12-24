@@ -1,0 +1,3 @@
+- Pembaruan peluncur sekarang terpasang sendiri. Versi baru langsung diunduh di latar belakang begitu rilis, bahkan saat main, lalu diganti saat jendela sudah ditutup satu menit, saat kamu keluar dari peluncur, atau tepat saat dibuka. Tidak pernah saat main atau mengunduh. Cek tiap 30 menit, bukan 3 jam, jadi hotfix cepat sampai.
+- Matikan di Pengaturan > Umum > Perbarui launcher otomatis.
+- Semua dari 0.4.5.3 masih ada.

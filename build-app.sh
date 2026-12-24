@@ -1,18 +1,36 @@
 #!/bin/bash
 # Builds the launcher app: ./build-app.sh  ->  build/Silver Palace Launcher.app
+# CHANNEL=beta ./build-app.sh  ->  build/Beta Silver Palace Launcher.app: own bundle id (.beta), own data folder
+#   (a copy of the normal app's on first start), updates only from the private beta server (beta/README.md).
+#   BETA_URL=https://... sets the server; default is the url beta/setup.sh saved in ~/.silver-beta/url.
 # STRICT=1 (CI): compiler warnings stop the build. Off by default, a newer Xcode may warn about more.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${VERSION:-0.2.0}"
-APP="build/Silver Palace Launcher.app"
+CHANNEL="${CHANNEL:-stable}"
+case "$CHANNEL" in
+  stable) APP_NAME="Silver Palace Launcher"; BUNDLE_ID="io.github.selcore.silverpalace-launcher" ;;
+  beta) APP_NAME="Beta Silver Palace Launcher"; BUNDLE_ID="io.github.selcore.silverpalace-launcher.beta" ;;
+  *) echo "CHANNEL must be stable or beta" >&2; exit 1 ;;
+esac
+APP="build/$APP_NAME.app"
 SWIFT_STRICT=() C_STRICT=(); if [ "${STRICT:-0}" = 1 ]; then SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror); fi
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc ${SWIFT_STRICT[@]+"${SWIFT_STRICT[@]}"} -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/*.swift
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
+if [ "$CHANNEL" = beta ]; then
+  echo beta > "$APP/Contents/Resources/channel"
+  BETA_URL="${BETA_URL:-$(cat "$HOME/.silver-beta/url" 2>/dev/null || true)}"
+  if [ -n "$BETA_URL" ]; then echo "${BETA_URL%/}" > "$APP/Contents/Resources/beta-url"
+  else echo "warning: no BETA_URL (run beta/setup.sh first), the beta app won't find updates" >&2; fi
+fi
 # spvram.dylib: loaded into Wine on Macs with 16 GB or less so D3DMetal tells the game a smaller graphics memory budget
 clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fno-objc-arc -dynamiclib -arch x86_64 -arch arm64 -mmacosx-version-min=14.0 -lobjc \
   -o "$APP/Contents/Resources/spvram.dylib" app/spvram.m
+# spsensors: CPU/GPU power (IOReport) and temperature (SMC) every 10 s while the game runs, no admin password (perf-series, main screen)
+clang -O2 -Wall -arch arm64 -mmacosx-version-min=14.0 -framework IOKit -framework CoreFoundation \
+  -o "$APP/Contents/Resources/spsensors" app/spsensors.c
 # Translations: app/Localization/<code>.lproj (Localizable.strings for the UI; the app name stays English)
 for d in app/Localization/*.lproj; do [ -d "$d" ] && ditto "$d" "$APP/Contents/Resources/$(basename "$d")"; done
 # spwin.exe: Win32 helper run inside Wine that hides the official launcher window (needs mingw-w64: brew install mingw-w64)
@@ -63,11 +81,11 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Silver Palace Launcher</string>
-  <key>CFBundleDisplayName</key><string>Silver Palace Launcher</string>
+  <key>CFBundleName</key><string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>ko</string><string>en</string><string>ja</string><string>zh-Hans</string><string>zh-Hant</string><string>th</string><string>fr</string><string>de</string><string>es</string><string>ru</string><string>pt-BR</string><string>id</string></array>
-  <key>CFBundleIdentifier</key><string>io.github.selcore.silverpalace-launcher</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleExecutable</key><string>SilverPalaceLauncher</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

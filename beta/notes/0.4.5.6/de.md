@@ -1,0 +1,10 @@
+- Fehler bleiben nicht mehr stumm: Bricht eine Aufgabe ohne Fehlermeldung ab, siehst du „Wegen eines unerwarteten Problems angehalten“ mit dem Knopf „Automatisch reparieren“, und die Fehlerstelle landet im Protokoll. Ist der Speicher voll, steht das direkt da.
+- Ein voller Speicher hinterlässt keine halb geschriebene oder geleerte Einstellungsdatei mehr, und die Statusprüfung läuft weiter.
+- Behoben: Wer bei „Spielordner übernehmen“ den Spielordner des Launchers selbst wählte, löschte das Original. Das wird jetzt vor dem Löschen abgelehnt. Blockiert macOS das Lesen des Ordners, erfährst du, wo du es erlaubst.
+- Beschädigte Registry-Dateien der Windows-Umgebung werden erkannt, der Vorbereiten-Knopf kann sie neu anlegen.
+- Umgebungswerte anderer Wine-Installationen wie CrossOver oder Whisky mischen sich nicht mehr ein.
+- Beim Spielstart gibt’s einen Hinweis, wenn der Stromsparmodus an ist.
+- Beim Herunterladen schläft der Mac nicht ein, und im Spiel springt der Bildschirmschoner nicht an, auch wenn du nur mit Controller spielst.
+- Es werden nur die 10 neuesten Absturzberichte behalten.
+- Behoben: Einstellungen zu ändern dauerte etwa 10 s, wenn die offiziellen Launcher der normalen und der Beta-App gleichzeitig liefen.
+- Alles aus 0.4.5.5 ist weiter drin.

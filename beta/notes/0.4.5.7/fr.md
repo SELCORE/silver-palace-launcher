@@ -1,0 +1,2 @@
+- Le journal en direct et l’historique suivent maintenant la langue du lanceur. Quelques lignes comme « Le lanceur officiel a été fermé » ou « Déjà à jour » restaient en coréen quelle que soit la langue, c’est corrigé.
+- Tout ce qui était dans 0.4.5.6 est toujours là.

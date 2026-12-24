@@ -34,7 +34,7 @@ fresh() {
 #!/bin/bash
 f="$WINEPREFIX/.server"
 case "${1:-}" in
-  -k) p="$(cat "$f" 2>/dev/null)"; rm -f "$f"; [ -z "$p" ] || kill -9 "$p" 2>/dev/null; [ -d "$WINEPREFIX" ] && echo reg > "$WINEPREFIX/system.reg"; exit 0 ;;
+  -k) p="$(cat "$f" 2>/dev/null)"; rm -f "$f"; [ -z "$p" ] || kill -9 "$p" 2>/dev/null; [ -d "$WINEPREFIX" ] && echo 'WINE REGISTRY Version 2' > "$WINEPREFIX/system.reg"; exit 0 ;;
   -w) while [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null; do sleep 0.1; done ;;
   run) sleep 60 ;;
 esac
@@ -54,7 +54,7 @@ if [ "$1" = wineboot ] && [ ! -f "$WINEPREFIX/system.reg" ]; then
   for i in $(seq $((n * 10))); do kill -0 $p 2>/dev/null || { echo "wine client error: server gone" >&2; exit 0; }; [ $i = 10 ] && echo dll > "$s/kernel32.dll"; sleep 0.1; done
   [ -f "$T/fail" ] && { rm -f "$s/kernel32.dll"; echo "err:setupapi:do_file_copyW out of space" >&2; }
   for i in $(seq 50); do echo x > "$s/f$i.dll"; done
-  echo reg > "$WINEPREFIX/system.reg"; kill $p; rm -f "$WINEPREFIX/.server"
+  echo 'WINE REGISTRY Version 2' > "$WINEPREFIX/system.reg"; kill $p; rm -f "$WINEPREFIX/.server"
   echo "0024:trace:wineboot:wmain Operation done" >&2
   [ ! -f "$T/fail" ]; exit
 fi
