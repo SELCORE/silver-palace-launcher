@@ -37,6 +37,8 @@ WHY = {
     "no-such-function": "silverctl.sh calls a helper that isn't defined anywhere in it (renamed or removed in a merge?). it only "
                         "fails when that line runs",
     "home-path": "this repo is public: use $HOME, or /Users/you in an example",
+    "same-name-twice": "the later function replaces the earlier one without a word, and every caller of the earlier one gets "
+                       "the other one's answer. pick another name",
 }
 
 # files that must never be half written: settings and records the launcher or the game reads back
@@ -162,6 +164,11 @@ def scan(path, text):
         found.add((code.count("\n", 0, pos) + 1, rule))
 
     ctl = "silverctl" in os.path.basename(path)
+    names = set()
+    for m in re.finditer(r"^([A-Za-z_]\w*)\(\)[ \t]*\{", code, re.M):
+        if m.group(1) in names:
+            add(m.start(), "same-name-twice")
+        names.add(m.group(1))
     if re.search(r"^set -\w*e\w*o pipefail", code, re.M):
         for pos in silent_exits(code):
             add(pos, "silent-exit")
@@ -237,6 +244,7 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
     "no-such-function": (['b="$(old_kb "$d")"', 'if a; then old_stop; fi', 'old_note "x" || true'],
                          ['new_kb() { du "$1"; }\nb="$(new_kb "$d")"', 'x="$(sw_vers -productVersion)"', 'case "$k" in dx_a|dx_b) c ;; esac', 'my_x=1 b']),
     "home-path": (["cd /Users/" + "somebody/x"], ["cd /Users/you/x", 'cd "$HOME"', "/Users/runner/work"]),
+    "same-name-twice": (['yes_no() { echo y; }\nother() { :; }\nyes_no() { echo 1; }'], ['yes_no() { echo y; }\nyes_no_2() { echo 1; }', 'yes_no() { echo y; }\nx="$(yes_no)"']),
 }
 
 
