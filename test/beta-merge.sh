@@ -27,9 +27,9 @@ gov() { # <setting line>  a fake official launcher downloads while the governor 
     cmd_dl_govern; echo done' | tail -1
   rm -f "$G"/Downloading/*
 }
-ok "speed limit: runs to the end" "$(gov dl_limit=1)" done
+ok "speed limit: runs to the end" "$(gov dl_limit=1)" "done"
 ok "speed limit: the launcher is really paused" "$(grep -c -- -STOP "$T/signals" 2>/dev/null | awk '{print ($1 > 0)}')" 1
-h=$((10#$(date +%H))); ok "outside the hours: runs to the end" "$(gov "dl_hours=$(( (h + 2) % 24 ))-$(( (h + 3) % 24 ))")" done
+h=$((10#$(date +%H))); ok "outside the hours: runs to the end" "$(gov "dl_hours=$(( (h + 2) % 24 ))-$(( (h + 3) % 24 ))")" "done"
 ok "outside the hours: paused" "$(grep -c -- -STOP "$T/signals" 2>/dev/null | awk '{print ($1 > 0)}')" 1
 
 echo "== display change next to battery quiet and recording mode"

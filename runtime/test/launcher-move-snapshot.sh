@@ -282,7 +282,8 @@ if [ "$WHAT" = all ] || [ "$WHAT" = yank ]; then
       S move-home "$D1"; S snapshot make; ID="$(sed -n 's/^snapshot_made=//p' "$W/out")"; REF="$(sums "$SILVER_HOME/")"
       [ $at = make ] || echo changed > "$SILVER_HOME/prefix/drive_c/windows/system32/f1.dll"
       BADREF="$(sums "$SILVER_HOME/")"
-      /bin/bash "$W/silverctl.sh" snapshot $at $([ $at = make ] || echo "$ID") > "$W/out" 2>&1 & P=$!
+      sid="$ID"; [ $at != make ] || sid=""
+      /bin/bash "$W/silverctl.sh" snapshot $at ${sid:+"$sid"} > "$W/out" 2>&1 & P=$!
       sleep $d; detach "$D1"; wait $P; R=$?; reattach "$W/d1" "$D1"; S status; S status
       X="$(sums "$SILVER_HOME/")"
       if [ -e "$SILVER_HOME/.snapshot-restoring" ] || [ -n "$(find "$SILVER_HOME/" -name '*.snap-*' -not -path '*/snapshots/*')" ]; then bad "$at after ${d}s (exit $R): unfinished"
