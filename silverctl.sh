@@ -893,8 +893,8 @@ snap_put() { # <id>  파일만 바꿔요 (Wine은 안 켜요). 중간에 끊겨�
   # 런처 설정: Wine 종류는 지금 깔린 Wine과 짝이라 지금 값을 둬요
   fl="$(setting runtime_flavor)"
   for f in $SNAP_STATE; do
-    if [ "$f" = settings.conf ] && [ -f "$s/state/$f" ]; then
-      { grep -v '^runtime_flavor=' "$s/state/$f" || true; printf 'runtime_flavor=%s\n' "$fl"; } | write_file "$APP_HOME/$f" || return 1
+    if [ "$f" = settings.conf ]; then   # 스냅샷에 없으면(그때는 다 기본값) Wine 종류 한 줄만 남겨요
+      { grep -v '^runtime_flavor=' "$s/state/$f" 2>/dev/null || true; printf 'runtime_flavor=%s\n' "$fl"; } | write_file "$APP_HOME/$f" || return 1
     elif [ -f "$s/state/$f" ]; then
       { cp -p "$s/state/$f" "$APP_HOME/$f.snap-new" && mv -f "$APP_HOME/$f.snap-new" "$APP_HOME/$f"; } 2>/dev/null || return 1
     else rm -f "${APP_HOME:?}/${f:?}"; fi
@@ -2400,7 +2400,8 @@ dl_govern_ensure() {
 }
 cmd_dl_now() { touch "$DL_NOW"; rm -f "$DL_HELD"; echo "dl_now=1"; }
 cmd_dl_govern() {
-  local pids="" pt=0 stopped=0 frac=1000 b0 b1 d lim run rest dl now
+  local pt=0 frac=1000 b0 b1 d lim run rest dl now
+  pids="" stopped=0   # local이면 끝낼 때 도는 trap에서 안 보여서, 멈춰 둔 실행기를 못 깨워요
   echo $$ > "$DL_GOV_PID"
   gov_cont() { local p; [ $stopped = 1 ] || return 0; for p in $pids; do kill -CONT "$p" 2>/dev/null || true; done; stopped=0; }
   gov_stop() { local p; for p in $pids; do kill -STOP "$p" 2>/dev/null || true; done; stopped=1; }
@@ -2416,7 +2417,7 @@ cmd_dl_govern() {
     if [ -f "$PAUSED_FLAG" ] || [ -f "$SHOW_FLAG" ] || game_up || play_starting || [ ! -d "$dl" ]; then gov_cont; rm -f "$DL_HELD"; sleep 3; continue; fi
     if ! dl_hours_open; then
       if [ -f "$DL_HELD" ]; then gov_stop; sleep 5; continue; fi
-      b0="$(dl_kb "$dl")"; sleep 3; b1="$(dl_kb "$dl")"
+      b0="$(kb_of "$dl")"; sleep 3; b1="$(kb_of "$dl")"
       if [ "$b1" -gt "$b0" ]; then gov_stop; setting dl_hours | cut -d- -f1 > "$DL_HELD"; fi
       continue
     fi
@@ -2424,11 +2425,11 @@ cmd_dl_govern() {
     lim="$(setting dl_limit)"
     if [ "$lim" = 0 ]; then gov_cont; sleep 3; continue; fi
     # 상한: DL_GOV_PERIOD초 가운데 frac/1000만큼만 돌려요
-    b0="$(dl_kb "$dl")"
+    b0="$(kb_of "$dl")"
     run=$((DL_GOV_PERIOD * frac)); rest=$((DL_GOV_PERIOD * 1000 - run))
     gov_cont; sleep "$(awk -v m="$run" 'BEGIN {printf "%.2f", m / 1000}')"
     if [ "$rest" -gt 0 ]; then gov_stop; sleep "$(awk -v m="$rest" 'BEGIN {printf "%.2f", m / 1000}')"; fi
-    b1="$(dl_kb "$dl")"; d=$((b1 - b0))
+    b1="$(kb_of "$dl")"; d=$((b1 - b0))
     if [ "$d" -le 0 ]; then gov_cont; frac=1000; sleep 1; continue; fi   # 받는 게 아니라 푸는 중이거나 쉬는 틈이에요
     frac=$(( frac * lim * 1024 * DL_GOV_PERIOD / d ))
     [ "$frac" -le 1000 ] || frac=1000; [ "$frac" -ge 40 ] || frac=40
@@ -3312,7 +3313,7 @@ display_res_put() { # <화면> <가로x세로> <프레임 제한> <Hz>
   write_from "$DISPLAY_RES" display_res_with "$@"
 }
 display_auto_apply() {
-  local f k last w h p cur fps hz rec rw rh rfps lrec lhz tw th
+  local f k last w h p cur fps keep hz rec rw rh rfps lrec lfps lhz tw th tmp=0
   [ "$(setting display_auto)" = 1 ] || return 0
   f="$(gus_file)"; [ -f "$f" ] || return 0
   k="$(display_key)" || return 0
@@ -3321,13 +3322,17 @@ display_auto_apply() {
   fps="$(ini_get "$f" /Script/Engine.GameUserSettings FrameRateLimit)"; fps="${fps%%.*}"; [[ "$fps" =~ ^[0-9]+$ ]] || fps=0
   [[ "$w" =~ ^[0-9]+$ ]] && [[ "$h" =~ ^[0-9]+$ ]] || return 0
   cur="${w}x$h"
+  # 배터리 ‘조용히’나 녹화 모드가 잠깐 넣어 둔 프레임 제한은 그 화면 몫으로 적지 않고, 바꾸지도 않아요 (끝나면 그쪽이 되돌려요)
+  if [ -f "$POWER_MARK" ] || [ -f "$REC_MARK" ]; then tmp=1; fi
   last="$(cat "$DISPLAY_LAST" 2>/dev/null || true)"
   if [ -z "$last" ] || [ "$last" = "$k" ]; then
-    display_res_put "$k" "$cur" "$fps" "$hz"; echo "$k" > "$DISPLAY_LAST"; return 0
+    keep="$fps"; [ $tmp = 0 ] || keep="$(awk -v k="$k" '$1 == k {print $3; exit}' "$DISPLAY_RES" 2>/dev/null || true)"
+    display_res_put "$k" "$cur" "${keep:--}" "$hz"; echo "$k" > "$DISPLAY_LAST"; return 0
   fi
   lrec="$(awk -v k="$last" '$1 == k {print; exit}' "$DISPLAY_RES" 2>/dev/null || true)"
-  read -r _ _ _ lhz <<< "${lrec:-x x x 0}"
-  display_res_put "$last" "$cur" "$fps" "${lhz:-0}"
+  read -r _ _ lfps lhz <<< "${lrec:-x x - 0}"
+  [ $tmp = 1 ] || lfps="$fps"
+  display_res_put "$last" "$cur" "$lfps" "${lhz:-0}"
   rec="$(awk -v k="$k" '$1 == k {print; exit}' "$DISPLAY_RES" 2>/dev/null || true)"
   if [ -n "$rec" ]; then
     read -r _ p rfps _ <<< "$rec"; rw="${p%x*}"; rh="${p#*x}"
@@ -3337,6 +3342,9 @@ display_auto_apply() {
     rw=$tw; rh=$th; rfps=$fps
     if [[ "${lhz:-0}" =~ ^[0-9]+$ ]] && [ "${lhz:-0}" -gt 0 ] && [ "$fps" = "$lhz" ] && [ "$hz" -gt 0 ]; then rfps=$hz; fi
   fi
+  keep="$rfps"
+  if [ $tmp = 1 ]; then [ -n "$rec" ] || keep=-; rfps="$fps"; fi
+  [[ "$rfps" =~ ^[0-9]+$ ]] || { rfps="$fps"; keep="$fps"; }
   [[ "$rw" =~ ^[0-9]+$ ]] && [[ "$rh" =~ ^[0-9]+$ ]] && [ "$rw" -ge 640 ] && [ "$rh" -ge 360 ] || { echo "$k" > "$DISPLAY_LAST"; return 0; }
   if [ "${rw}x$rh" != "$cur" ] || [ "${rfps:-$fps}" != "$fps" ]; then
     ( config_backup auto ) >/dev/null 2>&1 || true
@@ -3347,7 +3355,7 @@ display_auto_apply() {
     say "화면이 바뀌어서 게임 해상도를 %s로 맞췄어요." "${rw}x$rh"
     echo "display_auto=${rw}x$rh ${rfps:-$fps}"
   fi
-  display_res_put "$k" "${rw}x$rh" "${rfps:-$fps}" "$hz"
+  display_res_put "$k" "${rw}x$rh" "$keep" "$hz"
   echo "$k" > "$DISPLAY_LAST"
 }
 # 게임 파일 검사 (읽기만 해요): 공식 실행기의 파일 목록(manifest)은 암호화되어 있어서 우리가 파일마다 맞는지 따지지 않아요.
@@ -3873,7 +3881,10 @@ crash_scan() { # <판 시작 시각> [wait]
   done
   while IFS= read -r d; do
     [ -n "$d" ] || continue
-    t="$(stat -f%m "$d/CrashContext.runtime-xml" 2>/dev/null || echo 0)"; [ "$t" -ge "$1" ] && { ue="$ue$d$NL"; n=$((n + 1)); }
+    t="$(stat -f%m "$d/CrashContext.runtime-xml" 2>/dev/null || echo 0)"; [ "$t" -ge "$1" ] || continue
+    ue="$ue$d$NL"
+    # 잠깐 멈췄다는 기록(IsStall)은 게임이 계속 돌면서도 남겨요: 튕긴 걸로 치지 않고, 다른 기록이 있을 때 같이 적기만 해요
+    [ "$(ue_field "$(ue_text "$d/CrashContext.runtime-xml")" IsStall)" = true ] || n=$((n + 1))
   done < <(ue_crash_globs)
   [ $n -gt 0 ] || return 0
   mkdir -p "$LOG_DIR" "$PLAY_DIR"
@@ -3895,6 +3906,7 @@ crash_scan() { # <판 시작 시각> [wait]
       done
     done <<< "$ue"
   } 2>/dev/null | redact > "$out"
+  flag_since "$STOP_FLAG" "$1" && return 0   # 강제 종료한 판: 끄다가 남은 기록이라 파일로만 두고 알리지 않아요
   echo "$(date +%s) $out" > "$CRASH_FLAG"
 }
 # ---------- 꺼진 원인 (다음에 런처를 볼 때 알려요) ----------
@@ -5348,7 +5360,8 @@ cmd_uninstall() { # --keep-game | --all
     home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
     rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
       "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$WARM_FLAG" "$PAUSED_FLAG" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" \
-      "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups" "${SNAP_DIR:?}" "${SNAP_JOURNAL:?}" "${ENGINE_AUTO:?}"   # 저장한 로그인은 게임과 같이 남기지 않아요
+      "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups" "${SNAP_DIR:?}" "${SNAP_JOURNAL:?}" "${ENGINE_AUTO:?}" \
+      "${WINE_PREV:?}" "${RUNTIME_HOLD:?}" "${RUNTIME_UPDATED:?}" "${ARM64_SETTINGS:?}"   # 저장한 로그인은 게임과 같이 남기지 않아요
     note "게임과 공식 실행기는 여기에 남겨 뒀어요: %s" "$PREFIX"
     echo "uninstalled=keep-game"
   fi

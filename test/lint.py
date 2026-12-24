@@ -34,6 +34,8 @@ WHY = {
                     "app/Localization",
     "app-reads-text": "the app gets this line translated, or not at all, so it never matches. print a key=value line with echo in "
                       "silverctl.sh and read that",
+    "no-such-function": "silverctl.sh calls a helper that isn't defined anywhere in it (renamed or removed in a merge?). it only "
+                        "fails when that line runs",
     "home-path": "this repo is public: use $HOME, or /Users/you in an example",
 }
 
@@ -177,6 +179,12 @@ def scan(path, text):
             producer = re.sub(r"\"(?:[^\"\\]|\\.|\"(?=[^;|&]*\)))*\"|'[^']*'", "", m.group(1)).split("&& ")[-1].strip()
             if not re.match(r"(?:.*[;(]\s*|)(?:echo|printf)\b[^;]*$|.*\}$", producer):
                 add(m.end() - 1, "pipe-to-write_file")
+        defined = set(re.findall(r"(?:^|[;{\s])([A-Za-z_]\w*)\(\)", code))
+        for m in re.finditer(r"(?:^[ \t]*|\$\(\s*|&& |\|\| |\| |; |\{ |! |\b(?:then|else|do) )([a-z]\w*_\w+)(?=[ \t]+[^)\s=|]|[;\n]|(\)))", code, re.M):
+            if m.group(2) and not re.search(r"\$\(\s*$", code[max(0, m.start(1) - 9):m.start(1)]):
+                continue    # name) is a case pattern
+            if m.group(1) not in defined and m.group(1) not in ("sw_vers", "system_profiler"):
+                add(m.start(1), "no-such-function")
         for m in re.finditer(r"(?:^|[;&|({\s])(?:pkill|killall)\s", code):
             add(m.end() - 1, "kill-by-name")
         for no, line in enumerate(code.split("\n"), 1):
@@ -226,6 +234,8 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
     "kill-by-name": (['pkill -f SilverPalace', 'a || killall wineserver'], ['pgrep -f a', 'kill "$pid"']),
     "untranslated": (['  echo "안녕"', 'a && { echo "끝 $x"; }', 'x) printf \'안녕\\n\' ;;'],
                      ['note "안녕"', 'echo "runtime=없음"', 'echo "받기 끝" > "$f"', 'echo hi  # 안녕']),
+    "no-such-function": (['b="$(old_kb "$d")"', 'if a; then old_stop; fi', 'old_note "x" || true'],
+                         ['new_kb() { du "$1"; }\nb="$(new_kb "$d")"', 'x="$(sw_vers -productVersion)"', 'case "$k" in dx_a|dx_b) c ;; esac', 'my_x=1 b']),
     "home-path": (["cd /Users/" + "somebody/x"], ["cd /Users/you/x", 'cd "$HOME"', "/Users/runner/work"]),
 }
 

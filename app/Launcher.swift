@@ -1724,13 +1724,13 @@ final class Runner: ObservableObject {
             if needSetup {
                 steps.append { done in self.run(["setup"]) { _, ok in done(ok) } }
             } else {
-                // 받는 중에는 고치기가 받기를 끊어서 건너뛰어요 (silverctl repair도 막아요). 고치기가 공식 실행기를 꺼 두어서
-                // 그다음 새 실버 와인으로 바꾸기가 막히지 않아요
-                if !["downloading", "installing"].contains(self.dlState) {
+                // 받는 중(멈췄거나 예약을 기다리는 중도)에는 silverctl이 고치기와 Wine 바꾸기를 막아요. 건너뛰고 이어 받기로 넘어가요.
+                // 고치기가 공식 실행기를 꺼 두어서 그다음 새 실버 와인으로 바꾸기가 막히지 않아요
+                if !["downloading", "installing", "stalled", "scheduled"].contains(self.dlState) {
                     steps.append { done in self.run(["repair"]) { _, ok in done(ok) } }
-                }
-                if bad("runtime")?.state == "warn" && !self.runtimeCustom {
-                    steps.append { done in self.updateRuntime(then: done) }
+                    if bad("runtime")?.state == "warn" && !self.runtimeCustom {
+                        steps.append { done in self.updateRuntime(then: done) }
+                    }
                 }
             }
             if bad("download") != nil { steps.append { done in self.run(["download-resume"]) { _, ok in self.poll(); done(ok) } } }
