@@ -3,7 +3,7 @@
 # Real install-runtime with tiny fake Wine packages, temp folders, no Wine, no game.
 #   test/arm64-shader-store.sh            CTL=<other silverctl.sh>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 CTL="${CTL:-$PWD/silverctl.sh}"
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/데이터 폴더" PATH="$T/bin:$PATH"; mkdir -p "$HOME" "$T/bin"

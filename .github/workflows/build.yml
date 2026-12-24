@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [broken-tools, game-lang, game-mode, hotfix-restart, play-guards, setup-break, update-apply]
+        test: [arm64-shader-store, broken-tools, game-lang, game-mode, hotfix-restart, play-guards, setup-break, update-apply]
     steps:
       - uses: actions/checkout@v4
       - run: ./test/${{ matrix.test }}.sh
@@ -73,6 +73,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./test/game-mode.sh
       - name: arm64 shader store survives a Wine update with the same driver (temp folders, fake wine)
+        if: ${{ !cancelled() }}
         run: ./test/arm64-shader-store.sh
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         if: ${{ !cancelled() }}
