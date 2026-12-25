@@ -1,0 +1,3 @@
+- Launcher updates install themselves now. A new version gets downloaded in the background as soon as it's out, even mid game, and swaps in when the window has been closed for a minute, when you quit the launcher, or right when you open it. Never while you're playing or downloading. Checks every 30 minutes instead of every 3 hours, so hotfixes land fast.
+- Turn it off with Settings > General > Update the launcher automatically.
+- Everything from 0.4.5.3 is still in.

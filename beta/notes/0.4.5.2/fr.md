@@ -1,0 +1,4 @@
+- Le launcher repère maintenant quand l'écran du jeu se fige à cause d'un blocage graphique (GPU qui ne répond plus). C'est le cas où le son continue mais l'écran reste bloqué, par exemple sur l'écran d'avertissement.
+- Si ça se fige dans les 5 premières minutes, le launcher ferme le jeu et le relance tout seul (au plus une fois toutes les 10 minutes). Plus tard, tu as un avis avec un bouton pour forcer la fermeture.
+- L'avis propose aussi de désactiver Metal 4, MetalFX ou FSR→MetalFX s'ils étaient activés. Les rapports de problème incluent aussi le blocage.
+- Tout ce qu'il y avait dans la 0.4.5.1 est toujours là.

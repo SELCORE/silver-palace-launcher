@@ -1,0 +1,2 @@
+- First-time setup no longer gets stuck at step 2. If the Windows environment was only half made, the launcher makes a new one (same fix as normal 0.4.5). You might have to log in again after that.
+- Everything from 0.4.4.3 is still in.

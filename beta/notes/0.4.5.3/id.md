@@ -1,0 +1,10 @@
+- Kalau grafis macet (GPU tidak merespons) dua kali di sesi dengan MetalFX atau Metal 4 menyala, Game Start berikutnya akan bertanya sekali apakah mau mematikannya. Sekali klik langsung berubah, dan bisa dinyalakan lagi di pengaturan.
+- Pemanasan shader: setelah game, Wine, atau macOS berubah, launcher bisa membuka game sampai layar judul saja, menunggu 100 detik lalu menutupnya, supaya sesi pertama yang sebenarnya lebih sedikit patah-patah. Pilih di pengaturan lanjutan. Bawaannya "tanya dulu", jadi tidak pernah jalan sendiri.
+- Saat game macet atau keluar, launcher langsung menyimpan laporan, log, dan error GPU macOS dari saat itu. Klik "Kirim ke Discord" di jendela laporan masalah dan semuanya masuk ke channel laporan beta. Hanya dikirim saat kamu klik, tanpa info login.
+- Kembalikan update: update Wine sekarang menyimpan versi sebelumnya, dan di Pengaturan > Umum bisa kembali dengan sekali klik. Kalau game macet atau keluar dalam 3 hari setelah update, notifikasinya juga punya tombol untuk mengembalikan Wine/launcher.
+- Berbagi pengaturan: Pengaturan > Umum > Bagikan pengaturan menyalin pengaturan grafis jadi satu kode SPP1- dan memuat kode dari orang lain. Chip, memori, dan versi macOS ikut, tanpa akun atau path.
+- Batas kecepatan dan jadwal unduhan: di Pengaturan > Game kamu bisa atur batas kecepatan (MB/s) dan jam unduh, misalnya jam 1 sampai 7 pagi. Di luar jam itu unduhan menunggu, atau klik "Unduh sekarang".
+- Popup peringatan spesifikasi rendah dari launcher resmi sekarang ditutup otomatis (launcher tersembunyi, instalasi, unduhan pertama).
+- Macet karena error D3DMetal saat ray tracing menyala juga terdeteksi, dengan tawaran untuk mematikan ray tracing.
+- Wine beta sekarang sp16-beta2, dan arm64 a6-beta2. Keduanya baru lolos cek di luar game dan belum dicoba di dalam game. Biarkan ray tracing mati: macet 12/20 saat ray tracing menyala belum diperbaiki di build ini.
+- Semua isi 0.4.5.2 masih ada.

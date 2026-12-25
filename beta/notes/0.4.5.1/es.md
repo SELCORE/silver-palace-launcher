@@ -1,0 +1,2 @@
+- La primera instalación ya no se queda atascada en el paso 2. Si el entorno de Windows quedó a medias, el launcher lo vuelve a crear (el mismo arreglo que la 0.4.5 normal). Puede que luego tengas que iniciar sesión otra vez.
+- Todo lo de la 0.4.4.3 sigue incluido.

@@ -1,0 +1,10 @@
+- Failures don't just stop silently anymore: if a task ends without an error message you get "Something unexpected stopped this" with a Fix Automatically button, and the failing spot goes in the log. If the disk is full it says so.
+- A full disk can't leave a half-written or wiped settings file now, and the status check keeps working.
+- Fixed: picking the launcher's own game folder in Bring in game folder deleted the original. It's refused before anything is deleted now. If macOS blocks reading the folder you're told where to allow it.
+- Broken Windows-environment registry files are detected, so the setup button can rebuild it.
+- Leftover environment values from other Wine installs like CrossOver or Whisky don't leak in anymore.
+- You get a heads-up at Play when Low Power Mode is on.
+- Your Mac stays awake while downloading, and the screen saver won't kick in during play even if you only use a controller.
+- Only the 10 newest crash dumps are kept.
+- Fixed setting changes taking about 10 s when the stable and beta apps' official launchers run at the same time.
+- Everything from 0.4.5.5 is still in.

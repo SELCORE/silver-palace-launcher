@@ -1,0 +1,4 @@
+- Cuando el juego descarga un hotfix se cierra solo y el launcher oficial lo vuelve a abrir. Si el launcher ya había cerrado el launcher oficial oculto, el juego se quedaba cerrado. Ahora espera a que el juego termine de comprobar actualizaciones y, si aun así el juego se queda cerrado tras una actualización, el launcher lo vuelve a abrir.
+- El tiempo de juego y la vigilancia de bloqueos y de la GPU siguen cuando el juego se reinicia solo tras un hotfix.
+- Wine sp16-beta3: con DXMT el juego podía quedarse como proceso al salir. Arreglado.
+- Todo lo de 0.4.5.7 sigue incluido.
