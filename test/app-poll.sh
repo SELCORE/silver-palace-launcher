@@ -6,11 +6,16 @@
 #   both commands made 8 s slow        never two of the same command at once
 #   no window, menu bar only           every 15 s and 30 s
 # By hand on a Mac, before a release that touches the polling. It opens the launcher window on this screen and takes
-# about five minutes. Nothing of the user's is read or changed: HOME, CFFIXED_USER_HOME and SILVER_HOME point into a
-# temp folder, the app is a copy with its own bundle id, Wine and the game are fakes, and a command that would
-# download, install or start something is refused before it runs. It does not run while a game, the official launcher
-# or Wine is open: the app would see them and read at the busy pace.
+# about five minutes. Nothing of the user's is read or changed: HOME and SILVER_HOME point into a temp folder, the app
+# is a copy with its own bundle id (macOS keeps preferences by that id in the real home whatever HOME says, so the
+# copy's own file is removed again at the end), Wine and the game are fakes, and a command that would download,
+# install or start something is refused before it runs. It does not run while a game, the official launcher or Wine
+# is open: the app would see them and read at the busy pace.
+# Hands off the copy while this runs: a click on its Dock or menu bar icon opens the window, and then the part
+# without a window measures the pace with one (2026-12-25: 6 s and 12 s there, and the settings panel's commands
+# in the list at the end).
 #   test/app-poll.sh ["path/to/Silver Palace Launcher.app"]     default: build/Silver Palace Launcher.app
+#   ONLY=closed                                                  just the part without a window, about two minutes
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 [ "$(uname)" = Darwin ] || { echo "skipped: needs a mac, it starts the real app"; exit 0; }
@@ -19,10 +24,13 @@ SRC="${1:-build/Silver Palace Launcher.app}"
 REAL_HOME="$HOME"; ID="io.github.selcore.silverpalace-launcher.polltest"
 T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/app-poll.XXXXXX")" && pwd -P)"; APP_PID=""; GROW_PID=""
 quit_app() { [ -z "$APP_PID" ] || { kill "$APP_PID" 2>/dev/null; wait "$APP_PID" 2>/dev/null; }; APP_PID=""; }
+stop_grow() { [ -z "$GROW_PID" ] || { kill "$GROW_PID" 2>/dev/null; wait "$GROW_PID" 2>/dev/null; }; GROW_PID=""; }   # wait: no "Terminated" line
 cleanup() {
-  quit_app; [ -z "$GROW_PID" ] || kill "$GROW_PID" 2>/dev/null
-  # preferences that did not follow CFFIXED_USER_HOME landed in the real home under the test's own id: take them out
-  if [ -f "$REAL_HOME/Library/Preferences/$ID.plist" ]; then HOME="$REAL_HOME" CFFIXED_USER_HOME="" defaults delete "$ID" >/dev/null 2>&1; fi
+  quit_app; stop_grow
+  # the copy's preferences are in the real home under the test's own id: take them out. defaults delete leaves an empty file
+  if [ -f "$REAL_HOME/Library/Preferences/$ID.plist" ]; then
+    HOME="$REAL_HOME" CFFIXED_USER_HOME="" defaults delete "$ID" >/dev/null 2>&1; rm -f "$REAL_HOME/Library/Preferences/$ID.plist"
+  fi
   rm -rf "$T"
 }
 trap cleanup EXIT
@@ -38,7 +46,7 @@ export APP_POLL_LOG="$T/calls.log" APP_POLL_SLOW="$T/slow" APP_POLL_KEY="${T##*/
 # the official launcher is not started ahead (launcher_warm=0): only the two reads are left
 H="$SILVER_HOME"; W="$H/wine"; L="$H/prefix/drive_c/Games/SilverPalaceLauncherGlobal"; G="$L/Silver Palace"
 mkdir -p "$W/bin" "$H/cache" "$H/logs" "$H/playtime" "$H/engines/d3dmetal/external/D3DMetal.framework" "$G/SilverPalace/Saved/Version" \
-  "$H/prefix/drive_c/windows/system32" "$HOME/Library/Preferences"
+  "$H/prefix/drive_c/windows/system32" "$HOME"
 RT="$(sed -n 's/^RUNTIME_NAME="\([^"]*\)".*/\1/p' "$CTL")"; [ -n "$RT" ] || { echo "no RUNTIME_NAME in $CTL"; exit 1; }
 echo "$RT" > "$W/.silver-runtime"; echo d3dmetal > "$W/.silver-engine"; echo ace=builtin > "$W/.silver-wine"; echo 4.0 > "$H/engines/d3dmetal/VERSION"
 printf '#!/bin/bash\nexit 0\n' > "$W/bin/wine"; cp "$W/bin/wine" "$W/bin/wineserver"; chmod +x "$W/bin/wine" "$W/bin/wineserver"
@@ -48,10 +56,9 @@ printf 'game=%s\nlauncher=%s\n' "$G/SilverPalaceClient.exe" "$L/Launcher.exe" > 
 printf 'engine=d3dmetal\nlauncher_warm=0\n' > "$H/settings.conf"
 echo "1.0.1.13|$RT|d3dmetal|4.0|$(sw_vers -buildVersion 2>/dev/null || echo -)" > "$H/shader-warm"
 # the app's own switches: no update check, no patch check from the menu bar, no banners (the first one makes macOS ask
-# for permission), language already picked
-PL="$HOME/Library/Preferences/$ID.plist"
-plutil -create xml1 "$PL" 2>/dev/null && plutil -insert autoUpdateCheck -bool NO "$PL" && plutil -insert autoPatchCheck -bool NO "$PL" \
-  && plutil -insert gameAlerts -bool NO "$PL" && plutil -insert launcherLanguage -string en "$PL" || echo "  note: could not write the app's preferences ahead, it starts with its defaults"
+# for permission), language already picked. given as arguments: a file under the temp HOME is not read, and arguments
+# win over any file. <false/> and not NO: the app reads them "as? Bool", NO arrives as text and the default (on) wins
+PREFS=(-autoUpdateCheck '<false/>' -autoPatchCheck '<false/>' -gameAlerts '<false/>' -launcherLanguage en)
 
 # the user's game, official launcher or Wine would be seen by the app (it finds them by name): then this is not the time
 if ! st="$(bash "$CTL" status 2>&1)"; then echo "status stopped with an error on the fake home:"; echo "$st" | tail -3; exit 1; fi
@@ -99,7 +106,7 @@ alone() {
   if [ "$n" = 0 ]; then ok "$1: never two of the same read at once"; else bad "$1: $n reads started while the same one was still running"; grep -E ' [1-9][0-9]*$' "$APP_POLL_LOG" | tail -5; fi
 }
 start_app() { # [argument]
-  BASH_ENV="$T/hook.sh" "$EXE" ${1+"$@"} > "$T/app.out" 2>&1 & APP_PID=$!
+  BASH_ENV="$T/hook.sh" "$EXE" ${1+"$@"} "${PREFS[@]}" > "$T/app.out" 2>&1 & APP_PID=$!
   sleep 12
   kill -0 "$APP_PID" 2>/dev/null || { bad "the app did not stay open"; tail -5 "$T/app.out"; exit 1; }
   grep -q ' status ' "$APP_POLL_LOG" 2>/dev/null || { bad "the app is open but ran no status in 12 s"; tail -5 "$T/app.out"; exit 1; }
@@ -113,6 +120,7 @@ if [ "$(awk '$3 == "status" { print $4 }' "$APP_POLL_LOG" | tr '\n' ' ')" = "0 1
 else bad "the watcher did not see it (lines: $(tr '\n' ';' < "$APP_POLL_LOG")). nothing below can be trusted"; exit 1; fi
 : > "$APP_POLL_LOG"
 
+if [ "${ONLY:-}" != closed ]; then
 echo "== window open, nothing going on ($(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist"), macOS $(sw_vers -productVersion))"
 start_app; t0="$(date +%s)"; sleep 50; t1="$(date +%s)"
 pace "at rest, window open" download-status "$t0" "$t1" 6 1; pace "at rest, window open" status "$t0" "$t1" 12 1; alone "at rest, window open" "$t0" "$t1"
@@ -128,16 +136,17 @@ alone "slow reads" "$t0" "$t1"
 n="$(awk -v a="$t0" -v b="$t1" '$3 == "download-status" && $1 >= a && $1 <= b' "$APP_POLL_LOG" | wc -l | tr -d ' ')"
 if [ "$n" -ge 3 ]; then ok "slow reads: download-status still came $n times in 40 s"; else bad "slow reads: download-status came only $n times in 40 s"; fi
 # the app goes first: a download that ends under its eyes is a "finished" banner
-quit_app; kill "$GROW_PID" 2>/dev/null; GROW_PID=""; sleep 9; rm -rf "$G/Downloading" "$H/cache/download-sample"
+quit_app; stop_grow; sleep 9; rm -rf "$G/Downloading" "$H/cache/download-sample"
+fi
 
 echo "== no window, menu bar only"
 start_app --silver-background; sleep 8; t0="$(date +%s)"; sleep 100; t1="$(date +%s)"
 pace "at rest, no window" download-status "$t0" "$t1" 15 1; pace "at rest, no window" status "$t0" "$t1" 30 2; alone "at rest, no window" "$t0" "$t1"
 quit_app
+if grep -qE ' (home-info|cleanup|shader-cache) ' "$APP_POLL_LOG"; then echo "  note: the settings panel was opened while this ran (its commands are in the list below): someone used the copy, the paces above may be the ones with a window"; fi
 
 echo "== everything the app ran by itself"
 awk '{ print $3 ($4 == "refused" ? " (refused)" : "") }' "$APP_POLL_LOG" | sort | uniq -c | sort -rn | sed 's/^/  /'
 if grep -q ' refused$' "$APP_POLL_LOG"; then echo "  note: the app wanted to start something on its own that this test does not let through (refused above)"; fi
-if [ -f "$REAL_HOME/Library/Preferences/$ID.plist" ]; then echo "  note: the copy's preferences did not follow the temp home (own id $ID, removed again). the installed launcher's are a different file"; fi
 if [ -n "${KEEP_LOG:-}" ]; then cp "$APP_POLL_LOG" "$KEEP_LOG" && echo "  calls kept in $KEEP_LOG"; fi
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
