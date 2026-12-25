@@ -100,7 +100,7 @@ atonce() {
 }
 # limits: what was counted on 2026-12-24 plus a little room. v0.5.0 was at 45 / 197 / 154 / 18 in the first state
 echo "== installed, nothing running ($(basename "$CTL"), $(uname -s), bash ${BASH_VERSION%%(*})"
-cost download-status 8; cost status 28; cost settings 6; cost update-result 0; same "nothing running"; procs "nothing running" "0 0 0 0"
+cost download-status 6; cost status 19; cost settings 5; cost update-result 0; same "nothing running"; procs "nothing running" "0 0 0 0"
 if [ "${QUIET:-0}" = 1 ]; then echo; echo "$PASS passed, $FAIL failed (QUIET=1: only the first state)"; [ "$FAIL" = 0 ]; exit; fi
 echo "== only look-alikes: another Wine's wineserver, one process with both the game's and the launcher's name"
 fake "/Applications/Other.app/Contents/SharedSupport/wine/bin/wineserver"; sleep 0.3
@@ -110,17 +110,17 @@ procs "both names in one process: it is the game" "1 0 0 1"
 quit; sleep 0.3
 echo "== window open: the official launcher is kept ready, paused"
 fake "$W/bin/wineserver"; fake 'C:\Games\SilverPalaceLauncherGlobal\SilverPalaceLauncherGlobal.exe'; sleep 0.3; : > "$H/.launcher-paused"
-cost download-status 8; cost status 34; same "launcher kept ready"; procs "launcher kept ready" "0 1 1 1"
+cost download-status 8; cost status 24; same "launcher kept ready"; procs "launcher kept ready" "0 1 1 1"
 echo "== game running"
 fake 'Z:\Games\Silver Palace\SilverPalace\Binaries\Win64\SilverPalaceClient-Win64-Shipping.exe -x'; sleep 0.3
 echo "$((NOW - 600))" > "$P/open"; ( exec -a play-watch sleep 300 ) & echo $! > "$P/watch.pid"; PIDS="$PIDS $!"
 echo "$(date +%s) 118 3500 71 65" > "$P/live"; rm -f "$H/.launcher-paused"
-cost download-status 8; cost status 36; same "game running"; procs "game running" "1 1 1 1"
+cost download-status 8; cost status 21; same "game running"; procs "game running" "1 1 1 1"
 echo "== downloading a patch"
 quit; rm -f "$P/open" "$P/watch.pid" "$P/live"; sleep 0.3
 fake "$W/bin/wineserver"; fake 'C:\Games\SilverPalaceLauncherGlobal\SilverPalaceLauncherGlobal.exe'; sleep 0.3
 mkdir -p "$G/Downloading/1.0.1.13_1.0.2.0"; head -c 300000 /dev/zero > "$G/Downloading/a.zip.001"
-cost download-status 20; cost status 50; same "downloading"; procs "downloading" "0 1 1 1"
+cost download-status 16; cost status 34; same "downloading"; procs "downloading" "0 1 1 1"
 quit; sleep 0.3; atonce
 # the data folder moved to another disk: the home is a link, Wine runs from the real path
 mv "$H" "$T/real"; ln -s "$T/real" "$H"
