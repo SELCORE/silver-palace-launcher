@@ -1,0 +1,3 @@
+- Launcher jauh lebih ringan saat hanya dibiarkan terbuka. Selama berjalan, juga saat hanya di bilah menu, launcher memeriksa game dan unduhan setiap beberapa detik. Satu pemeriksaan sekarang hanya sekitar seperlimanya, dan saat tidak ada apa-apa launcher memeriksa lebih jarang. Saat bermain, mengunduh, atau memulai game, kecepatannya sama seperti sebelumnya.
+- Dua pemeriksaan yang sama tidak lagi berjalan bersamaan, dan unduhan tidak lagi sesaat tampil sebagai pemasangan.
+- Garis biru berkedip dengan D3DMetal 4? Pengaturan sekarang menuliskan apa yang bisa dicoba di bawah pilihan versi D3DMetal. Kalau launcher menampilkan keadaan lama atau berhenti memperbarui, beri tahu kami.

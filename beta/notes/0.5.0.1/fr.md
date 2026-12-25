@@ -1,0 +1,3 @@
+- Le launcher est bien plus léger quand il reste simplement ouvert. Tant qu'il tourne, même seulement dans la barre des menus, il regarde le jeu et le téléchargement toutes les quelques secondes. Chaque vérification coûte maintenant environ un cinquième, et quand rien ne se passe il vérifie moins souvent. En jeu, pendant un téléchargement ou au lancement, il est aussi rapide qu'avant.
+- Deux vérifications identiques ne tournent plus jamais en même temps, et un téléchargement ne s'affiche plus un instant comme une installation.
+- Des lignes bleues qui clignotent avec D3DMetal 4 ? Les réglages indiquent maintenant quoi essayer sous le choix de version de D3DMetal. Si le launcher affiche un état ancien ou ne se met plus à jour, dites-le-nous.

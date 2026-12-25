@@ -1,0 +1,3 @@
+- Der Launcher ist viel leichter, wenn er nur offen ist. Solange er läuft, auch nur in der Menüleiste, schaut er alle paar Sekunden nach dem Spiel und dem Download. Ein solcher Blick kostet jetzt etwa ein Fünftel, und wenn nichts los ist, schaut er seltener nach. Beim Spielen, Laden und Starten ist er so schnell wie vorher.
+- Zwei gleiche Abfragen laufen nie mehr gleichzeitig, und ein Download wird nicht mehr kurz als Installation angezeigt.
+- Flackernde blaue Linien mit D3DMetal 4? In den Einstellungen steht jetzt unter der D3DMetal-Version, was du probieren kannst. Wenn der Launcher etwas Veraltetes anzeigt oder sich nicht mehr aktualisiert, sag uns bitte Bescheid.

@@ -1,0 +1,3 @@
+- El launcher es mucho más ligero cuando solo está abierto. Mientras está en marcha, también solo en la barra de menús, mira el juego y la descarga cada pocos segundos. Cada comprobación cuesta ahora más o menos una quinta parte, y cuando no pasa nada comprueba con menos frecuencia. Al jugar, descargar o iniciar el juego es tan rápido como antes.
+- Dos comprobaciones iguales ya no se ejecutan a la vez, y una descarga ya no aparece por un momento como instalación.
+- ¿Líneas azules que parpadean con D3DMetal 4? Los ajustes ahora dicen qué probar debajo del selector de versión de D3DMetal. Si el launcher muestra algo antiguo o deja de actualizarse, avísanos.
