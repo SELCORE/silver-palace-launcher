@@ -36,6 +36,8 @@ WHY = {
                       "silverctl.sh and read that",
     "no-such-function": "silverctl.sh calls a helper that isn't defined anywhere in it (renamed or removed in a merge?). it only "
                         "fails when that line runs",
+    "visible-app": "macOS lists every app it finds in a normal folder, so each clone puts one more launcher into Spotlight. built "
+                   "apps belong in build/app.noindex/",
     "home-path": "this repo is public: use $HOME, or /Users/you in an example",
 }
 
@@ -197,6 +199,8 @@ def scan(path, text):
                     found.add((no, "untranslated"))
     for m in re.finditer(r"/Users/(?!runner\b|USER\b|you\b|Shared\b)[A-Za-z]\w*", text):
         found.add((text.count("\n", 0, m.start()) + 1, "home-path"))
+    for m in re.finditer(r"\bbuild/(?!app\.noindex/)[^/\n]*\.app\b", text):
+        found.add((text.count("\n", 0, m.start()) + 1, "visible-app"))
     return sorted(found)
 
 
@@ -236,6 +240,8 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                      ['note "안녕"', 'echo "runtime=없음"', 'echo "받기 끝" > "$f"', 'echo hi  # 안녕']),
     "no-such-function": (['b="$(old_kb "$d")"', 'if a; then old_stop; fi', 'old_note "x" || true'],
                          ['new_kb() { du "$1"; }\nb="$(new_kb "$d")"', 'x="$(sw_vers -productVersion)"', 'case "$k" in dx_a|dx_b) c ;; esac', 'my_x=1 b']),
+    "visible-app": (['APP="bui' + 'ld/$NAME.app"', "open 'bui" + "ld/Silver Palace Launcher.app'"],
+                    ['APP="build/app.noindex/$NAME.app"', 'ZIP="build/${NAME// /}.zip"', "./build-app.sh"]),
     "home-path": (["cd /Users/" + "somebody/x"], ["cd /Users/you/x", 'cd "$HOME"', "/Users/runner/work"]),
 }
 

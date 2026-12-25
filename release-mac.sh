@@ -26,8 +26,8 @@ echo "==> Building $TAG from $(git rev-parse --short HEAD) ($branch)"
 bash -n silverctl.sh
 python3 app/Localization/check-strings.py
 VERSION="${TAG#v}" ./build-app.sh
-[ -f "build/Silver Palace Launcher.app/Contents/Resources/Assets.car" ] || { echo "Assets.car is missing: the app icon did not compile. Not releasing." >&2; exit 1; }
-APP="build/Silver Palace Launcher.app"
+[ -f "build/app.noindex/Silver Palace Launcher.app/Contents/Resources/Assets.car" ] || { echo "Assets.car is missing: the app icon did not compile. Not releasing." >&2; exit 1; }
+APP="build/app.noindex/Silver Palace Launcher.app"
 codesign --verify --deep --strict "$APP"
 [ -f "$APP/Contents/Resources/spwin.exe" ] || fail "spwin.exe is missing from the app"
 [ -f "$APP/Contents/Resources/Assets.car" ] || fail "Assets.car (macOS 26+ app icon) is missing: see the actool lines above"

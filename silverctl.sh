@@ -1981,7 +1981,7 @@ DL_APPLY_OPEN=600    # 새로 쓰는 파일 없이 열어 두기만 한 건 이�
 LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
 res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 이 스크립트 옆, 저장소에서는 build/ 아래)
   local d f; d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  for f in "$d/$1" "$d/build/Silver Palace Launcher.app/Contents/Resources/$1"; do
+  for f in "$d/$1" "$d/build/app.noindex/Silver Palace Launcher.app/Contents/Resources/$1"; do
     [ -f "$f" ] && { echo "$f"; return 0; }
   done
   return 1
