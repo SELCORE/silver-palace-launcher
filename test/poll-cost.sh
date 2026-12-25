@@ -85,15 +85,16 @@ procs() {
   if [ "$shared" = "$each" ] && [ "${shared:0:7}" = "$2" ]; then PASS=$((PASS + 1)); else
     FAIL=$((FAIL + 1)); echo "  FAIL $1: game launcher wine named should be $2. shared lookup says '$shared', separate lookups say '$each'"; fi
 }
-# sixty download-status at once, three times: each one has to read a whole sample file. written with a plain > it is
-# empty for a moment, and a command that reads it right then prints errors and reports a wrong state
+# sixty download-status at once, three times, on a download that stands still with the official launcher off. the sample
+# file says since when, so every one of them has to answer "paused". written with a plain > the file is empty for a
+# moment, and a command that reads it right then takes the download for a new one and answers "downloading"
 atonce() {
-  local r i ps bad=0
+  local r i ps bad=0 b t
+  b=$(( $(du -sk "$G/Downloading" | cut -f1) * 1024 )); t=$(( $(date +%s) - 100 )); echo "$t $b $t" > "$H/cache/download-sample"
   for r in 1 2 3; do
     ps=""; for ((i = 0; i < 60; i++)); do bash "$CTL" download-status > "$T/at.$i" 2>&1 & ps="$ps $!"; done
-    head -c 100000 /dev/zero >> "$G/Downloading/a.zip.001"; wait $ps
-    for ((i = 0; i < 60; i++)); do { grep -qx 'state=downloading' "$T/at.$i" && ! grep -q 'line [0-9]*:' "$T/at.$i"; } || bad=$((bad + 1)); done
-    sleep 1
+    wait $ps
+    for ((i = 0; i < 60; i++)); do { grep -qx 'state=paused' "$T/at.$i" && ! grep -q 'line [0-9]*:' "$T/at.$i"; } || bad=$((bad + 1)); done
   done
   if [ "$bad" = 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL 60 download-status at once: $bad of 180 printed an error or a wrong state"; fi
 }
@@ -119,9 +120,10 @@ echo "== downloading a patch"
 quit; rm -f "$P/open" "$P/watch.pid" "$P/live"; sleep 0.3
 fake "$W/bin/wineserver"; fake 'C:\Games\SilverPalaceLauncherGlobal\SilverPalaceLauncherGlobal.exe'; sleep 0.3
 mkdir -p "$G/Downloading/1.0.1.13_1.0.2.0"; head -c 300000 /dev/zero > "$G/Downloading/a.zip.001"
-cost download-status 20; cost status 50; same "downloading"; procs "downloading" "0 1 1 1"; atonce
+cost download-status 20; cost status 50; same "downloading"; procs "downloading" "0 1 1 1"
+quit; sleep 0.3; atonce
 # the data folder moved to another disk: the home is a link, Wine runs from the real path
-quit; sleep 0.3; mv "$H" "$T/real"; ln -s "$T/real" "$H"
+mv "$H" "$T/real"; ln -s "$T/real" "$H"
 fake "$T/real/wine/wine.app/Contents/SharedSupport/wine/lib/wine/../../bin/wineserver"; sleep 0.3
 procs "home moved, wine at its real path" "0 0 1 0"
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
