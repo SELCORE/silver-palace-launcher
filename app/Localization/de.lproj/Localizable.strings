@@ -311,6 +311,14 @@
 "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요." = "Schließe Spiel und offiziellen Launcher, bevor du Wine ersetzt.";
 "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요." = "Diese Launcher-Version hat noch keine Prüfsumme für die Wine-Laufzeit und kann sie daher nicht laden.";
 "Wine을 바꾸지 못했어요." = "Wine konnte nicht ersetzt werden.";
+"다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." = "Eine andere Installation, Reparatur oder ein Spielstart läuft noch. Versuche es danach noch einmal.";
+"그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요." = "Die Grafikdateien konnten nicht ersetzt werden. Prüfe den freien Speicherplatz.";
+"Wine을 다시 깔지 못해서 이전 Wine으로 되돌려요." = "Wine konnte nicht neu installiert werden, die vorherige Version wird wiederhergestellt.";
+"새 Wine이 이 맥에서 켜지지 않아서 바꾸지 않았어요." = "Das neue Wine startet auf diesem Mac nicht, daher wurde nichts geändert.";
+"새 Wine(%@)이 제대로 돌지 않아서 쓰던 Wine(%@)으로 되돌렸어요." = "Das neue Wine (%@) lief nicht richtig, daher wurde das bisherige (%@) wiederhergestellt.";
+"새 Wine이 제대로 돌지 않아서 이전 Wine으로 되돌려요." = "Das neue Wine läuft nicht richtig, die vorherige Version wird wiederhergestellt.";
+"이전 Wine이 켜지지 않아서 바꾸지 않았어요." = "Das vorherige Wine startet nicht, daher wurde nichts geändert.";
+"새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요." = "Der neue Launcher läuft auf diesem Mac nicht und wurde nicht installiert.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Start: %@ %@ (Engine: %@, Wine: %@)";
 "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Lädt den Installer von der offiziellen Website, installiert den offiziellen Launcher und lädt dann das Spiel (ca. 42 GB)";
 "다운로드" = "Herunterladen";

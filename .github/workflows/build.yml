@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, setup-break, update-apply]
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it)
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check shell scripts and translations
         run: |
-          for f in silverctl.sh silverctl/*.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done
+          for f in silverctl.sh silverctl/*.sh update-finish.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
       - name: silverctl's parts are all there, and a missing one is said out loud
@@ -62,6 +62,12 @@ jobs:
       - name: Break the self update on purpose (temp folders, fake github)
         if: ${{ !cancelled() }}
         run: ./test/self-update.sh 3
+      - name: Break changing Wine and a launcher update that can't start (temp folders, fake wine, fake app). linux does every kill, here every 6th
+        if: ${{ !cancelled() }}
+        run: STEP=6 ./test/runtime-break.sh & a=$!; ./test/update-back.sh; b=$?; wait $a && exit $b
+      - name: The app goes back by itself after two starts that never got ready (app/StartGuard.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/start-guard.sh
       - name: Break the first setup and the play guards on purpose (temp folders, fake wine)
         if: ${{ !cancelled() }}
         run: ./test/setup-break.sh & a=$!; ./test/play-guards.sh; b=$?; wait $a && exit $b

@@ -105,9 +105,14 @@ front_pid() { lsappinfo info -only pid "$(lsappinfo front 2>/dev/null)" 2>/dev/n
 timed() { # <초> <명령…>
   local t="$1" p i; shift
   "$@" & p=$!
-  for ((i = 0; i < t * 5; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
-  if kill -0 "$p" 2>/dev/null; then kill -KILL "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; return 124; fi
+  for ((i = 0; i < t * 5 + 4; i++)); do kill -0 "$p" 2>/dev/null || break; if [ $i -lt 4 ]; then sleep 0.05; else sleep 0.2; fi; done
+  if kill -0 "$p" 2>/dev/null; then kill_tree "$p"; wait "$p" 2>/dev/null || true; return 124; fi
   wait "$p"
+}
+# timed에 넘긴 것이 우리 함수면 진짜 프로그램은 그 아래에 있어요: 위만 끄면 멈춘 Wine 명령이 뒤에 남아요
+kill_tree() { # <pid>
+  local c; for c in $(pgrep -P "$1" 2>/dev/null || true); do kill_tree "$c"; done
+  kill -KILL "$1" 2>/dev/null || true
 }
 # Wine이 이 Windows 환경(prefix)에 만든 서버 폴더: /tmp/.wine-<uid>/server-<장치 번호 16진>-<inode 16진>
 wine_server_dir() {

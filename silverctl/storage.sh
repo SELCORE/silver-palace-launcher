@@ -42,8 +42,7 @@ cmd_uninstall() { # --keep-game | --all
   real="$(home_real)"
   # 엉뚱한 폴더를 지우지 않도록 이름을 한 번 더 봐요
   [ "$(basename "$real")" = "$APP_HOME_NAME" ] || die "데이터 폴더 이름이 예상과 달라서 지우지 않았어요: %s" "$real"
-  if [ -f "$WATCH_PID" ]; then kill "$(cat "$WATCH_PID")" 2>/dev/null || true; fi
-  if [ -f "$KEEPER_PID" ]; then kill "$(cat "$KEEPER_PID")" 2>/dev/null || true; fi
+  pid_file_kill "$WATCH_PID" play-watch; pid_file_kill "$KEEPER_PID" launcher-keeper
   game_mode_force_end
   rm -rf "$HOME/Library/Caches/$LAUNCHER_ID"
   if [ "$mode" = --all ]; then
@@ -55,7 +54,7 @@ cmd_uninstall() { # --keep-game | --all
     say "게임은 두고 런처 데이터만 지워요"
     home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
     rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
-      "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$WARM_FLAG" "$PAUSED_FLAG" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" \
+      "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$WARM_FLAG" "$PAUSED_FLAG" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" "$RUNTIME_SWAP" \
       "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups" "${SNAP_DIR:?}" "${SNAP_JOURNAL:?}" "${ENGINE_AUTO:?}" \
       "${WINE_PREV:?}" "${RUNTIME_HOLD:?}" "${RUNTIME_UPDATED:?}" "${ARM64_SETTINGS:?}"   # 저장한 로그인은 게임과 같이 남기지 않아요
     note "게임과 공식 실행기는 여기에 남겨 뒀어요: %s" "$PREFIX"

@@ -23,8 +23,10 @@ die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; : > "$SILVER_DIED" 2>/dev/null ||
 # ($$는 하위 셸에서도 이 스크립트의 pid). 끝날 때 할 일이 있는 함수의 trap ... EXIT도 끝에 silver_report를 불러요.
 SILVER_DIED="${TMPDIR:-/tmp}/silverctl-died.$$"
 SILVER_FAIL=""
+SILVER_AT_END=:   # 끝날 때 한 번 부를 것 (change.sh가 바꾸는 중 표를 놓아요)
 silver_report() { # <끝 코드>
   local rc="${1:-0}"
+  [ "${BASH_SUBSHELL:-0}" != 0 ] || $SILVER_AT_END
   if [ "$rc" = 0 ] || [ "$rc" = 3 ] || [ "$rc" -ge 128 ] || [ "${BASH_SUBSHELL:-0}" != 0 ] || [ -f "$SILVER_DIED" ]; then
     [ "${BASH_SUBSHELL:-0}" != 0 ] || [ ! -e "$SILVER_DIED" ] || rm -f "$SILVER_DIED" 2>/dev/null || true
     return 0

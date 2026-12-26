@@ -163,6 +163,15 @@ gfx_keep_wine() {
   done
   return $got
 }
+gfx_put() { # <x86_64-windows와 x86_64-unix가 든 폴더>  그 안의 파일을 Wine에 넣어요. 하나라도 못 넣으면 멈춰요
+  local d f
+  for d in x86_64-windows x86_64-unix; do
+    for f in "$1/$d"/*; do
+      { [ -e "$f" ] || [ -L "$f" ]; } || continue
+      cp -P "$f" "$WINE_DIR/lib/wine/$d/" || die "그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요."
+    done
+  done
+}
 engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일을 다시 넣어요 (고치기)
   local want="$1" cur lw="$WINE_DIR/lib/wine" bk="$GFX_BK" f
   # arm64 Wine은 자기 그래픽 파일만 써요. 고른 엔진은 설정에 그대로 남아서 기본 Wine으로 돌아가면 다시 들어가요.
@@ -171,35 +180,36 @@ engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일
   # 새로 가져온 D3DMetal은 공식 실행기와 게임이 꺼져 있을 때만 넣어요 (떠 있는 Wine이 쓰는 파일을 바꾸지 않게)
   if [ "$cur" = "$want" ] && [ "${2:-}" != force ] && ! { [ "$want" = d3dmetal ] && d3dmetal_stale && ! launcher_up && ! game_up; }; then
     # 예전 판이 d3d9까지 지운 D3DMetal 설치를 여기서 고쳐요 (게임 시작·실행기 열기 때마다 지나가요)
-    # mscoree,mshtml=: Mono/Gecko 설치 창을 띄우지 않아요 (cmd_init_prefix와 같아요). 띄우면 창을 닫을 때까지 멈춰요.
-    if [ "$cur" = d3dmetal ] && gfx_keep_wine && [ -d "$DRIVE_C" ]; then WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -u >/dev/null 2>&1 || true; fi
+    if [ "$cur" = d3dmetal ] && gfx_keep_wine; then prefix_fit; fi
     return 0
   fi
+  case "$want" in d3dmetal|dxmt) ;; *) die "엔진은 d3dmetal 또는 dxmt" ;; esac
+  # 바꾸는 동안에는 엔진 이름을 지워 둬요: 중간에 끊기면 반씩 섞인 파일이 남는데, 이름이 없으면 다음 게임시작이나 고치기가 다시 넣어요
   case "$want" in
     d3dmetal)
       [ -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ] || die "D3DMetal이 없어요. 먼저 ./silverctl.sh gptk-import"
       if [ ! -d "$bk" ]; then   # 런타임 기본(DXMT) 파일을 한 번 떠 둬요
-        mkdir -p "$bk/x86_64-windows" "$bk/x86_64-unix"
-        while read -r f; do cp -P "$lw/$f" "$bk/$f"; done < <(gfx_files "$lw")
+        rm -rf "$bk.new"; mkdir -p "$bk.new/x86_64-windows" "$bk.new/x86_64-unix"
+        while read -r f; do cp -P "$lw/$f" "$bk.new/$f" || die "그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요."; done < <(gfx_files "$lw")
+        mv "$bk.new" "$bk"   # 다 뜬 다음에 이름을 붙여요: 뜨다 끊긴 것을 원래 파일로 믿지 않게
       fi
+      rm -f "$WINE_DIR/.silver-engine"
       while read -r f; do rm -f "$lw/$f"; done < <(gfx_files "$lw")
-      cp -P "$ENGINE_DIR/d3dmetal/x86_64-windows/"* "$lw/x86_64-windows/"
-      cp -P "$ENGINE_DIR/d3dmetal/x86_64-unix/"* "$lw/x86_64-unix/"
+      gfx_put "$ENGINE_DIR/d3dmetal"
       rm -rf "$WINE_DIR/lib/external/D3DMetal.framework"
-      ditto "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" "$WINE_DIR/lib/external/D3DMetal.framework"
-      cp "$ENGINE_DIR/d3dmetal/external/libd3dshared.dylib" "$WINE_DIR/lib/external/"
+      { ditto "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" "$WINE_DIR/lib/external/D3DMetal.framework" \
+        && cp "$ENGINE_DIR/d3dmetal/external/libd3dshared.dylib" "$WINE_DIR/lib/external/"; } || die "그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요."
       gfx_keep_wine || true ;;
     dxmt)
       [ -d "$bk" ] || die "원래 그래픽 파일 백업이 없어요. ./silverctl.sh install-runtime 으로 런타임을 다시 깔아 주세요."
+      rm -f "$WINE_DIR/.silver-engine"
       while read -r f; do rm -f "$lw/$f"; done < <(gfx_files "$lw")
-      cp -P "$bk/x86_64-windows/"* "$lw/x86_64-windows/" 2>/dev/null || true
-      cp -P "$bk/x86_64-unix/"* "$lw/x86_64-unix/" 2>/dev/null || true
+      gfx_put "$bk"
       rm -rf "$WINE_DIR/lib/external/D3DMetal.framework" "$WINE_DIR/lib/external/libd3dshared.dylib" ;;
-    *) die "엔진은 d3dmetal 또는 dxmt" ;;
   esac
   echo "$want" > "$WINE_DIR/.silver-engine"
   # 시스템 폴더에 남은 예전 그래픽 DLL이 이기지 않도록 Wine 기본 DLL로 다시 깔아요
-  [ -d "$DRIVE_C" ] && WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -u >/dev/null 2>&1 || true
+  prefix_fit
 }
 cmd_engine() {
   need_wine

@@ -130,7 +130,7 @@ shader_warm_due() {
   shader_warm_key_read; k="$REPLY"; first_line "$SHADER_WARM_FILE"
   [ "$REPLY" != "$k" ]
 }
-warm_running() { pid_file_alive "$WARM_RUN"; }
+warm_running() { pid_file_runs "$WARM_RUN" shader-warm; }
 cmd_shader_warm() { # [--skip]  --skip: 이번 업데이트는 데우지 않고 넘겨요
   local i r=0
   if [ "${1:-}" = --skip ]; then shader_warm_mark; echo "shader_warm=skipped"; return 0; fi

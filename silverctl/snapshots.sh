@@ -222,9 +222,9 @@ cmd_snapshot() { # make | restore <id> | delete <id>
       eng="$(setting engine)"
       if [ "$eng" = d3dmetal ] && ! runtime_arm64 && [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ]; then eng=dxmt; engine_auto_dxmt; fi
       if [ "$eng" = d3dmetal ] && [ -d "$GFX_BK" ]; then engine_apply d3dmetal force
-      else engine_apply "$eng"; WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -u >/dev/null 2>&1 || true; fi
+      else engine_apply "$eng"; prefix_fit; fi
       apply_settings
-      wserver -w 2>/dev/null || true
+      wine_settle 2>/dev/null
       prefix_ok || die "되돌린 Windows 환경이 켜지지 않아요. ‘자동으로 고치기’를 눌러 주세요."
       echo "snapshot_restored=$id"; echo "snapshot_undo=$undo" ;;
     *) die "모르는 명령이에요: %s (./silverctl.sh help)" "snapshot ${1:-}" ;;

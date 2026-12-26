@@ -52,7 +52,7 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
       mkdir -p "$ACCOUNTS_DIR"; chmod 700 "$ACCOUNTS_DIR"
       id="$(date +%Y%m%d-%H%M%S)"
       account_snapshot "$ACCOUNTS_DIR/$id" "$name"
-      wserver -w 2>/dev/null || true
+      wine_settle 2>/dev/null
       echo "account_saved=$id" ;;
     use)
       id="${2:-}"; case "$id" in ""|*/*|.*) die "계정 이름이 올바르지 않아요: %s" "$id" ;; esac
@@ -90,7 +90,7 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
         w reg delete "$k" /f >/dev/null 2>&1 || true
         if [ -f "$f" ]; then w reg import "$(winpath "$f")" >/dev/null 2>&1 || warn "레지스트리 값을 넣지 못했어요: %s" "$(basename "$f")"; fi
       done
-      wserver -w 2>/dev/null || true
+      wine_settle 2>/dev/null
       if [ -n "$prev_new" ] && [ -f "$prev_new/meta" ]; then rm -rf "$ACCOUNTS_DIR/previous"; mv "$prev_new" "$ACCOUNTS_DIR/previous"; fi
       echo "account_used=$id" ;;
     delete)

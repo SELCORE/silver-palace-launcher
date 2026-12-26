@@ -65,9 +65,7 @@ cmd_install_launcher() { # [설치 프로그램 .exe]
   fi
   # 실행기가 떠 있지 않을 때만 남은 Wine 프로세스를 기다려요 (최대 60초)
   if ! launcher_ours; then
-    wserver -w >/dev/null 2>&1 & pid=$!
-    t=0; while kill -0 "$pid" 2>/dev/null && [ "$t" -lt 60 ]; do sleep 1; t=$((t + 1)); done
-    kill "$pid" 2>/dev/null || true
+    timed 60 wserver -w >/dev/null 2>&1 || true   # lint: ok endless-wait timed
   fi
   say "설치된 실행 파일 찾기"
   EXES_WHY=install find_exes
@@ -220,7 +218,7 @@ cmd_link_game() { # <게임 폴더>
 # Shipping exe를 바로 켜면 그 과정을 건너뛰어서, 맨 위 파일이 없을 때만 써요.
 find_exes() {
   local game launcher
-  game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient.exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
+  game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient[.]exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
   [ -n "$game" ] || game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
   # 공식 실행기: 이름이 딱 Launcher.exe인 것을 먼저, 없으면 비슷한 이름. 감시/업데이트/크래시 도우미는 빼요.
   launcher="$(find "$DRIVE_C" -maxdepth 6 -type f \( -iname '*launcher*.exe' -o -iname 'silver*palace*.exe' -o -iname 'elementa*.exe' \) \
@@ -292,7 +290,7 @@ cmd_probe() { # [폴더]
   local exe s dx11=0 dx12=0 sm6=0 verdict=ok ac=""
   say "게임 폴더 검사: %s" "$dir"
   exe="$(find "$dir" -type f -iname '*-Win64-Shipping.exe' 2>/dev/null | head -1 || true)"
-  [ -n "$exe" ] || exe="$(find "$dir" -type f -iname 'SilverPalaceClient.exe' 2>/dev/null | head -1 || true)"
+  [ -n "$exe" ] || exe="$(find "$dir" -type f -iname 'SilverPalaceClient[.]exe' 2>/dev/null | head -1 || true)"
   if [ -n "$exe" ]; then
     echo "엔진: Unreal Engine ($(basename "$exe"), $(du -h "$exe" | cut -f1))"
     s="$(mktemp)"; strings -a -n 6 "$exe" 2>/dev/null > "$s"; LC_ALL=C strings -a -el -n 6 "$exe" 2>/dev/null >> "$s" || true

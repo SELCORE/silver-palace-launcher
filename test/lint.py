@@ -40,6 +40,9 @@ WHY = {
     "visible-app": "macOS lists every app it finds in a normal folder, so each clone puts one more launcher into Spotlight. built "
                    "apps belong in build/app.noindex/",
     "home-path": "this repo is public: use $HOME, or /Users/you in an example",
+    "endless-wait": "waits forever when one Wine program hangs, and the install or repair stops right there. use wine_settle, wine_end "
+                    "or wineboot_run",
+    "kill-by-number": "after a restart the number in a pid file can belong to any other program. use pid_file_kill <file> <command>",
     "same-name-twice": "the later function replaces the earlier one without a word, and every caller of the earlier one gets "
                        "the other one's answer. pick another name",
 }
@@ -204,6 +207,10 @@ def scan(path, text, elsewhere=frozenset()):
                 continue    # name) is a case pattern
             if m.group(1) not in defined and m.group(1) not in ("sw_vers", "system_profiler"):
                 add(m.start(1), "no-such-function")
+        for m in re.finditer(r"\bwserver\s+-w\b|\bw\s+wineboot\b", code):
+            add(m.start(), "endless-wait")
+        for m in re.finditer(r"\bkill\s+(?:-\w+\s+)?\"?\$\((?:cat\b|<)", code):
+            add(m.start(), "kill-by-number")
         for m in re.finditer(r"(?:^|[;&|({\s])(?:pkill|killall)\s", code):
             add(m.end() - 1, "kill-by-name")
         for no, line in enumerate(code.split("\n"), 1):
@@ -253,6 +260,8 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                  ['done < <(list)', 'for i in $(seq 20); do :; done', '[[ $x =~ ^a{1,255}$ ]]', 'echo "${x:-a}"', '# mapfile',
                   'x="$(case "$y" in (*a*) echo y ;; esac)"', 'case "$(b)" in a) c ;; esac']),
     "kill-by-name": (['pkill -f SilverPalace', 'a || killall wineserver'], ['pgrep -f a', 'kill "$pid"']),
+    "endless-wait": (['wserver -w 2>/dev/null || true', 'WINEDEBUG=-all w wineboot -u'], ['wine_settle', 'wineboot_run -u', 'wserver -k']),
+    "kill-by-number": (['kill "$(cat "$KEEPER_PID")" 2>/dev/null', 'kill -9 $(cat "$f")'], ['pid_file_kill "$KEEPER_PID" launcher-keeper', 'kill "$pid"']),
     "untranslated": (['  echo "안녕"', 'a && { echo "끝 $x"; }', 'x) printf \'안녕\\n\' ;;'],
                      ['note "안녕"', 'echo "runtime=없음"', 'echo "받기 끝" > "$f"', 'echo hi  # 안녕']),
     "no-such-function": (['b="$(old_kb "$d")"', 'if a; then old_stop; fi', 'old_note "x" || true'],

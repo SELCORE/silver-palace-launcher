@@ -53,7 +53,7 @@ redact() {
 exes_on_disk() {
   local out
   [ -d "$DRIVE_C" ] || { echo "no Windows environment (drive_c missing)"; return 0; }
-  out="$(find "$DRIVE_C" -maxdepth 8 -type f \( -iname 'SilverPalaceClient*.exe' -o -iname 'Launcher.exe' -o -iname 'SilverPalaceLauncher*.exe' \) \
+  out="$(find "$DRIVE_C" -maxdepth 8 -type f \( -iname 'SilverPalaceClient*[.]exe' -o -iname 'Launcher.exe' -o -iname 'SilverPalaceLauncher*.exe' \) \
           -not -path '*/windows/*' 2>/dev/null | sed "s|^$DRIVE_C/|C:/|" | head -6 | tr '\n' ';' || true)"
   printf '%s' "${out:-none found under C:}"
   if [ -d "$DRIVE_C/Program Files/SilverPalaceLauncherGlobal" ]; then

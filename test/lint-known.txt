@@ -15,5 +15,5 @@ untranslated	silverctl/install.sh	else echo "안티치트: 알려진 것 없음"
 untranslated	silverctl/install.sh	if [ $dx12 = 1 ] && [ $dx11 = 0 ]; then echo "그래픽: DX12 전용 → engine d3dmetal 필요"
 untranslated	silverctl/install.sh	local uev; uev="$(grep -oE '\+\+UE5\+Release-5\.[0-9]+' "$s" | head -1 || true)"; [ -n "$uev" ] && echo "UE 버전: $uev"
 untranslated	silverctl/install.sh	maybe)   echo "판정: EAC/BattlEye는 개발사가 Wine/Proton을 허용해야 돌아요. 켜서 확인해야 해요." ;;
-untranslated	silverctl/runtime.sh	note "Wine: %s (%s)" "$(runtime_active)" "$(w --version 2>/dev/null || echo '버전 확인 실패')"
+untranslated	silverctl/runtime.sh	note "Wine: %s (%s)" "$(runtime_active)" "$(timed 120 w --version 2>/dev/null || echo '버전 확인 실패')"
 untranslated	silverctl/status.sh	printf 'export ROSETTA_ADVERTISE_AVX=1 WINEPREFIX=%q PATH=%q:$PATH DYLD_FALLBACK_LIBRARY_PATH=%q\ncd %q\necho "Wine 환경이 잡혔어요: wine, winecfg, regedit"\n' \

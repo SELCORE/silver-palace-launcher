@@ -75,7 +75,7 @@ dl_sample() {
     changed=$now
   fi
   # 예약 시간 밖이라 런처가 멈춰 둔 받기
-  if [ -f "$DL_HELD" ] && pid_file_alive "$DL_GOV_PID" && [ -d "$DLS_dl" ]; then DLS_state=scheduled; changed=$now; fi
+  if [ -f "$DL_HELD" ] && pid_file_runs "$DL_GOV_PID" dl-govern && [ -d "$DLS_dl" ]; then DLS_state=scheduled; changed=$now; fi
   [ "${DL_PEEK:-0}" != 1 ] || return 0
   [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
   # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
@@ -195,7 +195,7 @@ dl_hours_open() { # 지금 받아도 되는 시간인가요
 dl_govern_wanted() { [ "$(setting dl_limit)" != 0 ] || [ -n "$(setting dl_hours)" ]; }
 dl_govern_ensure() {
   dl_govern_wanted || return 0
-  pid_file_alive "$DL_GOV_PID" && return 0
+  pid_file_runs "$DL_GOV_PID" dl-govern && return 0
   nohup /bin/bash "$SELF" dl-govern >/dev/null 2>&1 &
 }
 cmd_dl_now() { touch "$DL_NOW"; rm -f "$DL_HELD"; echo "dl_now=1"; }

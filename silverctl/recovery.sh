@@ -9,7 +9,7 @@ cmd_stop() {
   if pid_file_alive "$PREFIX_MAKING"; then setup_note "force quit while the Windows environment was still being made"; fi
   { mkdir -p "$PLAY_DIR" && date +%s > "$STOP_FLAG"; } 2>/dev/null || true
   launcher_resume; rm -f "$WARM_FLAG"
-  [ -x "$WINE_DIR/bin/wineserver" ] && { wserver -k 2>/dev/null || true; }
+  [ -x "$WINE_DIR/bin/wineserver" ] && { timed 10 wserver -k 2>/dev/null || true; }
   for i in 1 2 3 4 5 6 7 8 9 10; do { wine_running || game_up || launcher_up; } || break; sleep 0.5; done
   if wine_running || game_up; then
     lw="$(wine_pids_lsof both)"
@@ -31,14 +31,27 @@ cmd_repair() {
   launcher_downloading && die "게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요."
   say "남은 Wine 프로세스 끄기"
   launcher_kill
-  [ -x "$WINE_DIR/bin/wineserver" ] && { wserver -k 2>/dev/null || true; }
+  [ -x "$WINE_DIR/bin/wineserver" ] && { timed 10 wserver -k 2>/dev/null || true; }
   for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
   wine_orphans_kill
   rm -f "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG" "$PLAY_STARTING" "$LAUNCHER_STALE"
-  rm -rf "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old"
-  if ! { [ -x "$WINE_DIR/bin/wine" ] && w --version >/dev/null 2>&1; }; then
+  rm -rf "$APP_HOME"/.runtime-new.*; rm -f "$RUNTIME_SWAP".tmp.*
+  runtime_finish_pending
+  if ! runtime_runs "$WINE_DIR"; then
     warn "Wine이 제대로 돌지 않아서 다시 깔아요."
-    cmd_install_runtime
+    # 다시 까는 것도 안 되면(인터넷이 없거나 받은 Wine이 안 켜지면) 남겨 둔 이전 Wine으로 돌아가요
+    # (뒤에서 돌리고 기다려요: if 안에서 부르면 set -e가 꺼져서 실패한 줄을 지나쳐 버려요)
+    ( cmd_install_runtime ) & i=$!
+    # shellcheck disable=SC2064  # 지금 번호를 적어 둬요
+    trap "kill_tree $i; exit 143" HUP INT TERM
+    local rc=0; wait "$i" || rc=$?
+    trap - HUP INT TERM
+    if [ $rc != 0 ]; then
+      { runtime_runs "$WINE_PREV" && [ "$(runtime_flavor_of "$WINE_PREV")" = "$(runtime_flavor_of "$WINE_DIR")" ]; } || exit 1
+      rm -f "$SILVER_DIED"
+      warn "Wine을 다시 깔지 못해서 이전 Wine으로 되돌려요."
+      runtime_return
+    fi
   fi
   say "Windows 환경 다시 맞추기"
   if prefix_ok && [ ! -f "$PREFIX_PENDING" ]; then
@@ -59,9 +72,9 @@ cmd_repair() {
   if [ "$eng" = d3dmetal ] && [ -d "$GFX_BK" ]; then
     engine_apply d3dmetal force   # 시스템 폴더 DLL도 다시 깔아요 (wineboot -u)
   else
-    engine_apply "$eng"; w wineboot -u >/dev/null 2>&1 || true
+    engine_apply "$eng"; prefix_fit
   fi
-  wserver -w 2>/dev/null || true
+  wine_settle 2>/dev/null
   # 실행 파일 위치: 직접 고른 게 아니면 다시 찾아요
   if [ -d "$DRIVE_C" ] && ! grep -qx 'manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
     rm -f "$APP_HOME/exes.conf"; EXES_WHY=repair find_exes >/dev/null || true

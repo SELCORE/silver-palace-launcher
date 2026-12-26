@@ -35,7 +35,7 @@ cmd_launcher_quit() { # [--warm]  --warm: 미리 켜 둔 실행기만 꺼요 (�
 }
 # 공식 실행기(와 숨김 지기)만 꺼요. 게임 프로세스는 명령줄이 실행기 이름과 겹쳐도 건드리지 않아요 (launcher_pids).
 launcher_stop() {
-  [ -f "$KEEPER_PID" ] && kill "$(cat "$KEEPER_PID")" 2>/dev/null || true
+  pid_file_kill "$KEEPER_PID" launcher-keeper
   rm -f "$KEEPER_PID" "$WARM_FLAG"
   launcher_kill
 }
@@ -69,7 +69,7 @@ launcher_pause() {
 launcher_resume() { rm -f "$PAUSED_FLAG"; launcher_signal CONT; }
 paused_alive() { pid_file_alive "$PAUSED_FLAG"; }        # 멈춰 둔 실행기 프로세스가 아직 있어요 (프로세스 목록을 찾지 않고 봐요)
 warm_active() { pid_file_alive "$WARM_FLAG"; }            # 미리 켜 둔 실행기의 런처 앱이 아직 열려 있어요
-play_starting() { pid_file_alive "$PLAY_STARTING"; }      # 게임시작이 이 실행기로 게임을 켜는 중이에요
+play_starting() { pid_file_runs "$PLAY_STARTING" "${SELF##*/}"; }      # 게임시작이 이 실행기로 게임을 켜는 중이에요
 # 사용자나 게임이 실행기를 쓰고 있어요: 창을 열어 뒀거나, 게임 중이거나, 게임시작이 게임을 켜는 중이에요. 이때는 멈추지 않아요.
 launcher_wanted() { [ -f "$SHOW_FLAG" ] || game_up || watch_alive || play_starting; }
 # 거기에 받거나 푸는 중이어도 쓰는 중이에요. 이때는 미리 켜 둔 실행기여도 끄지 않아요.
@@ -180,7 +180,7 @@ cmd_launcher_keeper() {
 keeper_settled() { if [ "$seen" = 1 ]; then [ "$done_n" -ge 10 ]; else [ $(( $(date +%s) - start )) -ge "$1" ]; fi; }
 keeper_ensure() { # 숨김 지기가 없으면 띄워요
   dl_govern_ensure
-  pid_file_alive "$KEEPER_PID" && return 0
+  pid_file_runs "$KEEPER_PID" launcher-keeper && return 0
   nohup /bin/bash "$SELF" launcher-keeper >/dev/null 2>&1 &
 }
 cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이)

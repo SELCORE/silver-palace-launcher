@@ -147,7 +147,29 @@ vram_cap_mb_read() {
 vram_cap_mb() { local REPLY; vram_cap_mb_read; echo "$REPLY"; }
 w() { wine_env "$WINE_DIR/bin/wine" "$@"; }
 wserver() { wine_env "$WINE_DIR/bin/wineserver" "$@"; }
-reg_add() { WINEDLLOVERRIDES="mscoree,mshtml=${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: %s" "$*"; }
+# Wine을 기다릴 때는 늘 끝을 둬요: wineserver -w는 Wine 프로그램이 하나라도 멈춰 있으면 영영 안 끝나서, 설치와 고치기가 그 자리에서
+# 멈춰 있었어요. 아래 세 함수만 wineserver -w와 wineboot을 직접 불러요 (test/lint.py의 endless-wait가 봐요).
+WINE_WAIT_MAX="${SILVER_WINE_WAIT:-60}"       # Wine이 스스로 꺼지기를 기다리는 초 (보통 3초쯤이에요)
+WINEBOOT_MAX="${SILVER_WINEBOOT_WAIT:-600}"   # wineboot 한 번에 주는 초 (보통 1~2분, PREFIX_MAKING_MAX와 같은 10분)
+wine_settle() { # Wine이 다 꺼지기를 기다려요 (레지스트리를 다 써요). 안 꺼지면 꺼요
+  [ -x "$WINE_DIR/bin/wineserver" ] || return 0
+  if timed "$WINE_WAIT_MAX" wserver -w; then return 0; fi   # lint: ok endless-wait timed
+  wine_end
+}
+wine_end() { # 이 런처의 Wine을 꺼요: 레지스트리를 쓰고 꺼지게 하고, 그래도 안 꺼지면 강제로
+  [ -x "$WINE_DIR/bin/wineserver" ] || return 0
+  timed 10 wserver -k || true
+  timed "$WINE_WAIT_MAX" wserver -w || timed 10 wserver -k9 || true   # lint: ok endless-wait timed
+}
+# mscoree,mshtml=: Mono/Gecko 설치 창을 띄우지 않아요. 띄우면 창을 닫을 때까지 멈춰요
+wineboot_run() { # <-i|-u>  Windows 환경을 만들거나(-i) 지금 Wine에 맞춰요(-u). 시간이 다 되면 Wine을 끄고 124
+  local rc=0
+  WINEDLLOVERRIDES="mscoree,mshtml=" timed "$WINEBOOT_MAX" w wineboot "$1" || rc=$?   # lint: ok endless-wait timed
+  [ $rc != 124 ] || wine_end
+  return $rc
+}
+prefix_fit() { [ ! -d "$DRIVE_C" ] || wineboot_run -u >/dev/null 2>&1 || true; }   # 환경을 지금 Wine에 맞춰요 (환경이 없으면 할 일이 없어요)
+reg_add() { WINEDLLOVERRIDES="mscoree,mshtml=${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" timed 120 w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: %s" "$*"; }
 # 앱에서는 첫 화면의 큰 단추(설치 시작/준비 시작)가 setup을 돌려요. 그래서 명령 이름 대신 그 단추를 알려요.
 need_wine()   { [ -x "$WINE_DIR/bin/wine" ] || die "게임 실행 도구가 아직 준비되지 않았어요. 첫 화면의 큰 단추를 눌러 준비해 주세요."; }
 need_prefix() { need_wine; prefix_free; [ -d "$DRIVE_C" ] || die "게임 실행 도구가 아직 준비되지 않았어요. 첫 화면의 큰 단추를 눌러 준비해 주세요."; }

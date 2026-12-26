@@ -81,7 +81,7 @@ unset WINEPREFIX WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEFSYNC CX_ROOT CX
 # 이 파일들과 여기는 앱이 몇 초마다 다시 돌려서, 맨 바깥에서는 파일을 read로 읽고 프로그램을 띄우지 않아요 (test/poll-cost.sh가 세요).
 SELF="${BASH_SOURCE[0]}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR=. ;; esac
-SILVER_PARTS="config base settings mac wine process prefix runtime snapshots engine install play-state official-launcher
+SILVER_PARTS="config base settings mac wine process change prefix runtime snapshots engine install play-state official-launcher
   download play game-config display game-mode play-watch memory perf crash shaders wine-log status report
   storage accounts profile move-home update beta recovery"
 for part in $SILVER_PARTS; do
@@ -105,7 +105,8 @@ main() {
       *) die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")" ;;
     esac
   fi
-  home_missing || snap_guard "$c"
+  if ! home_missing; then snap_guard "$c"; runtime_guard; fi
+  change_guard "$c" "$@"
   runtime_migrate
   settings_migrate
   case "$c" in

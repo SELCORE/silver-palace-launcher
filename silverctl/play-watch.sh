@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # play-watch: the watcher next to a running game: play time, hangs, restarts after a hotfix
 
-watch_alive() { pid_file_alive "$WATCH_PID"; }
+watch_alive() { pid_file_runs "$WATCH_PID" play-watch; }
 watch_start() {
   watch_alive && return 0
   mkdir -p "$PLAY_DIR"

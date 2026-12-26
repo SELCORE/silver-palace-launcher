@@ -23,6 +23,7 @@ disk_low_warn() {
 }
 cmd_play() { # [--safe] [--official|--launcher|--direct]
   local a safe=0 rest=()
+  runtime_finish_pending
   for a in "$@"; do if [ "$a" = --safe ]; then safe=1; else rest+=("$a"); fi; done
   [ "${SILVER_SAFE:-0}" != 1 ] || safe=1   # 안전 모드 판이 업데이트로 꺼져서 감시꾼이 다시 켜는 게임도 안전 모드예요
   set -- ${rest[@]+"${rest[@]}"}

@@ -12,7 +12,7 @@ prefix_arm64() { # Windows 환경의 시스템 DLL이 arm64인가요 (PE 머리�
   [ "$(od -An -tx2 -j$((off + 4)) -N2 "$f" | tr -d ' ')" = aa64 ]
 }
 clone_dir() { cp -cRp "$1" "$2" 2>/dev/null || { rm -rf "$2"; cp -Rp "$1" "$2"; }; }
-prefix_stop() { { [ -x "$WINE_DIR/bin/wineserver" ] && wserver -k && wserver -w; } 2>/dev/null || true; }   # 레지스트리를 다 쓰고 꺼지게 해요
+prefix_stop() { wine_end 2>/dev/null; }   # 레지스트리를 다 쓰고 꺼지게 해요
 prefix_save() { # arm64 Wine으로 바꾸기 전에
   local f
   [ -d "$DRIVE_C/windows" ] && ! prefix_arm64 || return 0
@@ -26,18 +26,34 @@ prefix_save() { # arm64 Wine으로 바꾸기 전에
 }
 # x86_64 Wine으로 돌아오기 전에. system.reg는 windows 폴더와 짝이라 같이 되돌리고, user.reg(게임과 실행기가 적은 값)는 지금 것을 둬요.
 # 떠 둔 게 없으면 windows 폴더만 비켜 둬서 Wine이 새로 만들게 해요.
+# 쓰던 arm64 환경은 windows.arm64로 남겨 둬요: Wine 바꾸기가 끝까지 되면 prefix_restored가 지우고, 안 되면 prefix_unrestore가 되돌려요.
 prefix_restore() {
   local w="$DRIVE_C/windows"
   prefix_arm64 || return 0
   prefix_stop
-  rm -rf "$w.arm64" "$w.new"
+  rm -rf "$w.arm64" "$w.new" "$w.drop"; rm -f "$PREFIX/system.reg.arm64"
   if [ -d "$ARM64_BK/windows" ]; then clone_dir "$ARM64_BK/windows" "$w.new" || { rm -rf "$w.new"; return 1; }; fi
+  if [ -f "$PREFIX/system.reg" ]; then cp -p "$PREFIX/system.reg" "$PREFIX/system.reg.arm64" || { rm -rf "$w.new"; return 1; }; fi
   mv "$w" "$w.arm64" || return 1
   if [ -d "$w.new" ]; then
-    { mv "$w.new" "$w" && cp -p "$ARM64_BK/system.reg" "$PREFIX/system.reg"; } || { rm -rf "$w"; mv "$w.arm64" "$w"; return 1; }
+    { mv "$w.new" "$w" && { [ ! -f "$ARM64_BK/system.reg" ] || cp -p "$ARM64_BK/system.reg" "$PREFIX/system.reg"; }; } || { prefix_unrestore; return 1; }
   fi
   rm -f "$PREFIX/.update-timestamp" "$APPLIED"   # wineboot이 환경을 이 Wine에 다시 맞추고, 설정(레지스트리 값)도 다시 써요
-  rm -rf "$w.arm64"
+}
+prefix_restored() { # 새 Wine이 도는 걸 본 다음: 비켜 둔 arm64 환경을 지워요
+  local w="$DRIVE_C/windows"
+  [ -d "$w.arm64" ] || return 0
+  mv "$w.arm64" "$w.drop" && rm -rf "$w.drop"   # 이름부터 바꿔요: 지우다 끊긴 폴더를 온전한 것으로 알고 되돌리지 않게
+  rm -f "$PREFIX/system.reg.arm64"
+}
+prefix_unrestore() { # prefix_restore를 하기 전으로 되돌려요. 하다 끊겼어도 돼요 (비켜 둔 arm64 환경이 없으면 할 일이 없어요)
+  local w="$DRIVE_C/windows"
+  if [ -d "$w.arm64" ]; then
+    rm -rf "$w.new"; [ ! -d "$w" ] || rm -rf "$w"
+    mv "$w.arm64" "$w" || return 1
+    [ ! -f "$PREFIX/system.reg.arm64" ] || mv -f "$PREFIX/system.reg.arm64" "$PREFIX/system.reg"
+  fi
+  rm -rf "$w.new" "$w.drop"; rm -f "$PREFIX/system.reg.arm64"
 }
 # 32비트 프로그램을 돌리는 DLL 이름(Wow64\x86)은 wineboot이 이미 있는 값을 안 바꿔요. 안 맞으면 32비트가 하나도 안 켜지고 wineboot의
 # 32비트 쪽도 빠져서, Wine을 켜기 전에 파일에서 바꿔요 (Wine이 꺼져 있을 때만 불러요).
@@ -107,7 +123,7 @@ prefix_bring_back_from() { # <비켜 둔 환경>  비켜 둔 환경의 drive_c�
 # Wine을 못 건드리게 하고, 만들기 전에 .silver-broken을 붙여 뒀다가 끝까지 된 다음에 떼요: 어디서 끊겨도 다음에 다시 만들어요.
 PREFIX_MAKING="$APP_HOME/.prefix-making"   # 환경을 만드는 스크립트의 pid
 PREFIX_MAKING_MAX=10                       # 이만큼(분) 지나면 걸린 걸로 보고 끌 수 있게 해요
-prefix_making() { pid_file_alive "$PREFIX_MAKING" && [ -n "$(find "$PREFIX_MAKING" -mmin -$PREFIX_MAKING_MAX 2>/dev/null)" ]; }
+prefix_making() { pid_file_runs "$PREFIX_MAKING" "${SELF##*/}" && [ -n "$(find "$PREFIX_MAKING" -mmin -$PREFIX_MAKING_MAX 2>/dev/null)" ]; }
 prefix_free() { ! prefix_making || die "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요."; }
 # 준비 기록: 문제 보고에 저절로 들어가서 영어로 적어요. 실패한 준비의 증거(종료 코드, 남은 공간, 만들어진 파일 수, Wine 오류 줄)예요
 SETUP_LOG="$LOG_DIR/setup-history.txt"
@@ -143,8 +159,8 @@ prefix_make() {
   mkdir -p "$PREFIX"; : > "$PREFIX/.silver-broken"; echo $$ > "$PREFIX_MAKING"; t0="$(date +%s)"
   setup_note "making the Windows environment: $(runtime_active), $(prefix_facts)"
   # 오류 줄은 켜 둬요 (보통은 -all): 실패하면 이게 이유를 알려 줘요
-  WINEDEBUG="err+all,fixme-all,trace+wineboot" WINEDLLOVERRIDES="mscoree,mshtml=" w wineboot -i >"$LOG_DIR/wineboot.log" 2>&1 || rc=$?
-  wserver -w || true
+  WINEDEBUG="err+all,fixme-all,trace+wineboot" wineboot_run -i >"$LOG_DIR/wineboot.log" 2>&1 || rc=$?
+  wine_settle
   rm -f "$PREFIX_MAKING"
   if [ -s "$DRIVE_C/windows/system32/kernel32.dll" ] && wineboot_done; then
     rm -f "$PREFIX/.silver-broken"
