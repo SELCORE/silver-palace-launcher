@@ -13,7 +13,7 @@ unset WINEPREFIX WINEDEBUG SILVER_UI
 trap 'pkill -f "$T/" 2>/dev/null; rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$HOME"
 if [ "$(uname)" != Darwin ]; then   # just enough macOS to try it on Linux
-  sed 's|^rosetta_ok() .*|rosetta_ok() { true; }|' "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"
+  ./test/one-file.sh "$CTL" | sed 's|^rosetta_ok() .*|rosetta_ok() { true; }|' > "$T/ctl.sh"; CTL="$T/ctl.sh"
   printf '#!/bin/bash\n[ "$1" = -f%%z ] && { shift; exec /usr/bin/stat -c %%s "$@"; }; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"
   printf '#!/bin/bash\n[ "$1" = -r ] && { shift; exec tac "$@"; }; exec /usr/bin/tail "$@"\n' > "$T/bin/tail"
   printf '#!/bin/bash\n[ "${1:-}" = -m ] && echo arm64 || echo Darwin\n' > "$T/bin/uname"

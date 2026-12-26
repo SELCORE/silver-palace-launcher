@@ -15,7 +15,7 @@ printf '#!/bin/bash\n/usr/bin/find "$@"; exit 1\n' > "$T/bin/find"
 printf '#!/bin/bash\necho "Now drawing from '"'Battery Power'"'"; for ((i = 0; i < 20000; i++)); do echo " -InternalBattery-0 (id=1) 99%%; discharging"; done\n' > "$T/bin/pmset"
 printf '#!/bin/bash\n[ "$2" = status ] || exit 0\necho "Game mode is forced always on"; for ((i = 0; i < 20000; i++)); do echo "one more line about the policy"; done\n' > "$T/bin/gpc"
 chmod +x "$T/bin/"*
-grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
+./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 fn() { /bin/bash -c '. "$1"; eval "$2"' _ "$T/lib.sh" "$1" 2>&1 | tail -n 1; }

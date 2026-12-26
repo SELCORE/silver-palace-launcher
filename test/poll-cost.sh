@@ -76,7 +76,7 @@ same() { # <state>: both versions print the same
 }
 # <state> <game launcher wine named, 1 = running>: the one shared process lookup (proc_snap) has to answer like the
 # separate lookups it replaced, and both like what really runs here
-grep -v '^main "\$@"$' "$CTL" > "$T/lib.sh"
+./test/one-file.sh --lib "$CTL" > "$T/lib.sh"
 ASK='game_up && g=1 || g=0; launcher_up && l=1 || l=0; wine_running && w=1 || w=0; procs_named && n=1 || n=0; echo "$g $l $w $n $(launcher_pids | sort | tr "\n" " ")"'
 procs() {
   local shared each

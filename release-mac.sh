@@ -14,7 +14,7 @@ command -v gh >/dev/null || fail "gh is missing: brew install gh, then gh auth l
 gh auth status >/dev/null 2>&1 || fail "gh is not signed in: gh auth login"
 command -v x86_64-w64-mingw32-gcc >/dev/null || fail "mingw-w64 is missing (needed for spwin.exe): brew install mingw-w64"
 [ -f "docs/releases/$TAG.md" ] || fail "docs/releases/$TAG.md (the release notes, in English) is missing"
-if grep -q '^RUNTIME_SHA256="TODO' silverctl.sh; then fail "RUNTIME_SHA256 in silverctl.sh is still a placeholder"; fi
+if grep -q '^RUNTIME_SHA256="TODO' silverctl/config.sh; then fail "RUNTIME_SHA256 in silverctl/config.sh is still a placeholder"; fi
 [ -z "$(git status --porcelain)" ] || fail "the working tree has uncommitted changes"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 git fetch -q origin "$branch"
@@ -23,7 +23,7 @@ git fetch -q origin "$branch"
 if gh release view "$TAG" >/dev/null 2>&1; then fail "release $TAG already exists on GitHub"; fi
 
 echo "==> Building $TAG from $(git rev-parse --short HEAD) ($branch)"
-bash -n silverctl.sh
+for f in silverctl.sh silverctl/*.sh; do bash -n "$f"; done
 python3 app/Localization/check-strings.py
 VERSION="${TAG#v}" ./build-app.sh
 [ -f "build/app.noindex/Silver Palace Launcher.app/Contents/Resources/Assets.car" ] || { echo "Assets.car is missing: the app icon did not compile. Not releasing." >&2; exit 1; }

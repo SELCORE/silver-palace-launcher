@@ -10,7 +10,7 @@ export HOME="$T/user" SILVER_HOME="$T/Silver Palace Launcher" PATH="$T/bin:$PATH
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\ncase "$1" in -f%%z) shift; exec /usr/bin/stat -c %%s "$@" ;; -f%%m) shift; exec /usr/bin/stat -c %%Y "$@" ;; esac; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"; chmod +x "$T/bin/stat"
 fi
-grep -v '^main "\$@"$' "$CTL" > "$T/lib.sh"
+./test/one-file.sh --lib "$CTL" > "$T/lib.sh"
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 fn() { /bin/bash -c '. "$1"; eval "$2"' _ "$T/lib.sh" "$1" 2>&1; }

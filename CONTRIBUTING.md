@@ -74,7 +74,7 @@ the app keeps its data (wine, the windows environment, the game) in `~/Library/A
 ## rules for code changes
 
 - **every visible string in all 12 languages.** ui text is written in korean in the swift code and in `silverctl.sh` messages, and that korean text is the key in every `Localizable.strings`. a new or changed string needs an entry in all 12 files, and `check-strings.py` fails on missing, mismatched or unused entries. if you don't write korean or can't do every language just say so in the PR and we'll help finish it
-- **keep the scripts valid:** `bash -n silverctl.sh && bash -n make-dmg.sh && bash -n release-mac.sh`
+- **keep the scripts valid:** `for f in silverctl.sh silverctl/*.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done`
 - **CI has to pass.** the `build` workflow lints the scripts and translations, builds the app on macOS and packages the dmg and zip for every PR
 - **say how you tested it:** which mac and macOS, and whether you got to the title screen or into the game. if you couldn't test something say that too
 - **one topic per PR.** don't mix a fix with unrelated formatting or refactoring

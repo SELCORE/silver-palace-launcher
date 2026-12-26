@@ -10,6 +10,7 @@ A finding means: fix the line. When a line really is fine, put  # lint: ok <rule
 Old lines that are not fixed yet are in test/lint-known.txt. That file may only get shorter: an entry that no longer
 matches anything is an error too.
 """
+import glob
 import os
 import re
 import subprocess
@@ -158,20 +159,29 @@ def silent_exits(code):
             yield m.start()
 
 
-def scan(path, text):
-    """(line number, rule) for every finding."""
+def is_ctl(path):
+    """silverctl.sh or one of its parts in silverctl/."""
+    return os.path.basename(path) == "silverctl.sh" or os.path.basename(os.path.dirname(os.path.abspath(path))) == "silverctl"
+
+
+def functions(code):
+    return set(re.findall(r"(?:^|[;{\s])([A-Za-z_]\w*)\(\)", code))
+
+
+def scan(path, text, elsewhere=frozenset()):
+    """(line number, rule) for every finding. elsewhere: functions the other parts of silverctl define."""
     code, found = code_only(text) if path.endswith(".sh") else "", set()
 
     def add(pos, rule):
         found.add((code.count("\n", 0, pos) + 1, rule))
 
-    ctl = "silverctl" in os.path.basename(path)
-    names = set()
+    ctl = is_ctl(path)
+    names = set(elsewhere)
     for m in re.finditer(r"^([A-Za-z_]\w*)\(\)[ \t]*\{", code, re.M):
         if m.group(1) in names:
             add(m.start(), "same-name-twice")
         names.add(m.group(1))
-    if re.search(r"^set -\w*e\w*o pipefail", code, re.M):
+    if ctl or re.search(r"^set -\w*e\w*o pipefail", code, re.M):
         for pos in silent_exits(code):
             add(pos, "silent-exit")
     for pat in BASH32:
@@ -188,7 +198,7 @@ def scan(path, text):
             producer = re.sub(r"\"(?:[^\"\\]|\\.|\"(?=[^;|&]*\)))*\"|'[^']*'", "", m.group(1)).split("&& ")[-1].strip()
             if not re.match(r"(?:.*[;(]\s*|)(?:echo|printf)\b[^;]*$|.*\}$", producer):
                 add(m.end() - 1, "pipe-to-write_file")
-        defined = set(re.findall(r"(?:^|[;{\s])([A-Za-z_]\w*)\(\)", code))
+        defined = functions(code) | set(elsewhere)
         for m in re.finditer(r"(?:^[ \t]*|\$\(\s*|&& |\|\| |\| |; |\{ |! |\b(?:then|else|do) )([a-z]\w*_\w+)(?=[ \t]+[^)\s=|]|[;\n]|(\)))", code, re.M):
             if m.group(2) and not re.search(r"\$\(\s*$", code[max(0, m.start(1) - 9):m.start(1)]):
                 continue    # name) is a case pattern
@@ -285,11 +295,14 @@ def main(argv):
             if line.strip() and not line.startswith("#"):
                 known[line.rstrip("\n")] = known.get(line.rstrip("\n"), 0) + 1
     old, errors = [], []
-    ctl = open(os.path.join(ROOT, "silverctl.sh"), encoding="utf-8").read()
+    parts = {p: open(p, encoding="utf-8").read() for p in [os.path.join(ROOT, "silverctl.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]}
+    ctl = "\n".join(parts.values())
+    defined = {p: functions(code_only(t)) for p, t in parts.items()}
     for path in files:
         text = open(path, encoding="utf-8").read()
         lines, rel = text.split("\n"), os.path.relpath(path, ROOT)
-        for no, rule in scan(path, text) + (app_reads(text, ctl) if path.endswith(".swift") else []):
+        others = set().union(*(d for p, d in defined.items() if p != os.path.abspath(path))) if is_ctl(path) else set()
+        for no, rule in scan(path, text, others) + (app_reads(text, ctl) if path.endswith(".swift") else []):
             line = lines[no - 1].strip()
             if re.search(r"# lint: ok " + re.escape(rule) + r" \S", line):
                 continue

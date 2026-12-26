@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, play-guards, poll-cost, setup-break, update-apply]
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, setup-break, update-apply]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it)
@@ -52,9 +52,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check shell scripts and translations
         run: |
-          bash -n silverctl.sh && bash -n make-dmg.sh && bash -n release-mac.sh
+          for f in silverctl.sh silverctl/*.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
+      - name: silverctl's parts are all there, and a missing one is said out loud
+        run: ./test/parts.sh
       - name: Mac tools that fail or stop early, two writers at once (temp folders)
         run: ./test/broken-tools.sh
       - name: Break the self update on purpose (temp folders, fake github)

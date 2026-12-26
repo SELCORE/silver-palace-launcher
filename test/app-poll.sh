@@ -14,12 +14,12 @@
 # Hands off the copy while this runs: a click on its Dock or menu bar icon opens the window, and then the part
 # without a window measures the pace with one (2026-12-25: 6 s and 12 s there, and the settings panel's commands
 # in the list at the end).
-#   test/app-poll.sh ["path/to/Silver Palace Launcher.app"]     default: build/Silver Palace Launcher.app
+#   test/app-poll.sh ["path/to/Silver Palace Launcher.app"]     default: build/app.noindex/Silver Palace Launcher.app
 #   ONLY=closed                                                  just the part without a window, about two minutes
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 [ "$(uname)" = Darwin ] || { echo "skipped: needs a mac, it starts the real app"; exit 0; }
-SRC="${1:-build/Silver Palace Launcher.app}"
+SRC="${1:-build/app.noindex/Silver Palace Launcher.app}"
 [ -d "$SRC" ] || { echo "no app at $SRC: build it first (./build-app.sh)"; exit 1; }
 REAL_HOME="$HOME"; ID="io.github.selcore.silverpalace-launcher.polltest"
 T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/app-poll.XXXXXX")" && pwd -P)"; APP_PID=""; GROW_PID=""
@@ -47,7 +47,7 @@ export APP_POLL_LOG="$T/calls.log" APP_POLL_SLOW="$T/slow" APP_POLL_KEY="${T##*/
 H="$SILVER_HOME"; W="$H/wine"; L="$H/prefix/drive_c/Games/SilverPalaceLauncherGlobal"; G="$L/Silver Palace"
 mkdir -p "$W/bin" "$H/cache" "$H/logs" "$H/playtime" "$H/engines/d3dmetal/external/D3DMetal.framework" "$G/SilverPalace/Saved/Version" \
   "$H/prefix/drive_c/windows/system32" "$HOME"
-RT="$(sed -n 's/^RUNTIME_NAME="\([^"]*\)".*/\1/p' "$CTL")"; [ -n "$RT" ] || { echo "no RUNTIME_NAME in $CTL"; exit 1; }
+RT="$(cat "$CTL" "${CTL%/*}"/silverctl/*.sh 2>/dev/null | sed -n 's/^RUNTIME_NAME="\([^"]*\)".*/\1/p')"; [ -n "$RT" ] || { echo "no RUNTIME_NAME in $CTL"; exit 1; }
 echo "$RT" > "$W/.silver-runtime"; echo d3dmetal > "$W/.silver-engine"; echo ace=builtin > "$W/.silver-wine"; echo 4.0 > "$H/engines/d3dmetal/VERSION"
 printf '#!/bin/bash\nexit 0\n' > "$W/bin/wine"; cp "$W/bin/wine" "$W/bin/wineserver"; chmod +x "$W/bin/wine" "$W/bin/wineserver"
 printf 'WINE REGISTRY Version 2\n' > "$H/prefix/system.reg"; cp "$H/prefix/system.reg" "$H/prefix/user.reg"; echo x > "$H/prefix/drive_c/windows/system32/kernel32.dll"
