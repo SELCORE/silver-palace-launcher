@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the launcher app: ./build-app.sh  ->  build/Silver Palace Launcher.app
-# CHANNEL=beta ./build-app.sh  ->  build/Beta Silver Palace Launcher.app: own bundle id (.beta), own data folder
+# Builds the launcher app: ./build-app.sh  ->  build/app.noindex/Silver Palace Launcher.app
+# CHANNEL=beta ./build-app.sh  ->  build/app.noindex/Beta Silver Palace Launcher.app: own bundle id (.beta), own data folder
 #   (a copy of the normal app's on first start), updates only from the private beta server (beta/README.md).
 #   BETA_URL=https://... sets the server; default is the url beta/setup.sh saved in ~/.silver-beta/url.
 # STRICT=1 (CI): compiler warnings stop the build. Off by default, a newer Xcode may warn about more.
@@ -13,9 +13,12 @@ case "$CHANNEL" in
   beta) APP_NAME="Beta Silver Palace Launcher"; BUNDLE_ID="io.github.selcore.silverpalace-launcher.beta" ;;
   *) echo "CHANNEL must be stable or beta" >&2; exit 1 ;;
 esac
-APP="build/$APP_NAME.app"
+# .noindex: macOS leaves such a folder out of Spotlight and Launch Services. in plain build/ every old clone added one more
+# launcher to the search results.
+APP="build/app.noindex/$APP_NAME.app"
 SWIFT_STRICT=() C_STRICT=(); if [ "${STRICT:-0}" = 1 ]; then SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror); fi
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+rm -rf "$APP" "build/$APP_NAME.app"   # lint: ok visible-app the second one is where older versions of this script put it
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc ${SWIFT_STRICT[@]+"${SWIFT_STRICT[@]}"} -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/*.swift
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"

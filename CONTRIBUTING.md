@@ -55,7 +55,7 @@ you need an apple silicon mac with:
 - rosetta 2 to run wine and the game: `softwareupdate --install-rosetta --agree-to-license`
 
 ```
-./build-app.sh                 # build/Silver Palace Launcher.app
+./build-app.sh                 # build/app.noindex/Silver Palace Launcher.app
 ./make-dmg.sh                  # build/SilverPalaceLauncher.dmg and .zip (optional)
 ```
 

@@ -122,7 +122,7 @@ for m in offline cut wrong; do fresh; echo $m > "$FAKE/mode"; ok "$m: nothing pr
 fresh; echo slow > "$FAKE/mode"; /bin/bash "$CTL" self-update --app "$APP" --prepare >/dev/null 2>&1 & k=$!; sleep 2; kill -9 $k; wait $k 2>/dev/null; pkill -9 -P $k 2>/dev/null
 ctl self-update --app "$APP" --on-quit >/dev/null; ok "killed mid download: app untouched" "$(ver) $(whole)" "0.4.5 yes"
 : > "$FAKE/mode"; ok "killed mid download: works later" "$(prepare | tail -1)" "update-prepared=0.4.6"
-echo x >> "$UP/new/$NAME/Contents/Resources/blob"; ctl self-update --app "$APP" --on-quit >/dev/null; ok "damaged prepared app is not used" "$(ver)" 0.4.5
+echo x >> "$UP/new.noindex/$NAME/Contents/Resources/blob"; ctl self-update --app "$APP" --on-quit >/dev/null; ok "damaged prepared app is not used" "$(ver)" 0.4.5
 ok "damaged one is fetched again" "$(prepare | tail -1) $(downloads)" "update-prepared=0.4.6 3"
 
 echo "== two downloads at once ($ROUNDS rounds)"
@@ -145,5 +145,24 @@ else echo "  skipped: no disk image"; fi
 echo "== rollback"
 prepare >/dev/null; ctl self-update --app "$APP" --on-quit >/dev/null; ok "updated" "$(ver)" 0.4.6
 ctl self-rollback --app "$APP" >/dev/null; ok "back" "$(ver) $(whole) $(result)" "0.4.5 yes back 0.4.5 0.4.6"
+
+echo "== the kept launcher stays out of Spotlight (.noindex), also one that 0.5.0 and older left in previous/"
+C="${UP%/update}"
+kept() { ctl self-rollback --check | sed -n 's/^rollback=//p'; }
+old_place() { rm -rf "$C/previous"; make_app "$C/previous" "$1"; }
+seen() { find "$C" "$HOME/Applications" -name '*.app' -prune 2>/dev/null | grep -v '\.noindex/' | sed "s|$HOME/||" | tr '\n' ' '; }
+fresh; prepare >/dev/null; ok "a waiting update can't be found" "$(seen)" "Applications/$NAME "
+ctl self-update --app "$APP" --on-quit >/dev/null; ok "after an update: one app to find, old one kept" "$(seen)$(kept)" "Applications/$NAME 0.4.5"
+fresh; old_place 0.4.4; ok "old place: found and moved" "$(kept) $(seen)" "0.4.4 Applications/$NAME "
+ctl self-rollback --app "$APP" >/dev/null; ok "old place: goes back" "$(ver) $(whole) $(result) $(kept)" "0.4.4 yes back 0.4.4 0.4.5 none"
+fresh; old_place 0.4.4; start_app; ctl self-rollback --app "$APP" --wait-pid $P >/dev/null; kill $P; settle; ok "old place: goes back when the app quits" "$(ver) $(whole)" "0.4.4 yes"
+fresh; make_app "$C/previous.noindex" 0.4.3; old_place 0.4.4; ok "both places: the old one is newer, it wins" "$(kept) $(seen)" "0.4.4 Applications/$NAME "
+fresh; old_place 0.4.3; prepare >/dev/null; ctl self-update --app "$APP" --on-quit >/dev/null; ok "update over an old place keeps the right one" "$(kept) $(seen)" "0.4.5 Applications/$NAME "
+fresh; mkdir -p "$C/previous"; make_app "$C/previous.noindex" 0.4.4; ok "empty old folder changes nothing" "$(kept)" 0.4.4
+fresh; old_place 0.4.4; echo x >> "$C/previous/$NAME/Contents/Resources/blob"; ctl self-rollback --app "$APP" >/dev/null; ok "damaged one in the old place: app untouched" "$(ver) $(whole)" "0.4.5 yes"
+fresh; old_place 0.4.4; chmod a-w "$C"; ok "can't be moved: still found" "$(kept)" 0.4.4
+ctl self-rollback --app "$APP" >/dev/null; chmod u+w "$C"; ok "can't be moved: app is whole" "$(whole)" yes
+n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; old_place 0.4.4; k=(); for _ in 1 2 3 4; do kept >/dev/null & k+=("$!"); done; wait "${k[@]}" 2>/dev/null; [ "$(kept) $(seen)" = "0.4.4 Applications/$NAME " ] && n=$((n + 1)); done
+ok "four checks at once never lose it" $n "$ROUNDS"
 
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

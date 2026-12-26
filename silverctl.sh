@@ -2075,7 +2075,7 @@ DL_APPLY_OPEN=600    # 새로 쓰는 파일 없이 열어 두기만 한 건 이�
 LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
 res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 이 스크립트 옆, 저장소에서는 build/ 아래)
   local d f; d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  for f in "$d/$1" "$d/build/Silver Palace Launcher.app/Contents/Resources/$1"; do
+  for f in "$d/$1" "$d/build/app.noindex/Silver Palace Launcher.app/Contents/Resources/$1"; do
     [ -f "$f" ] && { echo "$f"; return 0; }
   done
   return 1
@@ -5976,7 +5976,9 @@ UPDATE_ASSET="SilverPalaceLauncher.zip"; [ "$CHANNEL" = beta ] && UPDATE_ASSET="
 APP_BUNDLE="$APP_HOME_NAME.app"   # 런처 앱 꾸러미 이름 (zip 맨 위, 되돌리기용 보관)
 LAUNCHER_ID="io.github.selcore.silverpalace-launcher"; [ "$CHANNEL" = beta ] && LAUNCHER_ID="$LAUNCHER_ID.beta"
 UPDATE_DIR="$HOME/Library/Caches/$LAUNCHER_ID/update"
-PREV_DIR="$HOME/Library/Caches/$LAUNCHER_ID/previous"   # 업데이트 전 런처 (되돌리기용, 하나만)
+# .noindex 폴더 안의 앱은 macOS가 Spotlight와 앱 목록에 넣지 않아요. 아니면 런처를 검색할 때 둘씩 나와요
+PREV_DIR="$HOME/Library/Caches/$LAUNCHER_ID/previous.noindex"   # 업데이트 전 런처 (되돌리기용, 하나만)
+PREV_OLD="$HOME/Library/Caches/$LAUNCHER_ID/previous"           # 0.5.0까지 쓰던 자리 (prev_adopt가 옮겨요)
 
 version_newer() { # <a> <b>: a가 b보다 새 버전이면 참
   local IFS=. i x y; local -a a b
@@ -6034,7 +6036,7 @@ write_update_finisher() { # <작업 폴더>
 # relaunch: 0 다시 열지 않아요, 1 다시 열어요, 2 창 없이 뒤에서 다시 열어요
 dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5" kind="${6:-update}" prev="${7:-}" from="${8:-}" bundle="${9:-Silver Palace Launcher.app}"
 parent="$(dirname "$app")"
-if [ "$kind" = back ]; then new="$prev/$bundle"; else new="$dir/new/$bundle"; fi
+if [ "$kind" = back ]; then new="$prev/$bundle"; else new="$dir/new.noindex/$bundle"; fi
 stage_new="$parent/.${bundle%.app}.update-new.app" stage_old="$parent/.${bundle%.app}.update-old.app"
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
 move_app() { for _ in $(seq 10); do mv "$app" "$stage_old" 2>/dev/null && return 0; sleep 0.3; done; return 1; }   # 막 켰던 앱은 잠깐 못 옮길 수 있어요
@@ -6061,7 +6063,7 @@ elif ! move_app; then
 elif mv "$stage_new" "$app" 2>/dev/null; then
   if [ "$kind" = update ] && [ -n "$prev" ] && rm -rf "$prev" && mkdir -p "$prev" && mv "$stage_old" "$prev/$bundle" 2>/dev/null; then :
   else rm -rf "$stage_old" 2>/dev/null || mv "$stage_old" "$HOME/.Trash/${bundle%.app} (old).app" 2>/dev/null; fi
-  rm -rf "$dir/new"
+  rm -rf "$dir/new.noindex"
   if [ "$kind" = back ]; then result "back $ver $from"; else result "ok $ver"; fi
 else
   mv "$stage_old" "$app"; undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
@@ -6097,13 +6099,13 @@ update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확�
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
   return 0
 }
-update_prepared() { # <버전>: 받아서 검사해 둔 새 런처(update/new)가 그 버전이고 서명이 멀쩡하면 참
-  local new="$UPDATE_DIR/new/$APP_BUNDLE"
+update_prepared() { # <버전>: 받아서 검사해 둔 새 런처(update/new.noindex)가 그 버전이고 서명이 멀쩡하면 참
+  local new="$UPDATE_DIR/new.noindex/$APP_BUNDLE"
   [ -n "$1" ] && [ "$(cat "$UPDATE_DIR/ready" 2>/dev/null)" = "$1" ] && [ -f "$new/Contents/Info.plist" ] &&
     [ "$(plist_get "$new" CFBundleIdentifier)" = "$LAUNCHER_ID" ] && [ "$(plist_get "$new" CFBundleShortVersionString)" = "$1" ] &&
     codesign --verify --deep --strict "$new" 2>/dev/null
 }
-update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받아 검사해서 update/new에 두고 update/ready에 버전을 적어요
+update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받아 검사해서 update/new.noindex에 두고 update/ready에 버전을 적어요
   local ver="$1" sha="$2" url="$3" cur="$4" got new zip
   say "v%s 받기 (지금 v%s)" "$ver" "$cur"
   rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"; zip="$UPDATE_DIR/$UPDATE_ASSET"
@@ -6114,9 +6116,9 @@ update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받
   [ "$got" = "$sha" ] || die "받은 파일이 GitHub에 올라간 파일과 달라요 (sha256)."
 
   say "새 런처 검사"
-  ditto -x -k "$zip" "$UPDATE_DIR/new" || die "zip을 풀지 못했어요."
+  ditto -x -k "$zip" "$UPDATE_DIR/new.noindex" || die "zip을 풀지 못했어요."
   rm -f "$zip"
-  new="$UPDATE_DIR/new/$APP_BUNDLE"
+  new="$UPDATE_DIR/new.noindex/$APP_BUNDLE"
   [ -f "$new/Contents/Info.plist" ] || die "zip 안에 런처 앱이 없어요."
   [ "$(plist_get "$new" CFBundleIdentifier)" = "$LAUNCHER_ID" ] && [ "$(plist_get "$new" CFBundleShortVersionString)" = "$ver" ] ||
     die "zip 안의 앱이 v%s 런처가 아니에요." "$ver"
@@ -6146,6 +6148,7 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
     if [ "$UA_MODE" = prepare ]; then echo "update-prepared=$ver"; return 0; fi
   fi
   rm -f "$UPDATE_DIR/cancel"
+  prev_adopt   # 예전 자리에 남은 게 나중에 새것을 덮지 않게
   write_update_finisher "$UPDATE_DIR"
   case "$UA_MODE" in background) relaunch=2 ;; on-quit) relaunch=0 ;; esac
   if [ -n "$UA_PID" ]; then
@@ -6157,13 +6160,25 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
   fi
 }
 # 업데이트하기 전 런처는 $PREV_DIR에 하나만 남겨 둬요. 새 버전에 문제가 있으면 그걸로 되돌려요.
+# 예전 런처는 $PREV_OLD에 남겨요. 거기 있으면 예전 런처가 더 나중에 남긴 거라 그걸 써요 (새 런처는 볼 때마다 옮겨 두니까요).
+# 먼저 제 이름으로 옮긴 쪽만 이어서 해요 (둘이 같이 와도 하나만). 못 옮기면 그 자리 그대로 써요.
+prev_adopt() {
+  local tmp="$PREV_OLD.$$.noindex"
+  [ -d "$PREV_OLD/$APP_BUNDLE" ] || return 0
+  if mv "$PREV_OLD" "$tmp" 2>/dev/null; then
+    if rm -rf "$PREV_DIR" 2>/dev/null && mv "$tmp" "$PREV_DIR" 2>/dev/null; then return 0; fi
+    mv "$tmp" "$PREV_OLD" 2>/dev/null || true
+  fi
+  [ ! -d "$PREV_OLD/$APP_BUNDLE" ] || PREV_DIR="$PREV_OLD"
+}
 prev_version() {
   local pa="$PREV_DIR/$APP_BUNDLE"
   [ -f "$pa/Contents/Info.plist" ] && [ "$(plist_get "$pa" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || return 1
   plist_get "$pa" CFBundleShortVersionString
 }
 cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
-  local pv cur pa="$PREV_DIR/$APP_BUNDLE"
+  local pv cur pa
+  prev_adopt; pa="$PREV_DIR/$APP_BUNDLE"
   if [ "${1:-}" = --check ]; then echo "rollback=$(prev_version || echo none)"; return 0; fi
   update_args "$@"
   [ "$UA_MODE" != prepare ] || wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."   # --prepare는 Wine 확인을 건너뛰어서

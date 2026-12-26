@@ -30,7 +30,7 @@ jobs:
         run: |
           command -v x86_64-w64-mingw32-gcc
           VERSION="${TAG#v}" ./build-app.sh
-          codesign --verify --deep --strict "build/Silver Palace Launcher.app"
+          codesign --verify --deep --strict "build/app.noindex/Silver Palace Launcher.app"
       - name: Package DMG and zip
         run: ./make-dmg.sh
       - name: Publish the release
