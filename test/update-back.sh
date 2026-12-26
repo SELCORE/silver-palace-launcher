@@ -42,12 +42,13 @@ go() { # <kind of new app> [option]  installed 0.4.5 updates to 0.4.6 while it r
   sleep 60 & local p=$!; /bin/bash "$APP/Contents/Resources/silverctl.sh" self-update --app "$APP" --wait-pid $p ${2:+"$2"} > "$T/out" 2>&1; kill $p; wait $p 2>/dev/null
   for _ in $(seq 200); do pgrep -f "update/finish.sh $C" >/dev/null || break; sleep 0.1; done
 }
+told() { for _ in $(seq 100); do grep -q "$1" "$T/read" && break; sleep 0.1; done; tail -1 "$T/read"; }   # the reopened app reads it a moment after finish.sh ended
 left() { ls -A "$HOME/Applications" | grep -c 'update-'; }
-go good; ok "a good one stays" "$(ver) $(tr '\n' ' ' < "$T/read")kept $(kept) $(left)" "0.4.6 update_result=ok 0.4.6 kept 0.4.5 0"
-go crash; ok "one that dies at start: the old one is back and told why" "$(ver) $(tail -1 "$T/read") $(left)" "0.4.5 update_result=back 0.4.5 0.4.6 0"
+go good; ok "a good one stays" "$(ver) $(told result=ok) kept $(kept) $(left)" "0.4.6 update_result=ok 0.4.6 kept 0.4.5 0"
+go crash; ok "one that dies at start: the old one is back and told why" "$(ver) $(told result=back) $(left)" "0.4.5 update_result=back 0.4.5 0.4.6 0"
 ok "  opened twice, then the old one" "$(wc -l < "$T/opened" | tr -d ' ')" 3
 go crash --background; ok "the same without a window" "$(ver) $(tail -1 "$T/opened" | cut -c1-5)" "0.4.5 -g -j"
-go crash-once; ok "one bad start is not enough" "$(ver) $(tail -1 "$T/read")" "0.4.6 update_result=ok 0.4.6"
+go crash-once; ok "one bad start is not enough" "$(ver) $(told result=ok)" "0.4.6 update_result=ok 0.4.6"
 go slow; ok "a slow start is not a crash" "$(ver)" 0.4.6
 go mute; ok "alive but never reads its result: left alone" "$(ver)" 0.4.6
 go quits; ok "the player quits it right away: stays" "$(ver)" 0.4.6

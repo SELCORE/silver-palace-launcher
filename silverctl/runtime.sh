@@ -176,6 +176,8 @@ runtime_finish() { # RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 �
   # 확인했으니 이전 Wine은 하나만 남겨요 (업데이트 되돌리기). 판이 같거나 남은 공간이 5GB보다 적으면 지워요
   fb="$(free_bytes "$APP_HOME" 2>/dev/null || echo 0)"; [[ "$fb" =~ ^[0-9]+$ ]] || fb=0
   if [ "$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)" = "$(runtime_active)" ] || [ "$fb" -le 5000000000 ]; then rm -rf "$WINE_PREV"; fi
+  # 이 판이 제대로 돌았으니 전에 미뤄 둔 표시가 있으면 지워요 (다시 깔다 끊긴 걸 고치기가 마저 끝냈을 때)
+  if [ "$(cat "$RUNTIME_HOLD" 2>/dev/null)" = "$(runtime_active)" ]; then rm -f "$RUNTIME_HOLD"; fi
   prefix_restored
   rm -f "$RUNTIME_SWAP"
 }

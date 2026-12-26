@@ -87,6 +87,8 @@ if section "a new Wine that doesn't run"; then
   ok "  the launcher won't put the bad one back by itself" "$(cat "$A/.runtime-hold" 2>/dev/null)" "nowin"
   ok "  the login file is untouched" "$(grep login "$P/user.reg")" "login=mine"
   inst a2; ok "  the next good one goes in" "$? $(name "$W") $(runs) hold=$(cat "$A/.runtime-hold" 2>/dev/null)" "0 a2 runs hold="
+  from a1; inst a2; ctl runtime-rollback; ok "going back by hand: the launcher keeps it that way" "$(name "$W") $(cat "$A/.runtime-hold")" "a1 a2"
+  from a1; inst a2; echo a2 > "$A/.runtime-hold"; echo "fit 1 x86_64" > "$A/.runtime-swap"; ctl repair; ok "put in again, cut off at the end, finished by a repair: no longer held back" "$? $(name "$W") $(left)hold=$(cat "$A/.runtime-hold" 2>/dev/null)" "0 a2 hold="
   from a1; inst loop; ok "one whose setup of the environment never ends: back to the old one or running" "$(name "$W") $(runs) $(left)" "loop runs "
   from nowin; inst nowin2; ok "the old one didn't run either: not the new one's fault, it stays" "$? $(name "$W") $(left)" "0 nowin2 "
   from a1; inst armbad; ok "a bad arm64 one: back, with the x86_64 environment" "$? $(name "$W") $(arch) $(grep arch "$P/system.reg") $(runs) $(left)" "1 a1 x86_64 arch=x86_64 runs "
