@@ -66,6 +66,8 @@
 #   raw HID for the two Sony pads while SDL runs (silver_pad_sdl).
 #   The sticks get a small dead zone, so small stick moves do not make the game switch its prompts
 #   between controller and keyboard (silver_pad_deadzone, since sp11).
+#   A controller connected after the game started is found too: xinput tells the game's windows again once
+#   it has opened the pad (silver_pad_notify, issue #21; WINE_SILVER_PAD_NOTIFY=0 turns it off).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1325,6 +1327,7 @@ silver_tzpoll dlls/ntdll/unix|ntdll: once the official launcher has started the 
 silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WINE_SILVER_YIELD_SPIN_US (default 500) sleeps WINE_SILVER_YIELD_SLEEP_US (default 50, 0 = off) per yield until it does other work
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
+silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
@@ -1569,6 +1572,69 @@ if '#include <string.h>' not in src:   # memcpy, memcmp
 for old, new in edits:
     if src.count(old) != 1:
         sys.exit('ERROR: dlls/winebus.sys/bus_sdl.c is not as expected (silver-pad-deadzone): ' + old.splitlines()[0].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# A controller connected after the game has started was never found (issue #21). Wine tells every window about
+# a new device before xinput has opened it: plugplay broadcasts WM_DEVICECHANGE first and hands the event to
+# xinput's own listener after that. A game that looks for pads once per message (Unreal Engine) then finds
+# none and does not look again. This edit has xinput tell the windows of its own process once more
+# (DBT_DEVNODES_CHANGED) when a pad is ready to be read, however long opening it took. Pads that are there
+# when the game first asks for one send nothing. WINE_SILVER_PAD_NOTIFY=0 turns it off.
+silver_pad_notify() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-notify v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver_pad_notify' in src:
+    sys.exit('ERROR: dlls/xinput1_3/main.c has a partial silver-pad-notify: run fetch for a new tree')
+helper = ('/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ':\n'
+          ' * plugplay tells the windows about a new pad before this DLL has opened it, so a program that looks\n'
+          ' * once per WM_DEVICECHANGE misses it. Tell this process\'s windows again when the pad can be read. */\n'
+          'static BOOL silver_pad_notify;  /* set once the pads there at the start are open */\n\n'
+          'static BOOL CALLBACK silver_pad_notify_window(HWND hwnd, LPARAM lparam)\n'
+          '{\n'
+          '    DWORD pid = 0;\n\n'
+          '    GetWindowThreadProcessId(hwnd, &pid);\n'
+          '    if (pid == GetCurrentProcessId()) PostMessageW(hwnd, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);\n'
+          '    return TRUE;\n'
+          '}\n\n'
+          'static BOOL silver_pad_notify_wanted(void)\n'
+          '{\n'
+          '    WCHAR value[4];\n'
+          '    DWORD len = GetEnvironmentVariableW(L"WINE_SILVER_PAD_NOTIFY", value, ARRAY_SIZE(value));\n\n'
+          '    return !(len == 1 && value[0] == \'0\');\n'
+          '}\n\n')
+edits = [
+    ('static BOOL try_add_device(const WCHAR *device_path)\n',
+     helper + 'static BOOL try_add_device(const WCHAR *device_path)\n'),
+    ('        WARN("ignoring HID device, failed to initialize\\n");\n'
+     '    else\n'
+     '        return TRUE;\n',
+     '        WARN("ignoring HID device, failed to initialize\\n");\n'
+     '    else\n'
+     '    {\n'
+     '        if (silver_pad_notify) EnumWindows(silver_pad_notify_window, 0);\n'
+     '        return TRUE;\n'
+     '    }\n'),
+    ('    update_controller_list();\n'
+     '    SetEvent(start_event);\n',
+     '    update_controller_list();\n'
+     '    silver_pad_notify = silver_pad_notify_wanted();\n'
+     '    SetEvent(start_event);\n'),
+]
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-notify): ' + old.splitlines()[0].strip())
     src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
