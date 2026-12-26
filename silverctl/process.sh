@@ -1,7 +1,13 @@
 # shellcheck shell=bash
 # process: finding our own processes (game, official launcher, wineserver) and nobody else's
 
-LAUNCHER_PAT='SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe'
+# 게임과 공식 실행기는 명령줄로 찾아요. 이름이 인자에 들어 있을 뿐인 다른 프로그램(터미널, 편집기, grep)을 게임으로 보지 않게
+# 명령줄의 앞부분도 봐요. Wine 프로그램의 명령줄은 셋 중 하나로 시작해요 (맥 2026-12-27에 모은 것):
+#   C:\…  C:/…            공식 실행기가 켠 것 (경로에 빈칸이 있어도 따옴표는 없어요)
+#   /Users/…/이름.exe     맥 경로로 켠 것
+#   …/wine <경로>.exe     막 켜져서 아직 Wine 로더인 것 (…/wine.app/Contents/MacOS/wine 처럼 임시 폴더에 있기도 해요)
+EXE_AT='^"?([A-Za-z]:[\\/].*|/(Users|Volumes|System|private|var|tmp|home)/([^ ]| [^/])*/|/([^ ]| [^/-])*/wine[a-z0-9-]* "?(/|[A-Za-z]:[\\/]).*)'
+LAUNCHER_PAT="$EXE_AT"'(SilverPalace(Launcher|Monitor)Global\.exe|SilverPalaceLauncherGlobal.Launcher\.exe)'
 res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 이 스크립트 옆, 저장소에서는 build/ 아래)
   local d f; d="$(cd "$(dirname "$SELF")" && pwd)"
   for f in "$d/$1" "$d/build/app.noindex/Silver Palace Launcher.app/Contents/Resources/$1"; do
@@ -12,7 +18,7 @@ res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 �
 spwin_exe() { res_exe spwin.exe; }
 # ‘실행기 보기’ 표시 파일 경로도 넘겨요: 사용자가 실행기를 보는 중이면 spwin이 숨기지 않아요 (확인과 숨기기 사이에 누른 경우도)
 spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
-GAME_PAT='SilverPalaceClient(-Win64-Shipping)?\.exe'
+GAME_PAT="$EXE_AT"'SilverPalaceClient(-Win64-Shipping)?\.exe'
 # 한 번에 찾기: pgrep 한 번이 맥에서 12ms쯤이라, 몇 초마다 도는 status와 download-status는 처음에 proc_snap으로 게임,
 # 공식 실행기, 이 런처의 wineserver를 한 번에 찾아 두고, game_up, launcher_pids, launcher_up, wine_running, procs_named가
 # 그걸 봐요. 찾아 둔 건 1~2초만 믿어요 (SECONDS: 이 스크립트가 켜진 뒤 흐른 초). 그래서 오래 도는 명령과, 무언가를
@@ -83,8 +89,8 @@ pid_file_alive() {
 }
 game_pid() { # 게임 창을 가진 프로세스 (Shipping exe, 없으면 맨 위 exe)
   local p
-  p="$(pgrep -f 'SilverPalaceClient-Win64-Shipping\.exe' 2>/dev/null | head -1 || true)"
-  [ -n "$p" ] || p="$(pgrep -f 'SilverPalaceClient\.exe' 2>/dev/null | head -1 || true)"
+  p="$(pgrep -f "$EXE_AT"'SilverPalaceClient-Win64-Shipping\.exe' 2>/dev/null | head -1 || true)"
+  [ -n "$p" ] || p="$(pgrep -f "$EXE_AT"'SilverPalaceClient\.exe' 2>/dev/null | head -1 || true)"
   echo "$p"
 }
 # 게임 프로세스가 뜬 지 몇 초 됐나요 (없으면 0). ps의 etime은 [[일-]시:]분:초예요.

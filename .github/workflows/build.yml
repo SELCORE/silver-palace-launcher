@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back]
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it)
@@ -77,6 +77,9 @@ jobs:
       - name: Hotfix restart, the game has to come back after it updated itself (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/hotfix-restart.sh
+      - name: Who counts as the game (fake processes with real command lines)
+        if: ${{ !cancelled() }}
+        run: ./test/who-is-the-game.sh
       - name: Game language numbers
         if: ${{ !cancelled() }}
         run: ./test/game-lang.sh
