@@ -32,7 +32,7 @@ make_app() { # <folder> <version> <good|crash|crash-once|slow|mute|quits|no-part
       slow) echo 'sleep 2.5; read_result; sleep 100' ;; mute) echo 'sleep 100' ;; quits) echo 'read_result; exit 0' ;; *) echo 'read_result; sleep 100' ;;
     esac; } > "$a/Contents/MacOS/launcher"; chmod +x "$a/Contents/MacOS/launcher"
 }
-sha() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }
+sha() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }   # lint: ok not-on-mac the else is for linux
 ver() { sed -n 's/^CFBundleShortVersionString=//p' "$APP/Contents/Info.plist" 2>/dev/null || echo gone; }
 kept() { sed -n 's/^CFBundleShortVersionString=//p' "$C/previous.noindex/$NAME/Contents/Info.plist" 2>/dev/null || true; }
 go() { # <kind of new app> [option]  installed 0.4.5 updates to 0.4.6 while it runs, then quits

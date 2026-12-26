@@ -29,6 +29,8 @@ WHY = {
                           "write_from <file> <command>",
     "bash-3.2": "does not work in the mac's /bin/bash 3.2 (or its seq): use a while read loop, tr, for ((i = 0; ...)), or (a) in a case "
                 "inside $( )",
+    "not-on-mac": "a stock mac doesn't have this command, so the line fails there with 127 while linux ci is green. for a time limit "
+                  "use timed in silverctl, perl -e 'alarm 60; exec @ARGV' <command> in a test. shasum -a 256, sysctl -n hw.ncpu",
     "kill-by-name": "hits other people's processes too (another wine, the beta next to the stable app). use the pids this "
                     "launcher checked itself (pid_ours, wine_pids_lsof)",
     "untranslated": "the app shows this line as it is, in korean, to everyone. use note/say/warn/die and add the text to "
@@ -62,6 +64,7 @@ BASH32 = [
     r"bash\s+-c\s+[^\n]*BASH_SOURCE",
     r"\$\((?:[^()]|\$\([^()]*\))*?\bcase\s[^\n]*?\sin\s+(?=[^\s(])",   # $(case x in a) ...) ends at that ), $(case x in (a) ...) is fine
 ]
+NOT_ON_MAC = r"(?:^[ \t]*|[;&|({]\s*|\b(?:then|else|do|env)\s+)(?:g?timeout|nproc|sha256sum|setsid|tac|shuf|numfmt)(?=[ \t]+[^)\s=|])|\$\(nproc\)"
 EARLY = re.compile(r"\|\s*(?:LC_ALL=C\s+)?(?:head\b|grep\s+-\w*[qm]|sed\s+-n\s+\S*\d+q|awk\b(?!.*\bEND\b).*\bexit\b)", re.S)
 
 
@@ -190,6 +193,8 @@ def scan(path, text, elsewhere=frozenset()):
     for pat in BASH32:
         for m in re.finditer(pat, code, re.M):
             add(m.start(), "bash-3.2")
+    for m in re.finditer(NOT_ON_MAC, code, re.M):
+        add(m.end(), "not-on-mac")
     if ctl:
         for m in re.finditer(r'(?<![0-9&>])>\s*"' + STATE + r'"', code):
             if re.search(r"\[ -f [^]]*\] \|\| :\s*$", code[max(0, m.start() - 60):m.start()]):
@@ -259,6 +264,8 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                   'x="$(case "$(b c)" in *a*) echo y ;; esac)"'],
                  ['done < <(list)', 'for i in $(seq 20); do :; done', '[[ $x =~ ^a{1,255}$ ]]', 'echo "${x:-a}"', '# mapfile',
                   'x="$(case "$y" in (*a*) echo y ;; esac)"', 'case "$(b)" in a) c ;; esac']),
+    "not-on-mac": (['t0=1; timeout 60 /bin/bash x', 'n="$(nproc)"', 'if a; then sha256sum f; fi'],
+                   ['timed 60 a', 'timeout=5', 'a --timeout 5', "R='(crash|timeout|hang)|(a|timeout)'", "perl -e 'alarm 60; exec @ARGV' a", 'shasum -a 256 f']),
     "kill-by-name": (['pkill -f SilverPalace', 'a || killall wineserver'], ['pgrep -f a', 'kill "$pid"']),
     "endless-wait": (['wserver -w 2>/dev/null || true', 'WINEDEBUG=-all w wineboot -u'], ['wine_settle', 'wineboot_run -u', 'wserver -k']),
     "kill-by-number": (['kill "$(cat "$KEEPER_PID")" 2>/dev/null', 'kill -9 $(cat "$f")'], ['pid_file_kill "$KEEPER_PID" launcher-keeper', 'kill "$pid"']),

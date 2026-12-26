@@ -122,7 +122,7 @@ if section "cut off in an older version"; then
 fi
 
 if section "Wine that never ends"; then
-  from a1; t0=$SECONDS; timeout 60 /bin/bash "$CTL" install-runtime --from "$T/hang.tar.xz" > "$T/out" 2>&1; rc=$?
+  from a1; t0=$SECONDS; perl -e 'alarm 60; exec @ARGV' /bin/bash "$CTL" install-runtime --from "$T/hang.tar.xz" > "$T/out" 2>&1; rc=$?
   ok "a server that never ends doesn't stop the install" "$rc $(name "$W") $([ $((SECONDS - t0)) -lt 50 ] && echo in time)" "0 hang in time"
   ok "  nothing keeps waiting in the background" "$(ps -Ao command= | grep -c "$T/.*[w]ineserver")" 0
 fi
