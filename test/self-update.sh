@@ -93,7 +93,7 @@ ok "downloaded once" "$(downloads)" 1; ok "app untouched" "$(ver)" 0.4.5
 start_app; ctl self-update --app "$APP" --wait-pid $P --on-quit >/dev/null; ok "waits for the app" "$(ver)" 0.4.5
 kill $P; settle; ok "swapped on quit" "$(ver) $(whole)" "0.4.6 yes"; ok "not reopened" "$(cat "$FAKE/opened")" ""; ok "result" "$(result)" "ok 0.4.6"
 fresh; prepare >/dev/null; start_app; ctl self-update --app "$APP" --wait-pid $P --background >/dev/null; kill $P; settle
-ok "background swap" "$(ver) $(whole)" "0.4.6 yes"; ok "reopened without a window" "$(cat "$FAKE/opened")" "-g -j $APP --args --silver-background"
+ok "background swap" "$(ver) $(whole)" "0.4.6 yes"; ok "reopened without a window" "$(cat "$FAKE/opened")" "-W -g -j $APP --args --silver-background"
 
 echo "== launcher opened again while the swap waits ($ROUNDS rounds)"
 n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; prepare >/dev/null; start_app; a=$P

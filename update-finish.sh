@@ -43,24 +43,26 @@ rmdir "$lock" 2>/dev/null; trap - EXIT   # 이 뒤는 지켜보기만 해요: �
 swapped=0; [ "$kind" = update ] && [ "$(cat "$dir/result" 2>/dev/null)" = "ok $ver" ] && swapped=1
 
 running() { ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; }
-reopen() { if [ "$relaunch" = 2 ]; then open -g -j "$app" --args --silver-background; else open "$app"; fi; }
+if [ "$relaunch" = 2 ]; then how=(-g -j "$app" --args --silver-background); else how=("$app"); fi
 # 새 런처는 켜지면 맨 먼저 결과(result)를 읽어 가요. 읽어 갔으면 제대로 켜진 거예요. 읽기 전에 꺼졌으면 못 켜진 거고요.
-starts() { # 0: 켜졌어요 (또는 느리지만 살아 있어요), 1: 결과를 읽기 전에 꺼졌거나 30초 안에 안 떴어요
-  local i seen=0
+# open -W는 앱이 꺼질 때까지 기다려요. 켜지자마자 꺼지는 앱은 프로세스 목록에서 못 볼 때가 많아서, open이 끝난 걸로 알아요.
+starts() { # 켜 보고 지켜봐요. 0: 켜졌어요 (또는 느리지만 살아 있어요), 1: 결과를 읽기 전에 꺼졌거나 30초 안에 안 떴어요
+  local i seen=0 o r=0
+  open -W "${how[@]}" >/dev/null 2>&1 & o=$!
   for ((i = 0; i < ${SILVER_WATCH:-600}; i++)); do
-    [ -f "$dir/result" ] || return 0
-    if running; then seen=1; elif [ $seen = 1 ] || [ $i -ge $((${SILVER_WATCH:-600} / 2)) ]; then
-      sleep 0.3; [ -f "$dir/result" ] && ! running && return 1   # 읽자마자 끈 것일 수 있어서 한 번 더 봐요
+    [ -f "$dir/result" ] || break
+    if running; then seen=1; elif [ $seen = 1 ] || ! kill -0 "$o" 2>/dev/null || [ $i -ge $((${SILVER_WATCH:-600} / 2)) ]; then
+      sleep 0.3; [ -f "$dir/result" ] && ! running && { r=1; break; }   # 읽자마자 끈 것일 수 있어서 한 번 더 봐요
     fi
     sleep 0.1
   done
-  return 0
+  { kill -KILL "$o" && wait "$o"; } 2>/dev/null   # 기다리던 open만 꺼요. 런처는 그대로 있어요
+  return $r
 }
-reopen
-[ $swapped = 1 ] && [ -d "$prev/$bundle" ] || exit 0
+[ $swapped = 1 ] && [ -d "$prev/$bundle" ] || { open "${how[@]}"; exit 0; }
 # 한 번 못 켜진 것으로는 되돌리지 않아요 (맥이 바쁘거나 사람이 바로 껐을 수 있어요). 두 번째도 그러면 이전 런처를 도로 둬요.
 starts && exit 0
-reopen; starts && exit 0
+starts && exit 0
 old="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$prev/$bundle/Contents/Info.plist" 2>/dev/null)"
 [ -n "$old" ] && codesign --verify --deep --strict "$prev/$bundle" 2>/dev/null || exit 0
 mkdir "$lock" 2>/dev/null || exit 0; trap 'rmdir "$lock" 2>/dev/null' EXIT
@@ -69,6 +71,6 @@ mv "$prev/$bundle" "$stage_new" 2>/dev/null || exit 0
 if ! move_app; then mv "$stage_new" "$prev/$bundle"; exit 0; fi
 if mv "$stage_new" "$app" 2>/dev/null; then
   rm -rf "$stage_old"; result "back $old $ver"   # 이전 런처가 이걸 읽고 그 새 버전을 다시 깔지 않아요
-  reopen
+  open "${how[@]}"
 else mv "$stage_old" "$app"; mv "$stage_new" "$prev/$bundle" 2>/dev/null; fi
 exit 0
