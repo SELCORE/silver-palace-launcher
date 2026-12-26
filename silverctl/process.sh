@@ -41,7 +41,7 @@ proc_snap() {
         case "$args" in *"$base/$mid${lib}bin/wineserver"*) PROC_WINE=1 ;; esac
       done; done; done ;;
     esac
-  done < <(proc_list "$GAME_PAT|$LAUNCHER_PAT|bin/wineserver")
+  done < <(proc_list 'SilverPalace(Client|Launcher|Monitor)|bin/wineserver')   # 이름만으로 먼저 추려요: 긴 패턴은 pgrep이 모든 프로세스에 대 보느라 맥에서 10ms쯤 더 걸렸어요
   PROC_AT=$SECONDS
 }
 proc_fresh() { [ $((SECONDS - PROC_AT)) -le 1 ]; }
