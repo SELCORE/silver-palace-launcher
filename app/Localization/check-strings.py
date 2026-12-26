@@ -225,7 +225,7 @@ def main():
             if text not in known:
                 errors.append(f"{os.path.relpath(path)}:{no}: no translation for {text!r}")
     source = ""
-    for ctl in [os.path.join(ROOT, "silverctl.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]:
+    for ctl in [os.path.join(ROOT, "silverctl.sh"), os.path.join(ROOT, "update-finish.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]:
         name = os.path.relpath(ctl, ROOT)
         source += open(ctl, encoding="utf-8").read()
         for no, text, has_var in shell_templates(ctl):

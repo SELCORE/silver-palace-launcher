@@ -23,7 +23,7 @@ git fetch -q origin "$branch"
 if gh release view "$TAG" >/dev/null 2>&1; then fail "release $TAG already exists on GitHub"; fi
 
 echo "==> Building $TAG from $(git rev-parse --short HEAD) ($branch)"
-for f in silverctl.sh silverctl/*.sh; do bash -n "$f"; done
+for f in silverctl.sh silverctl/*.sh update-finish.sh; do bash -n "$f"; done
 python3 app/Localization/check-strings.py
 VERSION="${TAG#v}" ./build-app.sh
 [ -f "build/app.noindex/Silver Palace Launcher.app/Contents/Resources/Assets.car" ] || { echo "Assets.car is missing: the app icon did not compile. Not releasing." >&2; exit 1; }

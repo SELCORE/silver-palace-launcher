@@ -265,6 +265,7 @@ final class Runner: ObservableObject {
     /// 지난 업데이트나 되돌리기 결과 (새로 켜진 런처가 읽어요)
     func readUpdateResult(then: (() -> Void)? = nil) {
         run(["update-result"], quiet: true) { out, _ in
+            StartGuard().ready()
             defer { then?() }
             guard let r = Runner.parse(out)["update_result"] else { return }
             let f = r.split(separator: " ", maxSplits: 2).map(String.init)
@@ -4129,6 +4130,8 @@ enum AppChannel {
 
 @main
 struct SilverPalaceLauncherApp: App {
+    /// Has to stay the first property: everything below it is code that could be what crashes.
+    private let started: Void = { if StartGuard().begin() { exit(0) } }()
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @ObservedObject var r = Runner.shared
     @AppStorage("menuBarIcon") var menuBarIcon = true

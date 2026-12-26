@@ -26,6 +26,7 @@ make_app() { # <folder> <version>
   local a="$1/$NAME"; rm -rf "$a"; mkdir -p "$a/Contents/MacOS" "$a/Contents/Resources"
   cp "$T/a.out" "$a/Contents/MacOS/launcher"; head -c 3000000 /dev/urandom > "$a/Contents/Resources/blob"
   printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.selcore.silverpalace-launcher</string><key>CFBundleExecutable</key><string>launcher</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>' "$2" > "$a/Contents/Info.plist"
+  printf '#!/bin/bash\nexit 0\n' > "$a/Contents/Resources/silverctl.sh"   # the updater runs its help before it takes a new app
   codesign -f -s - "$a" 2>/dev/null
 }
 release() { # <version>: what the fake GitHub calls the latest release
@@ -49,17 +50,18 @@ case "$url" in
      esac ;;
 esac
 SHIM
-printf '#!/bin/bash\necho "$*" >> "$FAKE/opened"\n' > "$T/bin/open"; chmod +x "$T/bin/"*
+# a good app reads its result first thing after it opens (the updater waits for that, test/update-back.sh has the bad ones)
+export UP; printf '#!/bin/bash\necho "$*" >> "$FAKE/opened"; mv "$UP/result" "$FAKE/result" 2>/dev/null; exit 0\n' > "$T/bin/open"; chmod +x "$T/bin/"*
 
 ctl() { /bin/bash "$CTL" "$@" 2>&1; }
 ver() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo gone; }
 whole() { codesign --verify --deep --strict "$APP" 2>/dev/null && echo yes || echo no; }
-result() { ctl update-result | sed -n 's/^update_result=//p'; }
+result() { local r; r="$(ctl update-result | sed -n 's/^update_result=//p')"; [ -n "$r" ] || r="$(cat "$FAKE/result" 2>/dev/null)"; rm -f "$FAKE/result"; echo "$r"; }
 downloads() { wc -l < "$FAKE/downloads" 2>/dev/null | tr -d ' ' || echo 0; }
 start_app() { "$APP/Contents/MacOS/launcher" & P=$!; PIDS="$PIDS $P"; disown; }
 fresh() { # installed 0.4.5, GitHub has 0.4.6 (or $1)
   chmod -R u+w "$HOME" 2>/dev/null; rm -rf "$HOME/Library/Caches"/io.github* "$HOME/Applications"/.[!.]*; make_app "$HOME/Applications" 0.4.5
-  release "${1:-0.4.6}"; : > "$FAKE/mode"; : > "$FAKE/downloads"; : > "$FAKE/opened"
+  release "${1:-0.4.6}"; rm -f "$FAKE/result"; : > "$FAKE/mode"; : > "$FAKE/downloads"; : > "$FAKE/opened"
 }
 prepare() { ctl self-update --app "$APP" --prepare; }
 finishers() { pgrep -f "$UP/finish.sh" | wc -l | tr -d ' '; }

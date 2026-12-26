@@ -16,7 +16,7 @@ Prepares a Wine environment (runtime, Windows prefix, D3DMetal from Apple GPTK),
 Unofficial, experimental, honest about what works: it inspects the game and tells the user whether it can run (anti-cheat verdict) instead of promising.
 
 ## Capabilities and Constraints
-- Core script `silverctl.sh`; the app shells out to it and reads `key=value` status.
+- Core script `silverctl.sh` with its parts in `silverctl/`; the app shells out to it and reads `key=value` status.
 - Steps: Set Up (setup), Install Game (official launcher) or import a game folder, Download Game (hidden official launcher), Play. GPTK import and the game folder check (probe) sit in Settings.
 - Settings: engine (D3DMetal / DXMT), DirectX (auto/-dx11/-dx12), MetalFX (on by default, D3DMetal only), Metal HUD, Retina, tpshell (on by default, ban risk stated next to it).
 - One Wine: Silver Wine, built for this game with the ACE patches inside. The launcher replaces it in place when idle; no version picker.

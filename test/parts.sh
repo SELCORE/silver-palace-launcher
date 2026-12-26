@@ -13,7 +13,7 @@ said() { grep -c '런처 파일 일부가 없어요' "$T/out"; }
 
 listed="$(sed -n '/^SILVER_PARTS="/,/"$/p' silverctl.sh | sed 's/^SILVER_PARTS=//' | tr -d '"' | tr -s ' \n' '\n\n' | grep . | sort)"
 ok "every file in silverctl/ is listed, and the other way round" "$listed" "$(for f in silverctl/*.sh; do f="${f##*/}"; echo "${f%.sh}"; done | sort)"
-ok "the app gets them (build-app.sh)" "$(grep -c 'cp silverctl/\*.sh' build-app.sh)" 1
+ok "the app gets them (build-app.sh)" "$(grep -c 'cp silverctl/\*.sh' build-app.sh) $(grep -c 'cp update-finish.sh' build-app.sh)" "1 1"
 
 /bin/bash "$A/silverctl.sh" get engine > "$T/out" 2>&1; ok "runs from a folder with a space" "$? $(cat "$T/out")" "0 d3dmetal"
 ( cd "$A" && /bin/bash silverctl.sh get engine ) > "$T/out" 2>&1; ok "runs from its own folder" "$? $(cat "$T/out")" "0 d3dmetal"

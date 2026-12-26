@@ -66,51 +66,16 @@ cmd_check_update() { # [--app <앱>]
   if version_newer "$ver" "${cur:-0}"; then echo "update=$ver"; else echo "update=none"; fi
   if version_quiet "$cur" "$ver"; then echo "update_quiet=1"; fi
 }
-write_update_finisher() { # <작업 폴더>
-  cat > "$1/finish.sh" <<'FINISH'
-#!/bin/bash
-# 런처가 꺼지길 기다렸다가 같은 폴더 안에서 이름만 바꿔 갈아 끼워요. 실패하면 원래 앱으로 되돌려요.
-#   kind=update: 받은 새 런처로 바꾸고, 지금 런처는 <prev>에 남겨 둬요 (되돌리기용)
-#   kind=back:   <prev>에 남겨 둔 이전 런처로 되돌려요 (지금 런처는 지워요)
-# relaunch: 0 다시 열지 않아요, 1 다시 열어요, 2 창 없이 뒤에서 다시 열어요
-dir="$1" app="$2" ver="$3" pid="$4" relaunch="$5" kind="${6:-update}" prev="${7:-}" from="${8:-}" bundle="${9:-Silver Palace Launcher.app}"
-parent="$(dirname "$app")"
-if [ "$kind" = back ]; then new="$prev/$bundle"; else new="$dir/new.noindex/$bundle"; fi
-stage_new="$parent/.${bundle%.app}.update-new.app" stage_old="$parent/.${bundle%.app}.update-old.app"
-result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
-move_app() { for _ in $(seq 10); do mv "$app" "$stage_old" 2>/dev/null && return 0; sleep 0.3; done; return 1; }   # 막 켰던 앱은 잠깐 못 옮길 수 있어요
-undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
-trap '' HUP INT TERM   # 앱을 끄고 바로 로그아웃해도 이름을 바꾸는 사이에 끊겨서 앱이 없어지지 않게
-if [ -n "$pid" ]; then
-  for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; [ -f "$dir/cancel" ] && exit 0; sleep 0.1; done
-  # 그만두라고 했거나, 기다리는 사이에 사람이 런처를 다시 열었으면 켜진 앱 밑에서 바꾸지 않아요. 받아 둔 건 다음에 써요.
-  [ -f "$dir/cancel" ] && exit 0
-  if ! kill -0 "$pid" 2>/dev/null && ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; then exit 0; fi
-fi
-# 바꾸는 쪽이 둘이면(업데이트를 누르고 바로 끈 때) 하나만 해요. 서로의 임시 앱을 지우면 앱이 없어질 수 있어요.
-lock="$dir/swap.lock"
-[ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null   # 지난번에 끊겨서 남은 것
-for _ in $(seq 1 50); do mkdir "$lock" 2>/dev/null && { trap 'rmdir "$lock" 2>/dev/null' EXIT; break; }; sleep 0.1; done
-[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" = "$ver" ] && exit 0   # 다른 쪽이 이미 바꿨어요
-rm -rf "$stage_new" "$stage_old" 2>/dev/null
-if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-  result "fail 런처가 꺼지지 않아서 업데이트를 그만뒀어요."; relaunch=0
-elif ! mv "$new" "$stage_new" 2>/dev/null; then
-  rm -rf "$stage_new"; result "fail 새 런처를 런처 폴더에 넣지 못했어요."
-elif ! move_app; then
-  undo_new; result "fail 지금 런처를 옮기지 못했어요."
-elif mv "$stage_new" "$app" 2>/dev/null; then
-  if [ "$kind" = update ] && [ -n "$prev" ] && rm -rf "$prev" && mkdir -p "$prev" && mv "$stage_old" "$prev/$bundle" 2>/dev/null; then :
-  else rm -rf "$stage_old" 2>/dev/null || mv "$stage_old" "$HOME/.Trash/${bundle%.app} (old).app" 2>/dev/null; fi
-  rm -rf "$dir/new.noindex"
-  if [ "$kind" = back ]; then result "back $ver $from"; else result "ok $ver"; fi
-else
-  mv "$stage_old" "$app"; undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
-fi
-[ "$relaunch" = 1 ] && open "$app"
-[ "$relaunch" = 2 ] && open -g -j "$app" --args --silver-background
-exit 0
-FINISH
+write_update_finisher() { # <작업 폴더>  바꾸는 스크립트(update-finish.sh)는 복사해 둬요: 앱이 바뀌는 동안에도 끝까지 돌게
+  cp "$SELF_DIR/update-finish.sh" "$1/finish.sh" 2>/dev/null || die "런처 파일 일부가 없어요. 런처를 다시 설치해 주세요."
+}
+update_usable() { # <앱>  이 맥에서 쓸 수 있는 앱인가요: macOS 버전이 맞고, 안에 든 스크립트가 빠짐없이 읽히나요 (진짜 데이터는 안 봐요)
+  local new="$1" min t="$UPDATE_DIR/check" rc=0
+  min="$(plist_get "$new" LSMinimumSystemVersion)"
+  if [ -n "$min" ] && version_newer "$min" "$(macos_version)"; then return 1; fi
+  rm -rf "$t"; mkdir -p "$t"
+  HOME="$t" SILVER_HOME="$t/home" timed 30 /bin/bash "$new/Contents/Resources/silverctl.sh" help >/dev/null 2>&1 || rc=1
+  rm -rf "$t"; return $rc
 }
 update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확인해서 UA_APP, UA_PID에 둬요
   UA_APP="" UA_PID="" UA_MODE=""
@@ -163,6 +128,7 @@ update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받
     die "zip 안의 앱이 v%s 런처가 아니에요." "$ver"
   codesign --verify --deep --strict "$new" 2>/dev/null || die "새 런처의 코드 서명이 깨져 있어요."
   xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
+  update_usable "$new" || die "새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요."
   echo "$ver" > "$UPDATE_DIR/ready"
 }
 cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background | --on-quit]

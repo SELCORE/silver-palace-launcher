@@ -64,7 +64,8 @@ the app keeps its data (wine, the windows environment, the game) in `~/Library/A
 ## where stuff is
 
 - `app/Launcher.swift`, `app/Features.swift`, `app/Setup.swift`, `app/Language.swift` - the swiftui app: main window, settings, report window, first-run setup, language picker
-- `silverctl.sh` - does the actual work (wine, setup, download, play, diagnostics). the app runs it and reads its `key=value` lines. most features can be tried from terminal, see [command line](README.md#command-line)
+- `silverctl.sh` - does the actual work (wine, setup, download, play, diagnostics). the app runs it and reads its `key=value` lines. most features can be tried from terminal, see [command line](README.md#command-line). the code itself is in `silverctl/`, one file per job (`runtime.sh` changes wine, `prefix.sh` is the windows environment, `play.sh` starts the game, `change.sh` keeps two changes from running at once ...). a new file has to be in the `SILVER_PARTS` list, `test/parts.sh` checks that
+- `update-finish.sh` - swaps the app after it quits, and puts the old one back if the new one can't start
 - `app/spwin.c`, `app/spgfx.c` - windows helpers built with mingw-w64 that run inside wine (hide the official launcher window, graphics check-up)
 - `app/Localization/` - translations and `check-strings.py`
 - `runtime/` - how silver wine gets built (`build-wine.sh`) and released, plus small test programs in `runtime/test/`
@@ -74,7 +75,7 @@ the app keeps its data (wine, the windows environment, the game) in `~/Library/A
 ## rules for code changes
 
 - **every visible string in all 12 languages.** ui text is written in korean in the swift code and in `silverctl.sh` messages, and that korean text is the key in every `Localizable.strings`. a new or changed string needs an entry in all 12 files, and `check-strings.py` fails on missing, mismatched or unused entries. if you don't write korean or can't do every language just say so in the PR and we'll help finish it
-- **keep the scripts valid:** `for f in silverctl.sh silverctl/*.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done`
+- **keep the scripts valid:** `for f in silverctl.sh silverctl/*.sh update-finish.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done`
 - **CI has to pass.** the `build` workflow lints the scripts and translations, builds the app on macOS and packages the dmg and zip for every PR
 - **say how you tested it:** which mac and macOS, and whether you got to the title screen or into the game. if you couldn't test something say that too
 - **one topic per PR.** don't mix a fix with unrelated formatting or refactoring
