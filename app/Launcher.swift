@@ -2767,24 +2767,18 @@ struct ContentView: View {
     var bottomBar: some View {
         HStack(spacing: 20) {
             statusCard
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("실버 팰리스").font(.system(size: 28, weight: .bold)).silverTitle()
                 Text(verbatim: subtitle)
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(1).truncationMode(.middle)
-                // 영어·독일어처럼 글자가 길면 한 줄에 다 안 들어가요: 그때는 두 줄로 나눠서 막대가 창보다 넓어지지 않게 해요
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { launcherLinks; otherLinks }.fixedSize()
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 12) { launcherLinks }.fixedSize()
-                        HStack(spacing: 12) { otherLinks }.fixedSize()
-                    }
-                }
-                .buttonStyle(.link).font(.system(size: 12.5, weight: .medium)).tint(.white.opacity(0.92))
-                .lineLimit(1)
+                    .lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true)
+                // 독일어·러시아어처럼 글자가 길면 한 줄에 다 안 들어가요: 남는 자리에서 줄을 바꿔서 막대가 창보다 넓어지지 않게 해요
+                WrapRow(spacing: 12, lineSpacing: 2) { launcherLinks; otherLinks }
+                    .buttonStyle(.link).font(.system(size: 12.5, weight: .medium)).tint(.white.opacity(0.92))
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .shadow(color: .black.opacity(0.5), radius: 3, y: 1)   // 아래 그러데이션이 옅어져서 글자에 그림자를 받쳐요
-            Spacer(minLength: 0)
             HStack(spacing: 8) {
                 BigButton(title: primaryTitle, enabled: primaryEnabled, width: 208, fontSize: 21, action: primaryAction)
                 Button { openSettings() } label: {

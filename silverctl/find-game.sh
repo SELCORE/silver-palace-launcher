@@ -62,10 +62,15 @@ cmd_find_games() { # [--all]
 
 # 가져오기: 옆(GAME_IMPORT)에 다 복사하고 맞춰 본 다음에만 자리를 바꿔요. 도중에 꺼지거나 공간이 모자라도 있던 게임은 그대로예요.
 game_import_settle() { # 끊긴 가져오기를 치워요: 비켜 둔 게임은 새 게임이 제자리에 있을 때만 지우고, 아니면 되돌려요
-  rm -rf "${GAME_IMPORT:?}"
+  if [ -d "$GAME_IMPORT" ]; then copy_stop "$GAME_IMPORT" || true; rm -rf "${GAME_IMPORT:?}"; fi
   [ -d "$GAME_OLD" ] || return 0
   if [ -n "$(game_exe_at "$GAME_ROOT")" ]; then rm -rf "${GAME_OLD:?}"
   else rmdir "$GAME_ROOT" 2>/dev/null || true; mkdir -p "$(dirname "$GAME_ROOT")"; ren "$GAME_OLD" "$GAME_ROOT"; fi   # 빈 폴더만 치워요
+}
+game_import_heal() { # 강제로 꺼진 가져오기가 남긴 것을 치워요 (반쪽 복사본은 수십 GB일 수 있어요). 가져오는 중이면 건드리지 않아요
+  { [ -d "$GAME_IMPORT" ] || [ -d "$GAME_OLD" ]; } && [ "$CHANGE_MINE" = 0 ] && ! change_live && change_begin import-heal || return 0
+  game_import_settle || true
+  change_end
 }
 game_exe_at() { find "$1" -maxdepth 4 -type f \( -iname 'SilverPalaceClient[.]exe' -o -iname '*-Win64-Shipping.exe' \) 2>/dev/null | head -n 1 || true; }
 # 파일마다 "<크기> <경로>". ._와 .DS_Store는 맥이 외장 디스크에 만드는 것이라 복사하면 사라져요

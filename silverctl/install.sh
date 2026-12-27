@@ -198,7 +198,7 @@ cmd_set_exe() { # <game|launcher> <파일>
 # Shipping exe를 바로 켜면 그 과정을 건너뛰어서, 맨 위 파일이 없을 때만 써요.
 find_exes() {
   local game launcher
-  if [ -d "$GAME_OLD" ] && ! change_live && [ "$CHANGE_MINE" = 0 ]; then game_import_settle || true; fi   # 바꿔 끼우다 꺼졌으면 있던 게임부터 제자리로
+  game_import_heal   # 바꿔 끼우다 꺼졌으면 있던 게임부터 제자리로
   game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient[.]exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
   [ -n "$game" ] || game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
   # 공식 실행기: 이름이 딱 Launcher.exe인 것을 먼저, 없으면 비슷한 이름. 감시/업데이트/크래시 도우미는 빼요.
@@ -235,6 +235,7 @@ exes_note() { # <까닭> <새 game> <새 launcher>
 EXES_RESCAN="$APP_HOME/.exes-rescan"
 exes_refresh() {
   local g l now last=0 REPLY
+  game_import_heal
   [ -d "$DRIVE_C" ] && [ -f "$APP_HOME/exes.conf" ] || return 0   # 없으면 exe_of가 처음 찾아요
   has_line "$APP_HOME/exes.conf" 'manual=1' && return 0
   exe_read game; g="$REPLY"; exe_read launcher; l="$REPLY"

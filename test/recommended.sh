@@ -31,6 +31,12 @@ risky; GAME=1 fn 'cmd_mac_check --apply' >/dev/null; ok "game running: off for t
 echo "== nothing brings them back"
 risky; fn 'cmd_low_spec on' >/dev/null; ok "low-spec on is named too" "$(off)" "env_vars low_spec"
 fn 'cmd_mac_check --apply' >/dev/null; fn 'cmd_low_spec off' >/dev/null; ok "low-spec off afterwards" "$(now)" "0;0;;"
+low() { fn 'for k in metalfx metal_hud wine_log launcher_close; do printf "%s;" "$(setting $k)"; done'; }
+risky; printf 'metalfx=1\nmetal_hud=1\nwine_log=2\nlauncher_close=0\n' >> "$S"; fn 'cmd_low_spec on' >/dev/null
+ok "sanity: low-spec turns metalfx and the others off" "$(low)" "0;0;0;1;"
+fn 'cmd_mac_check --apply' >/dev/null; ok "what low-spec had changed is back" "$(low) $(now)" "1;1;2;0; 0;0;;"
+risky; fn 'cmd_low_spec on' >/dev/null; printf 'metalfx=%%\nwine_log=9\nmetal_hud\n\001\002' > "$SILVER_HOME/low-spec.saved"
+ok "garbage in the low-spec note: still done" "$(fn 'cmd_mac_check --apply' | grep -c '^mac_check=applied') $(now)" "1 0;0;;"
 arm() { risky; printf 'low_spec=0\nengine=d3dmetal\ndx=12\nraytracing=1\nfsr_metalfx=1\n' > "$SILVER_HOME/settings-before-arm64"; }
 arm; fn 'cmd_mac_check --apply' >/dev/null; fn 'arm64_settings arm64' >/dev/null
 ok "back from arm64 wine afterwards" "$(now)" "0;0;;"
