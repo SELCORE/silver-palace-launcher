@@ -1,0 +1,33 @@
+d3d11: End the open queries of a command list one at a time.
+from github.com/athei/dxmt f30272e by Alexander Theißen
+
+FinishCommandList ended the occlusion queries that were still open in a loop
+over their map. End() erases the entry the loop was at, so the next step read
+a freed node.
+
+It also set promote_flush after the list had taken the flag, which gave it to
+the next list. End the queries first.
+
+
+diff --git a/src/d3d11/d3d11_context_def.cpp b/src/d3d11/d3d11_context_def.cpp
+index 4161aec..b8c6d43 100644
+--- a/src/d3d11/d3d11_context_def.cpp
++++ b/src/d3d11/d3d11_context_def.cpp
+@@ -407,13 +407,13 @@ public:
+   FinishCommandList(BOOL RestoreDeferredContextState, ID3D11CommandList **ppCommandList) override {
+     ResetEncodingContextState();
+ 
++    // End() erases the entry
++    while (!ctx_state.building_visibility_queries.empty())
++      End(ctx_state.building_visibility_queries.begin()->second.first.ptr());
++
+     ctx_state.current_cmdlist->promote_flush = promote_flush;
+     promote_flush = false;
+ 
+-    for (const auto &[_, building_query] : ctx_state.building_visibility_queries) {
+-      End(building_query.first.ptr());
+-    }
+-    ctx_state.building_visibility_queries.clear();
+     D3D11_ASSERT(
+         ctx_state.current_cmdlist->visibility_query_count == ctx_state.current_cmdlist->issued_visibility_query.size()
+     );

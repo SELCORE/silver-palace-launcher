@@ -1463,7 +1463,7 @@ silver_writecopy_private dlls/ntdll/unix|ntdll: a write through PAGE_WRITECOPY (
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
 SILVER_DXMT_EDITS="
-silver_dxmt_patches|DXMT: fixes from Endfield_FineWine for this DXMT version (runtime/patches/dxmt-<version>, see its README.md; none for v0.80)
+silver_dxmt_patches|DXMT: fixes from Endfield_FineWine and athei/dxmt for this DXMT version (runtime/patches/dxmt-<version>, see its README.md; none for v0.80)
 silver_dxmt_timestamp|DXMT d3d11: a TIMESTAMP query's value is ready once an event issued after it is signalled (the game reads it once, right then)
 silver_dxmt_getdata|DXMT d3d11: a thread spinning on one not-ready query waits for the GPU's next signal on DXMT's shared event (at most 1 ms a time) instead of polling on (WINE_SILVER_DXMT_POLL_WAIT_MS=0 turns it off)
 silver_dxmt_vram|DXMT dxgi: on unified memory one value from the RAM size is the adapter's video memory and the local budget; the non-local budget is 0

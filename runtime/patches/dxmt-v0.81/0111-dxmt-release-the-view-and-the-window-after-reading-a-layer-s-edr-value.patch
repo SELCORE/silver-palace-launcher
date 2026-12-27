@@ -1,0 +1,38 @@
+dxmt: Release the view and the window after reading a layer's EDR values.
+from github.com/athei/dxmt 02641d8 by Alexander Theißen
+
+_MetalLayer_getEDRValue() gets the layer's view and its window, which
+are autoreleased. It runs on the application's thread, which has no
+autorelease pool, so both stayed until the thread ended, and with them
+the layer and a drawable of the swap chain's size. An application that
+creates its swap chain again, for another resolution, or that opens and
+closes windows, grew by about 4 MB for each swap chain of 1024x1024.
+
+Give the function a pool.
+
+From the 50th to the 150th such swap chain, three runs each, the memory
+grew by 410 MB before and by at most 19 MB now.
+
+
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index b0745cd..44c21fa 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -2800,6 +2800,9 @@ _MetalLayer_getEDRValue(void *obj) {
+   value->maximum_edr_color_component_value = 1.0;
+   value->maximum_potential_edr_color_component_value = 1.0;
+ 
++  /* The application's thread calls this and has no pool: the view and the
++     window, which the getters autorelease, would live as long as the thread. */
++  @autoreleasepool {
+   if (![layer.delegate isKindOfClass:NSView.class])
+     return STATUS_SUCCESS;
+ 
+@@ -2815,6 +2818,7 @@ _MetalLayer_getEDRValue(void *obj) {
+   value->maximum_edr_color_component_value =
+       layer.wantsExtendedDynamicRangeContent ? screen.maximumExtendedDynamicRangeColorComponentValue : 1.0;
+   value->maximum_potential_edr_color_component_value = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
++  }
+ 
+   return STATUS_SUCCESS;
+ }

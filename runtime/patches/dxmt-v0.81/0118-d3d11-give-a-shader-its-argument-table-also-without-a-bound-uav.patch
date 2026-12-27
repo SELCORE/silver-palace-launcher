@@ -1,0 +1,90 @@
+d3d11: Give a shader its argument table also without a bound UAV.
+from github.com/athei/dxmt 58b009b by Alexander Theißen
+
+A shader that uses UAVs, none of them bound, got no argument table if nothing
+else was dirty. It then took the addresses of the table before it, or of what
+the argument buffer held, and wrote into a buffer that was not bound any more or
+belonged to something else.
+
+Encode the table when one of the shader's UAV slots is dirty, as for shader
+resources. A slot without a view has a null address and no length there, so the
+bounds check drops the write. The slots stay dirty until all stages of a draw
+have their tables, and another kind of pipeline marks them dirty. Bound UAVs are
+encoded in each draw as before.
+
+https://github.com/athei/mach9/issues/647
+
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index 702f086..0d4b62d 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -3359,7 +3359,9 @@ public:
+     bool dirty_sampler = ShaderStage.Samplers.any_dirty_masked(reflection->SamplerSlotMask);
+     bool dirty_srv = ShaderStage.SRVs.any_dirty_masked(reflection->SRVSlotMaskHi, reflection->SRVSlotMaskLo);
+     bool uav_bound = UAVBindingSet.any_bound_masked(reflection->UAVSlotMask);
+-    if (!dirty_cbuffer && !dirty_sampler && !dirty_srv && !uav_bound)
++    // A bound one in each draw, for the hazards. One without a view needs its null address in the table
++    bool encode_uav = uav_bound || UAVBindingSet.any_dirty_masked(reflection->UAVSlotMask);
++    if (!dirty_cbuffer && !dirty_sampler && !dirty_srv && !encode_uav)
+       return;
+ 
+     if (reflection->NumConstantBuffers && dirty_cbuffer) {
+@@ -3371,7 +3373,7 @@ public:
+       ShaderStage.ConstantBuffers.clear_dirty();
+     }
+ 
+-    if (reflection->NumArguments && (dirty_sampler || dirty_srv || uav_bound)) {
++    if (reflection->NumArguments && (dirty_sampler || dirty_srv || encode_uav)) {
+       auto ArgumentTableQwords = reflection->ArgumentTableQwords;
+       auto offset = PreAllocateArgumentBuffer(ArgumentTableQwords << 3, 32);
+       EmitST([=, arg = managed_shader->arguments_info()](ArgumentEncodingContext &enc) {
+@@ -3379,9 +3381,6 @@ public:
+       });
+       ShaderStage.Samplers.clear_dirty();
+       ShaderStage.SRVs.clear_dirty();
+-      if (stage == PipelineStage::Pixel || stage == PipelineStage::Compute) {
+-        UAVBindingSet.clear_dirty();
+-      }
+     }
+   }
+ 
+@@ -4796,6 +4795,7 @@ public:
+ 
+     if (previous_render_pipeline_state != CommandBufferState::TessellationRenderPipelineReady) {
+       state_.InputAssembler.VertexBuffers.set_dirty();
++      state_.OutputMerger.UAVs.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].ConstantBuffers.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].SRVs.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].Samplers.set_dirty();
+@@ -4842,6 +4842,7 @@ public:
+ 
+     if (previous_render_pipeline_state != CommandBufferState::GeometryRenderPipelineReady) {
+       state_.InputAssembler.VertexBuffers.set_dirty();
++      state_.OutputMerger.UAVs.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].ConstantBuffers.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].SRVs.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].Samplers.set_dirty();
+@@ -4898,6 +4899,7 @@ public:
+ 
+     if (previous_render_pipeline_state != CommandBufferState::RenderPipelineReady) {
+       state_.InputAssembler.VertexBuffers.set_dirty();
++      state_.OutputMerger.UAVs.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].ConstantBuffers.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].SRVs.set_dirty();
+       state_.ShaderStages[PipelineStage::Vertex].Samplers.set_dirty();
+@@ -5017,6 +5019,7 @@ public:
+       UploadShaderStageResourceBinding<PipelineStage::Vertex, PipelineKind::Ordinary>();
+       UploadShaderStageResourceBinding<PipelineStage::Pixel, PipelineKind::Ordinary>();
+     }
++    state_.OutputMerger.UAVs.clear_dirty(); // the stages share them
+     return status;
+   }
+ 
+@@ -5066,6 +5069,7 @@ public:
+       return false;
+     }
+     UploadShaderStageResourceBinding<PipelineStage::Compute, PipelineKind::Ordinary>();
++    state_.ComputeStageUAV.UAVs.clear_dirty();
+     return true;
+   }
+ 
