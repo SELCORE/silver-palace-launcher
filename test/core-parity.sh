@@ -187,7 +187,7 @@ if [ "${QUIET:-0}" != 1 ]; then
   quit; sleep 0.3
   echo "== who counts as the game, the official launcher and our Wine"
   procs() { # <name> <game wine launchers>
-    local got; got="$(SILVER_CORE=only /bin/bash -c '. "$1"; SELF_DIR="$2"; proc_snap; echo "$PROC_GAME $PROC_WINE $(printf %s "$PROC_LAUNCHERS" | grep -c .)"' _ "$T/lib.sh" "$T/app" 2>&1)"
+    local got; got="$(SILVER_CORE=only /bin/bash -c '. "$1"; SELF_DIR="$2"; proc_snap; echo "$PROC_GAME $PROC_WINE $(printf %s "$PROC_LAUNCHERS" | grep -c . || true)"' _ "$T/lib.sh" "$T/app" 2>&1)"
     if [ "$got" = "$2" ]; then good; else bad "$1: '$got', want '$2'"; fi
     same "$1" "status download-status"
   }
