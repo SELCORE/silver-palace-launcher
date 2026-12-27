@@ -40,7 +40,7 @@ game_mode_force_end() {
 game_mode_stale() { # 게임도 감시꾼도 없는데 켜진 채로 남은 게임 모드 (감시꾼이 도중에 죽었거나, 지난번에 못 돌렸거나)
   local t
   [ -f "$GM_FORCED" ] || return 0
-  if watch_alive || game_up; then return 0; fi
+  if game_up || watch_alive; then return 0; fi
   t="$(cat "$GM_FORCED" 2>/dev/null || true)"
   if [[ "$t" =~ ^[0-9]{1,12}$ ]] && [ $(( $(date +%s) - t )) -ge 0 ] && [ $(( $(date +%s) - t )) -lt 60 ]; then return 0; fi
   game_mode_force_end

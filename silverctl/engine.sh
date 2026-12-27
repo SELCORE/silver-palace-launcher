@@ -184,7 +184,6 @@ engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일
     if [ "$cur" = d3dmetal ] && gfx_keep_wine; then prefix_fit; fi
     return 0
   fi
-  case "$want" in d3dmetal|dxmt) ;; *) die "엔진은 d3dmetal 또는 dxmt" ;; esac
   # 바꾸는 동안에는 엔진 이름을 지워 둬요: 중간에 끊기면 반씩 섞인 파일이 남는데, 이름이 없으면 다음 게임시작이나 고치기가 다시 넣어요
   case "$want" in
     d3dmetal)
@@ -207,10 +206,17 @@ engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일
       while read -r f; do rm -f "$lw/$f"; done < <(gfx_files "$lw")
       gfx_put "$bk"
       rm -rf "$WINE_DIR/lib/external/D3DMetal.framework" "$WINE_DIR/lib/external/libd3dshared.dylib" ;;
+    *) die "엔진은 d3dmetal 또는 dxmt" ;;
   esac
   echo "$want" > "$WINE_DIR/.silver-engine"
   # 시스템 폴더에 남은 예전 그래픽 DLL이 이기지 않도록 Wine 기본 DLL로 다시 깔아요
   prefix_fit
+}
+engine_refit() { # <d3dmetal|dxmt>  그래픽 파일을 다시 넣고 Windows 환경을 맞춰요 (고치기와 스냅샷 되돌리기)
+  # D3DMetal은 가져온 파일로 늘 다시 덮어써요. DXMT는 런타임 원래 파일이라 바꿔 둔 적이 있을 때만 되돌려요.
+  # (DXMT 원래 파일 백업이 있을 때만: 없으면 지금 파일을 원래 파일로 잘못 떠 둘 수 있어요)
+  if [ "$1" = d3dmetal ] && [ -d "$GFX_BK" ]; then engine_apply d3dmetal force   # 시스템 폴더 DLL도 다시 깔아요 (wineboot -u)
+  else engine_apply "$1"; prefix_fit; fi
 }
 cmd_engine() {
   need_wine

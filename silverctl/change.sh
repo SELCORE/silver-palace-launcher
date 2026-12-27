@@ -11,7 +11,7 @@ SILVER_AT_END=change_end
 pid_runs() { # <pid> <명령줄에 있어야 할 글자>  번호만 보면 맥을 다시 켠 뒤 같은 번호를 받은 다른 프로그램을 우리 것으로 알아요
   local line
   [[ "$1" =~ ^[0-9]+$ ]] && kill -0 "$1" 2>/dev/null || return 1
-  IFS= read -r line < <(ps -p "$1" -o command= 2>/dev/null) || return 1
+  IFS= read -r line < <(exec ps -p "$1" -o command= 2>/dev/null) || return 1
   case "$line" in *"$2"*) return 0 ;; esac
   return 1
 }

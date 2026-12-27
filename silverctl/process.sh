@@ -24,8 +24,8 @@ GAME_PAT="$EXE_AT"'SilverPalaceClient(-Win64-Shipping)?\.exe'
 # 그걸 봐요. 찾아 둔 건 1~2초만 믿어요 (SECONDS: 이 스크립트가 켜진 뒤 흐른 초). 그래서 오래 도는 명령과, 무언가를
 # 끄기 전의 확인은 예전처럼 그때그때 다시 찾아요.
 PROC_AT=-100; PROC_GAME=0; PROC_LAUNCHERS=""; PROC_WINE=0
-proc_list() { # <패턴>  "pid 명령줄" 줄들 (명령줄까지 찍는 pgrep 옵션이 맥은 -lf, 리눅스는 -af예요)
-  case "$OSTYPE" in darwin*) pgrep -lf "$1" 2>/dev/null || true ;; *) pgrep -af "$1" 2>/dev/null || true ;; esac
+proc_list() { # <패턴>  <( ) 안에서만 불러요 (exec가 셸을 갈아 끼워요). "pid 명령줄" 줄들 (명령줄까지 찍는 pgrep 옵션이 맥은 -lf, 리눅스는 -af예요)
+  case "$OSTYPE" in darwin*) exec pgrep -lf "$1" 2>/dev/null ;; *) exec pgrep -af "$1" 2>/dev/null ;; esac
 }
 proc_snap() {
   local pid args real base mid lib

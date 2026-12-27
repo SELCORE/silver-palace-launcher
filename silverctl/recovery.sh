@@ -46,13 +46,7 @@ repair_fit() { # Windows 환경, 레지스트리 설정, 그래픽 파일을 지
     eng=dxmt; engine_auto_dxmt
   fi
   say "그래픽 파일 다시 넣기"
-  # D3DMetal은 가져온 파일로 늘 다시 덮어써요. DXMT는 런타임 원래 파일이라 바꿔 둔 적이 있을 때만 되돌려요.
-  # (DXMT 원래 파일 백업이 있을 때만: 없으면 지금 파일을 원래 파일로 잘못 떠 둘 수 있어요)
-  if [ "$eng" = d3dmetal ] && [ -d "$GFX_BK" ]; then
-    engine_apply d3dmetal force   # 시스템 폴더 DLL도 다시 깔아요 (wineboot -u)
-  else
-    engine_apply "$eng"; prefix_fit
-  fi
+  engine_refit "$eng"
 }
 # 고치기 단추: 런처 쪽 상태만 처음처럼 맞춰요. 게임 파일은 건드리지 않아요 (게임 파일 검사는 공식 실행기 몫이에요).
 #   남은 Wine 프로세스와 표시 파일 정리 → Wine이 안 켜지면 다시 깔기 → 환경과 설정, 그래픽 파일 다시 맞추기 → Windows 프로그램이 켜지는지 확인

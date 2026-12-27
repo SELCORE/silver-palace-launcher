@@ -9,6 +9,7 @@ parent="$(dirname "$app")"
 if [ "$kind" = back ]; then new="$prev/$bundle"; else new="$dir/new.noindex/$bundle"; fi
 stage_new="$parent/.${bundle%.app}.update-new.app" stage_old="$parent/.${bundle%.app}.update-old.app"
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
+running() { ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; }
 move_app() { for _ in $(seq 10); do mv "$app" "$stage_old" 2>/dev/null && return 0; sleep 0.3; done; return 1; }   # 막 켰던 앱은 잠깐 못 옮길 수 있어요
 undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
 trap '' HUP INT TERM   # 앱을 끄고 바로 로그아웃해도 이름을 바꾸는 사이에 끊겨서 앱이 없어지지 않게
@@ -16,7 +17,7 @@ if [ -n "$pid" ]; then
   for _ in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; [ -f "$dir/cancel" ] && exit 0; sleep 0.1; done
   # 그만두라고 했거나, 기다리는 사이에 사람이 런처를 다시 열었으면 켜진 앱 밑에서 바꾸지 않아요. 받아 둔 건 다음에 써요.
   [ -f "$dir/cancel" ] && exit 0
-  if ! kill -0 "$pid" 2>/dev/null && ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; then exit 0; fi
+  if ! kill -0 "$pid" 2>/dev/null && running; then exit 0; fi
 fi
 # 바꾸는 쪽이 둘이면(업데이트를 누르고 바로 끈 때) 하나만 해요. 서로의 임시 앱을 지우면 앱이 없어질 수 있어요.
 lock="$dir/swap.lock"
@@ -42,7 +43,6 @@ rmdir "$lock" 2>/dev/null; trap - EXIT   # 이 뒤는 지켜보기만 해요: �
 [ "$relaunch" != 0 ] || exit 0
 swapped=0; [ "$kind" = update ] && [ "$(cat "$dir/result" 2>/dev/null)" = "ok $ver" ] && swapped=1
 
-running() { ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; }
 if [ "$relaunch" = 2 ]; then how=(-g -j "$app" --args --silver-background); else how=("$app"); fi
 # 새 런처는 켜지면 맨 먼저 결과(result)를 읽어 가요. 읽어 갔으면 제대로 켜진 거예요. 읽기 전에 꺼졌으면 못 켜진 거고요.
 # open -W는 앱이 꺼질 때까지 기다려요. 켜지자마자 꺼지는 앱은 프로세스 목록에서 못 볼 때가 많아서, open이 끝난 걸로 알아요.

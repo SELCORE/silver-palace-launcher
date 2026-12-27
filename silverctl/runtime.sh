@@ -78,10 +78,9 @@ settings_migrate() {
 # 도중에 끊겨도 예전 저장분이 새 드라이버 옆에 남지 않아요.
 KK_DRIVER="lib/external/libvulkan_kosmickrisp.dylib"
 kk_retire() { # <새 wine 폴더>
-  local cur="$WINE_DIR"
   rm -rf "$KK_CACHE.old"
   [ -e "$KK_CACHE" ] || return 0
-  if [ -s "$cur/$KK_DRIVER" ] && cmp -s "$cur/$KK_DRIVER" "$1/$KK_DRIVER"; then return 0; fi
+  if [ -s "$WINE_DIR/$KK_DRIVER" ] && cmp -s "$WINE_DIR/$KK_DRIVER" "$1/$KK_DRIVER"; then return 0; fi
   mv "$KK_CACHE" "$KK_CACHE.old" 2>/dev/null || rm -rf "$KK_CACHE"
 }
 kk_restore() { # 새 Wine을 못 끼워서 쓰던 Wine이 남았으면 치워 둔 저장분도 도로 둬요
