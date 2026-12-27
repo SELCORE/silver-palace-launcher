@@ -68,6 +68,7 @@ old="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$prev/$bu
 mkdir "$lock" 2>/dev/null || exit 0; trap 'rmdir "$lock" 2>/dev/null' EXIT
 rm -rf "$stage_new" "$stage_old"
 mv "$prev/$bundle" "$stage_new" 2>/dev/null || exit 0
+if running; then mv "$stage_new" "$prev/$bundle"; exit 0; fi   # 그사이에 떴어요 (느린 맥이거나 사람이 열었어요): 켜진 앱 밑에서 바꾸지 않아요
 if ! move_app; then mv "$stage_new" "$prev/$bundle"; exit 0; fi
 if mv "$stage_new" "$app" 2>/dev/null; then
   rm -rf "$stage_old"; result "back $old $ver"   # 이전 런처가 이걸 읽고 그 새 버전을 다시 깔지 않아요
