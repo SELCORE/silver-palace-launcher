@@ -84,9 +84,9 @@ struct WineRecovery {
         // must not be taken for a whole one and put back
         if home.asideWindows.isFolder {
             try home.droppedWindows.removeAll()
-            try home.asideWindows.move(to: home.droppedWindows); try home.droppedWindows.removeAll()
-            home.asideRegistry.remove()
+            try home.asideWindows.move(to: home.droppedWindows)
         }
+        try home.droppedWindows.removeAll(); home.asideRegistry.remove()
         try old.removeAll(); try oldShaders.removeAll()
     }
     /// The Windows folder as it was before the change, when it was put aside.
@@ -94,8 +94,10 @@ struct WineRecovery {
         if home.asideWindows.isFolder {
             try home.newWindows.removeAll()
             if home.windows.isFolder { try home.windows.removeAll() }
-            try home.asideWindows.move(to: home.windows)
+            // the registry first: with the folder moved and this cut off, the next run would find nothing put aside and throw
+            // the registry that belongs to it away
             if home.asideRegistry.isFile { try home.asideRegistry.move(to: home.prefix.folder / "system.reg") }
+            try home.asideWindows.move(to: home.windows)
         }
         try home.newWindows.removeAll(); try home.droppedWindows.removeAll(); home.asideRegistry.remove()
     }

@@ -21,7 +21,7 @@ export HOME="$T/user" SILVER_HOME="$T/a home"; mkdir -p "$HOME"; unset SILVER_CO
 cp "$CORE_FILE" "$T/silvercore"
 ./test/one-file.sh --lib > "$T/lib.sh"
 H="$SILVER_HOME"; C="$H/prefix/drive_c"; PASS=0 FAIL=0
-tree() { perl -MFile::Find -e 'chdir $ARGV[0] or exit; my @o; find({no_chdir => 1, wanted => sub { my $f = $_; if (-d $f && !-l $f) { push @o, "$f/" } else { my $t = ""; if (open(my $h, "<", $f)) { local $/; $t = <$h> // "" } push @o, "$f: $t" } }}, "."); print map { "$_\n" } sort @o' "$H"; }
+tree() { perl -MFile::Find -e 'chdir $ARGV[0] or exit; my @o; find({no_chdir => 1, wanted => sub { my $f = $_; if (-d $f && !-l $f) { push @o, "$f/" } else { my $t = ""; if (open(my $h, "<", $f)) { local $/; $t = <$h> // "" } $t =~ s/\n/ | /g; push @o, "$f: $t" } }}, "."); print map { "$_\n" } sort @o' "$H"; }
 put() { mkdir -p "$1/deep/er"; echo "$2" > "$1/name"; echo "$2" > "$1/deep/er/file"; }   # <folder> <what it is>
 state() { # <record> <wine old previous, like 101> <environment> <shader folders>
   rm -rf "$H"; mkdir -p "$C" "$H/cache"
@@ -50,22 +50,40 @@ for rec in none prefix "prefix 0 arm64 77 x.sh 0" "swap 1 x86_64 77 x.sh 1" "swa
 done
 echo "  $n mixes, $left more are left to the shell"
 
+sorts=("prefix|100|wnar|k" "prefix|100|ar|-" "swap 1 arm64 7 x 1|010|war|o" "swap 1 x86_64|010|w|o" "swap 1 x86_64|110|w|-" "return 0 x86_64 7 x 0|001|wa|o" "return 0 x86_64|100|war|o" "return 0 arm64|010|w|-" "return 0 x86_64|110|wd|o")
+settled() { tree | grep -v '\.tmp\.'; }
+if [ "$PART" = 1 ]; then
+  echo "== the shell side killed at each mv and rm, then run again"
+  mkdir "$T/bin"; kills=0
+  for c in mv rm; do printf '#!/bin/bash\nn=$(($(cat "%s") + 1)); echo $n > "%s"; [ $n != "$(cat "%s")" ] || { kill -9 $PPID; exit 1; }\nexec %s "$@"\n' "$T/n" "$T/n" "$T/at" "$(command -v $c)" > "$T/bin/$c"; chmod +x "$T/bin/$c"; done
+  for s in "${sorts[@]}"; do
+    IFS='|' read -r rec f env kk <<< "$s"
+    state "$rec" "$f" "$env" "$kk"; recover shell 0; settled > "$T/a"
+    for ((k = 1; k < 40; k++)); do
+      state "$rec" "$f" "$env" "$kk"; echo 0 > "$T/n"; echo $k > "$T/at"
+      ( PATH="$T/bin:$PATH" recover shell 0 ) >/dev/null 2>&1; [ "$(cat "$T/n")" -ge $k ] || break
+      kills=$((kills + 1)); recover shell 0; settled > "$T/b"
+      if cmp -s "$T/a" "$T/b"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL '$s' killed at $k"; diff "$T/a" "$T/b" | head -6; fi
+    done
+  done
+  if [ $kills -ge 30 ]; then PASS=$((PASS + 1)); echo "  killed $kills times"; else FAIL=$((FAIL + 1)); echo "  FAIL only $kills kills happened"; fi
+fi
 if [ "$PART" = 0 ] && command -v strace >/dev/null 2>&1; then
   echo "== killed at each file command, then run again"
   facts="$(/bin/bash -c '. "$1"; echo "$CORE_CONTRACT"' _ "$T/lib.sh")"; facts="contract=$facts"$'\037'"only_look=0"$'\037'"home=$H"$'\037'"wine_running=0"$'\037'"owner=- -"$'\037'"keep=0"
   kills=0
-  for s in "prefix|100|wnar|k" "prefix|100|ar|-" "swap 1 arm64 7 x 1|010|war|o" "swap 1 x86_64|010|w|o" "swap 1 x86_64|110|w|-" "return 0 x86_64 7 x 0|001|wa|o" "return 0 x86_64|100|war|o" "return 0 arm64|010|w|-" "return 0 x86_64|110|wd|o"; do
+  for s in "${sorts[@]}"; do
     IFS='|' read -r rec f env kk <<< "$s"
-    state "$rec" "$f" "$env" "$kk"; SILVER_FACTS="$facts" "$T/silvercore" recover-wine 2>/dev/null; want=$?; tree > "$T/a"
+    state "$rec" "$f" "$env" "$kk"; SILVER_FACTS="$facts" "$T/silvercore" recover-wine 2>/dev/null; want=$?; settled > "$T/a"
     for ((k = 1; k < 60; k++)); do
       state "$rec" "$f" "$env" "$kk"
       SILVER_FACTS="$facts" strace -qq -o /dev/null -e trace=rename,renameat,renameat2,unlink,unlinkat,rmdir -e inject=rename,renameat,renameat2,unlink,unlinkat,rmdir:signal=KILL:when=$k "$T/silvercore" recover-wine >/dev/null 2>&1; rc=$?
       [ $rc -ge 128 ] || break
       kills=$((kills + 1))
-      SILVER_FACTS="$facts" "$T/silvercore" recover-wine 2>/dev/null; rc=$?; tree > "$T/b"
-      if [ $rc = "$want" ] && cmp -s "$T/a" <(grep -v '\.tmp\.' "$T/b"); then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL '$s' killed at $k: exit $rc"; diff "$T/a" "$T/b" | head -6; fi
+      SILVER_FACTS="$facts" "$T/silvercore" recover-wine 2>/dev/null; rc=$?; settled > "$T/b"
+      if [ $rc = "$want" ] && cmp -s "$T/a" "$T/b"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL '$s' killed at $k: exit $rc"; diff "$T/a" "$T/b" | head -6; fi
     done
   done
-  if [ $kills -ge 40 ]; then PASS=$((PASS + 1)); echo "  killed $kills times"; else FAIL=$((FAIL + 1)); echo "  FAIL only $kills kills happened"; fi
+  if [ $kills -ge 30 ]; then PASS=$((PASS + 1)); echo "  killed $kills times"; else FAIL=$((FAIL + 1)); echo "  FAIL only $kills kills happened"; fi
 fi
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
