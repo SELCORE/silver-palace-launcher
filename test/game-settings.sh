@@ -31,7 +31,7 @@ export SILVER_CORE_DIR="$T"
 # every file and what is in it. the times in backup names are left out, their order stays
 tree() { perl -MFile::Find -e 'for my $r (@ARGV) { my (@o, %n); find({no_chdir => 1, wanted => sub { return if -d $_; my $f = substr($_, length $r); my $t = ""; if (open(my $h, "<", $_)) { local $/; $t = <$h> // "" }
   if ($f =~ s{/backups/(\d{8}-\d{6})-}{/backups/TIME-}) { $n{$1} = 1; $f .= " " . keys(%n) } $t =~ s/([^ -~])/sprintf "\\%02x", ord $1/ge; push @o, "$f: $t" }, preprocess => sub { sort @_ }}, $r); print map { "$_\n" } @o }' "$H" "$S"; }
-now() { sed -n "s/^$2=//p" "$1" | tr -d '\r' | tail -1; }   # <file> <key>
+now() { LC_ALL=C sed -n "s/^$2=//p" "$1" | LC_ALL=C tr -d '\r' | tail -1; }   # <file> <key>
 fresh() { rm -rf "$H" "$G"; mkdir -p "$H/wine" "$W" "$S/LocalCache"; : > "$H/.dx-chosen"; echo d3dmetal > "$H/wine/.silver-engine"; : > "$H/settings.conf"; }
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 
@@ -96,7 +96,7 @@ if [ "$PART" = 0 ]; then for core in ${SHELL_ONLY:+shell} $([ -n "${SHELL_ONLY:-
   before="$(tree)"; apply $core 1 $ALL; ok "again: nothing to do" "$([ "$(tree)" = "$before" ] && echo same)" same
   off; apply $core 0 $ALL; ok "all off: what the player had is back" "$(values)" "144.000000 dx12 0  "
   ok "  no marks left" "$(ls -A "$H" | grep -c 'applied\|rec-fps')" 0
-  played; apply $core 1 rec; sed 's/FrameRateLimit=.*/FrameRateLimit=90.000000/' "$GUS" > "$T/x"; cp "$T/x" "$GUS"; off; apply $core 0 rec; ok "changed in the game meanwhile: that one stays" "$(now "$GUS" FrameRateLimit)" 90.000000
+  played; apply $core 1 rec; LC_ALL=C sed 's/FrameRateLimit=.*/FrameRateLimit=90.000000/' "$GUS" > "$T/x"; cp "$T/x" "$GUS"; off; apply $core 0 rec; ok "changed in the game meanwhile: that one stays" "$(now "$GUS" FrameRateLimit)" 90.000000
 done; fi
 
 # a cut anywhere, then the next start, then everything off: the player's own values have to be back

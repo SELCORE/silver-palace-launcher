@@ -253,7 +253,8 @@ if section "graphics files"; then
 fi
 
 if [ -n "${CORE_FILE:-}" ]; then
-  ok "Swift left nothing to the shell" "$(grep -v ' 0$' "$T/core-did" 2>/dev/null | sort | uniq -c | tr '\n' ' ')" ""
+  # 137: the cutter above killed it, because the cp it cuts was started by Swift
+  ok "Swift left nothing to the shell" "$(grep -v -e ' 0$' -e ' 137$' "$T/core-did" 2>/dev/null | sort | uniq -c | tr '\n' ' ')" ""
   echo "  Swift was asked: $(cut -d ' ' -f 1 "$T/core-did" 2>/dev/null | sort | uniq -c | tr -s ' \n' ' ')"
 fi
 echo "passed $PASS, failed $FAIL"
