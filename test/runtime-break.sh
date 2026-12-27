@@ -42,12 +42,16 @@ case "$1" in --version|cmd) ;; *) [ -e "$SILVER_HOME.changing" ] && echo "$1 loc
 case "$1" in
   --version) echo "wine-fake"; [ "$how" != slow ] || sleep 1 ;;
   wineboot) [ "$how" != bootloop ] || exec sleep 300; [ "$2" != -i ] || { mkdir -p "$s"; printf 'WINE REGISTRY Version 2\narch=x\n' > "$WINEPREFIX/system.reg"; }; [ -d "$s" ] && cp "$r/kernel32.dll" "$s/kernel32.dll" && sed "s/^arch=.*/$(grep '^arch=' "$r/.silver-wine")/" "$WINEPREFIX/system.reg" > "$WINEPREFIX/system.reg.t" && mv "$WINEPREFIX/system.reg.t" "$WINEPREFIX/system.reg" ;;
-  cmd) [ "$how" != nowin ] && [ "$how" != nocmd ] ;;
+  winecfg) sleep 5 ;;
+  cmd) [ -z "${LINGER:-}" ] || ( exec -a "$r/bin/wineserver" sleep 4 ) > /dev/null 2>&1 &   # a real wineserver stays for a few seconds
+    [ "$how" != nowin ] && [ "$how" != nocmd ] ;;
   *) [ "$how" != nowin ] ;;
 esac
 W
   cat > "$d/wine/bin/wineserver" <<'W'
 #!/bin/bash
+me="$(cd "$(dirname "$(dirname "$0")")" && pwd)"
+case "$1" in -k*) pkill -f "^$me/bin/wineserver" ;; -w) while pgrep -f "^$me/bin/wineserver" >/dev/null; do sleep 0.1; done ;; esac
 [ "$1" != -w ] || [ "$(cat "$(dirname "$(dirname "$0")")/how")" != hang ] || sleep 300
 exit 0
 W
@@ -161,12 +165,16 @@ fi
 
 if section "a change that was cut off before the check"; then
   half() { from a1; mv "$W" "$A/$2"; cp -R "$T/p/$1/wine" "$W"; echo "$1" > "$W/.silver-runtime"; echo dxmt > "$W/.silver-engine"; echo x > "$W/.silver-custom"; echo "fit 1 x86_64" > "$A/.runtime-swap"; }   # <the new Wine> <where the old one is>
+  export LINGER=1
   half nocmd wine-previous; ctl repair; ok "repair with a new Wine that doesn't run: back to the old one, and the repair goes on to its end" "$? $(name "$W") $(runs) $(left)$(grep -c '^repair=done' "$T/out")" "0 a1 runs 1"
   half nocmd wine-previous; rm -rf "$A/wine-previous" "$P/drive_c/windows/system32/kernel32.dll"; echo fine > "$W/how"; ctl repair; ok "the old one was cleaned up and the environment is broken: repair makes it again" "$? $(arch) $(left)$(grep -c '^repair=done' "$T/out")" "0 x86_64 1"
-  half nocmd wine-previous; rm -rf "$A/wine-previous"; printf '#!/bin/bash\nexit 6\n' > "$T/bin/curl"; chmod +x "$T/bin/curl"; hash -r
+  half nocmd wine-previous; rm -rf "$A/wine-previous"; ctl repair; ok "one the player put in from a file isn't replaced, but repair doesn't say it's done" "$? $(name "$W") $(grep -c '^repair=done' "$T/out")" "1 nocmd 0"
+  half nocmd wine-previous; rm -rf "$A/wine-previous" "$W/.silver-custom"; printf '#!/bin/bash\nexit 6\n' > "$T/bin/curl"; chmod +x "$T/bin/curl"; hash -r
   ctl repair; ok "the old one was cleaned up and there is no internet to get Wine again: repair doesn't say it's done" "$? $(grep -c '^repair=done' "$T/out")" "1 0"; rm "$T/bin/curl"; hash -r
-  half nocmd wine-previous; rm -rf "$A/wine-previous"; mkdir -p "$A/cache"; n="$(sed -n 's/^RUNTIME_NAME="\(.*\)"/\1/p' silverctl/config.sh | head -1)"; cp "$T/a2.tar.xz" "$A/cache/$n.tar.xz"; h="$(perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)' "$T/a2.tar.xz")"
+  half nocmd wine-previous; rm -rf "$A/wine-previous" "$W/.silver-custom"; mkdir -p "$A/cache"; n="$(sed -n 's/^RUNTIME_NAME="\(.*\)"/\1/p' silverctl/config.sh | head -1)"; cp "$T/a2.tar.xz" "$A/cache/$n.tar.xz"; h="$(perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)' "$T/a2.tar.xz")"
   ./test/one-file.sh "$CTL" | sed "s/^RUNTIME_SHA256=.*/RUNTIME_SHA256=$h/" > "$T/ctl2.sh"; /bin/bash "$T/ctl2.sh" repair > "$T/out" 2>&1; ok "  with it: Wine is put in again" "$? $(name "$W") $(runs) $(left)$(grep -c '^repair=done' "$T/out")" "0 $n runs 1"
+  half a2 wine-previous; ctl repair; inst a1; ok "right after a repair another Wine can go in: nothing of Wine is left running" "$? $(name "$W")" "0 a1"
+  half a2 .runtime-old; echo "swap 1 x86_64" > "$A/.runtime-swap"; ctl winecfg & sleep 1.5; inst a1; ok "winecfg open since a cut off change doesn't block the next one" "$? $(name "$W")" "0 a1"; wait
   half nocmd wine-previous; rm -rf "$A/wine-previous"; ctl play --direct; ok "  and play isn't stopped by it either" "$(grep -c '되돌릴 이전' "$T/out") $(left)" "0 "
   half nocmd .runtime-old; mkdir -p "$A/wine-previous/half"; inst a2; ok "installing again keeps the only good one" "$? $(name "$W") previous=$(name "$A/wine-previous") $(left)" "0 a2 previous=a1 "
   half nocmd .runtime-old; ctl runtime-rollback; ok "going back by hand then: the old one is in" "$(name "$W") $(runs) $(left)" "a1 runs "

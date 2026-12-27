@@ -122,9 +122,9 @@ arm64_settings() { # <바꾸기 전 Wine: none|arm64|x86_64>
 # 넷째와 다섯째는 바꾸고 있는 명령의 <pid> <스크립트 이름>: 표를 못 쓴 채(디스크가 가득 참) 바꾸는 중이어도 그 명령이 살아 있으면 건드리지 않아요.
 # 셋째 값은 바꾸기 전 Wine의 종류(none, arm64, x86_64), 둘째 값은 바꾸기 전 Wine이 이 맥에서 돌았으면 1이에요: 전에도 안 돌았으면 새 Wine 탓이 아니라서 되돌리지 않아요.
 RUNTIME_OLD="$APP_HOME/.runtime-old"
-RUNTIME_KEEP=0
+RUNTIME_KEEP=0 RUNTIME_OWNER=""
 runtime_mark() { # <단계> <1|0> <바꾸기 전 종류>
-  echo "$1 $2 $3 $$ ${SELF##*/} $RUNTIME_KEEP" | write_file "$RUNTIME_SWAP" || die "Wine을 바꾸지 못했어요."
+  echo "$1 $2 $3 ${RUNTIME_OWNER:-$$ ${SELF##*/}} $RUNTIME_KEEP" | write_file "$RUNTIME_SWAP" || die "Wine을 바꾸지 못했어요."
 }
 runtime_arch_was() { if runtime_arm64; then echo arm64; elif [ -x "$WINE_DIR/bin/wine" ]; then echo x86_64; else echo none; fi; }
 runtime_runs() { # <wine 폴더>  이 Wine이 켜지나요 (Windows 환경은 안 봐요). 처음 켜는 Wine은 Rosetta가 번역하느라 느려요
@@ -136,8 +136,11 @@ runtime_works() { # 지금 Wine이 지금 Windows 환경에서 Windows 프로그
   [ -d "$DRIVE_C" ] || return 0
   prefix_ok && WINEDLLOVERRIDES="mscoree,mshtml=" timed 120 w cmd /c exit >/dev/null 2>&1
 }
-runtime_checked() { # 한 번 실패로 안 돈다고 하지 않아요: 느린 첫 실행이나 바쁜 맥일 수 있어서 Wine을 끄고 한 번 더 봐요
-  runtime_works || { prefix_stop; runtime_works; }
+runtime_checked() { # 켜 보고 Wine을 끈 채로 끝내요 (남은 wineserver는 몇 초 떠 있어서 바로 뒤의 명령이 막혀요). 한 번 실패로 안 돈다고 하지 않아요: 느린 첫 실행이나 바쁜 맥일 수 있어서 Wine을 끄고 한 번 더 봐요
+  local rc=0
+  runtime_works || { prefix_stop; runtime_works; } || rc=1
+  prefix_stop
+  return $rc
 }
 runtime_swap() { # <새 wine 폴더> <바꾸기 전 Wine이 돌았으면 1>  쓰던 Wine을 새 것으로 바꿔 끼우고, 쓰던 것은 WINE_PREV에 둬요
   local new="$1" ok="$2" was
@@ -249,7 +252,7 @@ runtime_guard() { # main이 불러요: Wine을 바꾸다 끊겼으면 정리해�
   change_end
 }
 runtime_recover() {
-  local st ok was
+  local st ok was RUNTIME_OWNER="- -"   # 정리만 하고 가요: 내 번호를 적으면 내가 끝날 때까지 다른 명령이 막혀요 (winecfg는 몇 분씩 떠 있어요)
   ! change_marked || return 0
   first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ _ RUNTIME_KEEP <<< "$REPLY"   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
   case "$st" in

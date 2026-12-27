@@ -24,7 +24,7 @@ cmd_stop() {
 # 고치기 단추: 런처 쪽 상태만 처음처럼 맞춰요. 게임 파일은 건드리지 않아요 (게임 파일 검사는 공식 실행기 몫이에요).
 #   남은 Wine 프로세스와 표시 파일 정리 → Wine이 안 돌면 다시 깔기 → 레지스트리 설정 다시 쓰기 → 그래픽 파일 다시 넣기
 cmd_repair() {
-  local i eng
+  local i eng good=0
   home_missing && die "데이터 폴더가 있는 디스크가 연결되어 있지 않아요: %s" "$(readlink "$APP_HOME")"
   prefix_free
   game_up && die "게임을 끈 뒤에 고쳐 주세요."
@@ -37,8 +37,7 @@ cmd_repair() {
   rm -f "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG" "$PLAY_STARTING" "$LAUNCHER_STALE"
   rm -rf "$APP_HOME"/.runtime-new.*; rm -f "$RUNTIME_SWAP".tmp.*
   runtime_settle go
-  # Windows 환경이 멀쩡해 보이는데 Windows 프로그램이 안 켜져도 Wine 탓으로 봐요 (환경이 망가졌으면 아래에서 새로 만들어요)
-  if ! runtime_runs "$WINE_DIR" || { prefix_ok && ! runtime_checked; }; then
+  if ! runtime_runs "$WINE_DIR"; then
     warn "Wine이 제대로 돌지 않아서 다시 깔아요."
     # 다시 까는 것도 안 되면(인터넷이 없거나 받은 Wine이 안 켜지면) 남겨 둔 이전 Wine으로 돌아가요
     apart cmd_install_runtime
@@ -70,8 +69,14 @@ cmd_repair() {
   else
     engine_apply "$eng"; prefix_fit
   fi
-  wine_settle 2>/dev/null
-  runtime_checked || die "Windows 환경을 만들지 못했어요. 로그: %s/wineboot.log" "$LOG_DIR"
+  # 다 맞췄는데도 Windows 프로그램이 안 켜지면 Wine을 다시 깔아 봐요 (직접 깐 Wine은 바꾸지 않아요). 그래도 안 되면 고쳤다고 하지 않아요
+  if runtime_checked; then good=1; fi
+  if [ $good = 0 ] && ! runtime_custom; then
+    warn "Wine이 제대로 돌지 않아서 다시 깔아요."
+    cmd_install_runtime
+    if runtime_checked; then good=1; fi
+  fi
+  [ $good = 1 ] || die "Windows 환경을 만들지 못했어요. 로그: %s/wineboot.log" "$LOG_DIR"
   # 실행 파일 위치: 직접 고른 게 아니면 다시 찾아요
   if [ -d "$DRIVE_C" ] && ! grep -qx 'manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
     rm -f "$APP_HOME/exes.conf"; EXES_WHY=repair find_exes >/dev/null || true
