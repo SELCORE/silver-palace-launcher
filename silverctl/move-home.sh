@@ -65,10 +65,27 @@ tree_diff() {
   ' "$@"
 }
 COPY_PID=""
+copy_left() { # <대상>  그 폴더로 복사하고 있는 ditto나 cp의 번호 (한 줄에 하나)
+  ps -wwxo pid=,command= 2>/dev/null | TO=" $1" awk '{ n = length($0) - length(ENVIRON["TO"]) }
+    n > 0 && substr($0, n + 1) == ENVIRON["TO"] && ($2 ~ /(^|\/)(ditto|cp)$/ || $3 ~ /(^|\/)ditto$/) { print $1 }'
+}
+copy_stop() { # <대상>  강제로 꺼진 명령이 남긴 복사를 꺼요. 살아 있으면 지운 폴더에 계속 써넣어요
+  local i pids
+  for ((i = 0; i < 50; i++)); do
+    pids="$(copy_left "$1")"
+    [ -n "$pids" ] || return 0
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+    sleep 0.2
+  done
+  return 1
+}
 copy_progress() { # <원본> <대상> <원본 KB>
   local u0 u pct last=-1 total="$3" vol rc=0
   vol="$(dirname "$2")"; u0="$(used_kb "$vol")"; u0="${u0:-0}"
   ditto "$1" "$2" & COPY_PID=$!
+  # 이 스크립트가 강제로 꺼지면(KILL) 뒷정리를 못 해요: 복사만 혼자 남아 디스크를 채우지 않게 같이 꺼요
+  ( while kill -0 $$ 2>/dev/null; do kill -0 "$COPY_PID" 2>/dev/null || exit 0; sleep 1; done; kill "$COPY_PID" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
   while kill -0 "$COPY_PID" 2>/dev/null; do
     sleep 2
     u="$(used_kb "$vol")"; u="${u:-$u0}"; pct=$(( (u - u0) * 100 / (total > 0 ? total : 1) ))

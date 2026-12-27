@@ -10,6 +10,7 @@ export HOME="$T/user" SILVER_HOME="$T/home0"; mkdir -p "$HOME" "$T/bin"
 # a function that called the real ditto never got to the line after it
 cat > "$T/bin/ditto" <<'X'
 #!/bin/bash
+[ -z "${SLOW:-}" ] || { mkdir -p "$2"; for i in $(seq 100); do echo "$i" >> "$2/part"; sleep 0.2; done; exit 0; }
 if [ -x /usr/bin/ditto ]; then /usr/bin/ditto "$1" "$2"; else cp -a "$1" "$2"; fi || exit 1
 [ -z "${DROP:-}" ] || { rm -f "$2/$DROP"; echo "dropped $DROP"; }
 X
@@ -81,7 +82,22 @@ old; link "$EX" "$cut; find_exes() { exec true; }" >/dev/null; ok "power cut rig
 run : find_exes >/dev/null; ok "the next look throws the old one away" "$(what) $(left)" "ex 0"
 old; mkdir -p "$SILVER_HOME/.game-import"; game "$SILVER_HOME/.game-import" half; run : find_exes >/dev/null
 ok "a half copy never counts as the game" "$(sed -n 's/^game=//p' "$SILVER_HOME/exes.conf")" "$R/SilverPalaceClient.exe"
-link "$EX" >/dev/null; ok "and the next import clears it" "$(what) $(left)" "ex 0"
+ok "and it is cleared away" "$(left)" 0
+# killed for real (kill -9), the copy still writing: half a real game is tens of GB
+killed() { # starts an import with a slow ditto, $K is the one to kill
+  old; export SLOW=1
+  /bin/bash -c '. "$1"; need_wine() { :; }; game_up() { false; }; launcher_up() { false; }; wine_running() { false; }; cp() { return 1; }; change_must link-game; cmd_link_game "$2"' link-game "$T/lib.sh" "$EX" >/dev/null 2>&1 &
+  K=$!; for _ in $(seq 100); do [ -f "$SILVER_HOME/.game-import/part" ] && break; sleep 0.1; done
+  unset SLOW
+}
+copying() { ps -wwxo command= | grep -c "[d]itto .*$SILVER_HOME/.game-import\$" || true; }
+killed; ok "sanity: the copy is running" "$([ "$(copying)" -gt 0 ] && echo yes)" yes
+run : exes_refresh >/dev/null; ok "a look while it copies leaves it alone" "$([ -d "$SILVER_HOME/.game-import" ] && [ "$(copying)" -gt 0 ] && echo yes)" yes
+kill -9 $K; wait $K 2>/dev/null; out="$(link "$EX")"; ok "killed, then again at once" "$(no "$out") $(what) $(left) $(copying)" "1 ex 0 0"
+killed; kill -9 $K; wait $K 2>/dev/null; for _ in $(seq 50); do [ "$(copying)" = 0 ] && break; sleep 0.1; done
+ok "killed: its copy stops too" "$(copying) $(what)" "0 old"
+printf 'game=%s\nlauncher=%s\n' "$R/SilverPalaceClient.exe" "$R/SilverPalaceClient.exe" > "$SILVER_HOME/exes.conf"
+run : exes_refresh >/dev/null; ok "the next status throws the half copy away" "$(left) $(what)" "0 old"
 
 echo "== why there is no room"
 sp() { run "$1; space_need() { echo 100; }; free_bytes() { echo 5; }" space_check | grep '^space_'; }
