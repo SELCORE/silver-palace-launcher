@@ -70,6 +70,7 @@ extension Runner {
         guard busy, !poweringOff else { return nil }
         switch lastCommand {
         case "move-home": return String(localized: "데이터 폴더를 옮기는 중이에요. 지금 끄면 옮기기를 그만두고 원래 자리에 그대로 둬요. 다음에 런처를 켜면 남은 것을 정리해요.")
+        case "link-game": return String(localized: "게임을 가져오는 중이에요. 지금 끄면 다음에 처음부터 다시 가져와야 해요. 이미 있던 게임은 그대로 있어요.")
         case "snapshot": return String(localized: "스냅샷 작업이 아직 끝나지 않았어요. 지금 끄면 다음에 런처를 켤 때 마저 해요.")
         default: return nil
         }

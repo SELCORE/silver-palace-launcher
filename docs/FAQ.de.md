@@ -76,7 +76,7 @@ Ja. Kopier den Spielordner mit einer externen Platte oder Ähnlichem auf den Mac
 
 ### 8. Ich habe schon CrossOver oder Whisky. Ist das ein Problem?
 
-Nein. Der Launcher nutzt sein eigenes Wine und seine eigene Windows-Umgebung, und auch **Sofort beenden** beendet nur seine eigenen Prozesse. Ein Spiel, das in einer anderen App installiert ist, findet er aber nicht von selbst. Dafür gibt es **Spiel > Spielordner importieren …**.
+Nein. Der Launcher nutzt sein eigenes Wine und seine eigene Windows-Umgebung, und auch **Sofort beenden** beendet nur seine eigenen Prozesse. Ein Spiel, das du dort schon geladen hast, holst du mit **Spiel > Heruntergeladenes Spiel suchen…** herüber. Externe Laufwerke werden auch durchsucht.
 
 ### 9. Wo werden die Dateien gespeichert?
 

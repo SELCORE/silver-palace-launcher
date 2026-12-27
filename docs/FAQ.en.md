@@ -76,7 +76,7 @@ Yes. Copy the game folder to the Mac (external disk or similar) and pick it with
 
 ### 8. Can I keep CrossOver or Whisky installed?
 
-Sure. This launcher has its own Wine and its own Windows environment, and **Force Quit** only stops this launcher's processes. It won't find a game you installed in another app by itself though. Use **Game > Import Game Folder…** to bring it over.
+Sure. This launcher has its own Wine and its own Windows environment, and **Force Quit** only stops this launcher's processes. If you already downloaded the game there, **Game > Find a Downloaded Game…** finds it and brings it over. It looks on external disks too.
 
 ### 9. Where are the files stored?
 

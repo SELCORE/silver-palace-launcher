@@ -76,7 +76,7 @@ Sí. Copia la carpeta del juego al Mac, por ejemplo con un disco externo, y elí
 
 ### 8. Ya tengo CrossOver o Whisky. ¿Pasa algo?
 
-No. Este lanzador usa su propio Wine y su propio entorno de Windows, y **Forzar salida** solo cierra sus propios procesos. Eso sí, no encuentra solo un juego instalado en otra app. Para traerlo, usa **Juego > Importar carpeta del juego…**.
+No. Este lanzador usa su propio Wine y su propio entorno de Windows, y **Forzar salida** solo cierra sus propios procesos. Si ya descargaste el juego allí, **Juego > Buscar un juego ya descargado…** lo encuentra y lo trae. También busca en discos externos.
 
 ### 9. ¿Dónde se guardan los archivos?
 
