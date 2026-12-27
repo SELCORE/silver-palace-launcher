@@ -122,9 +122,12 @@ flag_since() { local t; t="$(awk '{print $1; exit}' "$1" 2>/dev/null || true)"; 
 kb_of() { { du -sk "$@" 2>/dev/null || true; } | awk '{s += $1} END {print s + 0}'; }
 # Finder에서 켠 앱에는 LANG이 없고, 그러면 맥의 df와 lsof가 한글 이름을 ?나 \x..로 바꿔 찍어서 경로가 안 맞아요 (맥 2026-12-22)
 mount_of() { LC_ALL=en_US.UTF-8 df -P "$1" 2>/dev/null | awk 'NR == 2 {for (i = 6; i <= NF; i++) printf "%s%s", (i > 6 ? " " : ""), $i}'; }
-fs_type() { # apfs, hfs, exfat, msdos, ...
-  local m; m="$(mount_of "$1")"
-  /sbin/mount 2>/dev/null | M=" on $m (" awk '{ i = index($0, ENVIRON["M"]); if (i) { s = substr($0, i + length(ENVIRON["M"])); sub(/[,)].*/, "", s); print s; exit } }' || true
+fs_type() { fs_at "$(mount_of "$1")"; }   # apfs, hfs, exfat, msdos, ...
+fs_at() { # <볼륨>  디스크를 건드리지 않아요 (df는 응답 없는 네트워크 디스크에서 멈춰요)
+  /sbin/mount 2>/dev/null | M=" on $1 (" awk '{ i = index($0, ENVIRON["M"]); if (i) { s = substr($0, i + length(ENVIRON["M"])); sub(/[,)].*/, "", s); print s; exit } }' || true
+}
+tm_snapshots() { # <경로>  그 볼륨에 남은 타임머신 로컬 스냅샷 수. macOS는 자리가 필요하면 지우지만, 그때까지는 남은 공간에서 빠져 있어요
+  timed 10 tmutil listlocalsnapshots "$(mount_of "$1")" 2>/dev/null | grep -c 'com\.apple\.TimeMachine' || true
 }
 # <경로>가 있는 볼륨의 남은 공간 (바이트). 아직 없는 경로는 있는 윗 폴더로 재요 (외장 디스크로 옮긴 데이터 폴더의
 # 링크는 df가 따라가요). 지워도 되는 스냅숏 같은 공간은 치지 않아요: Wine 안의 공식 실행기가 보는 값(statfs)과 같아야 해요.

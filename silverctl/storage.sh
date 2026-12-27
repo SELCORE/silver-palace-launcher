@@ -7,7 +7,7 @@ clean_paths() { # <항목> → 지울 경로 (한 줄에 하나)
     logs) log_candidates ;;   # 아직 쓰는 로그와 알리고 있는 멈춤 보고서는 빼요
     runtime) # 받아 둔 압축 파일, 예전 판이 쉬게 둔 다른 Wine, 따로 받던 ACE 모듈, 끊긴 설치가 남긴 임시 폴더
       find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.tar.xz' -o -name '*.tar.gz' \) 2>/dev/null || true
-      ls -d "$RUNTIMES_DIR" "$ENGINE_DIR/ace" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" "$WINE_PREV" 2>/dev/null || true ;;
+      ls -d "$RUNTIMES_DIR" "$ENGINE_DIR/ace" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" "$WINE_PREV" "$GAME_IMPORT" 2>/dev/null || true ;;
     temp) ls -d "$DRIVE_C"/users/*/AppData/Local/Temp/* "$DRIVE_C"/users/*/Temp/* "$DRIVE_C"/windows/temp/* \
             "$INSTALLER_DIR" 2>/dev/null ;;
     crashes) ue_crash_globs; ls -d "$DRIVE_C"/users/*/AppData/Local/CrashDumps/* 2>/dev/null ;;
@@ -56,7 +56,7 @@ cmd_uninstall() { # --keep-game | --all
     rm -rf "$WINE_DIR" "$RUNTIMES_DIR" "$ENGINE_DIR" "$CACHE_DIR" "$LOG_DIR" "$SETTINGS" "$APP_HOME/exes.conf" \
       "$KEEPER_PID" "$SHOW_FLAG" "$LAUNCHER_STALE" "$WARM_FLAG" "$PAUSED_FLAG" "$APP_HOME"/.runtime-new.* "$APP_HOME/.runtime-old" "$RUNTIME_SWAP" \
       "$APP_HOME/accounts" "$APP_HOME/low-spec.saved" "$APP_HOME/low-spec.fsrmark" "$APP_HOME/shader-backups" "${SNAP_DIR:?}" "${SNAP_JOURNAL:?}" "${ENGINE_AUTO:?}" \
-      "${WINE_PREV:?}" "${RUNTIME_HOLD:?}" "${RUNTIME_UPDATED:?}" "${ARM64_SETTINGS:?}"   # 저장한 로그인은 게임과 같이 남기지 않아요
+      "${WINE_PREV:?}" "${RUNTIME_HOLD:?}" "${RUNTIME_UPDATED:?}" "${ARM64_SETTINGS:?}" "${GAME_IMPORT:?}"   # 저장한 로그인은 게임과 같이 남기지 않아요
     note "게임과 공식 실행기는 여기에 남겨 뒀어요: %s" "$PREFIX"
     echo "uninstalled=keep-game"
   fi

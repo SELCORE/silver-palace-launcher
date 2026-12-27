@@ -76,7 +76,7 @@ Bisa. Salin folder game ke Mac, misalnya lewat disk eksternal, lalu pilih dengan
 
 ### 8. Saya sudah punya CrossOver atau Whisky. Tidak apa-apa?
 
-Tidak apa-apa. Launcher ini memakai Wine dan lingkungan Windows sendiri, dan **Paksa keluar** hanya menutup prosesnya sendiri. Tapi game yang terpasang di aplikasi lain tidak ditemukan otomatis. Untuk memindahkannya, pakai **Game > Impor folder game…**.
+Tidak apa-apa. Launcher ini memakai Wine dan lingkungan Windows sendiri, dan **Paksa keluar** hanya menutup prosesnya sendiri. Kalau game sudah diunduh di sana, **Game > Cari game yang sudah diunduh…** akan menemukan dan mengimpornya. Disk eksternal juga dicari.
 
 ### 9. File disimpan di mana?
 

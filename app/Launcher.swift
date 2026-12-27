@@ -1697,7 +1697,7 @@ final class Runner: ObservableObject {
             then(out, ok)
             let n = (Runner.parse(out)["space_short"] ?? "").split(separator: "|").map(String.init)
             guard n.count == 3 else { return }
-            self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요."),
+            self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요.") + self.heldSpaceText(snapshots: Int(Runner.parse(out)["space_snapshots"] ?? "") ?? 0),
                             actions: [(String(localized: "외장 SSD로 옮기기…"), { self.settingsTabRequest = SettingsPanel.storage }),
                                       (String(localized: "그래도 받기"), { self.runDownload(args + ["--force"], then: then) })])
         }
@@ -1774,7 +1774,7 @@ final class Runner: ObservableObject {
             if bad("download") != nil { steps.append { done in self.run(["download-resume"]) { _, ok in self.poll(); done(ok) } } }
             var manual: [String] = []
             if bad("network") != nil { manual.append(String(localized: "인터넷 연결을 확인해 주세요.")) }
-            if bad("space")?.state == "fail" { manual.append(String(localized: "저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요.")) }
+            if bad("space")?.state == "fail" { manual.append(String(localized: "저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요.") + self.heldSpaceText()) }
             if bad("macos") != nil { manual.append(String(localized: "macOS를 최신으로 업데이트하면 더 잘 돌아요.")) }
             let noGame = bad("game") != nil && bad("launcher") != nil
             let finish = {
@@ -1835,7 +1835,7 @@ final class Runner: ObservableObject {
         run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { notFound() } } }
     }
     func linkGame() {
-        if let p = pick(folder: true, prompt: String(localized: "윈도우에서 받아 둔 실버 팰리스 폴더")) { run(["link-game", p]) }
+        if let p = pick(folder: true, prompt: String(localized: "윈도우에서 받아 둔 실버 팰리스 폴더")) { importGame(p) }
     }
     func pickExe(_ kind: String) {
         let prompt = kind == "game" ? String(localized: "게임 실행 파일(.exe)") : String(localized: "공식 실행기(.exe)")
@@ -2367,6 +2367,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State var askBetaCode = false
     @State var betaCodeState = ""
+    @State var showFindGame = false
     @State var startChecked = false   // 켤 때 한 번: 베타 코드, 앱 위치
 
     static let width: CGFloat = 960
@@ -2456,6 +2457,7 @@ struct ContentView: View {
         .onChange(of: r.loaded) { _, loaded in
             guard loaded, !startChecked else { return }
             startChecked = true
+            r.offerFoundGame()
             if AppChannel.isBeta {
                 BetaCode.check(r) { v in
                     if v == "missing" || v == "bad" { betaCodeState = v; askBetaCode = true }
@@ -2466,6 +2468,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showLog) { LogSheet(r: r) }
+        .sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
         .sheet(isPresented: $r.showCompare) { CompareSheet(r: r) }
         .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r, art: official.background) }
         .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
@@ -2978,6 +2981,10 @@ struct ContentView: View {
         HStack {
             Text("시작하기").font(.system(size: 14, weight: .bold))
             Spacer()
+            if !r.downloading {
+                Button("이미 받았어요…") { showFindGame = true }.buttonStyle(.plain).underline()
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).help("다른 앱이나 외장 디스크에 받아 둔 게임을 찾아 가져와요")
+            }
             Text(verbatim: "\(current + 1)/3").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
         }
         .padding(.bottom, 1)
@@ -3234,6 +3241,7 @@ struct FoldNote: View {
 struct SettingsPanel: View {
     @ObservedObject var r: Runner
     @Binding var askExe: Bool
+    @State var showFindGame = false
     @Binding var motionBackground: Bool
     let close: () -> Void
     @Binding var tab: Int          // 메인 창이 열 칸을 정해요 (오류·알림의 해결 단추)
@@ -3242,6 +3250,7 @@ struct SettingsPanel: View {
     @State var askRollback = false
     @State var askWineRollback = false
     @State var showProfile = false
+    @State var showLicenses = false
     @State var askClearShaders = false
     @State var showD3DMetalLicense = false
     @State var askRaytracing = false
@@ -3304,6 +3313,7 @@ struct SettingsPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .shadow(color: .black.opacity(0.5), radius: 24, y: 8)
         .onAppear { envVars = r.settings["env_vars"] ?? ""; proxy = r.settings["proxy"] ?? "" }
+        .onChange(of: r.settings["env_vars"]) { _, v in envVars = v ?? "" }   // 추천 설정이 지웠는데 칸에 남은 글을 다시 넣지 않게
     }
 
     // 칸 번호 (오류·알림의 해결 단추가 이 번호로 열어요)
@@ -3449,6 +3459,10 @@ struct SettingsPanel: View {
                                  "불러오기 전에 무엇이 바뀌는지 보여 줘요. 계정 정지 위험이 있는 실험 설정과 Wine 종류는 코드로 바뀌지 않아요."])
             }
             .sheet(isPresented: $showProfile) { ProfileSheet(r: r) }
+            Section("정보") {
+                Button("오픈 소스 라이선스…") { showLicenses = true }
+            }
+            .sheet(isPresented: $showLicenses) { LicensesSheet(wine: (r.status["home"] ?? "") + "/wine/share/licenses") }
         }
         .formStyle(.grouped)
         .onAppear { r.checkRollback() }
@@ -3615,6 +3629,7 @@ struct SettingsPanel: View {
                     Button("설치 파일로 설치…") { close(); r.install(nil) { askExe = true } }
                     Button("게임 폴더 가져오기…") { r.linkGame() }
                 }
+                Button("받아 둔 게임 찾기…") { showFindGame = true }.sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
                 Button("게임 폴더 열기") { r.run(["open-game"], quiet: true) }
                 if !r.installer.isEmpty {
                     Text(verbatim: String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer))

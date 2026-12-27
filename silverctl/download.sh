@@ -35,6 +35,7 @@ space_check() {
   free="$(free_bytes "$(game_dir)")"; [[ "$free" =~ ^[0-9]+$ ]] || return 0
   [ "$free" -ge "$need" ] && return 0
   echo "space_short=$free|$need|$GAME_SPACE_GIB"
+  echo "space_snapshots=$(tm_snapshots "$APP_HOME")"
   warn "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 999999999) / 1000000000 ))" "$((free / 1000000000))"
   exit 3
 }

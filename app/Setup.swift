@@ -229,6 +229,10 @@ struct MacCheckSummary: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: Self.recLine(r.macSpec)).font(.system(size: 12)).opacity(0.7)
                     .fixedSize(horizontal: false, vertical: true)
+                if let off = Self.offLine(r.macSpec) {
+                    Text(verbatim: off).font(.system(size: 12)).foregroundStyle(Ink.waiting)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .task { if r.macSpec.isEmpty { r.macCheck() } }
@@ -240,6 +244,19 @@ struct MacCheckSummary: View {
         var line = String(localized: "\(chip) · 메모리 \(mem)GB · GPU 코어 \(gpu)개 · macOS \(os)")
         if m["spec_air"] == "1" { line += " · " + String(localized: "팬 없는 맥북 에어") }
         return line
+    }
+    /// 지금 켜져 있어서 추천 설정이 끌 것 (silverctl의 rec_off). 없으면 nil
+    static func offLine(_ m: [String: String]) -> String? {
+        let items = (m["rec_off"] ?? "").split(separator: " ").map { k -> String in
+            switch k {
+            case "raytracing": return String(localized: "레이 트레이싱")
+            case "fsr_metalfx": return String(localized: "FSR 프레임 생성을 MetalFX로 (실험)")
+            case "env_vars": return String(localized: "직접 넣은 환경 변수")
+            case "low_spec": return String(localized: "저사양 호환")
+            default: return String(k)
+            }
+        }
+        return items.isEmpty ? nil : String(localized: "꺼지는 것: \(items.joined(separator: ", "))")
     }
     static func recLine(_ m: [String: String]) -> String {
         var items: [String] = []
@@ -270,8 +287,13 @@ struct MacCheckSheet: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 계정 정지 위험이 있는 실험 설정과 MetalFX는 건드리지 않아요.")
+            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let env = r.settings["env_vars"], !env.isEmpty {   // 지우면 되돌릴 수 없어서 복사해 둘 수 있게 보여 줘요
+                Text("지워질 환경 변수 (필요하면 복사해 두세요)").font(.system(size: 12)).foregroundStyle(Ink.waiting)
+                Text(verbatim: env).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)

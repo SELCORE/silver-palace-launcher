@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, game-lang, game-mode, hotfix-restart, mem-low, parts, play-guards, poll-cost, report-values, runtime-break, setup-break, update-apply, update-back, who-is-the-game, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, game-lang, game-mode, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, update-apply, update-back, who-is-the-game, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery kills at a file command)
@@ -106,6 +106,12 @@ jobs:
       - name: Game language numbers
         if: ${{ !cancelled() }}
         run: ./test/game-lang.sh
+      - name: Find a game another app already downloaded, bring it in, and break that on purpose (temp folders, tiny fake games)
+        if: ${{ !cancelled() }}
+        run: ./test/find-game.sh
+      - name: Recommended settings really turn off ray tracing, fsr frame gen and own env vars (temp folders)
+        if: ${{ !cancelled() }}
+        run: ./test/recommended.sh
       - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
         if: ${{ !cancelled() }}
         run: ./test/game-mode.sh
@@ -130,6 +136,7 @@ jobs:
           command -v x86_64-w64-mingw32-gcc
           STRICT=1 VERSION="0.0.0-${GITHUB_SHA::7}" ./build-app.sh
           codesign --verify --deep --strict "build/app.noindex/Silver Palace Launcher.app"
+          ./test/licenses.sh "$PWD/build/app.noindex/Silver Palace Launcher.app"
       - name: Package DMG and zip
         run: |
           ./make-dmg.sh

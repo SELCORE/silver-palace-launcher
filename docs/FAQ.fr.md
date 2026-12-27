@@ -76,7 +76,7 @@ Oui. Copie le dossier du jeu sur le Mac, avec un disque externe par exemple, pui
 
 ### 8. J'ai déjà CrossOver ou Whisky. C'est un problème ?
 
-Non. Ce lanceur utilise son propre Wine et son propre environnement Windows, et **Forcer à quitter** ne ferme que ses propres processus. Par contre, il ne trouve pas tout seul un jeu installé dans une autre app. Pour l'importer, utilise **Jeu > Importer un dossier du jeu…**.
+Non. Ce lanceur utilise son propre Wine et son propre environnement Windows, et **Forcer à quitter** ne ferme que ses propres processus. Si tu y as déjà téléchargé le jeu, **Jeu > Chercher un jeu déjà téléchargé…** le trouve et l'importe. Les disques externes sont aussi parcourus.
 
 ### 9. Où sont rangés les fichiers ?
 

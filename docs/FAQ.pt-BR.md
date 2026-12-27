@@ -76,7 +76,7 @@ Sim. Copie a pasta do jogo para o Mac, com um disco externo por exemplo, e escol
 
 ### 8. Já tenho CrossOver ou Whisky. Tem problema?
 
-Não. Este launcher usa o próprio Wine e o próprio ambiente Windows, e o **Forçar encerramento** só fecha os processos dele. Mas ele não acha sozinho um jogo instalado em outro app. Para trazer, use **Jogo > Importar pasta do jogo…**.
+Não. Este launcher usa o próprio Wine e o próprio ambiente Windows, e o **Forçar encerramento** só fecha os processos dele. Se você já baixou o jogo lá, **Jogo > Procurar jogo já baixado…** encontra e traz. Discos externos também entram na busca.
 
 ### 9. Onde ficam os arquivos?
 
