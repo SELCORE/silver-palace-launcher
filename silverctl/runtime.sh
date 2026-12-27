@@ -123,8 +123,9 @@ arm64_settings() { # <바꾸기 전 Wine: none|arm64|x86_64>
 # 셋째 값은 바꾸기 전 Wine의 종류(none, arm64, x86_64), 둘째 값은 바꾸기 전 Wine이 이 맥에서 돌았으면 1이에요: 전에도 안 돌았으면 새 Wine 탓이 아니라서 되돌리지 않아요.
 RUNTIME_OLD="$APP_HOME/.runtime-old"
 RUNTIME_KEEP=0 RUNTIME_OWNER=""
-runtime_mark() { # <단계> <1|0> <바꾸기 전 종류>
-  echo "$1 $2 $3 ${RUNTIME_OWNER:-$$ ${SELF##*/}} $RUNTIME_KEEP" | write_file "$RUNTIME_SWAP" || die "Wine을 바꾸지 못했어요."
+runtime_mark() { runtime_note "$@" || die "Wine을 바꾸지 못했어요."; }
+runtime_note() { # <단계> <1|0> <바꾸기 전 종류>
+  echo "$1 $2 $3 ${RUNTIME_OWNER:-$$ ${SELF##*/}} $RUNTIME_KEEP" | write_file "$RUNTIME_SWAP"
 }
 runtime_arch_was() { if runtime_arm64; then echo arm64; elif [ -x "$WINE_DIR/bin/wine" ]; then echo x86_64; else echo none; fi; }
 runtime_runs() { # <wine 폴더>  이 Wine이 켜지나요 (Windows 환경은 안 봐요). 처음 켜는 Wine은 Rosetta가 번역하느라 느려요
@@ -173,6 +174,8 @@ runtime_finish() { # RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 �
   local bad fb st ok was keep
   read -r st ok was _ _ keep < "$RUNTIME_SWAP" || return 0
   [ "$st" = fit ] || return 0
+  [ "$keep" != 1 ] || RUNTIME_KEEP=1
+  runtime_note fit "$ok" "$was" || true   # 끊긴 걸 이어받았으면 이제 내가 하는 중이에요
   runtime_keep_old "$ok"
   arm64_settings "$was" || true   # 엔진을 다시 넣는 runtime_activated보다 먼저
   runtime_activated
@@ -184,7 +187,7 @@ runtime_finish() { # RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 �
   fi
   # 확인했으니 이전 Wine은 하나만 남겨요 (업데이트 되돌리기). 판이 같거나 남은 공간이 5GB보다 적으면 지워요
   fb="$(free_bytes "$APP_HOME" 2>/dev/null || echo 0)"; [[ "$fb" =~ ^[0-9]+$ ]] || fb=0
-  if [ "$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)" = "$(runtime_active)" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$keep" != 1 ] && [ "$fb" -le 5000000000 ]; }; then rm -rf "$WINE_PREV"; fi
+  if [ "$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)" = "$(runtime_active)" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$fb" -le 5000000000 ]; }; then rm -rf "$WINE_PREV"; fi
   # 이 판이 제대로 돌았으니 전에 미뤄 둔 표시가 있으면 지워요 (다시 깔다 끊긴 걸 고치기가 마저 끝냈을 때)
   if [ "$(cat "$RUNTIME_HOLD" 2>/dev/null)" = "$(runtime_active)" ]; then rm -f "$RUNTIME_HOLD"; fi
   prefix_restored
@@ -247,14 +250,15 @@ runtime_guard() { # main이 불러요: Wine을 바꾸다 끊겼으면 정리해�
   elif [ -d "$WINE_DIR" ] || [ ! -d "$RUNTIME_OLD" ]; then return 0; fi
   case "$REPLY" in fit*) return 0 ;; esac
   ! change_live && change_begin guard || return 0
-  ( runtime_recover ) >/dev/null 2>&1 || true
+  # "- -": 정리만 하고 가요. 내 번호를 적으면 내가 끝날 때까지 다른 명령이 막혀요 (winecfg는 몇 분씩 떠 있어요)
+  ( RUNTIME_OWNER="- -"; runtime_recover ) >/dev/null 2>&1 || true
   rm -f "$SILVER_DIED"
   change_end
 }
 runtime_recover() {
-  local st ok was RUNTIME_OWNER="- -"   # 정리만 하고 가요: 내 번호를 적으면 내가 끝날 때까지 다른 명령이 막혀요 (winecfg는 몇 분씩 떠 있어요)
+  local st ok was keep
   ! change_marked || return 0
-  first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ _ RUNTIME_KEEP <<< "$REPLY"   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
+  first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ _ keep <<< "$REPLY"; [ "$keep" != 1 ] || RUNTIME_KEEP=1   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
   case "$st" in
     prefix) wine_running || { prefix_unrestore && rm -f "$RUNTIME_SWAP"; } ;;
     return) wine_running || { runtime_return_files; runtime_mark fit 0 "$was"; } ;;
