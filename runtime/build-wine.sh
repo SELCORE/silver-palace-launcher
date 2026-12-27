@@ -69,8 +69,7 @@
 #   A controller connected after the game started is found too: xinput tells the game's windows again once
 #   it has opened the pad (silver_pad_notify, issue #21; WINE_SILVER_PAD_NOTIFY=0 turns it off).
 #   After two or more controllers left at the same time, the next one to connect works again; winebus had
-#   damaged its device list (silver_bus_unlink). A controller that comes back at once gets new device names
-#   (silver_xinput_name).
+#   damaged its device list (silver_bus_unlink).
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
 #   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
 #   program called XInputEnable just as a controller went away (silver_pad_wait).
@@ -1434,7 +1433,6 @@ silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WIN
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
 silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
-silver_xinput_name dlls/winexinput.sys|winexinput: the devices made for a controller get a new name every time, so a controller that comes back very quickly does not fail on the name of the old one
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
@@ -1849,53 +1847,6 @@ new = ('        if (!already_removed) controller_disable(controller);\n'
 if src.count(old) != 1:
     sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-wait)')
 src = src.replace(old, new)
-with open(path, 'w', encoding='utf-8') as f:
-    f.write(src)
-print('applied ' + mark)
-PY
-}
-
-# winexinput names the two devices it makes for a pad after the address of the pad's winebus device. When a pad
-# goes and another comes quickly, the new winebus device can get the address of the old one while the old
-# pair is still there: IoCreateDevice fails ("failed to create gamepad device, status 0xc0000035") and the
-# new pad is lost until it is connected again. A number that is new for every pair keeps the names apart;
-# nothing else in Wine reads them.
-silver_xinput_name() { # <dlls/winexinput.sys>
-  python3 -I - "$1/main.c" <<'PY'
-import sys
-mark = 'silver-xinput-name v1'
-path = sys.argv[1]
-with open(path, encoding='utf-8') as f:
-    src = f.read()
-if mark in src:
-    print('already ' + mark)
-    sys.exit(0)
-edits = [
-    (r'''    NTSTATUS status;
-
-    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&0",
-             device->DriverObject, fdo->bus_device);
-''',
-     r'''    NTSTATUS status;
-    static LONG name_index;  /* Silver Palace, ''' + mark + r''': a name is never used twice */
-    ULONG index = (ULONG)InterlockedIncrement(&name_index);
-
-    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&%lu&0",
-             device->DriverObject, fdo->bus_device, index);
-'''),
-    (r'''    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&1",
-             device->DriverObject, fdo->bus_device);
-''',
-     r'''    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&%lu&1",
-             device->DriverObject, fdo->bus_device, index);
-'''),
-]
-if src.count('static NTSTATUS create_child_pdos(DEVICE_OBJECT *device)\n') != 1:
-    sys.exit('ERROR: dlls/winexinput.sys/main.c is not as expected (silver-xinput-name): create_child_pdos')
-for old, new in edits:
-    if src.count(old) != 1:
-        sys.exit('ERROR: dlls/winexinput.sys/main.c is not as expected (silver-xinput-name): ' + old.strip().splitlines()[-2].strip())
-    src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
 print('applied ' + mark)
