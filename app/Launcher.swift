@@ -2742,8 +2742,8 @@ struct ContentView: View {
                     // 긴 말("Einstellungen" 등)은 한 줄 안에서 작아져요
                     Text("설정").font(.system(size: 16, weight: .bold))
                         .lineLimit(1).minimumScaleFactor(0.6)
-                        .padding(.horizontal, 6)
-                        .frame(width: 72, height: 58)
+                        .padding(.horizontal, 4)
+                        .frame(width: 84, height: 58)
                         .background(.white.opacity(showSettings ? 0.26 : 0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain).focusable(false)
@@ -2961,7 +2961,7 @@ struct ContentView: View {
             Circle().fill(s.color.opacity(s == .later ? 0.4 : 1)).frame(width: 7, height: 7)
             Text(t).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                 .foregroundStyle(Color.white.opacity(s == .later ? 0.55 : 1))
-            Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
+            Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail).help(Text(verbatim: d))
         }
     }
     var subtitle: String {

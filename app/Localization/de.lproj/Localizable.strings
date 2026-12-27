@@ -59,7 +59,7 @@
 "커널 안티치트" = "Kernel-Anti-Cheat";
 "확인하는 중…" = "Wird geprüft …";
 "작업 중이에요" = "Wird ausgeführt";
-"공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Der offizielle Launcher lädt im Hintergrund ohne Fenster (ca. 42 GB). Der Fortschritt wird hier angezeigt.";
+"공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Lädt im Hintergrund, ohne Fenster (ca. 42 GB). Fortschritt siehst du hier.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "Das Spiel wird vom offiziellen Launcher geladen · Launcher v%@";
 "탐정 어드벤처 ARPG · 런처 v%@" = "Detektiv-Abenteuer-ARPG · Launcher v%@";
 "확인 중…" = "Wird geprüft …";
@@ -320,7 +320,7 @@
 "이전 Wine이 켜지지 않아서 바꾸지 않았어요." = "Das vorherige Wine startet nicht, daher wurde nichts geändert.";
 "새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요." = "Der neue Launcher läuft auf diesem Mac nicht und wurde nicht installiert.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Start: %@ %@ (Engine: %@, Wine: %@)";
-"공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Lädt den Installer von der offiziellen Website, installiert den offiziellen Launcher und lädt dann das Spiel (ca. 42 GB)";
+"공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Lädt und installiert den offiziellen Launcher, dann das Spiel (ca. 42 GB)";
 "다운로드" = "Herunterladen";
 "공식 설치 파일" = "Offizieller Installer";
 "공식 설치 파일 확인" = "Offizieller Installer wird geprüft";
