@@ -68,6 +68,8 @@
 #   between controller and keyboard (silver_pad_deadzone, since sp11).
 #   A controller connected after the game started is found too: xinput tells the game's windows again once
 #   it has opened the pad (silver_pad_notify, issue #21; WINE_SILVER_PAD_NOTIFY=0 turns it off).
+#   A controller that goes away gives up its own slot; with four connected Wine reached past its list,
+#   and every controller stood still for 5 seconds (silver_pad_slot).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1428,6 +1430,7 @@ silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WIN
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
+silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine locked memory past its list, and every pad stood still for 5 seconds
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
@@ -1736,6 +1739,47 @@ edits = [
 for old, new in edits:
     if src.count(old) != 1:
         sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-notify): ' + old.splitlines()[0].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# xinput's find_opened_device() said that it had found a pad but not in which slot, so a removed pad's own
+# slot was never closed there (its next failed read did that later). With every slot above it in use the
+# answer was slot 4, one past the list: try_remove_device() then waited 5 seconds for a lock that is not one,
+# and no pad was read meanwhile. Newer Wine stores the slot; it also cancels the read that is still pending
+# before it frees the buffers, and waits only if there was something to cancel.
+silver_pad_slot() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-slot v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    ('        else if (!wcsicmp(device_path, controllers[i - 1].device_path)) return TRUE;\n',
+     '        else if (!wcsicmp(device_path, controllers[i - 1].device_path))\n'
+     '        {\n'
+     '            *free_slot = i - 1;  /* Silver Palace, ' + mark + ': try_remove_device() closes this slot */\n'
+     '            return TRUE;\n'
+     '        }\n'),
+    ('    if (find_opened_device(device_path, &i))\n'
+     '        controller_destroy(&controllers[i], TRUE);\n',
+     '    if (find_opened_device(device_path, &i))\n'
+     '        controller_destroy(&controllers[i], FALSE);\n'),
+    ('    CancelIoEx(controller->device, &controller->hid.read_ovl);\n'
+     '    WaitForSingleObject(controller->hid.read_ovl.hEvent, INFINITE);\n',
+     '    if (CancelIoEx(controller->device, &controller->hid.read_ovl))\n'
+     '        WaitForSingleObject(controller->hid.read_ovl.hEvent, INFINITE);\n'),
+]
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-slot): ' + old.splitlines()[0].strip())
     src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
