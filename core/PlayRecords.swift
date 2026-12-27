@@ -34,7 +34,7 @@ struct PlayRecords {
     var crashCause: Text { recent("crash-cause", since: now - 14 * Self.day).first.map { words(2, of: $0) } ?? "" }
     var badEnds: Text {
         .joined(recent("bad-ends", since: now - Self.day).map {
-            .joined([$0[0], $0[1], cFormat("%.6g", $0[2].leadingNumber)], by: ":")
+            .joined([$0[0], $0[1], plainNumber($0[2])], by: ":")
         }, by: ",")
     }
     /// "<when>" when Metal 4 was on and got switched off once.
@@ -60,7 +60,7 @@ struct PlayRecords {
         func isWhole(_ t: Text) -> Bool { (t.hasPrefix("-") ? Text(t.bytes.dropFirst()) : t).wholeNumber != nil }
         guard let at = r[0].wholeNumber, r[1] == "building" || r[1] == "settled", r[2].wholeNumber != nil, isWhole(r[3]), isWhole(r[4]),
               now - at <= 60 else { return "" }
-        return .joined([r[1], r[2], r[3], r[4], cFormat("%.6g", r[5].leadingNumber)], by: " ")
+        return .joined([r[1], r[2], r[3], r[4], plainNumber(r[5])], by: " ")
     }
     var live: Text {
         let line = (folder / "live").firstLine ?? ""

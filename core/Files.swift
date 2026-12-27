@@ -104,6 +104,12 @@ func cFormat(_ format: String, _ value: Double) -> Text {
     return Text(out.prefix(max(0, min(Int(n), out.count - 1))).map { UInt8(bitPattern: $0) })
 }
 
+/// The number a word starts with, written like awk writes it: whole numbers as they are, others with six digits.
+func plainNumber(_ word: Text) -> Text {
+    let v = word.leadingNumber
+    return Int(exactly: v).map { Text($0) } ?? cFormat("%.6g", v)
+}
+
 /// 0:00 today, on this Mac's clock.
 func midnight(before now: Int) -> Int {
     var t = time_t(now), day = tm()
