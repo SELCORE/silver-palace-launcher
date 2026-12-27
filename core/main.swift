@@ -20,6 +20,7 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "set": return try set(facts, home: home)
     case "processes": return try processes(facts, home: home)
     case "recover-wine": return try recoverWine(facts, home: home)
+    case "follow-start": return try followStart(facts, home: home)
     case "game-settings": return try applyGameSettings(facts, home: home, settings: settings)
     case "unpack-wine": return try unpackWine(facts, home: home)
     case "swap-wine": return try swapWine(facts, home: home)

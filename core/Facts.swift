@@ -37,6 +37,14 @@ struct Message {
     let template: Text, arguments: [Text]
     init(_ template: Text, _ arguments: Text...) { self.template = template; self.arguments = arguments }
     var text: Text { .joined([template] + arguments, by: Text([.unit])) }
+    /// In Korean, for the terminal.
+    var plain: Text {
+        var parts = arguments[...], out: [UInt8] = [], i = 0
+        while i < template.bytes.count {
+            if template.bytes[i...].starts(with: [UInt8(ascii: "%"), UInt8(ascii: "s")]) { out += parts.popFirst()?.bytes ?? []; i += 2 } else { out.append(template.bytes[i]); i += 1 }
+        }
+        return Text(out)
+    }
 }
 
 /// One file a command leaves different.

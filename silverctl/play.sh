@@ -90,8 +90,37 @@ device_note() { SPWIN_NOTE_SIZE="$DEVICE_NOTE_SIZE" spwin /note "${DIALOG_OK_AT[
 PLAY_TIMES="$LOG_DIR/play-times.log"   # 게임시작마다 단계별 걸린 시간 (초)
 # 게임시작: 실행기 창 찾기, 게임 시작 누르기, 알림 창 닫기, 게임 창 기다리기를 spwin.exe 하나가 0.1초마다 살피며 해요.
 # 단계는 앱의 진행 막대에 보이고, 게임 창이 뜨면 끝나요. 미리 켜 둔 실행기가 있으면 깨워서 바로 눌러요.
+START_OUTCOME="$PLAY_DIR/start-outcome"   # Swift 판이 남기는 "<창> <누름> <게임> <게임 창> <누른 수> <알림 창 수> <결과>": 때는 밀리초, 없으면 -
+start_follow() { # <기록 파일> <시작한 때 ms>  spwin이 하는 말(표준 입력)을 줄마다 바로 앱에 알리고, 부른 쪽의 tw tc tg tgw clicks dialogs res에 담아요
+  rm -f "$START_OUTCOME"
+  if core_on; then
+    CORE_FACTS=""; core_fact log "$1"; core_fact started_at "$2"; core_fact for_app "$([ "${SILVER_UI:-0}" = 1 ] && echo 1 || echo 0)"
+    if core_do follow-start && read -r tw tc tg tgw clicks dialogs res < "$START_OUTCOME"; then
+      rm -f "$START_OUTCOME"; tw="${tw#-}"; tc="${tc#-}"; tg="${tg#-}"; tgw="${tgw#-}"; return 0
+    fi
+    # 하다 멈췄으면 들은 데까지는 기록에 있어요: 그것부터 다시 읽고 나머지를 이어 들어요
+    if [ -s "$1" ]; then mv "$1" "$1.part"; start_follow_lines "$1" "$2" < <(cat "$1.part" -); rm -f "$1.part"; return 0; fi
+  fi
+  start_follow_lines "$1" "$2"
+}
+start_follow_lines() {   # Swift 판: core/GameStart.swift
+  local line ms
+  tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0
+  while IFS= read -r line; do
+    line="${line%$'\r'}"; echo "$line" >> "$1"
+    ms=""; [[ "$line" =~ ms=([0-9]+) ]] && ms="${BASH_REMATCH[1]}"
+    case "$line" in
+      event=window*) tw="$ms"; progress 40 "게임 시작을 누르는 중" ;;
+      event=click*) [ -n "$tc" ] || tc="$ms"; clicks=$((clicks + 1)) ;;
+      event=dialog*\ n=1) dialogs=$((dialogs + 1)) ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
+      event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
+      event=gamewin*) tgw="$ms"; : > "$GAMEWIN_FLAG"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$2")" ;;
+      result=*) res="${line#result=}" ;;
+    esac
+  done
+}
 cmd_play_official() {
-  local i t0 from=cold line ms tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0 e log
+  local i t0 from=cold tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0 e log
   game_up && { note "게임이 이미 켜져 있어요."; return 0; }
   t0="$(now_ms)"
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
@@ -125,19 +154,8 @@ cmd_play_official() {
   # 공식 실행기가 게임 시작 전에 파일을 검증하면 앱이 그 진행을 어림해요 (실행기가 읽은 양 ÷ 게임 폴더 크기)
   echo "game_kb=$(du -sk "$(game_dir)" 2>/dev/null | awk '{print $1 + 0}')"
   e="$(spwin_exe)"
-  while IFS= read -r line; do
-    line="${line%$'\r'}"; echo "$line" >> "$log"
-    ms=""; [[ "$line" =~ ms=([0-9]+) ]] && ms="${BASH_REMATCH[1]}"
-    case "$line" in
-      event=window*) tw="$ms"; progress 40 "게임 시작을 누르는 중" ;;
-      event=click*) [ -n "$tc" ] || tc="$ms"; clicks=$((clicks + 1)) ;;
-      event=dialog*\ n=1) dialogs=$((dialogs + 1)) ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
-      event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
-      event=gamewin*) tgw="$ms"; : > "$GAMEWIN_FLAG"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$t0")" ;;
-      result=*) res="${line#result=}" ;;
-    esac
   # 게임시작 중에 ‘실행기 보기’를 누르면 spwin이 그동안 숨기지 않게 표시 파일 경로를 넘겨요 (게임 시작은 느린 간격으로 계속 눌러요)
-  done < <(SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 300 "$(winpath "$(game_dir)/Downloading")" 2>/dev/null)
+  start_follow "$log" "$t0" < <(SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 300 "$(winpath "$(game_dir)/Downloading")" 2>/dev/null)
   # 실행기가 받다 만 업데이트를 이어 받느라 게임을 켜지 않았으면 받는 중이라고 알려요
   case "$res" in nogame|nowindow) if launcher_downloading; then res=download; fi ;; esac
   # 기다리는 동안 메모리 지킴이가 게임을 껐으면 (창 없이 메모리가 한도를 넘었어요) 그렇게 알려요. 앱은 다시 시도하지 않고

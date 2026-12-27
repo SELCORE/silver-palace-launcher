@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, update-apply, update-back, who-is-the-game, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
@@ -63,6 +63,9 @@ jobs:
       - name: Both sides set the same things in the game's own settings files (temp folders, made up files)
         if: ${{ !cancelled() }}
         run: ./test/game-settings.sh
+      - name: Both sides follow a game start the same way (made up lines)
+        if: ${{ !cancelled() }}
+        run: ./test/start-follow.sh
       - name: Break changing Wine with the Swift side doing it (temp folders, fake wine)
         if: ${{ !cancelled() }}
         run: ./build-core.sh build/silvercore && STEP=6 CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
