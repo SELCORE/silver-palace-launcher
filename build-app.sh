@@ -24,6 +24,7 @@ swiftc ${SWIFT_STRICT[@]+"${SWIFT_STRICT[@]}"} -O -parse-as-library -target arm6
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
 cp update-finish.sh "$APP/Contents/Resources/update-finish.sh"
 mkdir "$APP/Contents/Resources/silverctl"; cp silverctl/*.sh "$APP/Contents/Resources/silverctl/"
+STRICT="${STRICT:-0}" ./build-core.sh "$APP/Contents/Resources/silvercore"   # the Swift side of silverctl
 if [ "$CHANNEL" = beta ]; then
   echo beta > "$APP/Contents/Resources/channel"
   BETA_URL="${BETA_URL:-$(cat "$HOME/.silver-beta/url" 2>/dev/null || true)}"

@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it)
@@ -95,6 +95,9 @@ jobs:
       - name: The status commands the app repeats every few seconds, on the mac's own bash and tools (temp folders, fake processes)
         if: ${{ !cancelled() }}
         run: ./test/poll-cost.sh
+      - name: The Swift side of silverctl answers like the shell side (temp folders, fake processes, damaged files)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=40 ./test/core-parity.sh
       - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/poll-gate.sh

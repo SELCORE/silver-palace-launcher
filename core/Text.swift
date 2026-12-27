@@ -1,0 +1,69 @@
+/// Text the launcher keeps in small files: raw bytes, never decoded. A path or a damaged file can hold bytes that are not
+/// UTF-8, and Swift's String would replace them, and would also take "\r\n" for one character. What goes in comes out.
+struct Text: Hashable, ExpressibleByStringLiteral {
+    var bytes: [UInt8]
+
+    init(_ bytes: some Sequence<UInt8>) { self.bytes = Array(bytes) }
+    init(stringLiteral value: String) { bytes = Array(value.utf8) }
+    init(_ n: Int) { bytes = Array(String(n).utf8) }
+
+    var isEmpty: Bool { bytes.isEmpty }
+    static func + (a: Text, b: Text) -> Text { Text(a.bytes + b.bytes) }
+    static func joined(_ parts: [Text], by separator: Text) -> Text { Text(parts.map(\.bytes).joined(separator: separator.bytes)) }
+
+    func hasPrefix(_ p: Text) -> Bool { bytes.starts(with: p.bytes) }
+    func hasSuffix(_ s: Text) -> Bool { bytes.count >= s.bytes.count && bytes.suffix(s.bytes.count).elementsEqual(s.bytes) }
+
+    func split(on byte: UInt8) -> [Text] {
+        bytes.split(separator: byte, omittingEmptySubsequences: false).map { Text($0) }
+    }
+    /// Before and after the first `byte`; nil when it isn't in there.
+    func cut(at byte: UInt8) -> (head: Text, tail: Text)? {
+        guard let i = bytes.firstIndex(of: byte) else { return nil }
+        return (Text(bytes[..<i]), Text(bytes[(i + 1)...]))
+    }
+    /// The words between spaces and tabs.
+    var fields: Fields { Fields(words: bytes.split { $0 == .space || $0 == .tab }.map { Text($0) }) }
+
+    /// Only the digits 0 to 9, at least one. nil also when the number is too large to be a time or a count.
+    var wholeNumber: Int? {
+        guard !bytes.isEmpty, bytes.allSatisfy(\.isDigit) else { return nil }
+        return Int(String(decoding: bytes, as: UTF8.self))
+    }
+    /// The number the text starts with, 0 when there is none: "12.5 W" is 12.5, "-" is 0.
+    var leadingNumber: Double {
+        var i = 0
+        func digits() -> Bool {
+            let from = i
+            while i < bytes.count, bytes[i].isDigit { i += 1 }
+            return i > from
+        }
+        if i < bytes.count, bytes[i] == .plus || bytes[i] == .minus { i += 1 }
+        var any = digits()
+        if i < bytes.count, bytes[i] == .dot { i += 1; any = digits() || any }
+        guard any else { return 0 }
+        let end = i
+        if i < bytes.count, bytes[i] == UInt8(ascii: "e") || bytes[i] == UInt8(ascii: "E") {
+            i += 1
+            if i < bytes.count, bytes[i] == .plus || bytes[i] == .minus { i += 1 }
+            if !digits() { i = end }
+        }
+        return Double(String(decoding: bytes[..<i], as: UTF8.self)) ?? 0
+    }
+}
+
+/// One line taken apart into words. A word that isn't there is empty, so a short line never stops anything.
+struct Fields {
+    let words: [Text]
+    var count: Int { words.count }
+    subscript(_ i: Int) -> Text { i < words.count ? words[i] : "" }
+}
+
+extension UInt8 {
+    static let space = UInt8(ascii: " "), tab = UInt8(ascii: "\t"), newline = UInt8(ascii: "\n")
+    static let equals = UInt8(ascii: "="), slash = UInt8(ascii: "/"), dot = UInt8(ascii: ".")
+    static let plus = UInt8(ascii: "+"), minus = UInt8(ascii: "-")
+    /// Between the facts silverctl hands over, and between a message and its arguments.
+    static let unit: UInt8 = 0x1F
+    var isDigit: Bool { UInt8(ascii: "0")...UInt8(ascii: "9") ~= self }
+}

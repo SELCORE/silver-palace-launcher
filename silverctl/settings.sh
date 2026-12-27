@@ -121,10 +121,14 @@ env_vars_list() { # 설정 env_vars를 한 줄에 하나씩 (확인을 거친 �
   return 0
 }
 cmd_settings() {
+  CORE_FACTS=""
+  core_fact game_mode_tool "$([ -n "$(gamepolicyctl_bin)" ] && echo 1 || echo 0)"   # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
+  core_answer settings settings_lines
+}
+settings_lines() {   # Swift 판: core/Settings.swift
   local k
   for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps; do
     setting_read "$k"; echo "$k=$REPLY"
   done
-  # 설정이 아니라 알림: 게임 모드를 강제로 켜는 도구(Xcode의 gamepolicyctl)가 있는지
-  echo "game_mode_tool=$([ -n "$(gamepolicyctl_bin)" ] && echo 1 || echo 0)"
+  echo "game_mode_tool=${CORE_FACTS##*=}"
 }

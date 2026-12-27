@@ -3,8 +3,10 @@
 
 # 앱이 켜져 있는 내내 몇 초마다 돌려요 (app/Poll.swift의 PollPace). 그래서 프로그램과 하위 셸을 되도록 띄우지 않아요: 파일은 first_line과 read로 읽고, 없는 파일을 읽으려고
 # awk를 띄우지 않고, 프로세스는 proc_snap으로 한 번만 찾아요. test/poll-cost.sh가 띄운 수를 세서 상한을 넘으면 실패해요.
+# 찾아보는 일(프로세스, 남은 공간)은 여기서 하고, 파일을 읽어 줄을 만드는 일은 status_lines나 Swift 판(core/Status.swift)이 해요.
+# status_lines에 줄을 더하면 Swift 판에도 더해요: 답이 다르면 test/core-parity.sh가 실패해요.
 cmd_status() {
-  local need now v l gup=0 lup=0
+  local now v gup=0 lup=0 vram dls arm need free snap moving=0 inst="" wine=off due=0 warm=0
   echo "home=$APP_HOME"
   if home_missing; then   # 데이터 폴더를 옮겨 둔 디스크가 빠져 있어요
     echo "home_missing=1"; echo "home_real=$(readlink "$APP_HOME")"
@@ -18,29 +20,51 @@ cmd_status() {
   now="$(date +%s)"
   if game_up; then gup=1; fi
   if launcher_up; then lup=1; fi
+  vram_cap_mb_read; vram="$REPLY"
+  d3dmetal_dl_list_read; dls="$REPLY"
+  if arm64_ready; then arm=1; elif [ -n "$ARM64_SHA256" ]; then arm=macos; else arm=0; fi   # macos: 나와 있지만 이 macOS에서는 안 돼요
+  space_need_read; need="$REPLY"; free=""
+  if [ "$need" -gt 0 ]; then game_dir_read; free="$(free_bytes "$REPLY")"; fi   # 더 받을 게 있을 때만 재요
+  snap_before_read; snap="$REPLY"
+  if [ -f "$MOVE_LOG" ] && move_live; then moving=1; fi
+  if [ -d "$INSTALLER_DIR" ] && installer_any; then inst="$(installer_find)"; fi
+  if wine_running; then
+    local DL_PEEK=1   # 받는 중인지는 보기만 해요 (dl_sample)
+    if launcher_releasable; then wine=idle; else wine=busy; fi
+  elif procs_named && [ -n "$(wine_orphans)" ]; then wine=leftover; fi
+  if shader_warm_due; then due=1; fi
+  if warm_running; then warm=1; fi
+  CORE_FACTS=""
+  core_fact now "$now"; core_fact game_running "$gup"; core_fact launcher_running "$lup"; core_fact wine "$wine"
+  core_fact runtime_latest "$RUNTIME_NAME"; core_flag runtime_pinned runtime_sha_ready; core_flag runtime_lite lite_ready; core_fact runtime_arm64 "$arm"
+  core_fact vram_cap_mb "$vram"; core_fact d3dmetal_dl "$dls"; core_fact disk_need "$need"; core_fact disk_free "$free"
+  core_fact snapshot_before "$snap"; core_fact moving "$moving"; core_fact installer "$inst"
+  core_fact shader_warm_due "$due"; core_fact shader_warm_running "$warm"
+  core_answer status status_lines
+}
+status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
+  local v l
   runtime_active_read 없음; echo "runtime=$REPLY"
   engine_current_read; v="$REPLY"; setting_read engine; echo "engine=$v (설정 $REPLY)"
   first_line "$ENGINE_DIR/d3dmetal/VERSION" 없음; echo "d3dmetal=$REPLY"
-  vram_cap_mb_read; echo "vram_cap_mb=$REPLY"
-  d3dmetal_dl_list_read; echo "d3dmetal_dl=$REPLY"
+  echo "vram_cap_mb=$vram"
+  echo "d3dmetal_dl=$dls"
   flag01 d3dmetal_chosen test -f "$ENGINE_DIR/d3dmetal/.chosen"
   if ace_builtin; then echo "ace=내장"; else echo "ace=없음"; fi
   echo "runtime_latest=$RUNTIME_NAME"
   setting_read runtime_flavor; echo "runtime_flavor=$REPLY"
   flag01 low_spec test -f "$LOW_SPEC_SAVED"
   flag01 runtime_lite lite_ready
-  if arm64_ready; then echo "runtime_arm64=1"; elif [ -n "$ARM64_SHA256" ]; then echo "runtime_arm64=macos"; else echo "runtime_arm64=0"; fi   # macos: 나와 있지만 이 macOS에서는 안 돼요
-  space_need_read; need="$REPLY"; echo "disk_need=$need"
-  if [ "$need" -gt 0 ]; then game_dir_read; echo "disk_free=$(free_bytes "$REPLY")"; else echo "disk_free="; fi   # 더 받을 게 있을 때만 재요
+  echo "runtime_arm64=$arm"
+  echo "disk_need=$need"; echo "disk_free=$free"
   flag01 runtime_update runtime_outdated
   flag01 runtime_custom runtime_custom
   prev_runtime_read || true
   echo "runtime_rollback=$REPLY"   # 되돌릴 수 있는 이전 Wine (설정 > 일반 > 업데이트 되돌리기)
   flag01 runtime_held runtime_held
   dxmt_why_read; echo "dxmt_why=$REPLY"
-  snap_before_read
-  echo "snapshot_before=$REPLY"   # "<id> <때>": 게임이나 Wine이 업데이트되기 전 스냅샷 (없으면 빈칸)
-  if [ -f "$MOVE_LOG" ] && move_live; then echo "moving=1"; else echo "moving=0"; fi
+  echo "snapshot_before=$snap"   # "<id> <때>": 게임이나 Wine이 업데이트되기 전 스냅샷 (없으면 빈칸)
+  echo "moving=$moving"
   first_line "$RUNTIME_UPDATED" 0; echo "runtime_updated_at=$REPLY"
   if prefix_ok && [ ! -f "$PREFIX_PENDING" ]; then echo "prefix=있음"; else echo "prefix=없음"; fi   # drive_c만 있고 시스템 파일이 없으면 없음: 준비 시작이 다시 만들어요 (이슈 #17)
   v=0
@@ -48,29 +72,27 @@ cmd_status() {
     while IFS= read -r l || [ -n "$l" ]; do case "$l" in game=*|launcher=*) echo "$l"; v=1 ;; esac; done 2>/dev/null < "$APP_HOME/exes.conf" || true
   fi
   if [ "$v" = 0 ]; then echo "game="; echo "launcher="; fi
-  v=""; if [ -d "$INSTALLER_DIR" ] && installer_any; then v="$(installer_find)"; fi
-  echo "installer=$v"
+  echo "installer=$inst"
   echo "game_running=$gup"
   echo "launcher_running=$lup"
   flag01 launcher_paused test -f "$PAUSED_FLAG"
   # running: Wine이 떠 있어요. wine_busy: Wine을 바꾸거나 정리하려면 기다려야 해요 (쉬고 있는 실행기만 떠 있으면 아니에요)
-  if wine_running; then
-    echo "running=1"
-    local DL_PEEK=1   # 받는 중인지는 보기만 해요 (dl_sample)
-    if launcher_releasable; then echo "wine_busy=0"; else echo "wine_busy=1"; fi
-  elif procs_named && [ -n "$(wine_orphans)" ]; then
+  case "$wine" in
+    busy) echo "running=1"; echo "wine_busy=1" ;;
+    idle) echo "running=1"; echo "wine_busy=0" ;;
     # wineserver 없이 남은 이 런처의 .exe (멈춘 게임 같은): 강제 종료 단추가 보이게 돌고 있다고 알려요
-    echo "running=1"; echo "wine_busy=0"; echo "leftover=1"
-  else
-    echo "running=0"; echo "wine_busy=0"
-  fi
+    leftover) echo "running=1"; echo "wine_busy=0"; echo "leftover=1" ;;
+    *) echo "running=0"; echo "wine_busy=0" ;;
+  esac
   flag01 home_moved test -L "$APP_HOME"
   v=""; if [ -f "$PLAY_OPEN" ]; then read -r v _ < "$PLAY_OPEN" 2>/dev/null || true; fi
   echo "play_open=$v"
   flag01 game_hung test -f "$HUNG_FLAG"
   flag01 gpu_stall test -f "$GPUSTALL_FLAG"
   # 멈춤이 판 시작 몇 초 뒤였는지: 앱이 타이틀·로그인 단계(진행이 사라질 게 없을 때)의 멈춤만 저절로 다시 켜요
-  local gsa=""; if [ -f "$GPUSTALL_FLAG" ] && [ -f "$PLAY_OPEN" ]; then gsa=$(( $(cat "$GPUSTALL_FLAG" 2>/dev/null || echo 0) - $(awk '{print $1+0; exit}' "$PLAY_OPEN" 2>/dev/null || echo 0) )); fi
+  local gsa="" gst="" gso=""
+  if [ -f "$GPUSTALL_FLAG" ] && [ -f "$PLAY_OPEN" ]; then read -r gst _ < "$GPUSTALL_FLAG" || true; read -r gso _ < "$PLAY_OPEN" || true; fi
+  if [[ "$gst" =~ ^[0-9]{1,12}$ && "$gso" =~ ^[0-9]{1,12}$ ]]; then gsa=$((10#$gst - 10#$gso)); fi   # 글자가 섞인 파일로 셈하면 status가 여기서 멈춰요
   echo "gpu_stall_after=$gsa"
   first_line "$AUTOQUIT_FLAG" 0; echo "auto_quit_at=$REPLY"
   local mqt="" mqm=""
@@ -110,8 +132,7 @@ cmd_status() {
   local lv=""
   if [ "$gup" = 1 ] && [ -f "$LIVE_FILE" ]; then first_line "$LIVE_FILE"; lv="$REPLY"; [[ "${lv%% *}" =~ ^[0-9]+$ ]] && [ $(( now - ${lv%% *} )) -le 30 ] || lv=""; fi
   echo "live=${lv#* }"   # "<FPS|-> <게임 MB|-> <CPU °C|-> <GPU °C|->" (메뉴 막대, 게임 중일 때만)
-  flag01 shader_warm_due shader_warm_due
-  flag01 shader_warm_running warm_running
+  echo "shader_warm_due=$due"; echo "shader_warm_running=$warm"
   playtime_lines "$now" status
 }
 # 한 번에 점검: "check=<항목>|<ok|warn|fail>|<값>" 줄을 찍어요 (앱이 항목마다 설명과 고치기 단추를 붙여요).

@@ -1,0 +1,46 @@
+# shellcheck shell=bash
+# core: handing a command over to silvercore, the Swift side of silverctl (core/*.swift)
+
+# 명령을 하나씩 Swift로 옮겨요. 옮긴 명령은 셸 판과 Swift 판이 함께 있고, 둘의 답이 같다고 확인될 때까지 셸 판이 답해요.
+# 어느 쪽이 답할지는 데이터 폴더의 .core 파일 첫 줄이나 SILVER_CORE로 정해요:
+#   shell    셸 판 (기본)
+#   swift    Swift 판. 파일이 없거나 0이 아닌 코드로 끝나면 셸 판이 대신 답해요 (Swift 판은 다 만든 다음에만 찍어서 반쪽 답이 없어요)
+#   compare  셸 판이 답하고, Swift 판도 돌려서 다르면 logs/core-diff.log에 적어요
+#   only     Swift 판만 (시험용: 대신 답하지 않고 실패해요)
+# Swift 판이 아직 스스로 못 알아내는 것은 셸이 SILVER_FACTS로 넘겨요 (이름=값을 \037로 이어요). 명령줄로 넘기지 않아요: 경로에 든
+# .exe 이름을 보고 pgrep이 게임으로 알 수 있어요.
+CORE_CONTRACT=1   # 넘기는 값의 뜻이 바뀌면 core/Facts.swift의 contract와 같이 올려요
+CORE_LOG="$LOG_DIR/core-diff.log"
+CORE_FACTS=""
+core_fact() { CORE_FACTS="$CORE_FACTS"$'\037'"$1=$2"; }   # <이름> <값>
+core_flag() { local k="$1"; shift; if "$@"; then core_fact "$k" 1; else core_fact "$k" 0; fi; }   # <이름> <명령…>
+core_mode_read() {
+  REPLY="${SILVER_CORE:-}"
+  [ -n "$REPLY" ] || first_line "$APP_HOME/.core" shell
+  case "$REPLY" in swift|compare|only) ;; *) REPLY=shell ;; esac
+}
+core_run() { # <명령>
+  local f="$SELF_DIR/silvercore"
+  [ -x "$f" ] || f="$SELF_DIR/build/silvercore"   # 저장소에서는 build/ 아래
+  [ -x "$f" ] || return 1
+  SILVER_FACTS="contract=$CORE_CONTRACT"$'\037'"home=$APP_HOME$CORE_FACTS" "$f" "$1"
+}
+core_answer() { # <명령> <셸 판 함수>  CORE_FACTS를 채운 뒤에 불러요
+  local REPLY a b
+  core_mode_read
+  case "$REPLY" in
+    only) core_run "$1"; return ;;
+    swift) if core_run "$1" 2>/dev/null; then return 0; fi ;;
+    compare)
+      a="$("$2")"; printf '%s\n' "$a"
+      b="$(core_run "$1" 2>&1)" || b="$b"$'\n'"(silvercore failed)"
+      [ "$a" = "$b" ] || core_differs "$1" "$a" "$b"
+      return 0 ;;
+  esac
+  "$2"
+}
+core_differs() { # <명령> <셸 판의 답> <Swift 판의 답>  다른 줄만 적어요
+  [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null || return 0
+  { echo "== $(date '+%Y-%m-%d %H:%M:%S') $1 (< shell, > swift)"; diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' || true; } >> "$CORE_LOG" 2>/dev/null || true
+  trim_file "$CORE_LOG" 400
+}
