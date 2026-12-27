@@ -13,7 +13,7 @@ M="$STATE/manifest.json"
 put_file() { # <local file> <name on the server>
   local sz; sz="$(stat -f%z "$1")"
   [ "$sz" -le $((300 * 1048576)) ] || die "$(basename "$1") is over 300 MiB, wrangler can't upload it in one go"
-  wr r2 object put "$BUCKET/files/$2" --file "$1" --remote
+  wr r2 object put "$BUCKET/files/$2" --file "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")" --remote   # wrangler runs in beta/, a relative path is not there
 }
 put_manifest() { wr r2 object put "$BUCKET/manifest.json" --file "$M" --content-type application/json --remote; }
 edit() { python3 -I - "$M" "$@" <<'PY'
