@@ -255,8 +255,16 @@ runtime_guard() { # main이 불러요: Wine을 바꾸다 끊겼으면 정리해�
   change_end
 }
 runtime_recover() {
-  local st ok was keep
+  local CORE_FACTS=""
   ! change_marked || return 0
+  if core_on; then
+    core_flag wine_running wine_running; core_fact owner "${RUNTIME_OWNER:-$$ ${SELF##*/}}"; core_fact keep "$RUNTIME_KEEP"
+    if core_do recover-wine; then return 0; fi
+  fi
+  runtime_recover_files
+}
+runtime_recover_files() {   # Swift 판: core/WineRecovery.swift
+  local st ok was keep
   first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ _ keep <<< "$REPLY"; [ "$keep" != 1 ] || RUNTIME_KEEP=1   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
   case "$st" in
     prefix) wine_running || { prefix_unrestore && rm -f "$RUNTIME_SWAP"; } ;;

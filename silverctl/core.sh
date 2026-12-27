@@ -41,6 +41,10 @@ core_answer() { # <명령> <셸 판 함수>  CORE_FACTS를 채운 뒤에 불러�
   esac
   "$2"
 }
+core_do() { # <명령>  답 없이 일만 하는 명령. 0: Swift 판이 다 했어요, 1: 셸 판이 (처음부터, 또는 하다 만 데서부터) 해요
+  local REPLY; core_mode_read
+  case "$REPLY" in swift) core_run "$1" 2>/dev/null ;; only) core_run "$1" || exit 1 ;; *) return 1 ;; esac
+}
 core_differs() { # <명령> <셸 판의 답> <Swift 판의 답>  다른 줄만 적어요
   [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null || return 0
   { echo "== $(date '+%Y-%m-%d %H:%M:%S') $1 (< shell, > swift)"; diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' || true; } >> "$CORE_LOG" 2>/dev/null || true

@@ -39,11 +39,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, game-lang, game-mode, hotfix-restart, mem-low, parts, play-guards, poll-cost, report-values, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, game-lang, game-mode, hotfix-restart, mem-low, parts, play-guards, poll-cost, report-values, runtime-break, setup-break, update-apply, update-back, who-is-the-game, wine-recovery]
     steps:
       - uses: actions/checkout@v4
-      - name: strace (poll-cost counts the processes a command starts with it)
-        if: matrix.test == 'poll-cost'
+      - name: strace (poll-cost counts the processes a command starts with it, wine-recovery kills at a file command)
+        if: matrix.test == 'poll-cost' || matrix.test == 'wine-recovery'
         run: command -v strace || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
       - run: ./test/${{ matrix.test }}.sh
   # On its own: this is the only place where the Swift side meets a real mac, and the app job takes too long to wait for it.
@@ -54,6 +54,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: The Swift side of silverctl answers like the shell side (temp folders, fake processes, damaged files)
         run: ROUNDS=40 ./test/core-parity.sh
+      - name: Both sides clean up a cut off change of Wine the same way (temp folders)
+        if: ${{ !cancelled() }}
+        run: STEP=5 ./test/wine-recovery.sh
   app:
     runs-on: macos-15
     steps:
