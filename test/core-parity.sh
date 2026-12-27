@@ -280,10 +280,12 @@ keep extra_args $'a\nengine=dxmt'; keep env_vars $'A=1\nDYLD_INSERT_LIBRARIES=x'
 for m in shell only; do
   cp -p "$T/set.start" "$H/settings.conf"; SILVER_CORE=$m /bin/bash "$CTL" set extra_args $'x\nengine=dxmt' >/dev/null 2>&1
   if [ "$(grep -ac '^engine=dxmt' "$H/settings.conf")" = 0 ] && grep -aq '^bytes=' "$H/settings.conf"; then good; else bad "$m: a line break in a value changed another setting, or lines were lost"; fi
-  printf 'a=1\n' > "$H/settings.conf"; ps=""; n=0
-  for kv in retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do SILVER_CORE=$m /bin/bash "$CTL" set "${kv%=*}" "${kv#*=}" >/dev/null 2>&1 & ps="$ps $!"; done; wait $ps
-  for kv in a=1 retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do grep -qx "$kv" "$H/settings.conf" && n=$((n + 1)); done
-  if [ "$n" = 9 ] && [ ! -e "$H/settings.conf.lock" ]; then good; else bad "$m, eight at once: $n of 9 lines there"; fi
+  for round in 1 2 3 4 5 6 7 8; do
+    printf 'a=1\n' > "$H/settings.conf"; ps=""; n=0; rm -f "$T"/at.*
+    for kv in retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do SILVER_CORE=$m /bin/bash "$CTL" set "${kv%=*}" "${kv#*=}" > "$T/at.$kv" 2>&1 & ps="$ps $!"; done; wait $ps
+    for kv in a=1 retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do if grep -qx "$kv" "$H/settings.conf"; then n=$((n + 1)); else echo "  $kv is gone, that one said: $(head -3 "$T/at.$kv" 2>/dev/null)"; fi; done
+    if [ "$n" = 9 ] && [ ! -e "$H/settings.conf.lock" ]; then good; else bad "$m, eight at once: $n of 9 lines there: $(tr '\n' ' ' < "$H/settings.conf")"; fi
+  done
   mkdir "$H/settings.conf.lock"; SILVER_CORE=$m /bin/bash "$CTL" set retina 0 >/dev/null 2>&1; if grep -qx retina=0 "$H/settings.conf"; then good; else bad "$m: a lock left behind"; fi
   mv "$H/settings.conf" "$T/x"; mkdir "$H/settings.conf"; if SILVER_CORE=$m /bin/bash "$CTL" set retina 1 > "$T/$m.out" 2>&1; then bad "$m: said it kept a setting it couldn't"; else good; fi; rmdir "$H/settings.conf"
   rm -rf "$H"; SILVER_CORE=$m /bin/bash "$CTL" set retina 1 >/dev/null 2>&1; if [ "$(cat "$H/settings.conf" 2>/dev/null)" = retina=1 ]; then good; else bad "$m: no data folder yet"; fi; home
