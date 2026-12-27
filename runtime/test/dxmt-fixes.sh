@@ -11,4 +11,5 @@ export DXMT_SHADER_CACHE_PATH="$tmp" DXMT_LOG_PATH="${DXMT_LOG_PATH:-none}"
 trap '"$wine/bin/wineserver" -k 2>/dev/null || true; rm -rf "$tmp"' EXIT
 x86_64-w64-mingw32-g++ -O2 -Wall -static -o "$tmp/dxmt-fixes.exe" "$here/dxmt-fixes.cpp" -ld3d11 -ldxguid
 "$wine/bin/wine" wineboot -i >/dev/null 2>&1
+"$wine/bin/wine" reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1
 "$wine/bin/wine" "$tmp/dxmt-fixes.exe" "$@"

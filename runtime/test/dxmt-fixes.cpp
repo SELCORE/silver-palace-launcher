@@ -147,6 +147,7 @@ struct Scene {
   Ref<ID3D11DepthStencilView> dsv;
   Ref<ID3D11VertexShader> vs;
   Ref<ID3D11DepthStencilState> off, on;
+  Ref<ID3D11RasterizerState> raster;
 
   int open(Gpu &g, UINT size = 16) {
     HR(g.texture(&color, size, size, 1, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_RENDER_TARGET));
@@ -160,6 +161,10 @@ struct Scene {
     HR(g.dev->CreateDepthStencilState(&desc, &off));
     desc.DepthEnable = TRUE;
     HR(g.dev->CreateDepthStencilState(&desc, &on));
+    D3D11_RASTERIZER_DESC both_sides = {D3D11_FILL_SOLID, D3D11_CULL_NONE};
+    both_sides.DepthClipEnable = TRUE;
+    HR(g.dev->CreateRasterizerState(&both_sides, &raster)); // the triangle is a back face
+    g.ctx->RSSetState(raster);
     D3D11_VIEWPORT view = {0, 0, float(size), float(size), 0, 1};
     g.ctx->RSSetViewports(1, &view);
     g.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
