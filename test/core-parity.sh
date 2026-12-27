@@ -26,6 +26,17 @@ if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$2" = hw.memsize ] && echo 17179869184\n' > "$T/bin/sysctl"
   chmod +x "$T/bin/"*
 fi
+# the lock around settings.conf is a mkdir that only one of many can win. A mac's mkdir keeps to that. The one in ubuntu 26.04
+# (uutils) didn't look like it: eight settings at once lost one on the runner, never with the GNU one. So count, and use GNU's.
+two_in() { # <mkdir>  how often more than one of 6 made the same folder, out of 150
+  local r p ps twice=0
+  for ((r = 0; r < 150; r++)); do ps=""; rm -rf "$T/lk" "$T"/won.*; for p in 1 2 3 4 5 6; do { "$1" "$T/lk" 2>/dev/null && : > "$T/won.$p"; } & ps="$ps $!"; done; wait $ps; set -- "$1" "$T"/won.*; [ $# -le 2 ] || twice=$((twice + 1)); done
+  echo "$twice"
+}
+if mkdir --version 2>/dev/null | grep uutils >/dev/null; then
+  echo "  uutils mkdir let two in $(two_in "$(command -v mkdir)") times of 150"
+  if command -v gnumkdir >/dev/null; then echo "  gnumkdir: $(two_in "$(command -v gnumkdir)") times"; ln -s "$(command -v gnumkdir)" "$T/bin/mkdir"; hash -r; fi
+else echo "  mkdir let two in $(two_in "$(command -v mkdir)") times of 150"; fi
 # lsof as the download check asks for it answers from a file ("hangs" in it: never). every other question goes to the real one
 export LSOF_SAYS="$T/lsof.says"
 cat > "$T/bin/lsof" <<'L'
