@@ -104,7 +104,7 @@ start_follow() { # <기록 파일> <시작한 때 ms>  spwin이 하는 말(표�
   start_follow_lines "$1" "$2"
 }
 start_follow_lines() {   # Swift 판: core/GameStart.swift
-  local line ms
+  local line ms LC_ALL=C   # 창 제목에 깨진 글자가 있어도 때를 찾게 (UTF-8에서는 =~가 그런 줄을 통째로 놓쳐요)
   tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0
   while IFS= read -r line; do
     line="${line%$'\r'}"; echo "$line" >> "$1"

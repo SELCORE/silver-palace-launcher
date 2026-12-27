@@ -27,6 +27,7 @@ for core in $both; do
   ok "what the terminal shows" "$(good | follow $core | sed -n 3p)" "progress=100 게임 창까지 25.3초 걸렸어요"
   ok "what the app gets" "$(good | follow $core 1 | sed -n 3p)" "progress=100 @게임 창까지 %s초 걸렸어요"$'\037'"25.3"
   ok "nothing at all" "$(follow $core < /dev/null | head -1)" ",,,,0,0,"
+  ok "a window title that is no text: the time still counts" "$(printf 'event=window title=[\355] ms=77\n' | follow $core | sed -n 2p)" "77,,,,0,0,"
   { sleep 1; printf 'event=window ms=5\n'; sleep 3; } | follow $core > "$T/live" & sleep 2.5
   ok "a line is passed on while the rest is still to come" "$(cat "$T/live")" "progress=40 게임 시작을 누르는 중"; wait
 done
