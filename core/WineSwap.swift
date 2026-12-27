@@ -103,8 +103,13 @@ struct WineSwap {
 
     /// The new Wine was tried and runs: what was only kept for the case that it doesn't goes, and the change is over.
     func end(spaceIsLow: Bool) throws {
-        let name = home.wine.name ?? ""
-        if home.previousWine.name ?? "" == name || (spaceIsLow && !keep) { try previous.removeAll() }
+        let name = home.wine.name ?? "", dropped = home.root / ".runtime-new.drop"
+        try dropped.removeAll()
+        if previous.isFolder, home.previousWine.name ?? "" == name || (spaceIsLow && !keep) {
+            // its name goes first: half of a Wine must not be taken for one to go back to. the next install clears it too
+            try previous.move(to: dropped)
+            try dropped.removeAll()
+        }
         if home.heldWine.firstLine == name { home.heldWine.remove() }
         try dropAsideEnvironment()
         record.remove()

@@ -196,10 +196,14 @@ runtime_end() { # 새 Wine이 도는 걸 봤어요: 이전 Wine은 하나만 남
   runtime_end_files $low
 }
 runtime_end_files() { # <공간이 모자라면 1>
-  local REPLY name
+  local REPLY name drop="$APP_HOME/.runtime-new.drop"   # 지우다 끊긴 반쪽을 이전 Wine으로 알지 않게 이름부터 바꿔요 (남으면 다음 설치도 치워요)
   runtime_active_read; name="$REPLY"
+  rm -rf "$drop"
   first_line "$WINE_PREV/.silver-runtime"
-  if [ "$REPLY" = "$name" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$1" = 1 ]; }; then rm -rf "$WINE_PREV"; fi
+  if [ "$REPLY" = "$name" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$1" = 1 ]; }; then
+    [ ! -d "$WINE_PREV" ] || mv "$WINE_PREV" "$drop" || true
+    rm -rf "$drop"
+  fi
   # 이 판이 제대로 돌았으니 전에 미뤄 둔 표시가 있으면 지워요 (다시 깔다 끊긴 걸 고치기가 마저 끝냈을 때)
   first_line "$RUNTIME_HOLD"
   if [ "$REPLY" = "$name" ]; then rm -f "$RUNTIME_HOLD"; fi
