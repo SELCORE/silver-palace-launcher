@@ -71,7 +71,8 @@
 #   After two or more controllers left at the same time, the next one to connect works again; winebus had
 #   damaged its device list (silver_bus_unlink).
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
-#   the program saw no change to any controller after that (silver_pad_slot).
+#   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
+#   program called XInputEnable just as a controller went away (silver_pad_wait).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1434,6 +1435,7 @@ silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small s
 silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
+silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
@@ -1816,6 +1818,35 @@ for old, new in edits:
     if src.count(old) != 1:
         sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-slot): ' + old.splitlines()[0].strip())
     src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# A pad whose read fails is closed without controller_disable(), and its "enabled" stayed set. When the read
+# failed inside XInputEnable(TRUE), so on a thread of the program, the thread that watches the pads could take
+# the closed pad for a live one and wait on its cleared event: the wait failed ("wait failed in the update
+# thread, ret 4294967295, error 6"), the thread ended, and the program saw no controller change after that.
+# Newer Wine clears "enabled" there too.
+silver_pad_wait() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-wait v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = ('        if (!already_removed) controller_disable(controller);\n'
+       '        CloseHandle(controller->device);\n')
+new = ('        if (!already_removed) controller_disable(controller);\n'
+       '        controller->enabled = FALSE;  /* Silver Palace, ' + mark + ': the update thread must not wait for it */\n'
+       '        CloseHandle(controller->device);\n')
+if src.count(old) != 1:
+    sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-wait)')
+src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
 print('applied ' + mark)

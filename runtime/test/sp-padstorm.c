@@ -1,5 +1,5 @@
 /* Silver Wine test: XInput under load while pads come and go. For all the pad edits in
- * runtime/build-wine.sh (silver_pad_notify, silver_pad_slot, silver_bus_unlink): run it while
+ * runtime/build-wine.sh (silver_pad_notify, silver_pad_slot, silver_pad_wait, silver_bus_unlink): run it while
  * sp-fakepad.c adds and removes pads, and watch for hangs, crashes and processes left behind.
  *   x86_64-w64-mingw32-gcc -O2 -municode -o sp-padstorm.exe sp-padstorm.c -luser32
  *   wine sp-padstorm.exe <mode> <ms> [threads, default 4]
