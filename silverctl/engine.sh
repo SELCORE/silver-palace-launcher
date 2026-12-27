@@ -174,6 +174,7 @@ gfx_put() { # <x86_64-windows와 x86_64-unix가 든 폴더>  그 안의 파일�
 }
 engine_apply() { # <d3dmetal|dxmt> [force]  force: 같은 엔진이어도 파일을 다시 넣어요 (고치기)
   local want="$1" cur lw="$WINE_DIR/lib/wine" bk="$GFX_BK" f
+  change_must engine
   # arm64 Wine은 자기 그래픽 파일만 써요. 고른 엔진은 설정에 그대로 남아서 기본 Wine으로 돌아가면 다시 들어가요.
   runtime_arm64 && return 0
   cur="$(engine_current)"

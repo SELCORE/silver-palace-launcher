@@ -170,8 +170,9 @@ prefix_make() {
   fi
 }
 cmd_init_prefix() {
+  local held=$CHANGE_MINE
   need_wine; mkdir -p "$LOG_DIR"
-  prefix_free
+  prefix_free; change_must init-prefix
   if [ -d "$DRIVE_C" ] && ! prefix_ok; then
     # 비켜 두기 전에 어떤 상태였는지 남겨요. .prefix-making이 남아 있으면 지난번에 만들다가 스크립트째 끊긴 거예요 (로그아웃, 전원)
     setup_note "found a half made environment ($([ -f "$PREFIX_MAKING" ] && echo 'the last setup was cut off in the middle' || echo 'the last setup ended')), last written $(date -r "$DRIVE_C" '+%Y-%m-%d %H:%M' 2>/dev/null || echo '?'), $(prefix_facts)"
@@ -193,5 +194,6 @@ cmd_init_prefix() {
   reg_add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win10
   apply_settings
   mkdir -p "$GAME_ROOT"
+  [ "$held" = 1 ] || change_end   # 공식 실행기 설치 도중에 부르면 여기까지만 쥐어요: 설치는 사람이 창을 닫을 때까지 걸려요
   note "Windows 환경: %s" "$PREFIX"
 }

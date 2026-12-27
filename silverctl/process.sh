@@ -120,6 +120,17 @@ kill_tree() { # <pid>
   local c; for c in $(pgrep -P "$1" 2>/dev/null || true); do kill_tree "$c"; done
   kill -KILL "$1" 2>/dev/null || true
 }
+# 실패해도 부른 명령은 이어 갈 일을 따로 돌려요. 끝 코드는 APART_RC에 둬요. if나 || 안에서 부르면 안 돼요: 그 안에서는
+# set -e가 꺼져서 실패한 줄을 지나쳐 버려요. 앱의 멈추기는 안에서 도는 것까지 같이 꺼요
+APART_RC=0
+apart() { # <함수> [인자…]
+  local i
+  ( "$@" ) & i=$!
+  # shellcheck disable=SC2064  # 지금 번호를 적어 둬요
+  trap "kill_tree $i; exit 143" HUP INT TERM
+  APART_RC=0; wait "$i" || APART_RC=$?
+  trap - HUP INT TERM
+}
 # Wine이 이 Windows 환경(prefix)에 만든 서버 폴더: /tmp/.wine-<uid>/server-<장치 번호 16진>-<inode 16진>
 wine_server_dir() {
   local di

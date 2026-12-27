@@ -31,7 +31,11 @@ change_begin() { # <명령>  1: 다른 명령이 바꾸는 중이에요
   # 표를 못 쓰면(디스크가 가득 참) 그냥 해요: 지우기와 고치기까지 막으면 빠져나올 길이 없어요
   { mkdir -p "${CHANGE_LOCK%/*}" && echo "$$ ${SELF##*/} $1" > "$me"; } 2>/dev/null || { rm -f "$me"; return 0; }
   for ((i = 0; i < 100; i++)); do
-    if ln "$me" "$CHANGE_LOCK" 2>/dev/null; then rm -f "$me"; CHANGE_MINE=1; return 0; fi
+    if [ "$me" -ef "$CHANGE_LOCK" ] || ln "$me" "$CHANGE_LOCK" 2>/dev/null; then
+      # 치우는 중인 명령이 있으면 방금 건 표가 지워질 수 있어요. 다 치운 뒤에도 내 표가 남아 있어야 쥔 거예요 (순서가 중요해요)
+      if [ ! -d "$fix" ] && [ "$me" -ef "$CHANGE_LOCK" ]; then rm -f "$me"; CHANGE_MINE=1; return 0; fi
+      sleep 0.1; continue
+    fi
     if change_live; then rm -f "$me"; return 1; fi
     # 죽은 명령의 표는 하나만 치워요: 둘이 같이 치우면 그사이 새로 쥔 표까지 지울 수 있어요
     if mkdir "$fix" 2>/dev/null; then
@@ -40,15 +44,17 @@ change_begin() { # <명령>  1: 다른 명령이 바꾸는 중이에요
     else sleep 0.1; fi
   done
   rmdir "$fix" 2>/dev/null || true   # 치우다 죽은 것: 다음 명령이 다시 해요
-  rm -f "$me"; return 1
+  if [ "$me" -ef "$CHANGE_LOCK" ]; then CHANGE_MINE=1; fi
+  rm -f "$me"; [ "$CHANGE_MINE" = 1 ]
 }
+change_must() { change_begin "$1" || die "다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요."; }   # <명령>  Wine이나 환경을 바꾸는 함수가 스스로 불러요: 이미 쥐고 있으면 그냥 지나가요
 change_end() { [ "$CHANGE_MINE" = 0 ] || { rm -f "$CHANGE_LOCK"; CHANGE_MINE=0; }; }
 change_guard() { # <명령> [인자…]  main이 불러요: 바꾸는 명령은 표를 쥐고, Wine을 켜는 명령은 바꾸는 중이면 멈춰요. 표는 silver_report가 놓아요
   case "$1 ${2:-}" in
-    "runtime-rollback --check"|"snapshot delete"|"engine ") return 0 ;;
-    "account save"|"account use"|"snapshot "*|"engine "*|"play "*|"setup "*|"install-all "*|"install-runtime "*|"runtime-rollback "*|"init-prefix "*|"repair "*|"gptk-import "*|"get-d3dmetal "*|"move-home "*|"uninstall "*|"cleanup --apply")
-      change_begin "$1" || die "다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." ;;
-    "launcher-warm "*|"game-update "*|"get-game "*|"install "*|"install-launcher "*|"shader-warm "*|"winecfg "*|"wine-terminal "*)
+    "runtime-rollback --check"|"snapshot delete"|"engine "|"shader-warm --skip") return 0 ;;
+    "account save"|"account use"|"snapshot "*|"engine "*|"play "*|"setup "*|"install-all "*|"install-runtime "*|"runtime-rollback "*|"init-prefix "*|"repair "*|"gptk-import "*|"get-d3dmetal "*|"move-home "*|"uninstall "*|"cleanup --apply"|"shader-warm "*|"profile import")
+      change_must "$1" ;;
+    "launcher-warm "*|"game-update "*|"get-game "*|"install "*|"install-launcher "*|"winecfg "*|"wine-terminal "*)
       ! change_live || die "다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." ;;
   esac
 }

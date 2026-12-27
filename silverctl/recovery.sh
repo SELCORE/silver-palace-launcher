@@ -36,17 +36,12 @@ cmd_repair() {
   wine_orphans_kill
   rm -f "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG" "$PLAY_STARTING" "$LAUNCHER_STALE"
   rm -rf "$APP_HOME"/.runtime-new.*; rm -f "$RUNTIME_SWAP".tmp.*
-  runtime_finish_pending
+  runtime_settle
   if ! runtime_runs "$WINE_DIR"; then
     warn "Wine이 제대로 돌지 않아서 다시 깔아요."
     # 다시 까는 것도 안 되면(인터넷이 없거나 받은 Wine이 안 켜지면) 남겨 둔 이전 Wine으로 돌아가요
-    # (뒤에서 돌리고 기다려요: if 안에서 부르면 set -e가 꺼져서 실패한 줄을 지나쳐 버려요)
-    ( cmd_install_runtime ) & i=$!
-    # shellcheck disable=SC2064  # 지금 번호를 적어 둬요
-    trap "kill_tree $i; exit 143" HUP INT TERM
-    local rc=0; wait "$i" || rc=$?
-    trap - HUP INT TERM
-    if [ $rc != 0 ]; then
+    apart cmd_install_runtime
+    if [ $APART_RC != 0 ]; then
       { runtime_runs "$WINE_PREV" && [ "$(runtime_flavor_of "$WINE_PREV")" = "$(runtime_flavor_of "$WINE_DIR")" ]; } || exit 1
       rm -f "$SILVER_DIED"
       warn "Wine을 다시 깔지 못해서 이전 Wine으로 되돌려요."

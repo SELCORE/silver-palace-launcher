@@ -31,16 +31,18 @@ ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=
 section() { [ "$1" = "$ONLY" ] && echo "== $1"; }
 A="$SILVER_HOME"; W="$A/wine"; P="$A/prefix"; S32="$P/drive_c/windows/system32"
 
-# the fake Wine: "dead" can't start at all, "nowin" starts but runs no Windows program, "hang" has a server that never ends
-pkg() { # <name> <arm64|x86_64> [dead|nowin|hang|slow]
+# the fake Wine: "dead" can't start at all, "nowin" starts but runs no Windows program, "nocmd" only fails the check, "hang" has a server that never ends
+pkg() { # <name> <arm64|x86_64> [dead|nowin|nocmd|hang|slow]
   local d="$T/p/$1"; mkdir -p "$d/wine/bin" "$d/wine/lib/wine/x86_64-windows" "$d/wine/lib/wine/x86_64-unix" "$d/wine/lib/external"
   cat > "$d/wine/bin/wine" <<'W'
 #!/bin/bash
 r="$(dirname "$(dirname "$0")")"; how="$(cat "$r/how")"; s="$WINEPREFIX/drive_c/windows/system32"
 [ "$how" != dead ] || exit 1
+case "$1" in --version|cmd) ;; *) [ -e "$SILVER_HOME.changing" ] && echo "$1 locked" >> "$SILVER_HOME.calls" || echo "$1 open" >> "$SILVER_HOME.calls" ;; esac
 case "$1" in
   --version) echo "wine-fake"; [ "$how" != slow ] || sleep 1 ;;
-  wineboot) [ "$how" != bootloop ] || exec sleep 300; [ -d "$s" ] && cp "$r/kernel32.dll" "$s/kernel32.dll" && sed "s/^arch=.*/$(grep '^arch=' "$r/.silver-wine")/" "$WINEPREFIX/system.reg" > "$WINEPREFIX/system.reg.t" && mv "$WINEPREFIX/system.reg.t" "$WINEPREFIX/system.reg" ;;
+  wineboot) [ "$how" != bootloop ] || exec sleep 300; [ "$2" != -i ] || { mkdir -p "$s"; printf 'WINE REGISTRY Version 2\narch=x\n' > "$WINEPREFIX/system.reg"; }; [ -d "$s" ] && cp "$r/kernel32.dll" "$s/kernel32.dll" && sed "s/^arch=.*/$(grep '^arch=' "$r/.silver-wine")/" "$WINEPREFIX/system.reg" > "$WINEPREFIX/system.reg.t" && mv "$WINEPREFIX/system.reg.t" "$WINEPREFIX/system.reg" ;;
+  cmd) [ "$how" != nowin ] && [ "$how" != nocmd ] ;;
   *) [ "$how" != nowin ] ;;
 esac
 W
@@ -57,11 +59,11 @@ W
 }
 dll() { head -c 60 /dev/zero; printf '\100\0\0\0PE\0\0'; if [ "$1" = arm64 ]; then printf '\144\252'; else printf '\144\206'; fi; }   # the machine value prefix_arm64 reads
 pkg a1 x86_64; pkg a2 x86_64; pkg dead x86_64 dead; pkg nowin x86_64 nowin; pkg nowin2 x86_64 nowin; pkg hang x86_64 hang; pkg slow x86_64 slow; pkg loop x86_64 bootloop
-pkg arm arm64; pkg armbad arm64 nowin
+pkg nocmd x86_64 nocmd; pkg arm arm64; pkg armbad arm64 nowin
 ctl() { /bin/bash "$CTL" "$@" > "$T/out" 2>&1; }
 inst() { ctl install-runtime --from "$T/$1.tar.xz"; }
 from() { # <package>  a working home with that Wine and a Windows environment
-  pkill -f "$T/ctl.sh" 2>/dev/null; rm -rf "${A:?}" "$A.changing" "$A.changing.fix"; mkdir -p "$S32" "$P/drive_c/users/me"
+  pkill -f "$T/ctl.sh" 2>/dev/null; rm -rf "${A:?}" "$A.changing" "$A.changing.fix" "$A.calls"; mkdir -p "$S32" "$P/drive_c/users/me"
   dll "$(sed -n 's/^arch=//p' "$T/p/$1/wine/.silver-wine")" > "$S32/kernel32.dll"
   printf 'WINE REGISTRY Version 2\narch=%s\n' "$(sed -n 's/^arch=//p' "$T/p/$1/wine/.silver-wine")" > "$P/system.reg"; printf 'WINE REGISTRY Version 2\nlogin=mine\n' > "$P/user.reg"
   cp -R "$T/p/$1/wine" "$W"; echo "$1" > "$W/.silver-runtime"; echo dxmt > "$W/.silver-engine"; echo x > "$W/.silver-custom"
@@ -79,6 +81,10 @@ cutter() { # <command> <n>  the n-th time <command> touches Wine or the environm
   printf '#!/bin/bash\ncase "$*" in *kosmickrisp*|*/wine*|*.runtime-*|*/windows*|*system.reg*) n=$(($(cat "%s") + 1)); echo $n > "%s"; [ $n != %s ] || { kill -9 $PPID; exit 1; } ;; esac\nexec %s "$@"\n' "$T/n" "$T/n" "$2" "$(PATH="${PATH#*:}" command -v "$1")" > "$T/bin/$1"; chmod +x "$T/bin/$1"; hash -r
 }
 uncut() { [ "$(cat "$T/n")" -ge "$2" ]; local r=$?; /bin/rm -f "$T/bin/$1"; hash -r; return $r; }   # was it really killed?
+
+gptk() { mkdir -p "$A/engines/d3dmetal/x86_64-windows" "$A/engines/d3dmetal/x86_64-unix" "$A/engines/d3dmetal/external/D3DMetal.framework/Versions/A/Resources"
+    for f in d3d11 d3d12 dxgi; do echo "gptk $f" > "$A/engines/d3dmetal/x86_64-windows/$f.dll"; done; echo "gptk so" > "$A/engines/d3dmetal/x86_64-unix/d3d11.so"
+    echo 4 > "$A/engines/d3dmetal/VERSION"; echo p > "$A/engines/d3dmetal/external/D3DMetal.framework/Versions/A/Resources/Info.plist"; echo l > "$A/engines/d3dmetal/external/libd3dshared.dylib"; }
 
 if section "a new Wine that doesn't run"; then
   from a1; inst a2; ok "a good one goes in" "$(name "$W") $(runs) previous=$(name "$A/wine-previous") $(left)" "a2 runs previous=a1 "
@@ -153,10 +159,50 @@ if section "someone else's program under an old number"; then
   done
 fi
 
+if section "a change that was cut off before the check"; then
+  half() { from a1; mv "$W" "$A/$2"; cp -R "$T/p/$1/wine" "$W"; echo "$1" > "$W/.silver-runtime"; echo dxmt > "$W/.silver-engine"; echo x > "$W/.silver-custom"; echo "fit 1 x86_64" > "$A/.runtime-swap"; }   # <the new Wine> <where the old one is>
+  half nocmd wine-previous; ctl repair; ok "repair with a new Wine that doesn't run: back to the old one, and the repair goes on to its end" "$? $(name "$W") $(runs) $(left)$(grep -c '^repair=done' "$T/out")" "0 a1 runs 1"
+  half nocmd wine-previous; rm -rf "$A/wine-previous" "$P/drive_c/windows/system32/kernel32.dll"; ctl repair; ok "the old one was cleaned up and the environment is broken: repair makes it again" "$? $(arch) $(left)$(grep -c '^repair=done' "$T/out")" "0 x86_64 1"
+  half nocmd wine-previous; rm -rf "$A/wine-previous"; ctl play --direct; ok "  and play isn't stopped by it either" "$(grep -c '되돌릴 이전' "$T/out") $(left)" "0 "
+  half nocmd .runtime-old; mkdir -p "$A/wine-previous/half"; inst a2; ok "installing again keeps the only good one" "$? $(name "$W") previous=$(name "$A/wine-previous") $(left)" "0 a2 previous=a1 "
+  half nocmd .runtime-old; ctl runtime-rollback; ok "going back by hand then: the old one is in" "$(name "$W") $(runs) $(left)" "a1 runs "
+  from a1; mkdir -p "$P/drive_c/windows.arm64/system32"; dll arm64 > "$P/drive_c/windows.arm64/system32/kernel32.dll"
+  cutter mv 2; inst a2; uncut mv 2; ok "an arm64 environment left aside, then killed in the next change" "$? " "0 "; ctl status; ok "  never comes back under an x86_64 Wine" "$(arch) $(runs)" "x86_64 runs"
+  from a1; inst a2; printf '#!/bin/bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "/dev/x 100000000 96000000 4000000 96%% /"\n' > "$T/bin/df"; chmod +x "$T/bin/df"; hash -r
+  ctl runtime-rollback; ok "going back by hand with 4 GB free: the newer one is kept" "$(name "$W") previous=$(name "$A/wine-previous")" "a1 previous=a2"
+  ctl runtime-rollback; ok "  so it can go forward again" "$? $(name "$W")" "0 a2"; rm -f "$T/bin/df"; hash -r
+fi
+
+if section "a change that could not write its lock (full disk)"; then
+  from a1; mv "$W" "$A/.runtime-old"; printf '#!/bin/bash\nsleep 300; :\n' > "$T/$(basename "$CTL")-live"; /bin/bash "$T/$(basename "$CTL")-live" & s=$!
+  echo "swap 1 x86_64 $s $(basename "$CTL")" > "$A/.runtime-swap"; ctl status; ok "status leaves it alone while that command lives" "$(name "$W") $(name "$A/.runtime-old")" "none a1"
+  pkill -P $s; kill $s 2>/dev/null; wait $s 2>/dev/null; ctl status; ok "  and puts the old Wine back when it is gone" "$(name "$W") $(left)" "a1 "
+fi
+
+if section "everything that changes Wine holds the lock"; then
+  [ -f "$T/ctl.sh" ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
+  echo spwin > "$T/spwin.exe"; G="$P/drive_c/Games"
+  game() { mkdir -p "$G"; echo g > "$G/SilverPalaceClient.exe"; echo l > "$G/SilverPalaceLauncherGlobal.exe"; printf 'manual=1\ngame=%s\nlauncher=%s\n' "$G/SilverPalaceClient.exe" "$G/SilverPalaceLauncherGlobal.exe" > "$A/exes.conf"; : > "$A.calls"; }
+  boots() { grep '^wineboot' "$A.calls" | sort -u | tr '\n' ' '; }
+  from a1; gptk; ctl engine d3dmetal; ctl set engine d3dmetal; ctl profile export; c="$(sed -n 's/^profile=//p' "$T/out")"; ctl engine dxmt; game
+  ctl profile import "$c"; ok "settings code that switches the graphics engine" "$(boots)" "wineboot locked "
+  for c in "launcher-warm $$" game-update "shader-warm"; do
+    from a1; inst a2; echo "fit 1 x86_64" > "$A/.runtime-swap"; game; ctl $c & s=$!
+    for _ in $(seq 100); do [ -n "$(left)" ] || break; sleep 0.1; done; ok "$c finishes a cut off change first" "$(boots)$(left)" "wineboot locked "; pkill -f "$T/ctl.sh"; wait $s
+  done 2>/dev/null
+  from a1; rm "$S32/kernel32.dll"; game; echo x > "$T/setup.exe"; ctl install "$T/setup.exe" & s=$!; for _ in $(seq 100); do grep -q setup.exe "$A.calls" && break; sleep 0.1; done
+  ok "making the environment again from the installer, and the lock is free while the installer is open" "$(boots)$(grep setup.exe "$A.calls" | sed 's/.* //')" "wineboot locked open"; pkill -f "$T/ctl.sh"; wait $s 2>/dev/null
+  # clearing the lock of a dead command while the next command takes it: only one of them may have it
+  { echo "set -uo pipefail; SELF=\$0; APP_HOME='$T/lk'; die() { exit 1; }; first_line() { REPLY=; }"; cat "$(dirname "${LOCKSRC:-silverctl/change.sh}")/change.sh"; } > "$T/take.sh"
+  cp "$T/take.sh" "$T/taker.sh"; echo 'if change_begin b; then echo b >> "'"$T"'/got"; sleep 3; change_end; fi' >> "$T/taker.sh"
+  cat >> "$T/take.sh" <<E2
+once=0; rm() { if [ "\$once" = 0 ] && [ "\${2:-}" = "\$CHANGE_LOCK" ]; then once=1; command rm -f "\$CHANGE_LOCK"; /bin/bash "$T/taker.sh" & for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "\$CHANGE_LOCK" ] && break; sleep 0.05; done; sleep 0.2; fi; command rm "\$@"; }
+if change_begin a; then echo a >> "$T/got"; sleep 3; fi
+E2
+  : > "$T/got"; echo "999999 take.sh play" > "$T/lk.changing"; /bin/bash "$T/take.sh"; wait; ok "a dead lock is cleared just as another command takes it: one of them gets it" "$(wc -l < "$T/got" | tr -d ' ')" 1
+fi
+
 if section "graphics files"; then
-  gptk() { mkdir -p "$A/engines/d3dmetal/x86_64-windows" "$A/engines/d3dmetal/x86_64-unix" "$A/engines/d3dmetal/external/D3DMetal.framework/Versions/A/Resources"
-    for f in d3d11 d3d12 dxgi; do echo "gptk $f" > "$A/engines/d3dmetal/x86_64-windows/$f.dll"; done; echo "gptk so" > "$A/engines/d3dmetal/x86_64-unix/d3d11.so"
-    echo 4 > "$A/engines/d3dmetal/VERSION"; echo p > "$A/engines/d3dmetal/external/D3DMetal.framework/Versions/A/Resources/Info.plist"; echo l > "$A/engines/d3dmetal/external/libd3dshared.dylib"; }
   gfx() { cat "$W"/lib/wine/x86_64-*/* 2>/dev/null | cut -d' ' -f1 | sort | uniq -c | tr -s ' ' | tr '\n' ' '; }
   from a1; gptk; ctl engine d3dmetal; ok "D3DMetal goes in" "$(gfx)" " 4 gptk "; ctl engine dxmt; ok "and DXMT comes back" "$(gfx)" " 4 dxmt "
   for way in d3dmetal dxmt; do

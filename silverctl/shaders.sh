@@ -141,6 +141,7 @@ cmd_shader_warm() { # [--skip]  --skip: 이번 업데이트는 데우지 않고 
   mkdir -p "$PLAY_DIR"; echo $$ > "$WARM_RUN"; trap '_rc=$?; rm -f "$WARM_RUN"; silver_report $_rc' EXIT
   say "셰이더 미리 데우기: 게임을 타이틀까지만 켜요"
   ( cmd_play ) || r=$?
+  change_end   # 이제 게임이 떠 있어서 다른 명령이 Wine을 못 바꿔요. 계속 쥐면 핫픽스 뒤에 감시꾼이 게임을 다시 켜지 못해요
   [ $r = 0 ] || die "게임이 켜지지 않아서 셰이더를 데우지 못했어요."
   for i in $(seq 40); do { [ -f "$GAMEWIN_FLAG" ] || ! game_up; } && break; [ $((i % 5)) = 0 ] && gamewin_now && : > "$GAMEWIN_FLAG"; sleep 3; done
   game_up || die "게임이 타이틀 전에 꺼졌어요."

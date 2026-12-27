@@ -204,6 +204,7 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
     launcher_resume
     say "공식 실행기가 이미 떠 있어요"
   else
+    runtime_settle   # 확인이 남은 Wine 위에 실행기를 켜 두면 게임시작도 확인을 못 해요
     rm -f "$PAUSED_FLAG"
     say "공식 실행기를 뒤에서 켜요"
     ( snap_auto ) >/dev/null 2>&1 || true   # 실행기가 게임을 패치하기 전에 Windows 폴더와 설정을 떠 둬요
