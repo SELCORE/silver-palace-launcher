@@ -153,4 +153,22 @@ if [ "$PART" = 3 ] && command -v strace >/dev/null 2>&1; then
   done
   if [ $kills -ge 15 ]; then PASS=$((PASS + 1)); echo "  killed $kills times"; else FAIL=$((FAIL + 1)); echo "  FAIL only $kills kills happened"; fi
 fi
+if [ "$PART" = 0 ]; then
+  echo "== unpacking a package"
+  pack() { # <file> <what is in .silver-wine>
+    rm -rf "$T/p"; mkdir -p "$T/p/wine/bin"; echo x > "$T/p/wine/bin/wine"; chmod +x "$T/p/wine/bin/wine"; [ "$2" = - ] || printf "$2" > "$T/p/wine/.silver-wine"; tar -cJf "$T/$1" -C "$T/p" wine; }
+  pack named 'arch=x\nname=mine\nname=second\n'; pack plain -; pack nameless 'name=\n'; pack odd 'name=a b=\377c\n'
+  chmod -x "$T/p/wine/bin/wine"; tar -cJf "$T/norun" -C "$T/p" wine; tar -cJf "$T/nowine" -C "$T/p/wine" bin; head -c 200 "$T/named" > "$T/half"; : > "$T/empty"
+  for a in named plain nameless odd norun nowine half empty gone; do for own in "" w.tar.xz "a.tar.b.tar.gz" .tar.xz w.txz; do
+    for core in shell swift only; do   # swift: what it can't do, the shell says
+      state none 000 w -; mkdir -p "$H/.runtime-new.x/x/left"
+      SILVER_CORE=$core /bin/bash -c '. "$1"; SELF_DIR="${1%/*}"; rc=0; runtime_unpack "$2" "$APP_HOME/.runtime-new.x/x" "wine sp" "$3" || rc=$?; echo "$rc"' _ "$T/lib.sh" "$T/$a" "$own" > "$T/said" 2>/dev/null || echo 1 > "$T/said"
+      { cat "$T/said"; tree; } > "$T/u.$core"
+    done
+    if cmp -s "$T/u.shell" "$T/u.swift" && { [ "$(head -n 1 "$T/u.shell")" != 0 ] && [ "$(head -n 1 "$T/u.only")" = 1 ] || cmp -s "$T/u.shell" "$T/u.only"; }; then PASS=$((PASS + 1))
+    else FAIL=$((FAIL + 1)); echo "  FAIL package $a, picked '$own'"; diff "$T/u.shell" "$T/u.swift" | head -6; diff "$T/u.shell" "$T/u.only" | head -6; fi
+  done; done
+  printf '%s\n' "$(for a in named plain norun half; do SILVER_CORE=shell /bin/bash -c '. "$1"; rc=0; runtime_unpack "$2" "$3" sp w.tar.xz || rc=$?; echo "$rc $(cat "$3/wine/.silver-runtime" 2>/dev/null)"' _ "$T/lib.sh" "$T/$a" "$T/out"; done | tr '\n' ',')" > "$T/said"
+  if [ "$(cat "$T/said")" = "0 mine,0 w,2 ,1 ," ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL what the shell side does: $(cat "$T/said")"; fi
+fi
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

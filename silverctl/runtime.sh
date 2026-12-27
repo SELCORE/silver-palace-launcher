@@ -2,7 +2,7 @@
 # runtime: installing, swapping and rolling back Wine itself
 
 cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
-  local from="" tmp name="$RUNTIME_NAME" cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz" ok=0
+  local from="" tmp rc=0 cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz" ok=0
   if [ "${1:-}" = --from ]; then from="${2:-}"; [ -f "$from" ] || die "런타임 파일이 없어요: %s" "$from"; fi
   runtime_change_ready
   mkdir -p "$APP_HOME" "$CACHE_DIR"
@@ -23,17 +23,8 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
     cp "$tmp/rt.tar.xz" "$cached"
   fi
   say "Wine 런타임 풀기"
-  mkdir -p "$tmp/x"
-  tar -xJf "$tmp/rt.tar.xz" -C "$tmp/x" || { rm -rf "$tmp"; die "압축을 풀지 못했어요."; }
-  [ -x "$tmp/x/wine/bin/wine" ] || { rm -rf "$tmp"; die "런타임 압축 안에 Wine이 없어요."; }
-  xattr -dr com.apple.quarantine "$tmp/x/wine" 2>/dev/null || true
-  if [ -n "$from" ]; then   # 직접 빌드한 꾸러미: 꾸러미 자기 이름(.silver-wine의 name=)을 쓰고, 런처가 알아서 바꾸지 않아요
-    name="$(awk -F= '$1=="name" {print $2; exit}' "$tmp/x/wine/.silver-wine" 2>/dev/null || true)"
-    [ -n "$name" ] || name="$(basename "${from%.tar.*}")"
-    basename "$from" > "$tmp/x/wine/.silver-custom"
-  fi
-  echo "$name" > "$tmp/x/wine/.silver-runtime"
-  echo dxmt > "$tmp/x/wine/.silver-engine"
+  runtime_unpack "$tmp/rt.tar.xz" "$tmp/x" "$RUNTIME_NAME" "${from##*/}" || rc=$?
+  case $rc in 0) ;; 2) rm -rf "$tmp"; die "런타임 압축 안에 Wine이 없어요." ;; *) rm -rf "$tmp"; die "압축을 풀지 못했어요." ;; esac
   # 바꾸기 전에 켜 봐요: 이 맥에서 안 켜지는 Wine이면 쓰던 것을 건드리지 않고 여기서 멈춰요
   runtime_runs "$tmp/x/wine" || { rm -rf "$tmp"; die "새 Wine이 이 맥에서 켜지지 않아서 바꾸지 않았어요."; }
   if [ -x "$WINE_DIR/bin/wine" ] && runtime_works; then ok=1; fi
@@ -49,6 +40,24 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   runtime_finish
   runtime_arm64 || rm -rf "$ARM64_BK"   # 기본 Wine으로 다 돌아왔으면 떠 둔 건 필요 없어요
   rm -f "$RUNTIME_HOLD"   # 직접 다시 깔았으면 되돌려 둔 상태는 끝이에요
+}
+runtime_unpack() { # <꾸러미> <풀 폴더> <이름> [직접 고른 파일 이름]  Wine을 새 폴더에 풀고 이름표를 붙여요 (|| 앞에서 불러요: 1 못 풂, 2 Wine이 없음)
+  if core_on; then
+    CORE_FACTS=""; core_fact archive "$1"; core_fact folder "$2"; core_fact name "$3"; core_fact picked_file "${4-}"
+    if core_do unpack-wine; then return 0; fi
+  fi
+  runtime_unpack_files "$@"
+}
+runtime_unpack_files() { # Swift 판: core/WineInstall.swift
+  local REPLY name="$3" w="$2/wine"
+  rm -rf "$2"; mkdir -p "$2" && tar -xJf "$1" -C "$2" 2>/dev/null || return 1
+  [ -x "$w/bin/wine" ] || return 2
+  xattr -dr com.apple.quarantine "$w" 2>/dev/null || true
+  if [ -n "${4-}" ]; then   # 직접 빌드한 꾸러미: 꾸러미 자기 이름(.silver-wine의 name=)을 쓰고, 런처가 알아서 바꾸지 않아요
+    kv_read "$w/.silver-wine" name || REPLY=""; name="${REPLY:-${4%.tar.*}}"
+    echo "$4" > "$w/.silver-custom" || return 1
+  fi
+  echo "$name" > "$w/.silver-runtime" && echo dxmt > "$w/.silver-engine" || return 1
 }
 
 # Wine은 언제나 $WINE_DIR 하나예요. 새 판이 나오면 그 자리에서 바꾸고, 예전 것은 남기지 않아요.
@@ -258,7 +267,8 @@ runtime_return() { # 안 도는 Wine을 빼고 WINE_PREV를 도로 끼워요
   write_from "$RUNTIME_HOLD" runtime_active || true   # 앱이 같은 판을 알아서 다시 깔지 않게
   was="$(runtime_arch_was)"
   runtime_mark return 0 "$was"
-  runtime_return_files
+  # 끊긴 걸 마저 되돌리는 것과 같은 일이에요 (Swift 판은 기록을 fit으로 바꾸고 끝나요. 아래에서 지워요)
+  if core_on && { runtime_core_facts; core_fact wine_running 0; core_do recover-wine; }; then :; else runtime_return_files; fi
   arm64_settings "$was" || true
   runtime_activated
   rm -f "$RUNTIME_SWAP"
