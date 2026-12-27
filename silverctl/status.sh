@@ -98,6 +98,8 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   local mqt="" mqm=""
   if [ -f "$MEMQUIT_FLAG" ]; then read -r mqt mqm _ < "$MEMQUIT_FLAG" || true; fi
   echo "mem_quit=${mqt:+$mqt $mqm}"   # "<때> <MB>"
+  v=""; if [ -f "$MEMLOW_FLAG" ]; then first_line "$MEMLOW_FLAG"; v="$REPLY"; fi
+  echo "mem_low=$v"   # "<때> <게임 MB>": 마지막 판에서 노는 동안 맥 메모리가 거의 찼어요
   local gct="" gcm="" gc4=""
   if [ -f "$GPUCRASH_FLAG" ]; then read -r gct gcm gc4 _ < "$GPUCRASH_FLAG" || true; fi
   echo "gpu_crash=${gct:+$gct $gcm $gc4}"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"

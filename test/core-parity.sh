@@ -93,7 +93,7 @@ damage() { # <round>
     my ($seed, $now, $home) = @ARGV; srand($seed);
     my @w = ($now, $now - 3, $now - 20, $now - 45, $now - 500, $now - 4000, $now - 90000, $now - 86400 * 13, $now - 86400 * 15, 0, 1, 1, 0, 60, 118, 45.5, "-", "-1", "007", "ok", "bad", "building", "settled",
              "gpu", "raytracing", "x", "1.", ".5", "1.2.3", "12abc", "1e3", "a=b", "\xed\x95\x9c", "\xff\xfe", "\$(id)", "*", "%s", "\\n");
-    my @files = qw(open hung gpu-stall auto-quit mem-quit gpu-crash gpu-hangs crash crash-cause bad-ends shader-prep live sessions.log fps-history);
+    my @files = qw(open hung gpu-stall auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends shader-prep live sessions.log fps-history);
     my $line = sub { my $n = int(rand(10)); my $s = join((rand() < .9 ? " " : "\t"), map { $w[int(rand(@w))] } 1 .. $n); $s = " $s" if rand() < .05; $s .= " " if rand() < .05; $s .= "\r" if rand() < .03; $s };
     my $good = sub { my ($f) = @_; my $t = $w[int(rand(8))];
       return "$t building 1000 " . int(rand(500)) . " -5 1" if $f eq "shader-prep"; return "$t 118 3500 71 65" if $f eq "live";

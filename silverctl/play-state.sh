@@ -22,6 +22,7 @@ STOP_FLAG="$PLAY_DIR/stopped"   # "<때>": 사용자가 강제 종료를 눌렀�
 GPUCRASH_FLAG="$PLAY_DIR/gpu-crash"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1> <보고서>": 게임이 GPU 멈춤으로 꺼졌어요
 CRASH_FLAG="$PLAY_DIR/crash"          # "<때> <보고서>": 판이 끝날 때 새 크래시 기록(macOS 크래시 보고서나 UE 크래시 폴더)이 있었어요
 GAMEWIN_FLAG="$PLAY_DIR/gamewin"
+MEMLOW_FLAG="$PLAY_DIR/mem-low"      # "<때> <게임 MB>": 이번(마지막) 판에서 노는 동안 맥 메모리가 거의 찼어요 (mem_low_check)
 GPUSTALL_FLAG="$PLAY_DIR/gpu-stall"   # "<때>": 게임 중에 macOS가 게임의 그래픽 작업을 계속 버려서 화면이 멈췄어요 (gpu_live_check)
 GPU_LIVE="$PLAY_DIR/gpu-live.log"    # 이번 판에서 macOS 로그에 찍힌 게임의 GPU 오류 줄 (gpu_live_start)
 GPU_LIVE_PID="$PLAY_DIR/gpu-live.pid"

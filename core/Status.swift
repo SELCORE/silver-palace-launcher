@@ -56,6 +56,7 @@ func status(_ facts: Facts, home: Home, settings: Settings) throws -> Report {
     out.put("gpu_stall_after", play.gpuStallAfter)
     out.put("auto_quit_at", play.autoQuitAt)
     out.put("mem_quit", play.memoryQuit)
+    out.put("mem_low", play.memoryLow)
     out.put("gpu_crash", play.gpuCrash)
     out.put("gpu_hangs", play.gpuHangs)
     out.put("metal4_reset", play.metal4ResetAt)

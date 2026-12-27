@@ -131,8 +131,8 @@ dxmt_fps_value() {
 # 그래픽 메모리 상한 (MB, 0이면 걸지 않아요): D3DMetal을 쓰고 설정 vram_cap이 켜져 있고 맥 메모리가 16GB 이하일 때 맥 메모리의 절반.
 # 16GB 맥은 8GB예요. 시험용으로 SILVER_VRAM_CAP_MB를 주면 맥 메모리와 상관없이 그 값을 써요 (0이면 끔).
 VRAM_CAP_MAX_RAM_MB=16384
+vram_cap_fits() { [ "$(mac_memory_mb)" -le "$VRAM_CAP_MAX_RAM_MB" ]; }   # 상한을 걸 만한 맥인가요
 vram_cap_mb_read() {
-  local ram
   engine_current_read
   if [ "$REPLY" != d3dmetal ]; then REPLY=0; return 0; fi
   setting_read vram_cap
@@ -141,8 +141,7 @@ vram_cap_mb_read() {
     if [[ "$SILVER_VRAM_CAP_MB" =~ ^[0-9]+$ ]]; then REPLY="$SILVER_VRAM_CAP_MB"; else REPLY=0; fi
     return 0
   fi
-  ram="$(mac_memory_mb)"
-  if [ "$ram" -le "$VRAM_CAP_MAX_RAM_MB" ]; then REPLY=$(( ram / 2 )); else REPLY=0; fi
+  if vram_cap_fits; then REPLY=$(( $(mac_memory_mb) / 2 )); else REPLY=0; fi
 }
 vram_cap_mb() { local REPLY; vram_cap_mb_read; echo "$REPLY"; }
 w() { wine_env "$WINE_DIR/bin/wine" "$@"; }

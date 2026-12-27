@@ -1158,3 +1158,12 @@
 "게임 찾기" = "Encontrar o jogo";
 "게임이 튕기거나 멈출 때" = "Quando o jogo fecha ou trava";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "O ambiente Windows está sendo criado. Interromper no meio pode danificá-lo, então aguarde de 1 a 2 minutos até terminar.";
+
+// MARK: Mac memory almost full while playing
+"그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요." = "O Mac também ficou quase sem memória nessa partida. Informar menos memória gráfica ao jogo pode liberar um pouco.";
+"그래픽 메모리 줄이기 켜기" = "Ligar a redução de memória gráfica";
+"그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요." = "A redução de memória gráfica está ligada. Vale a partir do próximo início do jogo. Dá para desligar em Ajustes > Gráficos.";
+"게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 %@). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요." = "Seu Mac quase ficou sem memória enquanto você jogava (o jogo usou %@). Fechar outros apps, como o navegador, libera memória. Com “Reduzir a memória gráfica em Macs de 16 GB” ligado, o jogo pode usar menos memória. A imagem pode ficar um pouco mais borrada, e vale a partir do próximo início do jogo.";
+"다시 알리지 않기" = "Não avisar de novo";
+"맥 메모리가 거의 찼어요" = "Seu Mac está quase sem memória";
+"다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요." = "Tente fechar outros apps. Abra o launcher para ligar um ajuste que reduz a memória gráfica.";

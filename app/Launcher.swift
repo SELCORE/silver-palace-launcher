@@ -809,10 +809,15 @@ final class Runner: ObservableObject {
             if !mtl4 && !mfx {
                 text += " " + String(localized: "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요.")
             }
+            if let fix = memoryFix {
+                text += " " + String(localized: "그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요.")
+                actions.insert(fix, at: actions.count - 1)
+            }
             addRollbackOffer(&text, &actions)
             logLine(text)
             showNotice(text, actions: actions)
         }
+        noteMemLow(s)
         // 게임이 튕겼으면 (macOS 크래시 보고서나 UE 크래시 폴더) 한 번 알려요. 멈춘 순간의 보고서는 런처가 이미 떠 뒀어요
         if let t = Double(s["crash"] ?? ""), t > UserDefaults.standard.double(forKey: "crashSeen") {
             UserDefaults.standard.set(t, forKey: "crashSeen")
@@ -1880,11 +1885,40 @@ final class Runner: ObservableObject {
         return a
     }
     /// 설정 하나를 끄고, 되면 알려요 (GPU 멈춤 알림의 단추)
-    func turnOff(_ k: String, _ done: String) {
-        settings[k] = "0"
-        run(["set", k, "0"], quiet: true) { _, ok in
+    func turnOff(_ k: String, _ done: String) { change(k, to: "0", done) }
+    private func change(_ k: String, to v: String, _ done: String) {
+        settings[k] = v
+        run(["set", k, v], quiet: true) { _, ok in
             if !ok { self.refresh(); return }
             self.showNotice(done)
+        }
+    }
+    /// 마지막 판에서 맥 메모리가 거의 찼고 ‘그래픽 메모리 줄이기’가 꺼져 있으면 그걸 켜는 단추
+    var memoryFix: (title: String, run: () -> Void)? {
+        guard settings["vram_cap"] == "0", MemLow.parse(status["mem_low"]) != nil else { return nil }
+        return (title: String(localized: "그래픽 메모리 줄이기 켜기"), run: {
+            self.change("vram_cap", to: "1", String(localized: "그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요."))
+        })
+    }
+    /// 노는 동안 맥 메모리가 거의 찼으면 한 번 알려요. 켤지는 사용자가 골라요. 그래픽 멈춤 띠나 알림이 이미 같은 단추를
+    /// 보여 주는 판이면 따로 띄우지 않고, 다른 알림이 떠 있으면 그게 닫힌 뒤에 띄워요.
+    private func noteMemLow(_ s: [String: String]) {
+        let d = UserDefaults.standard, now = Date().timeIntervalSince1970
+        guard let fix = memoryFix,
+              let low = MemLow.due(s["mem_low"], cap: settings["vram_cap"], seen: d.double(forKey: "memLowSeen"),
+                                   shown: d.double(forKey: "memLowShown"), muted: d.bool(forKey: "memLowMuted"), now: now) else { return }
+        if gpuStalled || (Double((s["gpu_crash"] ?? "").split(separator: " ").first ?? "") ?? 0) >= low.at {
+            d.set(low.at, forKey: "memLowSeen")
+            return
+        }
+        guard notice == nil else { return }
+        d.set(low.at, forKey: "memLowSeen"); d.set(now, forKey: "memLowShown")
+        let text = String(localized: "게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 \(Fmt.memory(low.mb * 1_048_576))). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요.")
+        logLine(text)
+        showNotice(text, actions: [fix, (title: String(localized: "다시 알리지 않기"), run: { d.set(true, forKey: "memLowMuted") })])
+        if gameRunning, GameAlerts.enabled {   // 게임이 화면을 덮고 있어서 런처 창은 안 보여요
+            GameAlerts.post("mem-low", title: String(localized: "맥 메모리가 거의 찼어요"),
+                            body: String(localized: "다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요."))
         }
     }
     // MARK: 계정 전환 (실험)
@@ -2556,6 +2590,7 @@ struct ContentView: View {
                     Button("강제 종료") { r.stopWine() }
                     // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
                     ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
+                    if let f = r.memoryFix { Button(f.title) { f.run() } }
                     Button("문제 보고…") { r.makeReport() }
                 }
             } else if r.hung {

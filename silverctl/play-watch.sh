@@ -57,7 +57,9 @@ cmd_play_watch() {
   local inc_done=0 warm=0 k
   local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
+  local mlow=0
   gls_first=""; gls_n=0   # gpu_live_check
+  live_mb="-"; mem_low_n=0   # live_sample, mem_low_check
   mkdir -p "$PLAY_DIR"
   if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
   echo $$ > "$WATCH_PID"
@@ -71,7 +73,8 @@ cmd_play_watch() {
   rm -f "$HUNG_FLAG"
   if warm_running; then warm=1; fi   # 셰이더 미리 데우기 판: 플레이 시간과 FPS 기록에 넣지 않아요
   mtl4="$(metal4_active && echo 1 || echo 0)"
-  rm -f "$GPUSTALL_FLAG"; : > "$GPU_LIVE"
+  rm -f "$GPUSTALL_FLAG" "$MEMLOW_FLAG"; : > "$GPU_LIVE"
+  if [ $warm = 0 ] && mem_low_watched; then mlow=1; fi
   gpu_log_marks || true
   mfx="$(metalfx_active && echo 1 || echo 0)"   # 게임은 켤 때의 환경 값을 써요: 판 중간에 설정을 바꿔도 이 값이에요
   # armed: 1 지켜봐요, 0 물러났어요 (0.4.3부터 메모리 감시는 늘 켜져 있어요. 끌 이유가 없어서 스위치를 뺐어요)
@@ -112,6 +115,7 @@ cmd_play_watch() {
       lt=$now
       if [ -z "$lhl" ]; then lhl="$(hud_log_now)"; [ -z "$lhl" ] || loff="$(file_size "$lhl")"; fi   # 처음에는 기준만 잡아요
       live_sample "$pid"
+      if [ $mlow = 1 ] && [ -f "$GAMEWIN_FLAG" ] && mem_low_check "$now" "$live_mb"; then mlow=0; fi
       # 셰이더 준비 판: 저장분 크기를 재요. 지난 1분(여섯 번)의 크기를 sq에 두고, 창이 뜨고 2분 뒤부터 1분 동안 거의 안 커졌으면 잦아든 거예요
       if [ $shp = 1 ]; then
         skb="$(shader_kb)"; sq+=("$skb"); [ ${#sq[@]} -le 7 ] || sq=("${sq[@]:1}")
