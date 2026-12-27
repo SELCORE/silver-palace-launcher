@@ -5,6 +5,7 @@
 # (install-runtime 둘이 겹치면 나중 것이 먼저 것의 푸는 폴더를 지워요). 표는 데이터 폴더 옆에 둬요: 옮기거나 지우는 명령도 쥐니까요.
 # 안에는 "<pid> <스크립트 이름> <명령>". 쥔 채로 죽어도(강제 종료, 전원) 다음 명령이 알아보고 치워요.
 CHANGE_LOCK="$APP_HOME.changing"
+RUNTIME_SWAP="$APP_HOME/.runtime-swap"   # Wine 바꾸기를 어디까지 했는지 (runtime.sh가 써요)
 CHANGE_MINE=0
 SILVER_AT_END=change_end
 pid_runs() { # <pid> <명령줄에 있어야 할 글자>  번호만 보면 맥을 다시 켠 뒤 같은 번호를 받은 다른 프로그램을 우리 것으로 알아요
@@ -21,13 +22,21 @@ pid_file_kill() { # <pid 파일> <명령>  우리가 띄운 그 명령일 때만
 }
 change_live() { # 다른 명령이 지금 바꾸는 중인가요
   local p s c
+  ! change_marked || return 0
   [ -f "$CHANGE_LOCK" ] || return 1
   read -r p s c 2>/dev/null < "$CHANGE_LOCK" || return 1
   [ "$p" != "$$" ] && pid_runs "$p" "$s"
 }
+change_marked() { # 표를 못 쓴 채 Wine을 바꾸는 중인 다른 명령이 있나요 (Wine 바꾸기 기록의 넷째 칸부터 <pid> <스크립트 이름>, runtime.sh)
+  local p="" s=""
+  [ -f "$RUNTIME_SWAP" ] || return 1
+  read -r _ _ _ p s _ 2>/dev/null < "$RUNTIME_SWAP" || true
+  [ -n "$s" ] && [ "$p" != "$$" ] && pid_runs "$p" "$s"
+}
 change_begin() { # <명령>  1: 다른 명령이 바꾸는 중이에요
   local me="$CHANGE_LOCK.$$" fix="$CHANGE_LOCK.fix" i
   [ "$CHANGE_MINE" = 0 ] || return 0
+  ! change_marked || return 1
   # 표를 못 쓰면(디스크가 가득 참) 그냥 해요: 지우기와 고치기까지 막으면 빠져나올 길이 없어요
   { mkdir -p "${CHANGE_LOCK%/*}" && echo "$$ ${SELF##*/} $1" > "$me"; } 2>/dev/null || { rm -f "$me"; return 0; }
   for ((i = 0; i < 100; i++)); do

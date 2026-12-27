@@ -118,17 +118,13 @@ arm64_settings() { # <바꾸기 전 Wine: none|arm64|x86_64>
 #   swap    이름을 바꾸는 중: 쓰던 Wine은 RUNTIME_OLD, 그다음 WINE_PREV에 있어요 → Wine이 없으면 쓰던 것을 제자리로
 #   fit     새 Wine이 들어갔고 확인이 남았어요 → 다음 게임시작이나 고치기가 확인하고, 안 돌면 이전 Wine으로 돌아가요
 #   return  새 Wine이 안 돌아서 이전 Wine으로 돌아가는 중 → 마저 돌아가요
-# 넷째부터는 바꾸고 있는 명령의 <pid> <스크립트 이름>: 표를 못 쓴 채(디스크가 가득 참) 바꾸는 중이어도 그 명령이 살아 있으면 건드리지 않아요.
+# 여섯째가 1이면 사람이 되돌리는 중이에요: 공간이 모자라도 바꾸기 전 Wine을 남겨요 (한 번 더 누르면 새 판으로 돌아갈 수 있어야 해요).
+# 넷째와 다섯째는 바꾸고 있는 명령의 <pid> <스크립트 이름>: 표를 못 쓴 채(디스크가 가득 참) 바꾸는 중이어도 그 명령이 살아 있으면 건드리지 않아요.
 # 셋째 값은 바꾸기 전 Wine의 종류(none, arm64, x86_64), 둘째 값은 바꾸기 전 Wine이 이 맥에서 돌았으면 1이에요: 전에도 안 돌았으면 새 Wine 탓이 아니라서 되돌리지 않아요.
-RUNTIME_SWAP="$APP_HOME/.runtime-swap"
 RUNTIME_OLD="$APP_HOME/.runtime-old"
+RUNTIME_KEEP=0
 runtime_mark() { # <단계> <1|0> <바꾸기 전 종류>
-  echo "$1 $2 $3 $$ ${SELF##*/}" | write_file "$RUNTIME_SWAP" || die "Wine을 바꾸지 못했어요."
-}
-runtime_mark_live() { # 다른 명령이 지금 바꾸는 중이라고 적혀 있나요
-  local p="" s=""
-  read -r _ _ _ p s 2>/dev/null < "$RUNTIME_SWAP" || true
-  [ -n "$s" ] && [ "$p" != "$$" ] && pid_runs "$p" "$s"
+  echo "$1 $2 $3 $$ ${SELF##*/} $RUNTIME_KEEP" | write_file "$RUNTIME_SWAP" || die "Wine을 바꾸지 못했어요."
 }
 runtime_arch_was() { if runtime_arm64; then echo arm64; elif [ -x "$WINE_DIR/bin/wine" ]; then echo x86_64; else echo none; fi; }
 runtime_runs() { # <wine 폴더>  이 Wine이 켜지나요 (Windows 환경은 안 봐요). 처음 켜는 Wine은 Rosetta가 번역하느라 느려요
@@ -139,6 +135,9 @@ runtime_works() { # 지금 Wine이 지금 Windows 환경에서 Windows 프로그
   runtime_runs "$WINE_DIR" || return 1
   [ -d "$DRIVE_C" ] || return 0
   prefix_ok && WINEDLLOVERRIDES="mscoree,mshtml=" timed 120 w cmd /c exit >/dev/null 2>&1
+}
+runtime_checked() { # 한 번 실패로 안 돈다고 하지 않아요: 느린 첫 실행이나 바쁜 맥일 수 있어서 Wine을 끄고 한 번 더 봐요
+  runtime_works || { prefix_stop; runtime_works; }
 }
 runtime_swap() { # <새 wine 폴더> <바꾸기 전 Wine이 돌았으면 1>  쓰던 Wine을 새 것으로 바꿔 끼우고, 쓰던 것은 WINE_PREV에 둬요
   local new="$1" ok="$2" was
@@ -167,44 +166,48 @@ runtime_keep_old() { # <바꾸기 전 Wine이 돌았으면 1>  새 Wine이 들�
     date +%s > "$RUNTIME_UPDATED"
   else rm -rf "$RUNTIME_OLD"; fi
 }
-runtime_finish() { # [keep]  RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 맞추고 확인해요. 안 돌면 이전 Wine으로 돌아가고 멈춰요
-  local bad fb st ok was
-  read -r st ok was _ < "$RUNTIME_SWAP" || return 0
+runtime_finish() { # RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 맞추고 확인해요. 안 돌면 이전 Wine으로 돌아가고 멈춰요
+  local bad fb st ok was keep
+  read -r st ok was _ _ keep < "$RUNTIME_SWAP" || return 0
   [ "$st" = fit ] || return 0
   runtime_keep_old "$ok"
   arm64_settings "$was" || true   # 엔진을 다시 넣는 runtime_activated보다 먼저
   runtime_activated
-  # 한 번 실패로 되돌리지 않아요: 느린 첫 실행이나 바쁜 맥일 수 있어서 Wine을 끄고 한 번 더 봐요
-  # 돌아갈 Wine이 없으면(정리하기로 지웠으면) 되돌릴 수 없으니 확인을 끝내요: 남겨 두면 게임시작과 고치기가 매번 여기서 멈춰요
-  if [ "$ok" = 1 ] && [ -x "$WINE_PREV/bin/wine" ] && ! runtime_works && { prefix_stop; ! runtime_works; }; then
+  # 돌아갈 Wine이 없으면(정리하기로 지웠으면) 되돌릴 수 없으니 확인을 끝내요: 남겨 두면 게임시작이 매번 여기서 멈춰요. 고치기는 스스로 다시 봐요
+  if [ "$ok" = 1 ] && [ -x "$WINE_PREV/bin/wine" ] && ! runtime_checked; then
     bad="$(runtime_active)"
     runtime_return
     die "새 Wine(%s)이 제대로 돌지 않아서 쓰던 Wine(%s)으로 되돌렸어요." "$bad" "$(runtime_active)"
   fi
   # 확인했으니 이전 Wine은 하나만 남겨요 (업데이트 되돌리기). 판이 같거나 남은 공간이 5GB보다 적으면 지워요
-  # keep: 사람이 되돌린 거면 공간이 모자라도 둬요. 한 번 더 눌러 새 판으로 돌아갈 수 있어야 해요
   fb="$(free_bytes "$APP_HOME" 2>/dev/null || echo 0)"; [[ "$fb" =~ ^[0-9]+$ ]] || fb=0
-  if [ "$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)" = "$(runtime_active)" ] || { [ "${1:-}" != keep ] && [ "$fb" -le 5000000000 ]; }; then rm -rf "$WINE_PREV"; fi
+  if [ "$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)" = "$(runtime_active)" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$keep" != 1 ] && [ "$fb" -le 5000000000 ]; }; then rm -rf "$WINE_PREV"; fi
   # 이 판이 제대로 돌았으니 전에 미뤄 둔 표시가 있으면 지워요 (다시 깔다 끊긴 걸 고치기가 마저 끝냈을 때)
   if [ "$(cat "$RUNTIME_HOLD" 2>/dev/null)" = "$(runtime_active)" ]; then rm -f "$RUNTIME_HOLD"; fi
   prefix_restored
   rm -f "$RUNTIME_SWAP"
 }
-runtime_settle() { # 확인하다 끊긴 새 Wine이 있으면 마저 확인해요. 이전 Wine으로 돌아가거나 확인하다 실패해도 부른 명령은 이어 가요
+runtime_settle() { # [go]  끊긴 Wine 바꾸기가 있으면 마저 끝내요 (새 Wine이 안 돌면 이전 Wine으로). 그래도 못 끝냈으면 멈춰요. go: 멈추지 않아요 (다시 깔기와 고치기)
   local REPLY held=$CHANGE_MINE
   [ -f "$RUNTIME_SWAP" ] || return 0
-  first_line "$RUNTIME_SWAP"
-  case "$REPLY" in fit*) ;; *) return 0 ;; esac
-  # 미리 켜 둔 실행기는 꺼서 비워요. 게임 중이거나 받는 중이면 다음에 해요
-  { [ -x "$WINE_DIR/bin/wine" ] && ! runtime_mark_live && wine_idle; } || return 0
   change_must runtime
-  apart runtime_finish
-  [ $APART_RC = 0 ] || rm -f "$SILVER_DIED"
+  first_line "$RUNTIME_SWAP"; APART_RC=0
+  # 미리 켜 둔 실행기는 꺼서 비워요. 게임 중이거나 받는 중이면 확인은 다음에 해요
+  if wine_idle; then
+    apart runtime_recover
+    first_line "$RUNTIME_SWAP"
+    case "$REPLY" in fit*) [ ! -x "$WINE_DIR/bin/wine" ] || apart runtime_finish ;; esac
+  else case "$REPLY" in fit*) [ "$held" = 1 ] || change_end; return 0 ;; esac; fi
+  if [ -f "$RUNTIME_SWAP" ] && [ "${1:-}" != go ]; then
+    [ $APART_RC = 0 ] || exit 1   # 까닭은 안에서 이미 말했어요
+    die "Wine을 바꾸지 못했어요."
+  fi
+  rm -f "$SILVER_DIED"
   [ "$held" = 1 ] || change_end
 }
 runtime_change_ready() { # Wine을 바꾸기 전에: 비었는지 보고, 끊긴 바꾸기를 먼저 끝내요 (안 그러면 그 기록과 남겨 둔 멀쩡한 Wine을 덮어써요)
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
-  runtime_settle
+  runtime_settle go
   if ! prefix_arm64; then prefix_restored; fi   # 끝내지 못한 바꾸기가 비켜 둔 arm64 환경: 남겨 두면 끊겼을 때 다른 Wine 밑에 들어가요
 }
 runtime_return() { # 안 도는 Wine을 빼고 WINE_PREV를 도로 끼워요
@@ -247,8 +250,8 @@ runtime_guard() { # main이 불러요: Wine을 바꾸다 끊겼으면 정리해�
 }
 runtime_recover() {
   local st ok was
-  ! runtime_mark_live || return 0
-  first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ <<< "$REPLY"   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
+  ! change_marked || return 0
+  first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ _ RUNTIME_KEEP <<< "$REPLY"   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
   case "$st" in
     prefix) wine_running || { prefix_unrestore && rm -f "$RUNTIME_SWAP"; } ;;
     return) wine_running || { runtime_return_files; runtime_mark fit 0 "$was"; } ;;
@@ -288,7 +291,7 @@ runtime_held() { local REPLY; [ -f "$RUNTIME_HOLD" ] || return 1; first_line "$R
 cmd_runtime_rollback() { # [--check]
   local pv cur was ok=0
   if [ "${1:-}" = --check ]; then echo "runtime_rollback=$(prev_runtime || true)"; return 0; fi
-  was="$(runtime_active)"
+  RUNTIME_KEEP=1; was="$(runtime_active)"
   runtime_change_ready
   cur="$(runtime_active)"
   if [ "$cur" != "$was" ]; then echo "runtime_rolled=$cur"; return 0; fi   # 끊긴 바꾸기를 끝내면서 이미 돌아갔어요
@@ -300,7 +303,7 @@ cmd_runtime_rollback() { # [--check]
   # 이 런처 판의 기본 Wine에서 벗어나면 그 판을 다시 깔지 않게 적어 두고, 돌아오면 지워요. 바꾸기 전에 해요: 끊겨도 앱이 다시 깔지 않게
   if [ "$pv" = "$RUNTIME_NAME" ]; then rm -f "$RUNTIME_HOLD"; else echo "$cur" > "$RUNTIME_HOLD"; fi
   runtime_swap "$WINE_PREV" $ok
-  runtime_finish keep
+  runtime_finish
   echo "runtime_rolled=$pv"
 }
 runtime_activated() {

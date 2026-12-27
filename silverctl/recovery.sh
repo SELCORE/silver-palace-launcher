@@ -36,8 +36,9 @@ cmd_repair() {
   wine_orphans_kill
   rm -f "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG" "$PLAY_STARTING" "$LAUNCHER_STALE"
   rm -rf "$APP_HOME"/.runtime-new.*; rm -f "$RUNTIME_SWAP".tmp.*
-  runtime_settle
-  if ! runtime_runs "$WINE_DIR"; then
+  runtime_settle go
+  # Windows 환경이 멀쩡해 보이는데 Windows 프로그램이 안 켜져도 Wine 탓으로 봐요 (환경이 망가졌으면 아래에서 새로 만들어요)
+  if ! runtime_runs "$WINE_DIR" || { prefix_ok && ! runtime_checked; }; then
     warn "Wine이 제대로 돌지 않아서 다시 깔아요."
     # 다시 까는 것도 안 되면(인터넷이 없거나 받은 Wine이 안 켜지면) 남겨 둔 이전 Wine으로 돌아가요
     apart cmd_install_runtime
@@ -70,6 +71,7 @@ cmd_repair() {
     engine_apply "$eng"; prefix_fit
   fi
   wine_settle 2>/dev/null
+  runtime_checked || die "Windows 환경을 만들지 못했어요. 로그: %s/wineboot.log" "$LOG_DIR"
   # 실행 파일 위치: 직접 고른 게 아니면 다시 찾아요
   if [ -d "$DRIVE_C" ] && ! grep -qx 'manual=1' "$APP_HOME/exes.conf" 2>/dev/null; then
     rm -f "$APP_HOME/exes.conf"; EXES_WHY=repair find_exes >/dev/null || true

@@ -162,7 +162,11 @@ fi
 if section "a change that was cut off before the check"; then
   half() { from a1; mv "$W" "$A/$2"; cp -R "$T/p/$1/wine" "$W"; echo "$1" > "$W/.silver-runtime"; echo dxmt > "$W/.silver-engine"; echo x > "$W/.silver-custom"; echo "fit 1 x86_64" > "$A/.runtime-swap"; }   # <the new Wine> <where the old one is>
   half nocmd wine-previous; ctl repair; ok "repair with a new Wine that doesn't run: back to the old one, and the repair goes on to its end" "$? $(name "$W") $(runs) $(left)$(grep -c '^repair=done' "$T/out")" "0 a1 runs 1"
-  half nocmd wine-previous; rm -rf "$A/wine-previous" "$P/drive_c/windows/system32/kernel32.dll"; ctl repair; ok "the old one was cleaned up and the environment is broken: repair makes it again" "$? $(arch) $(left)$(grep -c '^repair=done' "$T/out")" "0 x86_64 1"
+  half nocmd wine-previous; rm -rf "$A/wine-previous" "$P/drive_c/windows/system32/kernel32.dll"; echo fine > "$W/how"; ctl repair; ok "the old one was cleaned up and the environment is broken: repair makes it again" "$? $(arch) $(left)$(grep -c '^repair=done' "$T/out")" "0 x86_64 1"
+  half nocmd wine-previous; rm -rf "$A/wine-previous"; printf '#!/bin/bash\nexit 6\n' > "$T/bin/curl"; chmod +x "$T/bin/curl"; hash -r
+  ctl repair; ok "the old one was cleaned up and there is no internet to get Wine again: repair doesn't say it's done" "$? $(grep -c '^repair=done' "$T/out")" "1 0"; rm "$T/bin/curl"; hash -r
+  half nocmd wine-previous; rm -rf "$A/wine-previous"; mkdir -p "$A/cache"; n="$(sed -n 's/^RUNTIME_NAME="\(.*\)"/\1/p' silverctl/config.sh | head -1)"; cp "$T/a2.tar.xz" "$A/cache/$n.tar.xz"; h="$(perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)' "$T/a2.tar.xz")"
+  ./test/one-file.sh "$CTL" | sed "s/^RUNTIME_SHA256=.*/RUNTIME_SHA256=$h/" > "$T/ctl2.sh"; /bin/bash "$T/ctl2.sh" repair > "$T/out" 2>&1; ok "  with it: Wine is put in again" "$? $(name "$W") $(runs) $(left)$(grep -c '^repair=done' "$T/out")" "0 $n runs 1"
   half nocmd wine-previous; rm -rf "$A/wine-previous"; ctl play --direct; ok "  and play isn't stopped by it either" "$(grep -c '되돌릴 이전' "$T/out") $(left)" "0 "
   half nocmd .runtime-old; mkdir -p "$A/wine-previous/half"; inst a2; ok "installing again keeps the only good one" "$? $(name "$W") previous=$(name "$A/wine-previous") $(left)" "0 a2 previous=a1 "
   half nocmd .runtime-old; ctl runtime-rollback; ok "going back by hand then: the old one is in" "$(name "$W") $(runs) $(left)" "a1 runs "
@@ -170,12 +174,20 @@ if section "a change that was cut off before the check"; then
   cutter mv 2; inst a2; uncut mv 2; ok "an arm64 environment left aside, then killed in the next change" "$? " "0 "; ctl status; ok "  never comes back under an x86_64 Wine" "$(arch) $(runs)" "x86_64 runs"
   from a1; inst a2; printf '#!/bin/bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "/dev/x 100000000 96000000 4000000 96%% /"\n' > "$T/bin/df"; chmod +x "$T/bin/df"; hash -r
   ctl runtime-rollback; ok "going back by hand with 4 GB free: the newer one is kept" "$(name "$W") previous=$(name "$A/wine-previous")" "a1 previous=a2"
-  ctl runtime-rollback; ok "  so it can go forward again" "$? $(name "$W")" "0 a2"; rm -f "$T/bin/df"; hash -r
+  ctl runtime-rollback; ok "  so it can go forward again" "$? $(name "$W")" "0 a2"
+  half a2 wine-previous; ctl runtime-rollback; ok "  a cut off update, then going back by hand: the old one is still there to go back to" "$? $(name "$W") previous=$(name "$A/wine-previous")" "0 a1 previous=a2"
+  for n in 3 4 5 6 7 8; do half a2 wine-previous; rm "$A/.runtime-swap"; cutter mv $n; ctl runtime-rollback; uncut mv $n; case "$(cat "$A/.runtime-swap" 2>/dev/null)" in fit*) break ;; esac; done 2>/dev/null
+  ctl repair; ok "  going back by hand, killed before the check: the newer one is kept" "$(name "$W") previous=$(name "$A/wine-previous") $(left)" "a1 previous=a2 "
+  rm -f "$T/bin/df"; hash -r
+  half nocmd wine-previous; printf '#!/bin/bash\ncase "$*" in *wine-previous*) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$T/bin/mv"; chmod +x "$T/bin/mv"; hash -r
+  ctl play --direct; ok "the old one can't be put back (disk): play stops and says so" "$? $(grep -c '^오류' "$T/out") $(grep -c '==> 실행' "$T/out")" "1 1 0"; rm "$T/bin/mv"; hash -r
+  ctl status; ctl play --direct; ok "  and it goes back once there is room" "$(name "$W") $(runs) $(left)" "a1 runs "
 fi
 
 if section "a change that could not write its lock (full disk)"; then
   from a1; mv "$W" "$A/.runtime-old"; printf '#!/bin/bash\nsleep 300; :\n' > "$T/$(basename "$CTL")-live"; /bin/bash "$T/$(basename "$CTL")-live" & s=$!
-  echo "swap 1 x86_64 $s $(basename "$CTL")" > "$A/.runtime-swap"; ctl status; ok "status leaves it alone while that command lives" "$(name "$W") $(name "$A/.runtime-old")" "none a1"
+  echo "swap 1 x86_64 $s $(basename "$CTL") 0" > "$A/.runtime-swap"; ctl status; ok "status leaves it alone while that command lives" "$(name "$W") $(name "$A/.runtime-old")" "none a1"
+  for c in "install-runtime --from $T/a2.tar.xz" repair play launcher-warm; do ctl $c; ok "  $c: refused" "$? $(grep -c '진행 중이에요' "$T/out") $(name "$A/.runtime-old")" "1 1 a1"; done
   pkill -P $s; kill $s 2>/dev/null; wait $s 2>/dev/null; ctl status; ok "  and puts the old Wine back when it is gone" "$(name "$W") $(left)" "a1 "
 fi
 
