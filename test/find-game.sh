@@ -6,7 +6,14 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home0"; mkdir -p "$HOME" "$T/bin"
-if [ "$(uname)" != Darwin ]; then printf '#!/bin/bash\nexec cp -a "$1" "$2"\n' > "$T/bin/ditto"; chmod +x "$T/bin/ditto"; fi
+# ditto, and with DROP=<file> a ditto that says it's done while that file is missing. a program, not a function: on the mac runner
+# a function that called the real ditto never got to the line after it
+cat > "$T/bin/ditto" <<'X'
+#!/bin/bash
+if [ -x /usr/bin/ditto ]; then /usr/bin/ditto "$1" "$2"; else cp -a "$1" "$2"; fi || exit 1
+[ -z "${DROP:-}" ] || { rm -f "$2/$DROP"; echo "dropped $DROP"; }
+X
+chmod +x "$T/bin/ditto"
 export PATH="$T/bin:$PATH"
 ./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 PASS=0 FAIL=0 N=0
@@ -47,8 +54,8 @@ ok "the launcher knows it" "$(sed -n 's/^game=//p' "$SILVER_HOME/exes.conf")" "$
 ok "the one it came from is still there" "$(cat "$CX/SilverPalaceClient.exe")" cx
 link "$EX" >/dev/null; ok "a second one takes its place" "$(what) $(left)" "ex 0"
 fresh; link "$T/vol/My SSD" >/dev/null; ok "picking the folder above works" "$(what)" ex
-fresh; echo x > "$EX/._SilverPalaceClient.exe"; touch "$EX/.DS_Store"; link "$EX" 'cp() { return 1; }; ditto() { command ditto "$@" && rm -f "$2"/._* "$2/.DS_Store"; }' >/dev/null
-ok "mac litter that doesn't survive the copy is no reason to stop" "$(what)" ex
+fresh; echo x > "$EX/._SilverPalaceClient.exe"; touch "$EX/.DS_Store"; out="$(DROP=.DS_Store link "$EX" 'cp() { return 1; }')"
+ok "mac litter that doesn't survive the copy is no reason to stop" "$(grep -c "^dropped" <<< "$out") $(what)" "1 ex"
 
 echo "== broken on purpose, the game that was there has to stay"
 old() { fresh; game "$R" old; }
@@ -59,7 +66,7 @@ old; out="$(link "$C")"; ok "the drive it is on: refused" "$(no "$out") $(what)"
 nocp='cp() { return 1; }'   # like another disk: no clone
 old; out="$(link "$EX" "$nocp; free_bytes() { echo 1000000; }")"; ok "no room: says so, copies nothing" "$(no "$out") $(grep -c '공간이 모자라요' <<< "$out") $(what) $(left)" "0 1 old 0"
 old; out="$(link "$EX" "$nocp; ditto() { mkdir -p \"\$2\"; echo half > \"\$2/SilverPalaceClient.exe\"; return 1; }")"; ok "copy fails half way" "$(no "$out") $(what) $(left)" "0 old 0"
-old; out="$(link "$EX" "$nocp; ditto() { command ditto \"\$@\"; rm \"\$2/SilverPalace/Content/Paks/a b.pak\"; }")"; ok "copy says done but a file is missing" "$(no "$out") $(what) $(left)" "0 old 0"
+old; out="$(DROP="SilverPalace/Content/Paks/a b.pak" link "$EX" "$nocp")"; ok "copy says done but a file is missing" "$(grep -c "^dropped" <<< "$out") $(no "$out") $(what) $(left)" "1 0 old 0"
 if [ "$(no "$out")" != 0 ]; then echo "$out"; echo "-- from"; run : game_list "$EX"; echo "-- came in as"; run : game_list "$R"; fi
 ok "the list names every file with its size" "$(run : game_list "$EX")" "$(printf '2 ./SilverPalace/Binaries/Win64/SilverPalaceClient-Win64-Shipping.exe\n3 ./SilverPalace/Content/Paks/a b.pak\n3 ./SilverPalaceClient.exe')"
 old; out="$(link "$EX" 'game_list() { :; }')"; ok "no list to compare: doesn't count as the same" "$(no "$out") $(what) $(left)" "0 old 0"
