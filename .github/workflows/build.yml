@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, report-values, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it)
@@ -80,6 +80,9 @@ jobs:
       - name: Who counts as the game (fake processes with real command lines)
         if: ${{ !cancelled() }}
         run: ./test/who-is-the-game.sh
+      - name: What a problem report shows and hides, and the power numbers in it (made up values)
+        if: ${{ !cancelled() }}
+        run: ./test/report-values.sh
       - name: Game language numbers
         if: ${{ !cancelled() }}
         run: ./test/game-lang.sh

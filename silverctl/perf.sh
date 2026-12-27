@@ -95,7 +95,7 @@ perf_begin() { # 새 판: 앞 판 기록(3분 넘게 적힌 것)은 .prev로 남
 perf_summary() { # <기록 파일> <EARLY 분>
   LC_ALL=C awk -v early="$2" '
     /^#/ { next }
-    NF >= 13 { p = $3; if ($10 != "-" && $11 != "-") { wn[p]++; wc[p] += $10; wg[p] += $11 }
+    NF >= 13 { p = $3; if ($10 != "-") { wcn[p]++; wc[p] += $10 } if ($11 != "-") { wgn[p]++; wg[p] += $11 }
       if ($12 != "-" && $12 + 0 > tc[p]) tc[p] = $12 + 0; if ($13 != "-" && $13 + 0 > tg[p]) tg[p] = $13 + 0 }
     NF >= 9 { p = $3; seen[p] = 1; n[p]++; m[p] += $5; if ($5 + 0 > mx[p]) mx[p] = $5 + 0; c[p] += $6
       if ($4 == "y" && $7 != "-") { fn[p]++; fs[p] += $7; gs[p] += $9; if (!(p in lo) || ($8 + 0 < lo[p])) lo[p] = $8 + 0 } }
@@ -104,7 +104,7 @@ perf_summary() { # <기록 파일> <EARLY 분>
       for (p = 0; p <= 2; p++) {
         if (!seen[p]) continue
         printf "%s: %d min, game memory avg %.1f GB, peak %.1f GB, CPU avg %d%% (100%% = one core)", name[p], n[p], m[p] / n[p] / 1024, mx[p] / 1024, c[p] / n[p]
-        if (wn[p]) printf ", power avg CPU %.1f W GPU %.1f W", wc[p] / wn[p], wg[p] / wn[p]
+        if (wcn[p] || wgn[p]) printf ", power avg CPU %s W GPU %s W", (wcn[p] ? sprintf("%.1f", wc[p] / wcn[p]) : "?"), (wgn[p] ? sprintf("%.1f", wg[p] / wgn[p]) : "?")
         if (tc[p] || tg[p]) printf ", hottest CPU %s C GPU %s C", (tc[p] ? tc[p] : "?"), (tg[p] ? tg[p] : "?")
         if (fn[p]) printf ", FPS avg %d, lowest second %d, GPU %.1f ms a frame (%d min in front with Metal HUD)\n", fs[p] / fn[p], lo[p], gs[p] / fn[p], fn[p]
         else if (p) printf ", FPS not recorded (turn on Metal HUD in Settings > Graphics and keep the game in front)\n"
