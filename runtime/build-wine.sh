@@ -68,8 +68,10 @@
 #   between controller and keyboard (silver_pad_deadzone, since sp11).
 #   A controller connected after the game started is found too: xinput tells the game's windows again once
 #   it has opened the pad (silver_pad_notify, issue #21; WINE_SILVER_PAD_NOTIFY=0 turns it off).
-#   A controller that goes away gives up its own slot; with four connected Wine reached past its list,
-#   and every controller stood still for 5 seconds (silver_pad_slot).
+#   After two or more controllers left at the same time, the next one to connect works again; winebus had
+#   damaged its device list (silver_bus_unlink).
+#   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
+#   the program saw no change to any controller after that (silver_pad_slot).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1429,8 +1431,9 @@ silver_tzpoll dlls/ntdll/unix|ntdll: once the official launcher has started the 
 silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WINE_SILVER_YIELD_SPIN_US (default 500) sleeps WINE_SILVER_YIELD_SLEEP_US (default 50, 0 = off) per yield until it does other work
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
+silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
-silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine locked memory past its list, and every pad stood still for 5 seconds
+silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
@@ -1617,6 +1620,37 @@ print('applied ' + mark)
 PY
 }
 
+# winebus takes a device that went away off its list twice: when the bus reports it gone, and again when the
+# PnP manager removes it. list_remove() leaves the entry's own links alone, so the second time wrote them
+# back into the list. When two or more pads leave at once the PnP manager removes them in another order than
+# the bus reported them, the end of the list then points at a freed entry, and a pad that connects later is
+# added behind that one: it is never started, and no program sees it until Wine itself has restarted.
+silver_bus_unlink() { # <dlls/winebus.sys>
+  python3 -I - "$1/main.c" <<'PY'
+import sys
+mark = 'silver-bus-unlink v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = ('    RtlEnterCriticalSection(&device_list_cs);\n'
+       '    list_remove(&ext->entry);\n'
+       '    RtlLeaveCriticalSection(&device_list_cs);\n')
+new = ('    RtlEnterCriticalSection(&device_list_cs);\n'
+       '    list_remove(&ext->entry);\n'
+       '    list_init(&ext->entry);  /* Silver Palace, ' + mark + ': unlinked twice, see IRP_MN_REMOVE_DEVICE */\n'
+       '    RtlLeaveCriticalSection(&device_list_cs);\n')
+if src.count(old) != 1 or src.count('static void bus_unlink_hid_device(DEVICE_OBJECT *device)\n') != 1:
+    sys.exit('ERROR: dlls/winebus.sys/main.c is not as expected (silver-bus-unlink)')
+src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
 # SDL passes every tiny stick move on to XInput. With sp10 the game switched its button prompts between
 # controller and keyboard while a DualSense was on, so typing in chat was hard; small stick moves (a pad in the
 # hand, a bumped desk) are the suspected cause. This edit gives the SDL game controller's sticks a small dead zone at the centre (values
@@ -1748,9 +1782,10 @@ PY
 
 # xinput's find_opened_device() said that it had found a pad but not in which slot, so a removed pad's own
 # slot was never closed there (its next failed read did that later). With every slot above it in use the
-# answer was slot 4, one past the list: try_remove_device() then waited 5 seconds for a lock that is not one,
-# and no pad was read meanwhile. Newer Wine stores the slot; it also cancels the read that is still pending
-# before it frees the buffers, and waits only if there was something to cancel.
+# answer was slot 4, one past the list: try_remove_device() then locked and cleared other data (the debug
+# channel), and the thread that watches the pads ended, so later changes were not seen. Newer Wine stores the
+# slot; it also cancels the read that is still pending before it frees the buffers, and waits only if there
+# was something to cancel.
 silver_pad_slot() { # <dlls/xinput1_3/main.c>
   python3 -I - "$1" <<'PY'
 import sys

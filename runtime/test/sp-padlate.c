@@ -4,8 +4,8 @@
  * program runs is missed.
  *   x86_64-w64-mingw32-gcc -O1 -municode -o sp-padlate.exe sp-padlate.c -luser32
  *   wine sp-padlate.exe [seconds] [pads expected at the end, default 1] [xinput dll]
- * For silver_pad_slot connect four pads before the start, take all of them away at once and connect one a
- * second later, with 1 expected at the end: without the edit that pad is not there for seconds (exit code 3).
+ * For silver_bus_unlink connect four pads before the start, take all of them away at once and connect one a
+ * second later, with 1 expected at the end: without the edit that pad never shows up (exit code 3).
  * Connect a pad (or use sp-fakepad.c) after the line "ready". Prints each device message, each look
  * that changed something, and at the end the pads found by looking and the pads that are really there.
  * Exit code: 0 = all found, 1 = a pad was missed, 3 = Wine itself does not have the expected number
