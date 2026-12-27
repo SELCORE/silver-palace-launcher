@@ -69,7 +69,8 @@ game_import_settle() { # 끊긴 가져오기를 치워요: 비켜 둔 게임은 
 }
 game_exe_at() { find "$1" -maxdepth 4 -type f \( -iname 'SilverPalaceClient[.]exe' -o -iname '*-Win64-Shipping.exe' \) 2>/dev/null | head -n 1 || true; }
 # 파일마다 "<크기> <경로>". ._와 .DS_Store는 맥이 외장 디스크에 만드는 것이라 복사하면 사라져요
-game_list() { perl -MFile::Find -e 'my $d = shift; my @l; find({no_chdir => 1, wanted => sub { return if m{/(\._[^/]*|\.DS_Store)$}; push @l, (-s _) . " " . substr($_, length $d) . "\n" if -f $_ }}, $d); print sort @l' "$1"; }
+game_list() { (cd "$1" && find . -type f ! -name '._*' ! -name .DS_Store -exec wc -c {} + | awk '!(NF == 2 && $2 == "total") {sub(/^ +/, ""); print}' | LC_ALL=C sort); }
+game_same() { local a; a="$(game_list "$1")" && [ -n "$a" ] && [ "$a" = "$(game_list "$2")" ]; }   # 목록을 못 만들면(빈 글) 같다고 하지 않아요
 game_import_end() { # <끝 코드>
   trap '' HUP INT TERM PIPE
   if [ -n "$COPY_PID" ]; then kill "$COPY_PID" 2>/dev/null || true; wait "$COPY_PID" 2>/dev/null || true; fi
@@ -103,7 +104,7 @@ cmd_link_game() { # <게임 폴더>  게임이 든 윗폴더를 줘도 돼요
     [ "$((free / 1024))" -gt $((kb + 1048576)) ] || die "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$((kb / 1048576 + 2))" "$((free / 1073741824))"
     copy_progress "$real" "$GAME_IMPORT" "$kb" || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
   fi
-  [ "$(game_list "$real")" = "$(game_list "$GAME_IMPORT")" ] || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
+  game_same "$real" "$GAME_IMPORT" || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
   if wine_running || game_up || launcher_up; then die "게임과 공식 실행기를 끈 뒤에 가져와 주세요."; fi
   mkdir -p "$GAME_ROOT"
   { ren "$GAME_ROOT" "$GAME_OLD" && ren "$GAME_IMPORT" "$GAME_ROOT"; } || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"

@@ -60,6 +60,9 @@ nocp='cp() { return 1; }'   # like another disk: no clone
 old; out="$(link "$EX" "$nocp; free_bytes() { echo 1000000; }")"; ok "no room: says so, copies nothing" "$(no "$out") $(grep -c '공간이 모자라요' <<< "$out") $(what) $(left)" "0 1 old 0"
 old; out="$(link "$EX" "$nocp; ditto() { mkdir -p \"\$2\"; echo half > \"\$2/SilverPalaceClient.exe\"; return 1; }")"; ok "copy fails half way" "$(no "$out") $(what) $(left)" "0 old 0"
 old; out="$(link "$EX" "$nocp; ditto() { command ditto \"\$@\"; rm \"\$2/SilverPalace/Content/Paks/a b.pak\"; }")"; ok "copy says done but a file is missing" "$(no "$out") $(what) $(left)" "0 old 0"
+if [ "$(no "$out")" != 0 ]; then echo "$out"; echo "-- from"; run : game_list "$EX"; echo "-- came in as"; run : game_list "$R"; fi
+ok "the list names every file with its size" "$(run : game_list "$EX")" "$(printf '2 ./SilverPalace/Binaries/Win64/SilverPalaceClient-Win64-Shipping.exe\n3 ./SilverPalace/Content/Paks/a b.pak\n3 ./SilverPalaceClient.exe')"
+old; out="$(link "$EX" 'game_list() { :; }')"; ok "no list to compare: doesn't count as the same" "$(no "$out") $(what) $(left)" "0 old 0"
 old; out="$(link "$EX" 'eval "real_$(declare -f ren)"; ren() { case "$2" in */SilverPalace) [ -d "$GAME_IMPORT" ] && return 1 ;; esac; real_ren "$@"; }')"; ok "the new one can't take its place" "$(no "$out") $(what) $(left)" "0 old 0"
 old; out="$(link "$EX" 'wine_idle() { false; }')"; ok "game running: refused" "$(no "$out") $(what)" "0 old"
 old; out="$(link "$EX" 'wine_running() { [ -d "$GAME_IMPORT" ]; }')"; ok "game started while it copied: refused" "$(no "$out") $(what) $(left)" "0 old 0"
