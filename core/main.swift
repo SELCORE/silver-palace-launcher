@@ -18,6 +18,7 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "settings": return try settingsReport(facts, settings: settings)
     case "download-status": return try downloadStatus(facts, home: home, settings: settings)
     case "set": return try set(facts, home: home)
+    case "processes": return try processes(facts, home: home)
     default: throw Facts.Missing(name: "command")
     }
 }
@@ -28,7 +29,7 @@ do {
     let report = try run(CommandLine.arguments.dropFirst().first ?? "", facts)
     exit(writeAll(onlyLook ? report.bytes : report.carryOut(), to: STDOUT_FILENO) ? 0 : 1)
 } catch {
-    let what = (error as? Facts.Missing)?.name ?? "unknown"
+    let what = (error as? Facts.Missing)?.name ?? (error is Process.Unreadable ? "process list" : "unknown")
     _ = writeAll((Text("silvercore: missing or wrong: ".utf8) + what + "\n").bytes, to: STDERR_FILENO)
     exit(64)
 }

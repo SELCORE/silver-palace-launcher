@@ -3,15 +3,17 @@
 # its arguments is neither (2026-12-27: one such shell kept a finished play open for minutes). The real command lines
 # below were collected on a mac. Fake processes, temp folder.
 #   test/who-is-the-game.sh            CTL=<other silverctl.sh>
+#   CORE_FILE=<silvercore>             the one search is done by the Swift side, the separate ones still by pgrep
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; P=""
 trap '[ -z "$P" ] || kill $P 2>/dev/null; rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home"; mkdir -p "$HOME" "$SILVER_HOME"
 ./test/one-file.sh "${CTL:-$PWD/silverctl.sh}" --lib > "$T/lib.sh"
+if [ -n "${CORE_FILE:-}" ]; then cp "$CORE_FILE" "$T/silvercore"; export SILVER_CORE=only; fi
 PASS=0 FAIL=0
 seen() { # what the script sees: by the one search status does, and by the separate ones
-  /bin/bash -c '. "$1"; r=nobody; game_up && r=game; [ -z "$(launcher_pids)" ] || r=launcher; g="$(game_pid)"
+  /bin/bash -c '. "$1"; SELF_DIR="${1%/*}"; r=nobody; game_up && r=game; [ -z "$(launcher_pids)" ] || r=launcher; g="$(game_pid)"
     proc_snap; s=nobody; [ "$PROC_GAME" = 0 ] || s=game; [ -z "$PROC_LAUNCHERS" ] || s=launcher
     [ "$r" = "$s" ] || r="$r, but status says $s"; [ -z "$g" ] || [ "$r" = game ] || r="$r, but game_pid finds one"; echo "$r"' _ "$T/lib.sh" 2>&1
 }

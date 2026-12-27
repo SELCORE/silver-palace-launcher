@@ -178,7 +178,7 @@ playtime_lines() {
   t0="$(midnight)"
   if [ -f "$PLAY_LOG" ] && [ -r "$PLAY_LOG" ]; then log="$PLAY_LOG"; fi
   if [ -f "$PLAY_OPEN" ]; then read -r os _ < "$PLAY_OPEN" 2>/dev/null || true; fi   # 열려 있는 판은 지금까지로 쳐요
-  awk -v t0="$t0" -v w0="$((now - 7 * 86400))" -v os="$os" -v now="$now" -v last="$last" '
+  LC_ALL=C awk -v t0="$t0" -v w0="$((now - 7 * 86400))" -v os="$os" -v now="$now" -v last="$last" '
       function add(a, b,   s) {
         if (a !~ /^[0-9]+$/ || b !~ /^[0-9]+$/ || !(b + 0 > a + 0)) return
         a += 0; b += 0; tot += b - a; n++

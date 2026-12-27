@@ -28,6 +28,26 @@ proc_list() { # <패턴>  <( ) 안에서만 불러요 (exec가 셸을 갈아 끼
   case "$OSTYPE" in darwin*) exec pgrep -lf "$1" 2>/dev/null ;; *) exec pgrep -af "$1" 2>/dev/null ;; esac
 }
 proc_snap() {
+  local CORE_FACTS=""   # 부른 쪽이 모으던 값을 건드리지 않아요
+  if core_on; then
+    core_fact game_pattern "$GAME_PAT"; core_fact launcher_pattern "$LAUNCHER_PAT"
+    proc_take < <(core_answer processes proc_lines)
+  else proc_look; fi
+  PROC_AT=$SECONDS
+}
+proc_lines() { # 찾은 것을 줄로 (Swift 판: core/Processes.swift)
+  local p; proc_look
+  echo "game=$PROC_GAME"; echo "wine=$PROC_WINE"
+  for p in $(printf '%s' "$PROC_LAUNCHERS" | sort -n); do echo "launcher=$p"; done
+}
+proc_take() { # proc_lines의 줄을 PROC_* 변수로
+  local l
+  PROC_GAME=0; PROC_LAUNCHERS=""; PROC_WINE=0
+  while IFS= read -r l; do
+    case "$l" in game=*) PROC_GAME="${l#*=}" ;; wine=*) PROC_WINE="${l#*=}" ;; launcher=*) PROC_LAUNCHERS="$PROC_LAUNCHERS${l#*=}"$'\n' ;; esac
+  done
+}
+proc_look() {
   local pid args real base mid lib
   PROC_GAME=0; PROC_LAUNCHERS=""; PROC_WINE=0; real=""
   while read -r pid args; do
@@ -42,7 +62,6 @@ proc_snap() {
       done; done; done ;;
     esac
   done < <(proc_list 'SilverPalace(Client|Launcher|Monitor)|bin/wineserver')   # 이름만으로 먼저 추려요: 긴 패턴은 pgrep이 모든 프로세스에 대 보느라 맥에서 10ms쯤 더 걸렸어요
-  PROC_AT=$SECONDS
 }
 proc_fresh() { [ $((SECONDS - PROC_AT)) -le 1 ]; }
 procs_named() { if proc_fresh; then [ "$PROC_GAME" = 1 ] || [ -n "$PROC_LAUNCHERS" ]; else pgrep -f "$GAME_PAT|$LAUNCHER_PAT" >/dev/null 2>&1; fi; }   # 게임이나 실행기 이름의 프로세스가 하나라도 있나요

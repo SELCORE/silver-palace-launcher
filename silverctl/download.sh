@@ -122,11 +122,11 @@ download_status_lines() {
 dl_busy() {
   [ -d "$2" ] || return 1
   [ -z "$(timed 5 lsof -Fa +D "$2" 2>/dev/null | grep -x 'ar')" ] || return 0
-  [ -n "$(find "$1" -path "$2" -prune -o -type f -newerct '2 minutes ago' -print 2>/dev/null | head -1)" ]
+  [ -n "$(find "$1" -path "$2" -prune -o -type f -cmin -2 -print 2>/dev/null | head -1)" ]
 }
 # 받는 폴더가 없어진 뒤에도 공식 실행기가 아직 풀거나 확인하고 있나요? 폴더가 없어졌다고 바로 끝난 걸로 보면 숨김 지기가
 # 30초 뒤에 실행기를 멈추거나 꺼서, 패치가 끝나지 못하고 게임시작마다 처음부터 다시 받을 수 있어요 (12/22 보고: 1.0.1.0).
-# 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요 (맥의 -cmin -1은 1분이 아니라 바로 그 1초만 봐서 쓰지 않아요). Saved(설정)와 로그는 보지 않아요.
+# 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요. Saved(설정)와 로그는 보지 않아요.
 # 받는 걸 본 뒤에만 살펴요. 평소에 게임 폴더를 매번 훑지 않게요.
 dl_apply_note() { # <없어진 때> <마지막으로 본 때>  (앱과 숨김 지기가 같이 써서 바꿔치기로 적어요)
   mkdir -p "$CACHE_DIR" 2>/dev/null || true
@@ -142,7 +142,7 @@ dl_applying() { # <게임 폴더> <지금>
   gone=$((10#$gone)); seen=$((10#$seen))
   if [ "$gone" -eq 0 ] || [ "$gone" -gt "$now" ] || [ "$seen" -gt "$now" ]; then gone=$now; seen=$now; dl_apply_note "$gone" "$seen"; fi
   if [ $((now - gone)) -lt "$DL_APPLY_MAX" ]; then
-    if [ -n "$(find "$1" \( -name Saved -o -iname logs -o -path "$1/Downloading" \) -prune -o -type f ! -iname '*.log' -newerct '1 minute ago' -print -quit 2>/dev/null)" ]; then
+    if [ -n "$(find "$1" \( -name Saved -o -iname logs -o -path "$1/Downloading" \) -prune -o -type f ! -iname '*.log' -cmin -1 -print -quit 2>/dev/null)" ]; then
       dl_apply_note "$gone" "$now"; return 0
     fi
     if [ $((now - seen)) -lt "$DL_APPLY_OPEN" ] && launcher_has_open "$1"; then return 0; fi

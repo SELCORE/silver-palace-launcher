@@ -115,6 +115,8 @@ damage() { # <round>
       open(my $o, ">", "$home/$f") or die; print $o $s; close $o;
     }' "$1" "$(date +%s)" "$H"
 }
+home; for f in open auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends sessions.log fps-history; do printf '%s 5 \xff\xfe 3\n\xff\n%s %s 60\n' "$((NOW - 9000))" "$((NOW - 8000))" "$((NOW - 7000))" > "$P/$f"; done; cp "$P/crash" "$H/.safe-result"; same "bytes that are not text in every record"
+SILVER_CORE=shell /bin/bash "$CTL" status > "$T/out" 2>/dev/null; if grep -aq '^playtime_total=[1-9]' "$T/out"; then good; else bad "playtime is gone when one record is damaged"; fi
 echo "== damaged record files, nothing running (SEED=$SEED)"
 home; for ((i = 0; i < ROUNDS / 2; i++)); do damage $((SEED + i)); same "damage $((SEED + i))"; done
 if [ "${QUIET:-0}" != 1 ]; then
@@ -132,7 +134,7 @@ fi
 # compares what they left behind; both have to land in the same second, so it tries again when they don't.
 D="$H/prefix/drive_c/Launcher/Silver Palace"; S="$H/cache/download-sample"; M="$H/cache/download-applying"
 dhome() { home; rm -f "$LSOF_SAYS"; mkdir -p "$D"; echo x > "$H/prefix/drive_c/Launcher/L.exe"; printf 'game=\nlauncher=%s\n' "$H/prefix/drive_c/Launcher/L.exe" > "$H/exes.conf"; }
-part() { mkdir -p "$D/Downloading"; head -c "${2:-70000}" /dev/zero > "$D/Downloading/$1"; }   # <name> [bytes]
+part() { mkdir -p "$D/Downloading"; perl -e 'print "\0" x shift' "${2:-70000}" > "$D/Downloading/$1"; }   # <name> [bytes]
 seen() { echo "$(( $(date +%s) - $1 )) $(( $(du -sk "$D/Downloading" | cut -f1) * 1024 + $2 )) $(( $(date +%s) - $3 ))" > "$S"; }   # <seconds ago> <bytes more than now> <last change, seconds ago>
 is() { local s; s="$(sed -n 's/^state=//p' "$T/out")"; if [ "$s" = "$2" ]; then good; else bad "$1: state=$s, want $2"; fi; }
 files_same() { # <state>
@@ -183,6 +185,19 @@ if [ "${QUIET:-0}" != 1 ]; then
   says REG "$D/a.pak"; for n in "1000 1000" "$(( $(date +%s) - 700 )) $(( $(date +%s) - 700 ))" "$(( $(date +%s) - 700 )) $(( $(date +%s) - 60 ))" "" "x y" "08 09" "5" "1 2 3" "9999999999 9999999999" "99999999999999 1"; do echo "$n" > "$M"; files_same "note '$n'"; same "note '$n'" download-status; done
   fake 'C:\Games\SilverPalace\SilverPalaceClient-Win64-Shipping.exe'; sleep 0.3; echo "0 0" > "$M"; dsame "the game started" none
   quit; sleep 0.3
+  echo "== who counts as the game, the official launcher and our Wine"
+  procs() { # <name> <game wine launchers>
+    local got; got="$(SILVER_CORE=only /bin/bash -c '. "$1"; SELF_DIR="$2"; proc_snap; echo "$PROC_GAME $PROC_WINE $(printf %s "$PROC_LAUNCHERS" | grep -c .)"' _ "$T/lib.sh" "$T/app" 2>&1)"
+    if [ "$got" = "$2" ]; then good; else bad "$1: '$got', want '$2'"; fi
+    same "$1" "status download-status"
+  }
+  ./test/one-file.sh --lib "$CTL" > "$T/lib.sh"
+  home; procs "nothing runs" "0 0 0"
+  if CORE_FILE="$CORE" ./test/who-is-the-game.sh > "$T/who" 2>&1; then PASS=$((PASS + $(grep -c '^  ok' "$T/who"))); else bad "who-is-the-game with the Swift side"; grep -v '^  ok' "$T/who"; fi
+  fake "/elsewhere/wine/bin/wineserver"; fake "$W-previous/bin/wineserver"; sleep 0.3; procs "another Wine" "0 0 0"
+  fake "$W/lib/wine/../../bin/wineserver"; sleep 0.3; procs "our Wine" "0 1 0"; quit; sleep 0.3
+  mv "$H" "$T/real"; ln -s "$T/real" "$H"; fake "$T/real/wine/wine.app/Contents/SharedSupport/wine/bin/wineserver"; sleep 0.3; procs "our Wine, data folder moved" "0 1 0"; quit; sleep 0.3; rm "$H"
+  home; for i in 1 2 3; do fake "C:\\게임 $i\\SilverPalaceLauncherGlobal.exe"; done; sleep 0.3; procs "three launchers" "0 0 3"; quit; sleep 0.3
 fi
 
 echo "== changing a setting: what is refused, and what the file holds afterwards"

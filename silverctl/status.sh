@@ -104,7 +104,7 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   if [ -f "$GPUCRASH_FLAG" ]; then read -r gct gcm gc4 _ < "$GPUCRASH_FLAG" || true; fi
   echo "gpu_crash=${gct:+$gct $gcm $gc4}"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"
   # 최근 2주 GPU 멈춤 "<때>:<MetalFX>:<Metal 4>,..." (앱이 두 번째 멈춤 뒤 게임시작 때 끄자고 물어봐요)
-  v=""; if [ -f "$GPU_HANGS" ]; then v="$(awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$GPU_HANGS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
   echo "gpu_hangs=$v"
   v=""; if [ -f "$METAL4_RESET" ]; then read -r v l _ < "$METAL4_RESET" 2>/dev/null || true; [ "$l" = 1 ] || v=""; fi
   echo "metal4_reset=$v"   # "<때>": 켜 두었던 Metal 4를 한 번 끈 때 (없으면 빈칸). 파일은 "<때> <1|0>" 한 줄이에요
@@ -112,21 +112,21 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   if [ -f "$CRASH_FLAG" ]; then read -r crt _ < "$CRASH_FLAG" || true; fi
   echo "crash=${crt}"   # "<때>": 마지막으로 크래시 기록이 남은 판
   # "<때> <원인>": 지난 판이 꺼진 원인 (앱이 한 번 알리고 고치는 단추를 보여요). 2주 지난 건 내보내지 않아요
-  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
   echo "crash_cause=$v"
   # 최근 24시간에 잘못 끝난 판 "<때>:<원인>:<안전 0/1>,..." (보통 판에서 되풀이되면 앱이 안전 모드를 권해요)
-  v=""; if [ -f "$BAD_ENDS" ]; then v="$(awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$BAD_ENDS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
   echo "bad_ends=$v"
   if [ -f "$SAFE_RUN" ] && [ "$gup" = 1 ]; then echo "safe_run=1"; else echo "safe_run=0"; fi   # 지금 켜진 게임이 안전 모드예요
-  v=""; if [ -f "$SAFE_RESULT" ]; then v="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$SAFE_RESULT" ]; then v="$(LC_ALL=C awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"; fi
   echo "safe_result=$v"   # "<끝난 때> <논 초> <ok|bad>"
   local spl=""
   if [ "$gup" = 1 ] && [ -f "$SHADER_PREP" ]; then
-    spl="$(awk 'NR == 1 && $1 ~ /^[0-9]+$/ && ($2 == "building" || $2 == "settled") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9]+$/ && $5 ~ /^-?[0-9]+$/ { print $1, $2, $3, $4, $5, $6 + 0 }' "$SHADER_PREP" 2>/dev/null || true)"
+    spl="$(LC_ALL=C awk 'NR == 1 && $1 ~ /^[0-9]+$/ && ($2 == "building" || $2 == "settled") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9]+$/ && $5 ~ /^-?[0-9]+$/ { print $1, $2, $3, $4, $5, $6 + 0 }' "$SHADER_PREP" 2>/dev/null || true)"
     [ -n "$spl" ] && [ $(( now - ${spl%% *} )) -le 60 ] || spl=""
   fi
   echo "shader_prep=${spl#* }"   # "<building|settled> <저장분 KB> <이 판에서 늘어난 KB> <지난 1분 KB> <오래 걸리는 첫 준비 0/1>" (셰이더를 새로 만드는 판에서만)
-  v=""; if [ -f "$REC_MARK" ]; then v="$(awk 'NR == 1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { sub(/\..*/, "", $1); print $1 }' "$REC_MARK" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$REC_MARK" ]; then v="$(LC_ALL=C awk 'NR == 1 && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { sub(/\..*/, "", $1); print $1 }' "$REC_MARK" 2>/dev/null || true)"; fi
   echo "rec_fps_applied=$v"   # 녹화 모드가 게임 설정에 넣어 둔 프레임 제한
   flag01 game_mode_forced test -f "$GM_FORCED"
   incident_latest_read

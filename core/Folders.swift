@@ -23,6 +23,12 @@ extension Path {
         var s = stat()
         return withCPath { lstat($0, &s) } == 0 ? s : nil
     }
+    /// Without links on the way; itself when it isn't there.
+    var real: Path {
+        guard let found = withCPath({ realpath($0, nil) }) else { return self }
+        defer { free(found) }
+        return Path(Text(UnsafeRawBufferPointer(start: found, count: strlen(found))))
+    }
     var name: Text { text.split(on: .slash).last { !$0.isEmpty } ?? "/" }
 
     var folder: Path {

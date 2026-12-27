@@ -65,7 +65,6 @@ old() { touch -t 202001010000 "$G/pak"; }   # ctime is still new, so this must c
 old; ok "no download seen: nothing is scanned" "$(s)" "done"
 echo "0 0" > "$M"; ok "unpacked file with an old date counts" "$(s)" installing
 sleep 3; echo "0 0" > "$M"; ok "written 3 seconds ago still counts" "$(s)" installing
-echo "  (one minute of cmin here: $([ -n "$(m=-1; find "$G/pak" -cmin "$m")" ] && echo sees it || echo "doesn't see it"))"
 ok "launcher not running" "$(echo '0 0' > "$M"; s 'launcher_up() { false; }')" "done"
 ok "game running: over, marker gone" "$(echo '0 0' > "$M"; s 'game_up() { true; }')$([ -e "$M" ] && echo ' left')" "done"
 for bad in '' 'x y' '5' '-1 -1' '99999999999999999999 1' '9999999999 9999999999' '08 09x' '$(touch /tmp/pwned) 1'; do
