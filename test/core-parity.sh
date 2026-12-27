@@ -221,7 +221,7 @@ keep() { # <name> <value>  each side on the same start
   cp -p "$T/set.start" "$H/settings.conf"
   if cmp -s "$T/shell.out" "$T/only.out" && cmp -s "$T/shell.conf" "$T/only.conf"; then good; else bad "set $1 '$2'"; diff "$T/shell.out" "$T/only.out" | head -4 | cat -v; diff "$T/shell.conf" "$T/only.conf" | head -4 | cat -v; fi
 }
-home; rm -rf "$H/engines"; printf 'engine=d3dmetal\nretina=1\nodd line\nretina=0\nbytes=\xff\xfe\n\nproxy=a:1\nlast' > "$H/settings.conf"
+home; rm -rf "$H/engines"; printf 'engine=d3dmetal\nretina=1\nodd line\nretina=0\nbytes=\xff\xfe\nstart_preset=\xff\n\nproxy=a:1\nlast' > "$H/settings.conf"
 # a value from every group for each setting would be 2000 starts: each setting gets one good and one bad value, the ones with rules of their own get more
 while read -r k v; do keep "$k" "$v"; done <<'V'
 retina 1
@@ -274,6 +274,7 @@ proxy a:123456
 proxy http://:80
 proxy socks5://u:p@h:1
 extra_args  -a "b c"  *
+start_preset quiet
 extra_args
 env_vars A=1 _b= C=x=y
 env_vars 1A=1
@@ -290,7 +291,7 @@ for k in metal_hud left_cmd_ctrl metalfx game_hangul auto_quit tpshell launcher_
 keep extra_args $'a\nengine=dxmt'; keep env_vars $'A=1\nDYLD_INSERT_LIBRARIES=x'; keep extra_args $'a\037b\rc'
 for m in shell only; do
   cp -p "$T/set.start" "$H/settings.conf"; SILVER_CORE=$m /bin/bash "$CTL" set extra_args $'x\nengine=dxmt' >/dev/null 2>&1
-  if [ "$(grep -ac '^engine=dxmt' "$H/settings.conf")" = 0 ] && grep -aq '^bytes=' "$H/settings.conf"; then good; else bad "$m: a line break in a value changed another setting, or lines were lost"; fi
+  if [ "$(grep -ac '^engine=dxmt' "$H/settings.conf")" = 0 ] && LC_ALL=C grep -aq '^bytes=' "$H/settings.conf"; then good; else bad "$m: a line break in a value changed another setting, or lines were lost"; fi
   for round in 1 2 3 4 5 6 7 8; do
     printf 'a=1\n' > "$H/settings.conf"; ps=""; n=0; rm -f "$T"/at.*
     for kv in retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do SILVER_CORE=$m /bin/bash "$CTL" set "${kv%=*}" "${kv#*=}" > "$T/at.$kv" 2>&1 & ps="$ps $!"; done; wait $ps

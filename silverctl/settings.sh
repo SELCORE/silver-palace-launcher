@@ -20,7 +20,7 @@ setting_read() { # <이름>  값을 REPLY에 담아요. 찍으려면 setting
   [ -n "$REPLY" ] || setting_default "$1"
 }
 setting() { local REPLY; setting_read "$1"; echo "$REPLY"; }   # <이름>
-settings_with() { { grep -av "^$1=" "$SETTINGS" || [ $? = 1 ]; } && printf '%s=%s\n' "$1" "$2"; }   # <이름> <값>  그 값으로 바꾼 설정 파일 내용
+settings_with() { { LC_ALL=C grep -av "^$1=" "$SETTINGS" || [ $? = 1 ]; } && printf '%s=%s\n' "$1" "$2"; }   # <이름> <값>  그 값으로 바꾼 설정 파일 내용
 refuse() { printf '%s' "$1"; shift; if [ $# -gt 0 ]; then printf '\037%s' "$@"; fi; exit 0; }   # setting_keep 안에서만: 적지 않은 까닭을 찍고 하위 셸을 끝내요
 setting_keep() {   # cmd_set의 k와 v를 확인하고 설정 파일에 적어요 (하위 셸에서만 불러요). Swift 판: core/SettingRules.swift
   case "$k" in
