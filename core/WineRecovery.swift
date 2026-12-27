@@ -22,6 +22,26 @@ extension Path {
     }
 }
 
+extension Path {
+    /// A copy with dates and rights. A clone where the disk can do that: no time, no space.
+    func copy(to new: Path) throws {
+        #if canImport(Darwin)
+        if succeeds(["cp", "-cRp", text, new.text], within: 600) { return }
+        if isFolder { try new.removeAll() }
+        #endif
+        guard succeeds(["cp", "-Rp", text, new.text], within: 3600) else { throw Failed(path: new) }
+    }
+    /// Are the system programs in this Windows folder arm64 ones? The machine value in kernel32.dll's PE header says so.
+    var isForArm64: Bool {
+        guard let head = (self / "system32/kernel32.dll").read(limit: 65536)?.bytes, head.count >= 64 else { return false }
+        let at = (0..<4).reduce(0) { $0 | Int(head[60 + $1]) << (8 * $1) } + 4
+        return at + 1 < head.count && head[at] == 0x64 && head[at + 1] == 0xAA
+    }
+}
+private extension Wine {
+    var isArm64Build: Bool { (folder / ".silver-wine").lines.contains("arch=arm64") }
+}
+
 /// How far a change of Wine got, in .runtime-swap: "<stage> <old Wine ran, 1|0> <old kind> <pid> <script> <keep the old one, 1|0>".
 struct WineChange {
     enum Stage: String {
@@ -47,8 +67,6 @@ struct WineChange {
 struct WineRecovery {
     let home: Home, wineRuns: Bool
     let owner: Text, keep: Bool   // who writes the record from here on
-
-    struct NotMovedYet: Error {}
 
     private var wine: Path { home.wine.folder }
     private var previous: Path { home.previousWine.folder }
@@ -77,8 +95,12 @@ struct WineRecovery {
     }
 
     private func finishGoingBack() throws {
-        // with both there, the environment may have to be copied for the other kind of Wine: still the shell's
-        if wine.isFolder && previous.isFolder { throw NotMovedYet() }
+        if wine.isFolder && previous.isFolder {
+            try environmentAsBefore()
+            if !home.previousWine.isArm64Build { try environmentForIntel() }
+            try dropShaders(unlessDriverOf: previous)
+            try old.removeAll(); try wine.move(to: old)
+        }
         if !wine.isFolder { try previous.move(to: wine) }
         // the environment that was put aside isn't needed any more. it loses its name first: one that is only half removed
         // must not be taken for a whole one and put back
@@ -101,6 +123,31 @@ struct WineRecovery {
         }
         try home.newWindows.removeAll(); try home.droppedWindows.removeAll(); home.asideRegistry.remove()
     }
+    /// Going back from the arm64 Wine: the Windows folder and system.reg from before it come back, and the arm64 ones are put
+    /// aside until the change is through. Without a copy only the folder goes, and Wine makes a new one.
+    private func environmentForIntel() throws {
+        guard home.windows.isForArm64 else { return }
+        for leftover in [home.asideWindows, home.newWindows, home.droppedWindows, home.asideRegistry] { try leftover.removeAll() }
+        let registry = home.prefix.folder / "system.reg"
+        if home.savedWindows.isFolder { try home.savedWindows.copy(to: home.newWindows) }
+        if registry.isFile { try registry.copy(to: home.asideRegistry) }
+        try home.windows.move(to: home.asideWindows)
+        if home.newWindows.isFolder {
+            do {
+                try home.newWindows.move(to: home.windows)
+                if home.savedRegistry.isFile { try home.savedRegistry.copy(to: registry) }
+            } catch { try environmentAsBefore(); throw error }
+        }
+        (home.prefix.folder / ".update-timestamp").remove(); home.settingsApplied.remove()   // wineboot and the launcher fit both again
+    }
+    /// The shaders the arm64 Wine saved are only good for the very same driver.
+    private func dropShaders(unlessDriverOf other: Path) throws {
+        try oldShaders.removeAll()
+        guard shaders.exists else { return }
+        let driver: Text = "lib/external/libvulkan_kosmickrisp.dylib"
+        if (wine / driver).hasContent, let now = (wine / driver).read(), now == (other / driver).read() { return }
+        do { try shaders.move(to: oldShaders) } catch { try shaders.removeAll() }
+    }
     private func note(_ stage: WineChange.Stage, _ change: WineChange, oldRan: Text) throws {
         let line: Text = .joined([Text(stage.rawValue.utf8), oldRan, change.oldKind, owner, keep || change.keep ? "1" : "0"], by: " ")
         guard record.replace(with: line + "\n") else { throw Path.Failed(path: record) }
@@ -113,6 +160,9 @@ private extension Home {
     var newWindows: Path { prefix.folder / "drive_c/windows.new" }
     var droppedWindows: Path { prefix.folder / "drive_c/windows.drop" }
     var asideRegistry: Path { prefix.folder / "system.reg.arm64" }
+    var savedWindows: Path { root / "prefix-before-arm64/windows" }
+    var savedRegistry: Path { root / "prefix-before-arm64/system.reg" }
+    var settingsApplied: Path { prefix.folder / ".silver-applied" }
 }
 
 /// Says nothing. When it can't finish it ends with an error, and the shell version goes on from wherever this one got to.

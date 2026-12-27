@@ -14,9 +14,15 @@ private func uptime() -> Double {
 /// What a program prints, given at most this many seconds. One that takes longer is stopped together with everything it
 /// started, and what it had printed by then counts: lsof can hang on a network disk that doesn't answer. Empty when the
 /// program isn't there.
-func output(of words: [Text], within seconds: Double) -> Text {
+func output(of words: [Text], within seconds: Double) -> Text { run(words, within: seconds).output }
+
+/// Whether a program ended by itself and well.
+func succeeds(_ words: [Text], within seconds: Double) -> Bool { run(words, within: seconds).ended == 0 }
+
+/// `ended` is what waitpid gives: 0 only for a program that said it went well. -1 when it never started.
+private func run(_ words: [Text], within seconds: Double) -> (output: Text, ended: Int32) {
     var ends: [Int32] = [-1, -1]
-    guard pipe(&ends) == 0 else { return "" }
+    guard pipe(&ends) == 0 else { return ("", -1) }
     let reading = ends[0], writing = ends[1]
     defer { close(reading) }
     _ = fcntl(reading, F_SETFD, FD_CLOEXEC)
@@ -43,7 +49,7 @@ func output(of words: [Text], within seconds: Double) -> Text {
     var pid: pid_t = 0
     let started = posix_spawnp(&pid, arguments[0]!, &files, &how, arguments, environ) == 0
     close(writing)
-    guard started else { return "" }
+    guard started else { return ("", -1) }
 
     let deadline = uptime() + seconds
     var out: [UInt8] = [], buffer = [UInt8](repeating: 0, count: 16384)
@@ -64,5 +70,5 @@ func output(of words: [Text], within seconds: Double) -> Text {
         if uptime() >= deadline { kill(-pid, SIGKILL) }
         usleep(5000)
     }
-    return Text(out)
+    return (Text(out), status)
 }

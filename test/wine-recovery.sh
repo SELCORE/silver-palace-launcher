@@ -27,20 +27,23 @@ state() { # <record> <wine old previous, like 101> <environment> <shader folders
   rm -rf "$H"; mkdir -p "$C" "$H/cache"
   case "$1" in none) ;; *) printf '%s\n' "$1" > "$H/.runtime-swap" ;; esac
   case "$2" in 1??) put "$H/wine" new ;; esac; case "$2" in ?1?) put "$H/.runtime-old" old ;; esac; case "$2" in ??1) put "$H/wine-previous" previous ;; esac
-  echo now > "$H/prefix/system.reg"
+  echo now > "$H/prefix/system.reg"; echo x > "$H/prefix/.update-timestamp"; echo x > "$H/prefix/.silver-applied"
   case "$3" in *w*) put "$C/windows" now ;; esac; case "$3" in *a*) put "$C/windows.arm64" aside ;; esac; case "$3" in *n*) put "$C/windows.new" new ;; esac
   case "$3" in *d*) put "$C/windows.drop" dropped ;; esac; case "$3" in *r*) echo aside > "$H/prefix/system.reg.arm64" ;; esac
+  # A: the Windows folder is an arm64 one, b: the one from before is still there, B: the previous Wine is arm64 too
+  case "$3" in *A*) put "$C/windows" arm64; mkdir "$C/windows/system32"; { head -c 60 /dev/zero; printf '\100\0\0\0PE\0\0\144\252'; } > "$C/windows/system32/kernel32.dll" ;; esac
+  case "$3" in *b*) put "$H/prefix-before-arm64/windows" before; echo before > "$H/prefix-before-arm64/system.reg" ;; esac
+  case "$3" in *B*) [ ! -d "$H/wine-previous" ] || printf 'name=x\narch=arm64\n' > "$H/wine-previous/.silver-wine" ;; esac
   case "$4" in *k*) put "$H/cache/kosmickrisp" now ;; esac; case "$4" in *o*) put "$H/cache/kosmickrisp.old" old ;; esac
+  case "$4" in *s*) for d in wine wine-previous; do [ ! -d "$H/$d" ] || { mkdir -p "$H/$d/lib/external"; echo same > "$H/$d/lib/external/libvulkan_kosmickrisp.dylib"; }; done ;; esac   # s: both have the same driver
 }
 # <shell|only> <Wine runs, 0|1>  the same function main calls, in a process of its own like there
-recover() { SILVER_CORE="$1" RUNS="$2" /bin/bash -c '. "$1"; SELF_DIR="${1%/*}"; change_marked() { return 1; }; wine_running() { [ "$RUNS" = 1 ]; }; RUNTIME_OWNER="- -"; runtime_recover' _ "$T/lib.sh" 2>/dev/null; }
+recover() { SILVER_CORE="$1" RUNS="$2" /bin/bash -c '. "$1"; SELF_DIR="${1%/*}"; change_marked() { return 1; }; prefix_stop() { :; }; wine_running() { [ "$RUNS" = 1 ]; }; RUNTIME_OWNER="- -"; runtime_recover' _ "$T/lib.sh" 2>/dev/null; }
 
 echo "== every mix of what can be there"
-n=0; left=0
+n=0
 for rec in none prefix "prefix 0 arm64 77 x.sh 0" "swap 1 x86_64 77 x.sh 1" "swap 0" "fit 1 none 77 x.sh 0" "return 0 arm64 77 x.sh 0" "" "??? 1 2 3 4 1"; do
-  for f in 000 001 010 011 100 101 110 111; do for env in w wa ar wnar wd anr; do for kk in - k o ko; do for runs in 0 1; do
-    # with both Wines there, going back may have to copy the Windows environment: that part is still the shell's
-    case "$rec $f $runs" in return*" "1?1" 0") left=$((left + 1)); continue ;; esac
+  for f in 000 001 010 011 100 101 110 111; do for env in w wa ar wnar wd anr A Ab Aba AbB; do for kk in - k o ko ks; do for runs in 0 1; do
     n=$((n + 1)); [ $((n % (4 * ${STEP:-1}))) = "$PART" ] || continue
     state "$rec" $f $env $kk; recover shell $runs; a=$?; tree > "$T/a"
     state "$rec" $f $env $kk; recover only $runs; b=$?; tree > "$T/b"
@@ -48,10 +51,10 @@ for rec in none prefix "prefix 0 arm64 77 x.sh 0" "swap 1 x86_64 77 x.sh 1" "swa
       FAIL=$((FAIL + 1)); [ $FAIL -gt 8 ] || { echo "  FAIL record '$rec', wine/old/previous $f, environment $env, shaders $kk, Wine runs $runs: exit $a and $b"; diff "$T/a" "$T/b" | head -6; }; fi
   done; done; done; done
 done
-echo "  $n mixes, $left more are left to the shell"
+echo "  $n mixes"
 
-sorts=("prefix|100|wnar|k" "prefix|100|ar|-" "swap 1 arm64 7 x 1|010|war|o" "swap 1 x86_64|010|w|o" "swap 1 x86_64|110|w|-" "return 0 x86_64 7 x 0|001|wa|o" "return 0 x86_64|100|war|o" "return 0 arm64|010|w|-" "return 0 x86_64|110|wd|o")
-settled() { tree | grep -v '\.tmp\.'; }
+sorts=("prefix|100|wnar|k" "prefix|100|ar|-" "swap 1 arm64 7 x 1|010|war|o" "swap 1 x86_64|010|w|o" "swap 1 x86_64|110|w|-" "return 0 x86_64 7 x 0|001|wa|o" "return 0 x86_64|100|war|o" "return 0 arm64|010|w|-" "return 0 x86_64|110|wd|o" "return 0 arm64|101|Ab|k" "return 0 arm64|101|Aba|k" "return 0 arm64|111|A|ko")
+settled() { tree | grep -av '\.tmp\.'; }
 if [ "$PART" = 1 ]; then
   echo "== the shell side killed at each mv and rm, then run again"
   mkdir "$T/bin"; kills=0
