@@ -59,7 +59,7 @@
 "커널 안티치트" = "Anti-cheat kernel";
 "확인하는 중…" = "Memeriksa…";
 "작업 중이에요" = "Sedang diproses";
-"공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Launcher resmi mengunduh di latar belakang tanpa jendela (sekitar 42 GB). Progresnya tampil di sini.";
+"공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요." = "Mengunduh di latar belakang, tanpa jendela (± 42 GB). Progres tampil di sini.";
 "공식 실행기에서 게임을 받아요 · 런처 v%@" = "Game diunduh oleh launcher resmi · Launcher v%@";
 "탐정 어드벤처 ARPG · 런처 v%@" = "ARPG petualangan detektif · Launcher v%@";
 "확인 중…" = "Memeriksa…";
@@ -320,7 +320,7 @@
 "이전 Wine이 켜지지 않아서 바꾸지 않았어요." = "Wine sebelumnya tidak bisa dijalankan, jadi tidak ada yang diubah.";
 "새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요." = "Launcher baru tidak berjalan di Mac ini, jadi tidak dipasang.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Menjalankan: %@ %@ (engine: %@, Wine: %@)";
-"공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Mengunduh file instalasi dari situs resmi, memasang launcher resmi, lalu mengunduh game (sekitar 42 GB)";
+"공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Mengunduh dan memasang launcher resmi, lalu game (sekitar 42 GB)";
 "다운로드" = "Unduh";
 "공식 설치 파일" = "File instalasi resmi";
 "공식 설치 파일 확인" = "Memeriksa file instalasi resmi";

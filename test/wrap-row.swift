@@ -14,10 +14,21 @@ import SwiftUI
         ok("no limit", lines([500, 500], .infinity) == [0..<2])
 
         // 960 wide, minus the padding, the card, the two buttons and the gaps between them (bottomBar in Launcher.swift)
-        let room: CGFloat = 960 - 44 - 330 - 288 - 40, bar: CGFloat = 124
+        let room: CGFloat = 960 - 44 - 330 - 300 - 40, bar: CGFloat = 124
         func text(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat {
             (s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width
         }
+        // how many lines a text needs at the smallest size the app shrinks it to (0.85, a bit more here to be safe)
+        func rows(_ s: String) -> Int {
+            let font = NSFont.systemFont(ofSize: 12.5 * 0.87)
+            let box = (s as NSString).boundingRect(with: CGSize(width: room, height: 1000), options: [.usesLineFragmentOrigin], attributes: [.font: font])
+            let one = ("Ag" as NSString).size(withAttributes: [.font: font]).height
+            return Int((box.height / one).rounded())
+        }
+        let hints = ["공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요.",
+                     "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요",
+                     "한 번 누르면 끝까지 설치해요: 실행 도구 → 공식 실행기 → 게임", "처음 한 번 게임 실행 도구를 준비해요 (약 295MB)",
+                     "공식 실행기에서 게임을 받아요 · 런처 v%@", "탐정 어드벤처 ARPG · 런처 v%@"]
         let other = ["종료", "문제 해결", "커뮤니티", "기록"]
         let sets = [["게임 업데이트 확인"] + other, ["실행기 숨기기", "실행기 끄기"] + other, ["실행기 보기", "실행기 끄기"] + other]
         let dirs = (try? FileManager.default.contentsOfDirectory(atPath: "app/Localization"))?.filter { $0.hasSuffix(".lproj") }.sorted() ?? []
@@ -32,6 +43,12 @@ import SwiftUI
             // title, two lines of text below it, the links, and the gaps
             let high = 34 + 32 + CGFloat(most) * 16 + CGFloat(most - 1) * 2 + 6
             ok("\(d): \(most) lines, widest word \(Int(widest)) of \(Int(room))", widest <= room && high <= bar, "needs \(Int(high)) of \(Int(bar)) high")
+            for h in hints {
+                let t = (words[h] ?? h).replacingOccurrences(of: "%@", with: "0.5.0.10")
+                if rows(t) > 2 { ok("\(d): hint in two lines", false, "'\(t)' needs \(rows(t))") }
+            }
+            let button = text(words["설정"] ?? "설정", 16, .bold)
+            ok("\(d): settings button", button * 0.6 <= 84 - 8, "\(Int(button)) wide")
         }
         print(failed == 0 ? "passed" : "failed \(failed)"); exit(failed == 0 ? 0 : 1)
     }
