@@ -185,6 +185,98 @@ if [ "${QUIET:-0}" != 1 ]; then
   quit; sleep 0.3
 fi
 
+echo "== changing a setting: what is refused, and what the file holds afterwards"
+keep() { # <name> <value>  each side on the same start
+  local m rc
+  cp -p "$H/settings.conf" "$T/set.start"
+  for m in shell only; do
+    cp -p "$T/set.start" "$H/settings.conf"; SILVER_CORE=$m /bin/bash "$CTL" set "$1" "$2" > "$T/$m.out" 2>&1; rc=$?; echo "exit $rc" >> "$T/$m.out"; mv "$H/settings.conf" "$T/$m.conf"
+  done
+  cp -p "$T/set.start" "$H/settings.conf"
+  if cmp -s "$T/shell.out" "$T/only.out" && cmp -s "$T/shell.conf" "$T/only.conf"; then good; else bad "set $1 '$2'"; diff "$T/shell.out" "$T/only.out" | head -4 | cat -v; diff "$T/shell.conf" "$T/only.conf" | head -4 | cat -v; fi
+}
+home; rm -rf "$H/engines"; printf 'engine=d3dmetal\nretina=1\nodd line\nretina=0\nbytes=\xff\xfe\n\nproxy=a:1\nlast' > "$H/settings.conf"
+# a value from every group for each setting would be 2000 starts: each setting gets one good and one bad value, the ones with rules of their own get more
+while read -r k v; do keep "$k" "$v"; done <<'V'
+retina 1
+retina 2
+engine d3dmetal
+engine metal
+dx 11
+bg_fps 45
+bg_fps 44
+rec_fps off
+rec_fps 1
+dxmt_fps auto
+dxmt_fps 31
+fsr_fps auto
+record light
+record x
+wine_log 2
+wine_log 3
+log_keep_days 14
+log_keep_days 2
+log_max_gb 10
+log_max_gb 3
+pad_icons ps
+pad_icons PS
+start_preset
+start_preset loud
+shader_warm auto
+shader_warm 1
+dl_limit 50
+dl_limit 3
+game_lang ko_KR
+game_lang ko
+runtime_flavor standard
+runtime_flavor lite
+runtime_flavor other
+refresh_hz 0
+refresh_hz 060
+refresh_hz 23
+refresh_hz 501
+refresh_hz 99999999999999999999
+dl_hours 1-7
+dl_hours 08-9
+dl_hours 7-07
+dl_hours 24-1
+dl_hours 1-2-3
+proxy 127.0.0.1:7890
+proxy socks5h://a-b.c:1
+proxy ftp://a:1
+proxy a:123456
+proxy http://:80
+proxy socks5://u:p@h:1
+extra_args  -a "b c"  *
+extra_args
+env_vars A=1 _b= C=x=y
+env_vars 1A=1
+env_vars A=1 B
+env_vars A-B=1
+env_vars DYLD_X=1
+env_vars LD_=1
+env_vars XPATH=1 PATH=2
+nothing 1
+last 1
+game_mode_tool 1
+V
+for k in metal_hud left_cmd_ctrl metalfx game_hangul auto_quit tpshell launcher_bg launcher_close launcher_warm mem_guard metal4 vram_cap raytracing fsr_metalfx accounts pad_sdl display_auto rec_mode rec_hud; do keep $k 1; keep $k yes; done
+keep extra_args $'a\nengine=dxmt'; keep env_vars $'A=1\nDYLD_INSERT_LIBRARIES=x'; keep extra_args $'a\037b\rc'
+for m in shell only; do
+  cp -p "$T/set.start" "$H/settings.conf"; SILVER_CORE=$m /bin/bash "$CTL" set extra_args $'x\nengine=dxmt' >/dev/null 2>&1
+  if [ "$(grep -ac '^engine=dxmt' "$H/settings.conf")" = 0 ] && grep -aq '^bytes=' "$H/settings.conf"; then good; else bad "$m: a line break in a value changed another setting, or lines were lost"; fi
+  printf 'a=1\n' > "$H/settings.conf"; ps=""; n=0
+  for kv in retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do SILVER_CORE=$m /bin/bash "$CTL" set "${kv%=*}" "${kv#*=}" >/dev/null 2>&1 & ps="$ps $!"; done; wait $ps
+  for kv in a=1 retina=1 dx=11 bg_fps=45 record=light wine_log=2 pad_icons=ps dl_limit=5 rec_fps=30; do grep -qx "$kv" "$H/settings.conf" && n=$((n + 1)); done
+  if [ "$n" = 9 ] && [ ! -e "$H/settings.conf.lock" ]; then good; else bad "$m, eight at once: $n of 9 lines there"; fi
+  mkdir "$H/settings.conf.lock"; SILVER_CORE=$m /bin/bash "$CTL" set retina 0 >/dev/null 2>&1; if grep -qx retina=0 "$H/settings.conf"; then good; else bad "$m: a lock left behind"; fi
+  mv "$H/settings.conf" "$T/x"; mkdir "$H/settings.conf"; if SILVER_CORE=$m /bin/bash "$CTL" set retina 1 > "$T/$m.out" 2>&1; then bad "$m: said it kept a setting it couldn't"; else good; fi; rmdir "$H/settings.conf"
+  rm -rf "$H"; SILVER_CORE=$m /bin/bash "$CTL" set retina 1 >/dev/null 2>&1; if [ "$(cat "$H/settings.conf" 2>/dev/null)" = retina=1 ]; then good; else bad "$m: no data folder yet"; fi; home
+done
+if cmp -s "$T/shell.out" "$T/only.out"; then good; else bad "settings file can't be written: $(cat "$T/shell.out" "$T/only.out")"; fi
+home; before="$(cat "$H/settings.conf")"; SILVER_CORE=compare /bin/bash "$CTL" set retina 1 > "$T/out" 2>&1; SILVER_CORE=compare /bin/bash "$CTL" set dx 9 >> "$T/out" 2>&1
+if [ ! -f "$H/logs/core-diff.log" ] && [ "$(cat "$H/settings.conf")" = "$before"$'\nretina=1' ]; then good; else bad "set in compare mode: $(cat "$H/logs/core-diff.log" 2>/dev/null)"; fi
+
 echo "== a Swift side that is gone, broken or from another version: the shell answers, whole"
 home; /bin/bash "$CTL" settings > "$T/want"; mv "$CORE" "$T/core.good"
 answers() { if SILVER_CORE=swift /bin/bash "$CTL" settings > "$T/out" 2>&1 && cmp -s "$T/want" "$T/out"; then good; else bad "$1: $(diff "$T/want" "$T/out" | head -3)"; fi; }

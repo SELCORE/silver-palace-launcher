@@ -65,6 +65,9 @@ extension Path {
         draft.remove()
         return false
     }
+    /// Makes this one folder; false when something is there already. Only one of many programs at once gets true.
+    func claim() -> Bool { withCPath { mkdir($0, 0o777) } == 0 }
+    func release() { _ = withCPath { rmdir($0) } }
     func remove() { _ = withCPath { unlink($0) } }
 }
 

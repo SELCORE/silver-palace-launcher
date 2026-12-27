@@ -17,6 +17,7 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "status": return try status(facts, home: home, settings: settings)
     case "settings": return try settingsReport(facts, settings: settings)
     case "download-status": return try downloadStatus(facts, home: home, settings: settings)
+    case "set": return try set(facts, home: home)
     default: throw Facts.Missing(name: "command")
     }
 }
@@ -25,8 +26,7 @@ do {
     let facts = try Facts(environment("SILVER_FACTS"))
     let onlyLook = try facts.flag("only_look")   // the shell answers this time, and changes the files itself
     let report = try run(CommandLine.arguments.dropFirst().first ?? "", facts)
-    if !onlyLook { for change in report.changes { change.apply() } }
-    exit(writeAll(report.bytes, to: STDOUT_FILENO) ? 0 : 1)
+    exit(writeAll(onlyLook ? report.bytes : report.carryOut(), to: STDOUT_FILENO) ? 0 : 1)
 } catch {
     let what = (error as? Facts.Missing)?.name ?? "unknown"
     _ = writeAll((Text("silvercore: missing or wrong: ".utf8) + what + "\n").bytes, to: STDERR_FILENO)

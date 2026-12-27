@@ -32,15 +32,24 @@ struct Facts {
     }
 }
 
+/// A sentence for the user: a fixed template, which is the key in the 12 language files, and what goes in place of its %s.
+struct Message {
+    let template: Text, arguments: [Text]
+    init(_ template: Text, _ arguments: Text...) { self.template = template; self.arguments = arguments }
+    var text: Text { .joined([template] + arguments, by: Text([.unit])) }
+}
+
 /// One file a command leaves different.
 enum Change {
     case write(Path, Text), remove(Path)
+    case setting(Setting, Text, Path)   // the last one is the settings file
 
-    /// A disk that is full or gone doesn't stop the answer: the next run tries again.
-    func apply() {
+    /// Whether it worked. A disk that is full or gone doesn't stop the answer: the next run tries again.
+    func apply() -> Bool {
         switch self {
-        case .write(let file, let text): file.folder.makeFolder(); file.replace(with: text)
-        case .remove(let file): file.remove()
+        case .write(let file, let text): file.folder.makeFolder(); return file.replace(with: text)
+        case .remove(let file): file.remove(); return true
+        case .setting(let setting, let value, let file): return Settings.keep(setting, value, in: file)
         }
     }
 }
@@ -50,6 +59,15 @@ enum Change {
 struct Report {
     private(set) var bytes: [UInt8] = []
     var changes: [Change] = []
+    /// The answer instead, when a change could not be made. nil: it makes no difference to the answer.
+    var ifUnchanged: Message?
+
+    /// Makes the changes, and gives what there is to say then.
+    func carryOut() -> [UInt8] {
+        let failed = changes.map { $0.apply() }.contains(false)
+        guard failed, let ifUnchanged else { return bytes }
+        return ifUnchanged.text.bytes
+    }
     mutating func line(_ text: Text) { bytes += text.bytes; bytes.append(.newline) }
     mutating func put(_ key: Text, _ value: Text) { line(key + "=" + value) }
     mutating func put(_ key: Text, _ value: Int) { put(key, Text(value)) }

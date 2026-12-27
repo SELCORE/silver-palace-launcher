@@ -76,5 +76,7 @@ extension UInt8 {
     static let plus = UInt8(ascii: "+"), minus = UInt8(ascii: "-")
     /// Between the facts silverctl hands over, and between a message and its arguments.
     static let unit: UInt8 = 0x1F
+    static let colon = UInt8(ascii: ":"), underscore = UInt8(ascii: "_")
+    var isLetter: Bool { UInt8(ascii: "a")...UInt8(ascii: "z") ~= self || UInt8(ascii: "A")...UInt8(ascii: "Z") ~= self }
     var isDigit: Bool { UInt8(ascii: "0")...UInt8(ascii: "9") ~= self }
 }

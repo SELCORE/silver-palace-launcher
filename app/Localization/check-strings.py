@@ -132,7 +132,7 @@ def shell_templates(path):
     """First message argument of say/warn/die/note/progress calls, as written (variables must not be in it)."""
     out = []
     # progress takes the percentage first (a number, $var or "$var"); say/warn/die/note take the message first.
-    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
+    call = re.compile(r'\b(?:say|warn|die|refuse|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0]
         for m in call.finditer(code):
@@ -170,7 +170,7 @@ def args_end(code, i):
 def shell_arguments(path):
     """Korean words given as arguments after the template of the same calls."""
     out = []
-    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"(?:[^"\\]|\\.)*"')
+    call = re.compile(r'\b(?:say|warn|die|refuse|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"(?:[^"\\]|\\.)*"')
     word = re.compile(r""":-([^}"$]*)\}|'([^']*)'|"([^"$]*)\"""")
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0].rstrip("\n")
