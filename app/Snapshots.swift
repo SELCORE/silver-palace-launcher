@@ -219,7 +219,7 @@ struct DXMTBanner: View {
         if !why.isEmpty && seen != key && !r.busy {
             HStack(spacing: 10) {
                 Image(systemName: "paintbrush.pointed.fill").foregroundStyle(why == "auto" || why == "missing" ? Ink.waiting : Ink.silver)
-                Text(message).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                Text(message).font(.system(size: 12, weight: .medium)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 switch why {
                 case "auto", "missing":
                     if r.d3dmetalDL { Button("D3DMetal 받기…") { license = true } } else { Button("그래픽 설정 열기", action: openGraphics) }
