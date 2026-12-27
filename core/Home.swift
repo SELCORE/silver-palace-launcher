@@ -20,6 +20,11 @@ struct Home {
     var recordingRate: Path { root / ".rec-fps" }
     var incidents: Path { root / "logs/incidents" }
     var play: Path { root / "playtime" }
+    var launcherShown: Path { root / ".launcher-shown" }
+    var cache: Path { root / "cache" }
+    var downloadSample: Path { cache / "download-sample" }
+    var downloadApplying: Path { cache / "download-applying" }
+    var updateResult: Path { cache / "game-update.result" }
 }
 
 /// One Wine folder: the one in use, or the one kept for going back.

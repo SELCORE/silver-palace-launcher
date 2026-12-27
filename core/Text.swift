@@ -17,6 +17,15 @@ struct Text: Hashable, ExpressibleByStringLiteral {
     func split(on byte: UInt8) -> [Text] {
         bytes.split(separator: byte, omittingEmptySubsequences: false).map { Text($0) }
     }
+    /// Where this piece starts, every time it is in there.
+    func places(of piece: Text) -> [Int] {
+        guard !piece.isEmpty, bytes.count >= piece.bytes.count else { return [] }
+        return (0...(bytes.count - piece.bytes.count)).filter { bytes[$0...].starts(with: piece.bytes) }
+    }
+    func contains(_ piece: Text) -> Bool { !places(of: piece).isEmpty }
+    /// A to Z made small, every other byte as it is.
+    var lowercased: Text { Text(bytes.map { UInt8(ascii: "A")...UInt8(ascii: "Z") ~= $0 ? $0 + 32 : $0 }) }
+
     /// Before and after the first `byte`; nil when it isn't in there.
     func cut(at byte: UInt8) -> (head: Text, tail: Text)? {
         guard let i = bytes.firstIndex(of: byte) else { return nil }
@@ -30,6 +39,8 @@ struct Text: Hashable, ExpressibleByStringLiteral {
         guard !bytes.isEmpty, bytes.allSatisfy(\.isDigit) else { return nil }
         return Int(String(decoding: bytes, as: UTF8.self))
     }
+    /// A whole number of at most this many digits. Longer ones are damage, not a time or a size.
+    func count(digits: Int) -> Int? { bytes.count <= digits ? wholeNumber : nil }
     /// The number the text starts with, 0 when there is none: "12.5 W" is 12.5, "-" is 0.
     var leadingNumber: Double {
         var i = 0

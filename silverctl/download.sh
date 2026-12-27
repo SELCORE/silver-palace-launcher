@@ -45,10 +45,11 @@ dl_sample() {
   local now last=0 lastb=0 changed=0
   proc_fresh || proc_snap
   DLS_bytes=0; DLS_parts=0; DLS_rate=0; DLS_state=""
-  game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="$(date +%s)"
+  game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="${DL_AT:-$(date +%s)}"
   [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" 2>/dev/null || true
   [[ "$last" =~ ^[0-9]{1,12}$ && "$lastb" =~ ^[0-9]{1,18}$ ]] || { last=0; lastb=0; changed=0; }   # 없거나 깨진 표본은 첫 표본처럼 다뤄요
   [[ "$changed" =~ ^[0-9]{1,12}$ ]] || changed=0
+  last=$((10#$last)); lastb=$((10#$lastb)); changed=$((10#$changed))   # 앞에 0이 붙은 깨진 수(089)는 계산식이 8진수로 읽다가 멈춰요
   if [ -d "$DLS_dl" ]; then
     DLS_bytes=$(( $(kb_of "$DLS_dl") * 1024 ))
     DLS_parts="$(find "$DLS_dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
@@ -75,13 +76,24 @@ dl_sample() {
     changed=$now
   fi
   # 예약 시간 밖이라 런처가 멈춰 둔 받기
-  if [ -f "$DL_HELD" ] && [ -d "$DLS_dl" ] && pid_file_runs "$DL_GOV_PID" dl-govern; then DLS_state=scheduled; changed=$now; fi
+  if dl_held; then DLS_state=scheduled; changed=$now; fi
   [ "${DL_PEEK:-0}" != 1 ] || return 0
   [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
   # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
   write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true
 }
+dl_held() { [ -f "$DL_HELD" ] && [ -d "$DLS_dl" ] && pid_file_runs "$DL_GOV_PID" dl-govern; }
 cmd_download_status() {
+  local DL_AT DLS_dl; DL_AT="$(date +%s)"   # 견줄 때 셸 판과 Swift 판이 같은 때를 봐요
+  CORE_FACTS=""
+  if core_on; then
+    proc_snap; game_dir_read; DLS_dl="$REPLY/Downloading"
+    core_fact now "$DL_AT"; core_fact game_dir "$REPLY"; core_flag game_running game_up; core_flag launcher_running launcher_up
+    REPLY="${PROC_LAUNCHERS//$'\n'/,}"; core_fact launcher_pids "${REPLY%,}"; core_flag download_held dl_held
+  fi
+  core_answer download-status download_status_lines
+}
+download_status_lines() {
   local t="" d tenths
   dl_sample
   echo "state=$DLS_state"
@@ -110,11 +122,11 @@ cmd_download_status() {
 dl_busy() {
   [ -d "$2" ] || return 1
   [ -z "$(timed 5 lsof -Fa +D "$2" 2>/dev/null | grep -x 'ar')" ] || return 0
-  [ -n "$(find "$1" -path "$2" -prune -o -type f -cmin -2 -print 2>/dev/null | head -1)" ]
+  [ -n "$(find "$1" -path "$2" -prune -o -type f -newerct '2 minutes ago' -print 2>/dev/null | head -1)" ]
 }
 # 받는 폴더가 없어진 뒤에도 공식 실행기가 아직 풀거나 확인하고 있나요? 폴더가 없어졌다고 바로 끝난 걸로 보면 숨김 지기가
 # 30초 뒤에 실행기를 멈추거나 꺼서, 패치가 끝나지 못하고 게임시작마다 처음부터 다시 받을 수 있어요 (12/22 보고: 1.0.1.0).
-# 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요. Saved(설정)와 로그는 보지 않아요.
+# 1분 안에 바뀐 게임 파일이 있거나 실행기가 게임 파일을 열어 두었으면 푸는 중이에요 (맥의 -cmin -1은 1분이 아니라 바로 그 1초만 봐서 쓰지 않아요). Saved(설정)와 로그는 보지 않아요.
 # 받는 걸 본 뒤에만 살펴요. 평소에 게임 폴더를 매번 훑지 않게요.
 dl_apply_note() { # <없어진 때> <마지막으로 본 때>  (앱과 숨김 지기가 같이 써서 바꿔치기로 적어요)
   mkdir -p "$CACHE_DIR" 2>/dev/null || true
@@ -130,7 +142,7 @@ dl_applying() { # <게임 폴더> <지금>
   gone=$((10#$gone)); seen=$((10#$seen))
   if [ "$gone" -eq 0 ] || [ "$gone" -gt "$now" ] || [ "$seen" -gt "$now" ]; then gone=$now; seen=$now; dl_apply_note "$gone" "$seen"; fi
   if [ $((now - gone)) -lt "$DL_APPLY_MAX" ]; then
-    if [ -n "$(find "$1" \( -name Saved -o -iname logs -o -path "$1/Downloading" \) -prune -o -type f ! -iname '*.log' -cmin -1 -print -quit 2>/dev/null)" ]; then
+    if [ -n "$(find "$1" \( -name Saved -o -iname logs -o -path "$1/Downloading" \) -prune -o -type f ! -iname '*.log' -newerct '1 minute ago' -print -quit 2>/dev/null)" ]; then
       dl_apply_note "$gone" "$now"; return 0
     fi
     if [ $((now - seen)) -lt "$DL_APPLY_OPEN" ] && launcher_has_open "$1"; then return 0; fi

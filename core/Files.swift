@@ -12,7 +12,7 @@ struct Path: Hashable {
 
     static func / (dir: Path, name: Text) -> Path { Path(dir.text + "/" + name) }
 
-    private func withCPath<R>(_ body: (UnsafePointer<CChar>) -> R) -> R {
+    func withCPath<R>(_ body: (UnsafePointer<CChar>) -> R) -> R {
         (text.bytes + [0]).withUnsafeBufferPointer { b in
             b.baseAddress!.withMemoryRebound(to: CChar.self, capacity: b.count, body)
         }

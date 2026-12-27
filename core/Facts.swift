@@ -4,7 +4,7 @@
 struct Facts {
     /// Goes up when a fact changes its meaning, together with CORE_CONTRACT in silverctl/core.sh: an update can swap the app
     /// while a command runs, and an old script must not talk to a new program.
-    static let contract: Text = "1"
+    static let contract: Text = "2"
 
     struct Missing: Error { let name: Text }
     private var values: [Text: Text] = [:]
@@ -32,9 +32,24 @@ struct Facts {
     }
 }
 
-/// The lines a command answers with. Nothing is written until all of them are there, so a command that fails has said nothing.
+/// One file a command leaves different.
+enum Change {
+    case write(Path, Text), remove(Path)
+
+    /// A disk that is full or gone doesn't stop the answer: the next run tries again.
+    func apply() {
+        switch self {
+        case .write(let file, let text): file.folder.makeFolder(); file.replace(with: text)
+        case .remove(let file): file.remove()
+        }
+    }
+}
+
+/// The lines a command answers with, and the files it wants changed. Nothing is written until all of it is there, so a
+/// command that fails has said and changed nothing, and one that is only compared can be asked without touching anything.
 struct Report {
     private(set) var bytes: [UInt8] = []
+    var changes: [Change] = []
     mutating func line(_ text: Text) { bytes += text.bytes; bytes.append(.newline) }
     mutating func put(_ key: Text, _ value: Text) { line(key + "=" + value) }
     mutating func put(_ key: Text, _ value: Int) { put(key, Text(value)) }

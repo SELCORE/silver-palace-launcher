@@ -47,6 +47,7 @@ WHY = {
     "kill-by-number": "after a restart the number in a pid file can belong to any other program. use pid_file_kill <file> <command>",
     "name-in-arguments": "pgrep -f also finds a shell or an editor that only has this name in its arguments. use game_up, game_pid, "
                          "launcher_pids, or put $EXE_AT in front",
+    "find-minutes": "a mac's find rounds minutes up, so -cmin -1 only sees this very second. use -newerct '1 minute ago'",
     "half-merge": "a merge conflict was committed as it was. pick a side and take the markers out",
     "same-name-twice": "the later function replaces the earlier one without a word, and every caller of the earlier one gets "
                        "the other one's answer. pick another name",
@@ -196,6 +197,8 @@ def scan(path, text, elsewhere=frozenset()):
     for pat in BASH32:
         for m in re.finditer(pat, code, re.M):
             add(m.start(), "bash-3.2")
+    for m in re.finditer(r"\s-[acm]min\s+-[1-5]\b", code):
+        add(m.end(), "find-minutes")
     for m in re.finditer(NOT_ON_MAC, code, re.M):
         add(m.end(), "not-on-mac")
     if ctl:
@@ -284,6 +287,7 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
     "visible-app": (['APP="bui' + 'ld/$NAME.app"', "open 'bui" + "ld/Silver Palace Launcher.app'"],
                     ['APP="build/app.noindex/$NAME.app"', 'ZIP="build/${NAME// /}.zip"', "./build-app.sh"]),
     "home-path": (["cd /Users/" + "somebody/x"], ["cd /Users/you/x", 'cd "$HOME"', "/Users/runner/work"]),
+    "find-minutes": (['find "$d" -cmin -1', 'find "$d" -mmin -2 -print'], ['find "$d" -mmin +1440', 'find "$d" -mmin -$MAX', "find . -newerct '1 minute ago'", 'find . -mmin -15']),
     "half-merge": (['<<<<<<< HEAD', '>>>>>>> origin/main'], ['cat <<< "$x"', 'a >> b']),
     "same-name-twice": (['yes_no() { echo y; }\nother() { :; }\nyes_no() { echo 1; }'], ['yes_no() { echo y; }\nyes_no_2() { echo 1; }', 'yes_no() { echo y; }\nx="$(yes_no)"']),
 }

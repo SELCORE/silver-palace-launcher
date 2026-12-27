@@ -26,6 +26,14 @@ if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$2" = hw.memsize ] && echo 17179869184\n' > "$T/bin/sysctl"
   chmod +x "$T/bin/"*
 fi
+# lsof as the download check asks for it answers from a file ("hangs" in it: never). every other question goes to the real one
+export LSOF_SAYS="$T/lsof.says"
+cat > "$T/bin/lsof" <<'L'
+#!/bin/bash
+case " $* " in *" -Fa "*|*" -Ftn "*) grep -q hangs "$LSOF_SAYS" 2>/dev/null && sleep 60; cat "$LSOF_SAYS" 2>/dev/null; exit 0 ;; esac
+for f in /usr/sbin/lsof /usr/bin/lsof; do [ ! -x "$f" ] || exec "$f" "$@"; done; exit 1
+L
+chmod +x "$T/bin/lsof"
 H="$SILVER_HOME"; W="$H/wine"; G="$H/prefix/drive_c/Games/SilverPalace"; P="$H/playtime"; NOW="$(date +%s)"
 NAME="$(sed -n 's/^RUNTIME_NAME="\(.*\)"/\1/p' silverctl/config.sh)"
 PASS=0 FAIL=0
@@ -42,10 +50,10 @@ home() {
   printf 'engine=d3dmetal\nmetalfx=1\nbg_fps=30\n' > "$H/settings.conf"; echo "$((NOW - 99999)) 0" > "$H/.metal4-reset"
 }
 # both sides see the same moment and the same facts: compare mode runs the two in one command and writes down what differs
-same() { # <state>
+same() { # <state> [commands]
   local c log="$H/logs/core-diff.log"
   rm -f "$log"
-  for c in status settings; do
+  for c in ${2:-status settings download-status}; do
     SILVER_CORE=compare /bin/bash "$CTL" "$c" > "$T/out" 2> "$T/err" || { bad "$1, $c: stopped with an error: $(head -2 "$T/err")"; continue; }
     [ ! -s "$T/err" ] || { bad "$1, $c: $(head -2 "$T/err")"; continue; }
     if [ -f "$log" ]; then bad "$1, $c"; head -"${LINES_SHOWN:-8}" "$log" | cat -v; rm -f "$log"; else good; fi
@@ -54,9 +62,9 @@ same() { # <state>
 
 echo "== both sides on fake homes"
 home; same "installed, nothing running"
-for c in status settings; do
+for c in status settings download-status; do
   SILVER_CORE=only /bin/bash "$CTL" $c > "$T/a" 2>&1; rc=$?; /bin/bash "$CTL" $c > "$T/b" 2>&1
-  if [ $rc = 0 ] && [ "$(wc -l < "$T/a")" -gt 40 ] && cmp -s "$T/a" "$T/b"; then good; else bad "Swift alone, $c: exit $rc"; diff "$T/a" "$T/b" | head -5; fi
+  if [ $rc = 0 ] && [ "$(wc -l < "$T/a")" -gt 9 ] && cmp -s "$T/a" "$T/b"; then good; else bad "Swift alone, $c: exit $rc"; diff "$T/a" "$T/b" | head -5; fi
 done
 rm -rf "$H"; mkdir -p "$H"; same "empty folder"
 rm -rf "$H"; same "no folder"
@@ -119,6 +127,64 @@ if [ "${QUIET:-0}" != 1 ]; then
   home; fake 'C:\x\SilverPalaceLauncherGlobal.exe'; fake "$W/bin/wineserver"; sleep 0.3; same "launcher kept ready"; quit; sleep 0.3
 fi
 
+# download-status also keeps files (its sample, and the note that something is being unpacked). Here the game belongs in a
+# folder of its own under the official launcher, with nothing else in it. files_same runs each side on the same start and
+# compares what they left behind; both have to land in the same second, so it tries again when they don't.
+D="$H/prefix/drive_c/Launcher/Silver Palace"; S="$H/cache/download-sample"; M="$H/cache/download-applying"
+dhome() { home; rm -f "$LSOF_SAYS"; mkdir -p "$D"; echo x > "$H/prefix/drive_c/Launcher/L.exe"; printf 'game=\nlauncher=%s\n' "$H/prefix/drive_c/Launcher/L.exe" > "$H/exes.conf"; }
+part() { mkdir -p "$D/Downloading"; head -c "${2:-70000}" /dev/zero > "$D/Downloading/$1"; }   # <name> [bytes]
+seen() { echo "$(( $(date +%s) - $1 )) $(( $(du -sk "$D/Downloading" | cut -f1) * 1024 + $2 )) $(( $(date +%s) - $3 ))" > "$S"; }   # <seconds ago> <bytes more than now> <last change, seconds ago>
+is() { local s; s="$(sed -n 's/^state=//p' "$T/out")"; if [ "$s" = "$2" ]; then good; else bad "$1: state=$s, want $2"; fi; }
+files_same() { # <state>
+  local i
+  rm -rf "$T/start"; cp -Rp "$H/cache" "$T/start"
+  for ((i = 0; i < 8; i++)); do
+    for m in shell only; do
+      rm -rf "$H/cache" "$T/$m.cache"; cp -Rp "$T/start" "$H/cache"
+      SILVER_CORE=$m /bin/bash "$CTL" download-status > "$T/$m.out" 2>&1; mv "$H/cache" "$T/$m.cache"
+    done
+    [ "$(cut -d' ' -f1 "$T/shell.cache/download-sample")" != "$(cut -d' ' -f1 "$T/only.cache/download-sample")" ] || break
+  done
+  cp -Rp "$T/start" "$H/cache"
+  if diff -r "$T/shell.cache" "$T/only.cache" > "$T/diff" && cmp -s "$T/shell.out" "$T/only.out"; then good
+  else bad "$1: other files or lines after it"; { cat "$T/diff"; diff "$T/shell.out" "$T/only.out"; } | head -8 | cat -v; fi
+}
+dsame() { files_same "$1"; same "$1" download-status; is "$1" "$2"; }   # <state> <the state it should be>
+echo "== a download, the official launcher closed"
+dhome; dsame "nothing there" none; echo x > "$D/SilverPalaceClient.exe"; dsame "game installed" "done"
+dhome; part a.zip.001; dsame "first look" downloading
+seen 10 -50000000 10; dsame "grown" downloading; seen 10 9000000 10; dsame "shrunk" installing; seen 0 -50000000 0; dsame "grown within a second" downloading
+seen 3 0 20; dsame "still for 20 s" downloading; seen 3 0 45; dsame "still for 45 s" paused; seen 3 0 -500; dsame "a change in the future" downloading
+part a.zip.002 300; part b.zip.x; part .c.zip.9 0; part d.zip.zip.0; mkdir -p "$D/Downloading/1.0.0.0_1.0.1.0/in/a.zip.7" "$D/Downloading/z_9"; part "1.0.0.0_1.0.1.0/in/패치 1.zip.12" 123456
+ln "$D/Downloading/a.zip.001" "$D/Downloading/second.zip.3"; ln -s "$H" "$D/Downloading/l_1"; ln -s a.zip.001 "$D/Downloading/l.zip.5"; : > "$D/Downloading/0_file"; dsame "parts, a patch folder, links" downloading
+[ "$(sed -n 's/^parts=//p;s/^target=//p' "$T/out" | tr '\n' ' ')" = "6 1.0.1.0 " ] && good || bad "parts and target: $(grep -E '^(parts|target)' "$T/out" | tr '\n' ' ')"
+: > "$H/.launcher-shown"; echo "failed 3" > "$H/cache/game-update.result"; printf 'dl_hours=1-7\ndl_limit=5\n' > "$H/settings.conf"; dsame "limits, launcher shown, last result" downloading
+rm -rf "$D/Downloading"; mkdir "$T/elsewhere"; echo x > "$T/elsewhere/a.zip.1"; ln -s "$T/elsewhere" "$D/Downloading"; rm "$S"; dsame "the download folder is a link" downloading
+dhome; part a; for b in '' x '1 2' "0 0 0" "089 0899 08" "5 5 5 5" "-1 5 5" "9999999999999 1 1" "1 9999999999999999999 1" '$(id) 1 1' "$(date +%s) 5 5 "; do printf '%s\n' "$b" > "$S"; files_same "sample '$b'"; same "sample '$b'" download-status; done
+head -c 3000 /dev/urandom > "$S"; files_same "random bytes in the sample"; rm "$S"; mkdir "$S"; same "a folder in place of the sample" download-status
+dhome; rm -rf "$H/cache"; mkdir -p "$D/Downloading"; same "no cache folder yet" download-status
+dhome; echo "0 0" > "$M"; echo x > "$D/new.pak"; dsame "unpacking, launcher gone" none
+if [ "${QUIET:-0}" != 1 ]; then
+  echo "== a download, the official launcher open"
+  fake 'C:\x\SilverPalaceLauncherGlobal.exe'; fake 'C:\x\SilverPalaceMonitorGlobal.exe'; sleep 0.3
+  dhome; part a.zip.1; seen 3 0 60; dsame "still for 60 s" downloading; seen 3 0 100; dsame "still for 100 s" stalled
+  printf 'p1\nf3\nar\n' > "$LSOF_SAYS"; dsame "parts being read" installing; printf 'p1\nf3\naw\nxar\n' > "$LSOF_SAYS"; dsame "parts being written" stalled
+  echo hangs > "$LSOF_SAYS"; same "lsof hangs" download-status; is "lsof hangs" stalled; rm "$LSOF_SAYS"
+  echo x > "$D/new.pak"; dsame "files appear next to the parts" installing; sleep 3; same "3 s later" download-status; is "3 s later" installing
+  ( exec -a dl-govern sleep 300 ) & g=$!; PIDS="$PIDS $g"; sleep 0.2; echo $g > "$H/.dl-govern.pid"; echo 1 > "$H/.dl-held"; dsame "outside the hours" scheduled
+  echo 1 > "$H/.dl-govern.pid"; seen 3 0 100; dsame "held, but nobody holds it" installing
+  dhome; echo "0 0" > "$M"; dsame "folder gone, nothing written" none
+  echo x > "$D/new.pak"; dsame "game files being written" installing
+  sleep 3; echo "0 0" > "$M"; same "written 3 s ago" download-status; is "written 3 s ago" installing
+  dhome; mkdir -p "$D/x/Saved" "$D/LOGS" "$D/Downloads" ; echo x > "$D/x/Saved/a"; echo x > "$D/LOGS/b"; echo x > "$D/c.LOG"; echo "0 0" > "$M"; dsame "only settings and logs" none
+  says() { printf 'p1\nfcwd\ntDIR\nn%s\nf5\nt%s\nn%s\n' "$D" "$1" "$2" > "$LSOF_SAYS"; echo "0 0" > "$M"; }
+  says REG "$D/a.pak"; dsame "a game file held open" installing; says DIR "$D/a.pak"; dsame "a folder held open" none; says REG "$D/Saved/x"; dsame "settings held open" none
+  says REG "$D/Logs/x"; dsame "logs held open" none; says REG "$D/x.LOG"; dsame "a log held open" none; says REG "/other/a.pak"; dsame "another folder's file" none
+  says REG "$D/a.pak"; for n in "1000 1000" "$(( $(date +%s) - 700 )) $(( $(date +%s) - 700 ))" "$(( $(date +%s) - 700 )) $(( $(date +%s) - 60 ))" "" "x y" "08 09" "5" "1 2 3" "9999999999 9999999999" "99999999999999 1"; do echo "$n" > "$M"; files_same "note '$n'"; same "note '$n'" download-status; done
+  fake 'C:\Games\SilverPalace\SilverPalaceClient-Win64-Shipping.exe'; sleep 0.3; echo "0 0" > "$M"; dsame "the game started" none
+  quit; sleep 0.3
+fi
+
 echo "== a Swift side that is gone, broken or from another version: the shell answers, whole"
 home; /bin/bash "$CTL" settings > "$T/want"; mv "$CORE" "$T/core.good"
 answers() { if SILVER_CORE=swift /bin/bash "$CTL" settings > "$T/out" 2>&1 && cmp -s "$T/want" "$T/out"; then good; else bad "$1: $(diff "$T/want" "$T/out" | head -3)"; fi; }
@@ -128,7 +194,7 @@ stand_in 'exit 1'; answers "damaged silvercore"
 stand_in '#!/bin/bash
 kill -SEGV $$'; answers "silvercore crashes"
 rm -f "$CORE"; cp "$T/core.good" "$CORE"
-perl -pi -e 's/^CORE_CONTRACT=1/CORE_CONTRACT=99/' "$T/app/silverctl/core.sh"; answers "an older script with a newer silvercore"
+perl -pi -e 's/^CORE_CONTRACT=\d+/CORE_CONTRACT=99/' "$T/app/silverctl/core.sh"; answers "an older script with a newer silvercore"
 if SILVER_CORE=only /bin/bash "$CTL" settings > "$T/out" 2>&1; then bad "silvercore took facts from another version"; else good; fi
 cp silverctl/core.sh "$T/app/silverctl/"
 echo swift > "$H/.core"; answers "turned on by the .core file"; rm "$H/.core"
@@ -139,7 +205,7 @@ if cmp -s "$T/want" "$T/out" && grep -q '^> engine=wrong' "$H/logs/core-diff.log
 rm -f "$CORE"; cp "$T/core.good" "$CORE"
 
 ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
-for c in status settings; do for m in shell swift shell swift; do
+for c in status settings download-status; do for m in shell swift shell swift; do
   t="$(ms)"; for ((i = 0; i < 15; i++)); do SILVER_CORE=$m /bin/bash "$CTL" $c >/dev/null 2>&1; done; echo "  $c $m: $(( ($(ms) - t) / 15 )) ms"
 done; done
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

@@ -10,29 +10,22 @@ func environment(_ name: String) -> Text {
     guard let v = getenv(name) else { return "" }
     return Text(UnsafeRawBufferPointer(start: v, count: strlen(v)))
 }
-func writeAll(_ bytes: [UInt8], to fd: Int32) -> Bool {
-    var sent = 0
-    while sent < bytes.count {
-        let n = bytes[sent...].withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
-        if n < 0 && errno == EINTR { continue }
-        guard n > 0 else { return false }
-        sent += n
-    }
-    return true
-}
-func run(_ command: String) throws -> Report {
-    let facts = try Facts(environment("SILVER_FACTS"))
+func run(_ command: String, _ facts: Facts) throws -> Report {
     let home = Home(Path(try facts.text("home")))
     let settings = Settings(file: home.settings, overrides: environment("SILVER_OVERRIDE"))
     switch command {
     case "status": return try status(facts, home: home, settings: settings)
     case "settings": return try settingsReport(facts, settings: settings)
+    case "download-status": return try downloadStatus(facts, home: home, settings: settings)
     default: throw Facts.Missing(name: "command")
     }
 }
 
 do {
-    let report = try run(CommandLine.arguments.dropFirst().first ?? "")
+    let facts = try Facts(environment("SILVER_FACTS"))
+    let onlyLook = try facts.flag("only_look")   // the shell answers this time, and changes the files itself
+    let report = try run(CommandLine.arguments.dropFirst().first ?? "", facts)
+    if !onlyLook { for change in report.changes { change.apply() } }
     exit(writeAll(report.bytes, to: STDOUT_FILENO) ? 0 : 1)
 } catch {
     let what = (error as? Facts.Missing)?.name ?? "unknown"
