@@ -1,0 +1,57 @@
+d3d11: Unbind the UAVs that new render targets conflict with.
+from github.com/athei/dxmt e5179a1 by Alexander Theißen
+
+OMSetRenderTargetsAndUnorderedAccessViews with
+D3D11_KEEP_UNORDERED_ACCESS_VIEWS left every UAV bound. D3D11 unbinds
+those in slots below NumRTVs and those that share a subresource with a new
+target, so a shader could store to a render target of its own pass.
+
+Both go now, and the render pass ends with them, as it does for a target
+that a new UAV unbinds. The other UAVs and their counters stay.
+
+https://github.com/athei/mach9/issues/561
+
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index a91a137..702f086 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -2765,6 +2765,30 @@ public:
+     return hazard;
+   }
+ 
++  /**
++  Resolve hazards when OM RTVs are updated while UAVs are kept: a UAV goes if the render targets take its slot, a null
++  one too, or if it shares a subresource with one of them. No DSV check as DSV^UAV = 1
++  */
++  bool
++  OMResolveUAVHazard() {
++    bool hazard = false;
++    auto &UAVs = state_.OutputMerger.UAVs;
++
++    for (const auto &[Slot, Bound] : UAVs) {
++      bool conflict = Slot < state_.OutputMerger.NumRTVs;
++      for (unsigned i = 0; i < state_.OutputMerger.NumRTVs; i++)
++        conflict |= CheckOverlap(state_.OutputMerger.RTVs[i].ptr(), Bound.View.ptr());
++      if (conflict && UAVs.unbind(Slot)) {
++        EmitST([=, Slot = Slot](ArgumentEncodingContext &enc) {
++          enc.bindOutputBuffer<PipelineStage::Pixel>(Slot, {}, 0, {}, {});
++        });
++        hazard = true;
++      }
++    }
++
++    return hazard;
++  }
++
+   template <PipelineStage Stage, typename TViewOrBuffer>
+   bool
+   ResolveSRVHazard(TViewOrBuffer *pViewOrBuffer) {
+@@ -2951,6 +2975,8 @@ public:
+         if (NumRTVs != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL)
+           should_invalidate_pass |= OMResolveRTVHazard(pUAV);
+       }
++    } else if (NumRTVs != D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) {
++      should_invalidate_pass |= OMResolveUAVHazard();
+     }
+ 
+     if (should_invalidate_pass) {

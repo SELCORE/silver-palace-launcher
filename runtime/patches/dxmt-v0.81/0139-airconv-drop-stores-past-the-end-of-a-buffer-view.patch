@@ -1,0 +1,151 @@
+airconv: Drop stores past the end of a buffer view.
+from github.com/athei/dxmt a6240ac by dttdrv
+
+A store or an atomic outside a raw or structured buffer view, or through a slot
+with no view, went to address null. Metal does not drop it there: later loads
+past the end of any view return the value until the command buffer ends. D3D11
+writes nothing and returns 0 (D3D11.3 22.4.10, 22.4.11, 22.17).
+
+Run such a write only for an index inside the view, in a pass after the others.
+Loads keep their null address, where no such write lands now. The counter of a
+slot with no view still goes there.
+
+https://github.com/athei/mach9/issues/595
+
+diff --git a/src/airconv/airconv_context.cpp b/src/airconv/airconv_context.cpp
+index d2c7e21..7792571 100644
+--- a/src/airconv/airconv_context.cpp
++++ b/src/airconv/airconv_context.cpp
+@@ -31,6 +31,7 @@
+ #include "air_tessellation.h"
+ 
+ #include "transforms/drop_texture_fences.hpp"
++#include "transforms/guard_out_of_bounds.hpp"
+ #include "transforms/lower_16bit_texread.hpp"
+ #include "transforms/simdgroup_implicit_membarrier.hpp"
+ 
+@@ -147,6 +148,8 @@ runOptimizationPasses(llvm::Module &M) {
+     GlobalCleanupPM.addPass(air::Lower16BitTexReadPass());
+     GlobalCleanupPM.addPass(air::DropTextureFencesPass());
+     GlobalCleanupPM.addPass(air::SimdgroupImplicitMemBarrierPass());
++    /* Last, as it splits the blocks that the others look at. */
++    GlobalCleanupPM.addPass(air::GuardOutOfBoundsPass());
+ 
+     MPM.addPass(createModuleToFunctionPassAdaptor(std::move(GlobalCleanupPM), true /* ? */));
+   }
+diff --git a/src/airconv/meson.build b/src/airconv/meson.build
+index 9ade280..80f2a29 100644
+--- a/src/airconv/meson.build
++++ b/src/airconv/meson.build
+@@ -21,6 +21,7 @@ airconv_src = files([
+  'nt/dxbc_io_helper.cpp',
+  'nt/dxil_converter_base.cpp',
+  'transforms/drop_texture_fences.cpp',
++ 'transforms/guard_out_of_bounds.cpp',
+  'transforms/lower_16bit_texread.cpp',
+  'transforms/simdgroup_implicit_membarrier.cpp',
+ ])
+diff --git a/src/airconv/transforms/guard_out_of_bounds.cpp b/src/airconv/transforms/guard_out_of_bounds.cpp
+new file mode 100644
+index 0000000..ca6f1ce
+--- /dev/null
++++ b/src/airconv/transforms/guard_out_of_bounds.cpp
+@@ -0,0 +1,74 @@
++#include "guard_out_of_bounds.hpp"
++#include "llvm/ADT/SetVector.h"
++#include "llvm/IR/Constants.h"
++#include "llvm/IR/InstIterator.h"
++#include "llvm/IR/Instructions.h"
++#include "llvm/Transforms/Utils/BasicBlockUtils.h"
++
++namespace llvm::air {
++
++/** The select of a bounds check, which InstCombine can have turned to `select(outside, null, pointer)`. */
++static SelectInst *
++Bounded(Value *Pointer) {
++  auto Check = dyn_cast<SelectInst>(Pointer);
++  return Check && (isa<ConstantPointerNull>(Check->getFalseValue()) || isa<ConstantPointerNull>(Check->getTrueValue()))
++             ? Check
++             : nullptr;
++}
++
++/** The bounds check of the pointer an instruction writes through. */
++static SelectInst *
++CheckOfWrite(Instruction &I) {
++  if (auto Store = dyn_cast<StoreInst>(&I))
++    return Bounded(Store->getPointerOperand());
++  if (auto RMW = dyn_cast<AtomicRMWInst>(&I))
++    return Bounded(RMW->getPointerOperand());
++  if (auto Exchange = dyn_cast<AtomicCmpXchgInst>(&I))
++    return Bounded(Exchange->getPointerOperand());
++  auto Call = dyn_cast<CallInst>(&I);
++  if (!Call || Call->onlyReadsMemory())
++    return nullptr;
++  for (auto &Argument : Call->args()) {
++    if (auto Check = Bounded(Argument))
++      return Check;
++  }
++  return nullptr;
++}
++
++static void
++Guard(Instruction *Write, SelectInst *Check) {
++  auto Head = Write->getParent();
++  bool Inverted = isa<ConstantPointerNull>(Check->getTrueValue());
++  auto Inside = Inverted ? BinaryOperator::CreateNot(Check->getCondition(), "", Write) : Check->getCondition();
++  auto Then = SplitBlockAndInsertIfThen(Inside, Write, false);
++  auto Tail = Write->getParent();
++  Write->moveBefore(Then);
++  Write->replaceUsesOfWith(Check, Inverted ? Check->getFalseValue() : Check->getTrueValue());
++  if (Write->getType()->isVoidTy())
++    return;
++  auto Result = PHINode::Create(Write->getType(), 2, "", &Tail->front());
++  Write->replaceAllUsesWith(Result);
++  Result->addIncoming(Write, Then->getParent());
++  Result->addIncoming(Constant::getNullValue(Write->getType()), Head);
++}
++
++PreservedAnalyses
++GuardOutOfBoundsPass::run(Function &F, FunctionAnalysisManager &AM) {
++  SmallVector<std::pair<Instruction *, SelectInst *>> Writes;
++  SmallSetVector<SelectInst *, 8> Checks;
++  for (auto &I : instructions(F)) {
++    if (auto Check = CheckOfWrite(I)) {
++      Writes.push_back({&I, Check});
++      Checks.insert(Check);
++    }
++  }
++  for (auto [Write, Check] : Writes)
++    Guard(Write, Check);
++  for (auto Check : Checks) {
++    if (Check->use_empty())
++      Check->eraseFromParent();
++  }
++  return Writes.empty() ? PreservedAnalyses::all() : PreservedAnalyses::none();
++}
++
++} // namespace llvm::air
+diff --git a/src/airconv/transforms/guard_out_of_bounds.hpp b/src/airconv/transforms/guard_out_of_bounds.hpp
+new file mode 100644
+index 0000000..1d91287
+--- /dev/null
++++ b/src/airconv/transforms/guard_out_of_bounds.hpp
+@@ -0,0 +1,18 @@
++#pragma once
++#include "llvm/IR/PassManager.h"
++
++namespace llvm::air {
++
++/**
++ * Drops writes past the end of a buffer view.
++ *
++ * The converters give an access outside its view the pointer `select(inside, pointer, null)`. D3D writes nothing there
++ * (D3D11.3 22.17), but Metal keeps what a store or an atomic writes through a null pointer, and later loads through one
++ * return it until the command buffer ends. Each write through such a pointer runs under `if (inside)`, and an atomic
++ * returns 0 outside. Loads stay as they are: with nothing written they return 0.
++ */
++class GuardOutOfBoundsPass : public PassInfoMixin<GuardOutOfBoundsPass> {
++public:
++  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
++};
++} // namespace llvm::air

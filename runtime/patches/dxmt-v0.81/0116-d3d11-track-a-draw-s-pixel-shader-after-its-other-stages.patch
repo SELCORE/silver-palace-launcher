@@ -1,0 +1,41 @@
+d3d11: Track a draw's pixel shader after its other stages.
+from github.com/athei/dxmt be997da by Alexander Theißen
+
+A draw with a hull, domain or geometry shader had its pixel shader's
+bindings tracked before those of these stages. A resource that both use
+and one of them writes then asked for a barrier from the fragments of the
+pass to its vertex stages. Metal has none inside a pass, and
+resolveRenderPassBarrier drops every barrier of such a draw with it, those
+against earlier draws too. The vertex stages also became the resource's
+last writer, so a later pass did not wait for the fragments.
+
+The pixel shader is tracked last now, so the draw asks for a barrier from
+its vertex stages to its fragments, which Metal has.
+
+https://github.com/athei/mach9/issues/560
+https://github.com/athei/mach9/issues/516
+
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index d3de127..a91a137 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -4976,15 +4976,17 @@ public:
+       });
+     }
+     dirty_state.clrAll();
++    // the pixel shader's last: what it shares with an earlier stage of its draw would else look like that stage's use
++    // after an earlier draw's fragments, for which no barrier exists in a pass (resolveRenderPassBarrier)
+     if (cmdbuf_state == CommandBufferState::TessellationRenderPipelineReady) {
+       UploadShaderStageResourceBinding<PipelineStage::Vertex, PipelineKind::Tessellation>();
+-      UploadShaderStageResourceBinding<PipelineStage::Pixel, PipelineKind::Tessellation>();
+       UploadShaderStageResourceBinding<PipelineStage::Hull, PipelineKind::Tessellation>();
+       UploadShaderStageResourceBinding<PipelineStage::Domain, PipelineKind::Tessellation>();
++      UploadShaderStageResourceBinding<PipelineStage::Pixel, PipelineKind::Tessellation>();
+     } else if (cmdbuf_state == CommandBufferState::GeometryRenderPipelineReady) {
+       UploadShaderStageResourceBinding<PipelineStage::Vertex, PipelineKind::Geometry>();
+-      UploadShaderStageResourceBinding<PipelineStage::Pixel, PipelineKind::Geometry>();
+       UploadShaderStageResourceBinding<PipelineStage::Geometry, PipelineKind::Geometry>();
++      UploadShaderStageResourceBinding<PipelineStage::Pixel, PipelineKind::Geometry>();
+     } else {
+       UploadShaderStageResourceBinding<PipelineStage::Vertex, PipelineKind::Ordinary>();
+       UploadShaderStageResourceBinding<PipelineStage::Pixel, PipelineKind::Ordinary>();

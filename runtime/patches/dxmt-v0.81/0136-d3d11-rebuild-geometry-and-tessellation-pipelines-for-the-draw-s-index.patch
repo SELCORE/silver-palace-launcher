@@ -1,0 +1,115 @@
+d3d11: Rebuild geometry and tessellation pipelines for the draw's index format.
+from github.com/athei/dxmt 9eb746a by Alexander Theißen
+
+The geometry and tessellation pipelines load the indices in their
+object function with the index format they were built for, and read the
+draw arguments in the layout of an indexed or a non-indexed draw. A
+ready pipeline was kept until something invalidated it, but neither
+IASetIndexBuffer nor a switch between Draw and DrawIndexed does. The
+next draw in the same render pass then ran on the old pipeline: an
+indexed draw after a non-indexed one took its StartIndex for the first
+vertex and BaseVertex for the first instance, a non-indexed one after an
+indexed one read indices from whatever index buffer was bound, and an
+indexed draw read 32-bit indices as 16-bit ones or the reverse.
+
+Keep the index format of the last of these pipelines next to the
+command buffer state, and rebuild the pipeline at a draw whose format
+differs. The pipeline cache keys on the format already, so a switch
+costs a lookup and a pipeline state command; a draw that keeps the
+format costs one comparison. The ordinary pipeline takes the index type
+per draw and is unchanged.
+
+
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index 009a431..c918239 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -4823,6 +4823,17 @@ public:
+     return ptr ? ptr->GetManagedShader() : nullptr;
+   };
+ 
++  template <bool IndexedDraw>
++  SM50_INDEX_BUFFER_FORMAT
++  GetIndexBufferFormat() {
++    if constexpr (IndexedDraw) {
++      return state_.InputAssembler.IndexBufferFormat == DXGI_FORMAT_R32_UINT ? SM50_INDEX_BUFFER_FORMAT_UINT32
++                                                                            : SM50_INDEX_BUFFER_FORMAT_UINT16;
++    } else {
++      return SM50_INDEX_BUFFER_FORMAT_NONE;
++    }
++  }
++
+   template <bool IndexedDraw>
+   void
+   InitializeGraphicsPipelineDesc(MTL_GRAPHICS_PIPELINE_DESC &Desc) {
+@@ -4871,13 +4882,7 @@ public:
+     } else {
+       Desc.GSStripTopology = false;
+     }
+-    if constexpr (IndexedDraw) {
+-      Desc.IndexBufferFormat = state_.InputAssembler.IndexBufferFormat == DXGI_FORMAT_R32_UINT
+-                                   ? SM50_INDEX_BUFFER_FORMAT_UINT32
+-                                   : SM50_INDEX_BUFFER_FORMAT_UINT16;
+-    } else {
+-      Desc.IndexBufferFormat = SM50_INDEX_BUFFER_FORMAT_NONE;
+-    }
++    Desc.IndexBufferFormat = GetIndexBufferFormat<IndexedDraw>();
+     Desc.SampleCount = state_.OutputMerger.SampleCount;
+   }
+ 
+@@ -4890,8 +4895,11 @@ public:
+   template <bool IndexedDraw>
+   DrawCallStatus
+   FinalizeTessellationRenderPipeline() {
+-    if (cmdbuf_state == CommandBufferState::TessellationRenderPipelineReady)
+-      return DrawCallStatus::Tessellation;
++    if (cmdbuf_state == CommandBufferState::TessellationRenderPipelineReady) {
++      if (mesh_index_buffer_format_ == GetIndexBufferFormat<IndexedDraw>())
++        return DrawCallStatus::Tessellation;
++      InvalidateRenderPipeline();
++    }
+     auto HS = GetManagedShader<PipelineStage::Hull>();
+     if (!HS) {
+       return DrawCallStatus::Invalid;
+@@ -4950,6 +4958,7 @@ public:
+     });
+ 
+     cmdbuf_state = CommandBufferState::TessellationRenderPipelineReady;
++    mesh_index_buffer_format_ = pipelineDesc.IndexBufferFormat;
+ 
+     if (previous_render_pipeline_state != CommandBufferState::TessellationRenderPipelineReady) {
+       state_.InputAssembler.VertexBuffers.set_dirty();
+@@ -4972,8 +4981,11 @@ public:
+   template <bool IndexedDraw>
+   DrawCallStatus
+   FinalizeGeometryRenderPipeline() {
+-    if (cmdbuf_state == CommandBufferState::GeometryRenderPipelineReady)
+-      return DrawCallStatus::Geometry;
++    if (cmdbuf_state == CommandBufferState::GeometryRenderPipelineReady) {
++      if (mesh_index_buffer_format_ == GetIndexBufferFormat<IndexedDraw>())
++        return DrawCallStatus::Geometry;
++      InvalidateRenderPipeline();
++    }
+     if (!SwitchToRenderEncoder()) {
+       return DrawCallStatus::Invalid;
+     }
+@@ -4997,6 +5009,7 @@ public:
+     });
+ 
+     cmdbuf_state = CommandBufferState::GeometryRenderPipelineReady;
++    mesh_index_buffer_format_ = pipelineDesc.IndexBufferFormat;
+ 
+     if (previous_render_pipeline_state != CommandBufferState::GeometryRenderPipelineReady) {
+       state_.InputAssembler.VertexBuffers.set_dirty();
+@@ -5345,6 +5358,11 @@ protected:
+   MTLD3D11Device *device;
+   CommandBufferState cmdbuf_state = CommandBufferState::Idle;
+   CommandBufferState previous_render_pipeline_state = CommandBufferState::Idle;
++  /* IndexBufferFormat of the last tessellation or geometry pipeline: their
++     functions load the indices themselves and read the draw arguments of an
++     indexed or a non-indexed draw, and IASetIndexBuffer and the draw calls
++     invalidate nothing */
++  SM50_INDEX_BUFFER_FORMAT mesh_index_buffer_format_ = SM50_INDEX_BUFFER_FORMAT_NONE;
+   ContextInternalState &ctx_state;
+   ContextInternalState::device_mutex_t &mutex;
+ 

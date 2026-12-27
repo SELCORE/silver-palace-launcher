@@ -1,0 +1,123 @@
+airconv: Start the outputs of a shader at zero.
+from github.com/athei/dxmt 1e2b9bc by Alexander Theißen
+
+The output registers were an alloca without a value. An output that one path
+writes and another does not became a phi of the value and undef, which LLVM
+may fold to the value: a pixel got the result of a path it did not run.
+
+Direct3D leaves such an output undefined (D3D11.3 17.15). WARP gives zero, and
+vkd3d-proton's test_uninitialized_pixel_output_dxbc wants it. Zero the
+registers of pixel, vertex, geometry and domain shaders.
+
+Not covered: depth, coverage mask and stencil reference of a pixel shader,
+which have variables of their own, and the outputs of a hull shader.
+
+
+diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
+index 3107ad3..e20af94 100644
+--- a/src/airconv/dxbc_converter.cpp
++++ b/src/airconv/dxbc_converter.cpp
+@@ -144,6 +144,17 @@ void setup_tgsm(
+   }
+ }
+ 
++void
++setup_output_register(io_binding_map &resource_map, air::AirType &types, uint32_t count, llvm::IRBuilder<> &builder) {
++  auto type = llvm::ArrayType::get(types._int4, count);
++  resource_map.output.ptr_int4 = builder.CreateAlloca(type);
++  builder.CreateStore(llvm::ConstantAggregateZero::get(type), resource_map.output.ptr_int4);
++  resource_map.output.ptr_float4 = builder.CreateBitCast(
++      resource_map.output.ptr_int4, llvm::ArrayType::get(types._float4, count)->getPointerTo()
++  );
++  resource_map.output_element_count = count;
++}
++
+ void setup_temp_register(
+   const ShaderInfo *shader_info, io_binding_map &resource_map,
+   air::AirType &types, llvm::Module &module, llvm::IRBuilder<> &builder
+@@ -402,14 +413,7 @@ llvm::Error convert_dxbc_pixel_shader(
+     llvm::ArrayType::get(types._float4, max_input_register)->getPointerTo()
+   );
+   resource_map.input_element_count = max_input_register;
+-  resource_map.output.ptr_int4 =
+-    builder.CreateAlloca(llvm::ArrayType::get(types._int4, max_output_register)
+-    );
+-  resource_map.output.ptr_float4 = builder.CreateBitCast(
+-    resource_map.output.ptr_int4,
+-    llvm::ArrayType::get(types._float4, max_output_register)->getPointerTo()
+-  );
+-  resource_map.output_element_count = max_output_register;
++  setup_output_register(resource_map, types, max_output_register, builder);
+ 
+   setup_temp_register(shader_info, resource_map, types, module, builder);
+   setup_immediate_constant_buffer(
+@@ -701,14 +705,7 @@ llvm::Error convert_dxbc_vertex_shader(
+     llvm::ArrayType::get(types._float4, max_input_register)->getPointerTo()
+   );
+   resource_map.input_element_count = max_input_register;
+-  resource_map.output.ptr_int4 =
+-    builder.CreateAlloca(llvm::ArrayType::get(types._int4, max_output_register)
+-    );
+-  resource_map.output.ptr_float4 = builder.CreateBitCast(
+-    resource_map.output.ptr_int4,
+-    llvm::ArrayType::get(types._float4, max_output_register)->getPointerTo()
+-  );
+-  resource_map.output_element_count = max_output_register;
++  setup_output_register(resource_map, types, max_output_register, builder);
+ 
+   setup_temp_register(shader_info, resource_map, types, module, builder);
+   setup_immediate_constant_buffer(
+diff --git a/src/airconv/dxbc_converter.hpp b/src/airconv/dxbc_converter.hpp
+index 7b1b0ac..30e6b3f 100644
+--- a/src/airconv/dxbc_converter.hpp
++++ b/src/airconv/dxbc_converter.hpp
+@@ -438,6 +438,12 @@ std::unique_ptr<BindingMap> setup_binding_rootsig(
+ 
+ void setup_metal_version(llvm::Module &module, SM50_SHADER_METAL_VERSION metal_version);
+ 
++/**
++ * Allocates the output registers of a stage, all zero. Direct3D leaves an output undefined that a path does not write
++ * (D3D11.3 17.15), but LLVM may then take the value that another path writes. WARP gives zero.
++ */
++void setup_output_register(io_binding_map &resource_map, air::AirType &types, uint32_t count, llvm::IRBuilder<> &builder);
++
+ void setup_temp_register(
+   const ShaderInfo *shader_info, io_binding_map &resource_map,
+   air::AirType &types, llvm::Module &module, llvm::IRBuilder<> &builder
+diff --git a/src/airconv/dxbc_converter_gs.cpp b/src/airconv/dxbc_converter_gs.cpp
+index d97798d..694e40a 100644
+--- a/src/airconv/dxbc_converter_gs.cpp
++++ b/src/airconv/dxbc_converter_gs.cpp
+@@ -349,11 +349,7 @@ convert_dxbc_geometry_shader(
+   );
+   resource_map.input_element_count = pVertexStage->max_output_register;
+ 
+-  resource_map.output.ptr_int4 = builder.CreateAlloca(llvm::ArrayType::get(types._int4, max_output_register));
+-  resource_map.output.ptr_float4 = builder.CreateBitCast(
+-      resource_map.output.ptr_int4, llvm::ArrayType::get(types._float4, max_output_register)->getPointerTo()
+-  );
+-  resource_map.output_element_count = max_output_register;
++  setup_output_register(resource_map, types, max_output_register, builder);
+ 
+   setup_temp_register(shader_info, resource_map, types, module, builder);
+   setup_immediate_constant_buffer(shader_info, resource_map, types, module, builder);
+diff --git a/src/airconv/dxbc_converter_ts.cpp b/src/airconv/dxbc_converter_ts.cpp
+index 29d9216..dca3648 100644
+--- a/src/airconv/dxbc_converter_ts.cpp
++++ b/src/airconv/dxbc_converter_ts.cpp
+@@ -1039,14 +1039,7 @@ convert_dxbc_tesselator_domain_shader(
+       llvm::ArrayType::get(types._float4, max_input_register)->getPointerTo()
+   );
+ 
+-  resource_map.output.ptr_int4 = builder.CreateAlloca(llvm::ArrayType::get(types._int4, max_output_register));
+-  resource_map.output.ptr_float4 = builder.CreateBitCast(
+-      resource_map.output.ptr_int4,
+-      llvm::ArrayType::get(types._float4, max_output_register)->getPointerTo(
+-          cast<llvm::PointerType>(resource_map.output.ptr_int4->getType())->getPointerAddressSpace()
+-      )
+-  );
+-  resource_map.output_element_count = max_output_register;
++  setup_output_register(resource_map, types, max_output_register, builder);
+ 
+   /* setup patch constant register */
+   for (auto x : llvm::enumerate(pHullStage->patch_constant_scalars)) {
