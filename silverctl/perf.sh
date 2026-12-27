@@ -154,7 +154,7 @@ sensors_since() { # <epoch>  그 뒤 줄들의 "<CPU W 평균> <GPU W 평균> <C
 # FPS는 그 10초 동안의 Metal HUD 기록 평균이에요. 판이 끝나면 지워요. status의 live= 줄로 앱에 가요 (30초 넘게 묵으면 안 내보내요).
 LIVE_FILE="$PLAY_DIR/live"
 LIVE_EVERY=10
-live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 써요
+live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 쓰고, 잰 게임 메모리를 live_mb에 둬요
   local t sz hud fa mb ct="-" gt="-" last
   t="$(hud_log_now)"; if [ "$t" != "$lhl" ]; then lhl="$t"; loff=0; fi
   fa="-"
@@ -165,6 +165,7 @@ live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 써�
   fi
   read -r mb _ _ _ <<< "$(wine_mem_sample "$1")"
   [[ "${mb:-}" =~ ^[0-9]+$ ]] && [ "$mb" -gt 0 ] || mb="-"
+  live_mb="$mb"
   last="$(tail -n 1 "$SENSOR_SERIES" 2>/dev/null || true)"
   if [ -n "$last" ]; then read -r t _ _ ct gt <<< "$last"; [[ "${t:-}" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -le 30 ] || { ct="-"; gt="-"; }; fi
   write_from "$LIVE_FILE" echo "$(date +%s) ${fa:--} $mb ${ct:--} ${gt:--}" || true

@@ -50,6 +50,20 @@ mem_guard_over() { # <Wine 전체 MB> <압박 단계>
   local mac; mac="$(mac_memory_mb)"
   [ "$1" -ge $((mac * MEM_GUARD_PCT / 100)) ] || { [ "$2" -ge 4 ] && [ "$1" -ge $((mac * MEM_GUARD_CRIT / 100)) ]; }
 }
+# 노는 동안 맥 메모리가 거의 찼나요 (이슈 #22: 16GB 맥에서 Wine이 16GB를 쓰고 압박 '주의'일 때 화면이 멈췄어요. 메모리가 원인인지는 몰라요).
+# 게임은 그대로 두고 MEMLOW_FLAG만 남겨요: 앱이 ‘그래픽 메모리 줄이기’를 켤지 물어봐요. 창이 뜨기 전에는 메모리 지킴이가 따로 봐요.
+# 압박 '주의'는 잠깐씩 흔해서 이어질 때만, 그리고 게임이 상한을 걸었을 때의 값(맥 메모리의 절반)보다 많이 쓸 때만 세요.
+MEM_LOW_CHECKS=3   # 이만큼 (LIVE_EVERY초마다) 이어지면
+mem_low_watched() { # 이 판을 볼까요: 상한이 도움이 될 수 있는데 꺼져 있는 판만
+  [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 && [ "$(setting vram_cap)" != 1 ] && vram_cap_fits
+}
+mem_low_check() { # <지금> <게임 MB|->  0 = 표시를 남겼어요 (이 판은 그만 봐요). 이어진 횟수는 전역 mem_low_n
+  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( $(mac_memory_mb) / 2 )) ] && [ "$(mem_pressure)" -ge 2 ]; then
+    mem_low_n=$((mem_low_n + 1))
+  else mem_low_n=0; fi
+  [ "$mem_low_n" -ge $MEM_LOW_CHECKS ] || return 1
+  write_from "$MEMLOW_FLAG" echo "$1 $2" 2>/dev/null || true
+}
 # 그 뒤에 메모리 지킴이가 게임을 껐나요
 mem_quit_since() { # <epoch 초>
   local t=""
