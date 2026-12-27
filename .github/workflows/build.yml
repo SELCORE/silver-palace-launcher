@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, parts, play-guards, poll-cost, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
+        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, licenses, parts, play-guards, poll-cost, recommended, runtime-break, setup-break, update-apply, update-back, who-is-the-game]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it)
@@ -83,6 +83,9 @@ jobs:
       - name: Game language numbers
         if: ${{ !cancelled() }}
         run: ./test/game-lang.sh
+      - name: Recommended settings really turn off ray tracing, fsr frame gen and own env vars (temp folders)
+        if: ${{ !cancelled() }}
+        run: ./test/recommended.sh
       - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
         if: ${{ !cancelled() }}
         run: ./test/game-mode.sh
@@ -107,6 +110,7 @@ jobs:
           command -v x86_64-w64-mingw32-gcc
           STRICT=1 VERSION="0.0.0-${GITHUB_SHA::7}" ./build-app.sh
           codesign --verify --deep --strict "build/app.noindex/Silver Palace Launcher.app"
+          ./test/licenses.sh "$PWD/build/app.noindex/Silver Palace Launcher.app"
       - name: Package DMG and zip
         run: |
           ./make-dmg.sh

@@ -3207,6 +3207,7 @@ struct SettingsPanel: View {
     @State var askRollback = false
     @State var askWineRollback = false
     @State var showProfile = false
+    @State var showLicenses = false
     @State var askClearShaders = false
     @State var showD3DMetalLicense = false
     @State var askRaytracing = false
@@ -3269,6 +3270,7 @@ struct SettingsPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .shadow(color: .black.opacity(0.5), radius: 24, y: 8)
         .onAppear { envVars = r.settings["env_vars"] ?? ""; proxy = r.settings["proxy"] ?? "" }
+        .onChange(of: r.settings["env_vars"]) { _, v in envVars = v ?? "" }   // 추천 설정이 지웠는데 칸에 남은 글을 다시 넣지 않게
     }
 
     // 칸 번호 (오류·알림의 해결 단추가 이 번호로 열어요)
@@ -3414,6 +3416,10 @@ struct SettingsPanel: View {
                                  "불러오기 전에 무엇이 바뀌는지 보여 줘요. 계정 정지 위험이 있는 실험 설정과 Wine 종류는 코드로 바뀌지 않아요."])
             }
             .sheet(isPresented: $showProfile) { ProfileSheet(r: r) }
+            Section("정보") {
+                Button("오픈 소스 라이선스…") { showLicenses = true }
+            }
+            .sheet(isPresented: $showLicenses) { LicensesSheet(wine: (r.status["home"] ?? "") + "/wine/share/licenses") }
         }
         .formStyle(.grouped)
         .onAppear { r.checkRollback() }

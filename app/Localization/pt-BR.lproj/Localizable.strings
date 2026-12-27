@@ -927,7 +927,7 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "Você será avisado de novo quando a manutenção acabar e a atualização for baixada.";
 "추천 설정 넣기" = "Aplicar ajustes recomendados";
 "추천: %@" = "Recomendado: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 계정 정지 위험이 있는 실험 설정과 MetalFX는 건드리지 않아요." = "Escolhe valores conforme o chip, a memória, os núcleos de GPU e se o Mac tem ventoinha. Ao aplicar mudam a predefinição gráfica (só com o jogo fechado; os ajustes antigos ficam em backup), Retina, o limite de memória gráfica, o ajuste de bateria e os FPS com o jogo oculto. Não mexe nos ajustes experimentais com risco de banimento nem no MetalFX.";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Escolhe valores conforme o chip, a memória, os núcleos de GPU e se o Mac tem ventoinha. Ao aplicar mudam a predefinição gráfica (só com o jogo fechado; os ajustes antigos ficam em backup), Retina, o limite de memória gráfica, o ajuste de bateria e os FPS com o jogo oculto. O ray tracing, a geração de quadros FSR, suas variáveis de ambiente e o modo para Macs mais fracos são desligados. O motor, DirectX, MetalFX, o proxy e o tpshell ficam como estão.";
 "크기가 0인 게임 데이터 파일: %@" = "Arquivos de dados com 0 byte: %@";
 "크기가 0인 파일을 찾는 중" = "Procurando arquivos de 0 byte";
 "팬 없는 맥북 에어" = "MacBook Air sem ventoinha";
@@ -1158,3 +1158,8 @@
 "게임 찾기" = "Encontrar o jogo";
 "게임이 튕기거나 멈출 때" = "Quando o jogo fecha ou trava";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "O ambiente Windows está sendo criado. Interromper no meio pode danificá-lo, então aguarde de 1 a 2 minutos até terminar.";
+"꺼지는 것: %@" = "Será desligado: %@";
+"지워질 환경 변수 (필요하면 복사해 두세요)" = "Variáveis de ambiente que serão apagadas (copie se precisar)";
+"정보" = "Sobre";
+"오픈 소스 라이선스" = "Licenças de código aberto";
+"오픈 소스 라이선스…" = "Licenças de código aberto…";

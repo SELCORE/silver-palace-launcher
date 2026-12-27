@@ -927,7 +927,7 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "Te avisaremos otra vez cuando termine el mantenimiento y se descargue la actualización.";
 "추천 설정 넣기" = "Aplicar ajustes recomendados";
 "추천: %@" = "Recomendado: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 계정 정지 위험이 있는 실험 설정과 MetalFX는 건드리지 않아요." = "Elige valores según el chip, la memoria, los núcleos de GPU y si el Mac tiene ventilador. Al aplicarlos cambian el preajuste gráfico (solo con el juego cerrado; se guarda copia de los ajustes anteriores), Retina, el límite de memoria gráfica, el ajuste de batería y los FPS con el juego oculto. No toca los ajustes experimentales con riesgo de baneo ni MetalFX.";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Elige valores según el chip, la memoria, los núcleos de GPU y si el Mac tiene ventilador. Al aplicarlos cambian el preajuste gráfico (solo con el juego cerrado; se guarda copia de los ajustes anteriores), Retina, el límite de memoria gráfica, el ajuste de batería y los FPS con el juego oculto. Se desactivan el trazado de rayos, la generación de fotogramas FSR, tus variables de entorno y el modo de equipos modestos. El motor, DirectX, MetalFX, el proxy y tpshell quedan como están.";
 "크기가 0인 게임 데이터 파일: %@" = "Archivos de datos de 0 bytes: %@";
 "크기가 0인 파일을 찾는 중" = "Buscando archivos de 0 bytes";
 "팬 없는 맥북 에어" = "MacBook Air sin ventilador";
@@ -1158,3 +1158,8 @@
 "게임 찾기" = "Buscar el juego";
 "게임이 튕기거나 멈출 때" = "Cuando el juego se cierra o se congela";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "Se está creando el entorno de Windows. Si se interrumpe puede dañarse, así que espera 1 o 2 minutos hasta que termine.";
+"꺼지는 것: %@" = "Se desactivará: %@";
+"지워질 환경 변수 (필요하면 복사해 두세요)" = "Variables de entorno que se borrarán (cópialas si las necesitas)";
+"정보" = "Acerca de";
+"오픈 소스 라이선스" = "Licencias de código abierto";
+"오픈 소스 라이선스…" = "Licencias de código abierto…";

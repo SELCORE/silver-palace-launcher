@@ -927,7 +927,7 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "Kamu akan diberi tahu lagi saat pemeliharaan selesai dan pembaruan sudah diunduh.";
 "추천 설정 넣기" = "Pasang pengaturan yang disarankan";
 "추천: %@" = "Disarankan: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 계정 정지 위험이 있는 실험 설정과 MetalFX는 건드리지 않아요." = "Memilih nilai yang cocok dengan chip, memori, jumlah inti GPU, dan ada tidaknya kipas. Saat dipasang, preset grafis game (hanya saat game tertutup; pengaturan lama dicadangkan), Retina, batas memori grafis, pengaturan baterai, dan FPS saat tersembunyi berubah. Pengaturan eksperimental yang berisiko banned dan MetalFX tidak disentuh.";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Memilih nilai yang cocok dengan chip, memori, jumlah inti GPU, dan ada tidaknya kipas. Saat dipasang, preset grafis game (hanya saat game tertutup; pengaturan lama dicadangkan), Retina, batas memori grafis, pengaturan baterai, dan FPS saat tersembunyi berubah. Ray tracing, pembuatan frame FSR, variabel lingkunganmu, dan mode spesifikasi rendah dimatikan. Mesin, DirectX, MetalFX, proksi, dan tpshell tetap seperti semula.";
 "크기가 0인 게임 데이터 파일: %@" = "File data game berukuran 0: %@";
 "크기가 0인 파일을 찾는 중" = "Mencari file berukuran 0";
 "팬 없는 맥북 에어" = "MacBook Air tanpa kipas";
@@ -1158,3 +1158,8 @@
 "게임 찾기" = "Mencari game";
 "게임이 튕기거나 멈출 때" = "Saat game crash atau macet";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "Lingkungan Windows sedang dibuat. Menghentikannya di tengah jalan bisa merusaknya, jadi tunggu 1-2 menit sampai selesai.";
+"꺼지는 것: %@" = "Akan dimatikan: %@";
+"지워질 환경 변수 (필요하면 복사해 두세요)" = "Variabel lingkungan yang akan dihapus (salin dulu kalau perlu)";
+"정보" = "Tentang";
+"오픈 소스 라이선스" = "Lisensi sumber terbuka";
+"오픈 소스 라이선스…" = "Lisensi sumber terbuka…";
