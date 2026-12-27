@@ -1,6 +1,7 @@
 name: dxmt
 # Builds DXMT with runtime/build-wine.sh (its patches included) and runs runtime/test/dxmt-fixes.sh with it, in the
 # published Wine. The same tests run in that Wine as it is first, only to compare: there they may fail.
+# The runner's GPU is a virtual one that hangs on every shader, so most tests are skipped here. Run dxmt-fixes.sh on a Mac.
 on:
   push:
     branches: [main, "claude/**"]
