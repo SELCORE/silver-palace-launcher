@@ -34,7 +34,7 @@ setting_keep() {   # cmd_set의 k와 v를 확인하고 설정 파일에 적어�
     env_vars) env_vars_check "$v" ;;
     dxmt_fps) case "$v" in off|auto|30|40|60|90|120) ;; *) refuse "dxmt_fps는 off, auto, 30, 40, 60, 90, 120" ;; esac ;;
     fsr_fps) case "$v" in off|30|40|60|90|120) ;; *) refuse "fsr_fps는 off, 30, 40, 60, 90, 120" ;; esac ;;
-    refresh_hz) { [[ "$v" =~ ^[0-9]+$ ]] && { [ "$v" -eq 0 ] || { [ "$v" -ge 24 ] && [ "$v" -le 500 ]; }; }; } || refuse "refresh_hz는 0(자동) 또는 24~500" ;;
+    refresh_hz) { [[ "$v" =~ ^[0-9]{1,9}$ ]] && { [ "$v" -eq 0 ] || { [ "$v" -ge 24 ] && [ "$v" -le 500 ]; }; }; } || refuse "refresh_hz는 0(자동) 또는 24~500" ;;
     proxy) [ -z "$v" ] || [[ "$v" =~ ^((https?|socks5h?)://)?[A-Za-z0-9.-]+:[0-9]{1,5}$ ]] || refuse "프록시는 주소:포트 꼴로 넣어 주세요 (예: 127.0.0.1:7890, socks5://127.0.0.1:1080)." ;;
     record) case "$v" in full|light) ;; *) refuse "record는 full 또는 light" ;; esac ;;
     wine_log) case "$v" in 0|1|2) ;; *) refuse "wine_log는 0, 1, 2" ;; esac ;;
