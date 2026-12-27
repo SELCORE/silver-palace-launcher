@@ -78,8 +78,8 @@ settings_migrate() {
 # 도중에 끊겨도 예전 저장분이 새 드라이버 옆에 남지 않아요.
 KK_DRIVER="lib/external/libvulkan_kosmickrisp.dylib"
 kk_retire() { # <새 wine 폴더>
+  [ -e "$KK_CACHE" ] || return 0   # 끊긴 바꾸기가 이미 치워 뒀으면 그대로 둬요
   rm -rf "$KK_CACHE.old"
-  [ -e "$KK_CACHE" ] || return 0
   if [ -s "$WINE_DIR/$KK_DRIVER" ] && cmp -s "$WINE_DIR/$KK_DRIVER" "$1/$KK_DRIVER"; then return 0; fi
   mv "$KK_CACHE" "$KK_CACHE.old" 2>/dev/null || rm -rf "$KK_CACHE"
 }
@@ -147,30 +147,67 @@ runtime_swap() { # <새 wine 폴더> <바꾸기 전 Wine이 돌았으면 1>  쓰
   change_must install-runtime
   was="$(runtime_arch_was)"
   [ ! -d "$WINE_DIR" ] || prefix_stop
-  rm -rf "$RUNTIME_OLD"
-  runtime_mark swap "$ok" "$was"
-  kk_retire "$new"
-  if [ -d "$WINE_DIR" ]; then
-    mv "$WINE_DIR" "$RUNTIME_OLD" || { prefix_unrestore || true; kk_restore; rm -f "$RUNTIME_SWAP"; die "Wine을 바꾸지 못했어요."; }
+  if core_on; then
+    runtime_core_facts; core_fact new "$new"; core_fact old_ran "$ok"; core_fact old_kind "$was"
+    if core_do swap-wine; then return 0; fi
   fi
-  if ! mv "$new" "$WINE_DIR"; then
+  runtime_swap_files "$new" "$ok" "$was"
+}
+# 아래 *_files는 core/WineSwap.swift와 짝이에요. 이름만 바꾸고 지워요. 어디서 끊겨도, Swift 판이 하다 만 데서도, 처음부터 다시 부르면 끝나요
+runtime_core_facts() { CORE_FACTS=""; core_fact owner "${RUNTIME_OWNER:-$$ ${SELF##*/}}"; core_fact keep "$RUNTIME_KEEP"; }
+runtime_swap_files() { # <새 wine 폴더> <바꾸기 전 Wine이 돌았으면 1> <바꾸기 전 종류>
+  local first=1
+  if [ -d "$1" ]; then
+    # Wine이 없고 쓰던 것만 옆에 있으면 이름을 바꾸다 끊긴 거예요: 하나뿐인 Wine일 수 있어서 지우지 않아요
+    if [ ! -d "$WINE_DIR" ] && [ -d "$RUNTIME_OLD" ]; then first=0; else rm -rf "$RUNTIME_OLD"; fi
+    runtime_mark swap "$2" "$3"
+    [ $first = 0 ] || kk_retire "$1"
+    if [ -d "$WINE_DIR" ]; then
+      mv "$WINE_DIR" "$RUNTIME_OLD" || { prefix_unrestore || true; kk_restore; rm -f "$RUNTIME_SWAP"; die "Wine을 바꾸지 못했어요."; }
+    fi
+    mv "$1" "$WINE_DIR" || true
+  fi
+  if [ ! -d "$WINE_DIR" ]; then
     [ ! -d "$RUNTIME_OLD" ] || mv "$RUNTIME_OLD" "$WINE_DIR" || true
     prefix_unrestore || true; kk_restore; [ ! -d "$WINE_DIR" ] || rm -f "$RUNTIME_SWAP"
     die "Wine을 바꾸지 못했어요."
   fi
-  runtime_mark fit "$ok" "$was"
+  runtime_mark fit "$2" "$3"
 }
 runtime_keep_old() { # <바꾸기 전 Wine이 돌았으면 1>  새 Wine이 들어간 다음 치워 둔 것을 정리해요
+  if core_on; then runtime_core_facts; core_fact old_ran "$1"; if core_do keep-old-wine; then return 0; fi; fi
+  runtime_keep_old_files "$1"
+}
+runtime_keep_old_files() {
   [ ! -e "$KK_CACHE.old" ] || { rm -f "$SHADER_BUILT"; rm -rf "$KK_CACHE.old"; }   # 저장분을 버렸으면 다시 만들어야 하니 다음 판에 알려요
   [ -d "$RUNTIME_OLD" ] || return 0
   # 돌지 않던 Wine으로 멀쩡한 이전 Wine을 덮지 않아요
   if [ "$1" = 1 ] || [ ! -x "$WINE_PREV/bin/wine" ]; then
-    rm -rf "$WINE_PREV"; mv "$RUNTIME_OLD" "$WINE_PREV" 2>/dev/null || rm -rf "$RUNTIME_OLD"
-    date +%s > "$RUNTIME_UPDATED"
+    rm -rf "$WINE_PREV"
+    date +%s 2>/dev/null > "$RUNTIME_UPDATED" || true   # 옮기기 전에 적어요: 옮긴 다음 끊기면 다시 불러도 여기까지 안 와요
+    mv "$RUNTIME_OLD" "$WINE_PREV" 2>/dev/null || rm -rf "$RUNTIME_OLD"
   else rm -rf "$RUNTIME_OLD"; fi
 }
+runtime_end() { # 새 Wine이 도는 걸 봤어요: 이전 Wine은 하나만 남기고(업데이트 되돌리기) 바꾸기를 끝내요. 판이 같거나 남은 공간이 5GB보다 적으면 그것도 지워요
+  local fb low=0
+  fb="$(free_bytes "$APP_HOME" 2>/dev/null || echo 0)"; [[ "$fb" =~ ^[0-9]+$ ]] || fb=0
+  [ "$fb" -gt 5000000000 ] || low=1
+  if core_on; then runtime_core_facts; core_fact low_space $low; if core_do end-wine-swap; then return 0; fi; fi
+  runtime_end_files $low
+}
+runtime_end_files() { # <공간이 모자라면 1>
+  local REPLY name
+  runtime_active_read; name="$REPLY"
+  first_line "$WINE_PREV/.silver-runtime"
+  if [ "$REPLY" = "$name" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$1" = 1 ]; }; then rm -rf "$WINE_PREV"; fi
+  # 이 판이 제대로 돌았으니 전에 미뤄 둔 표시가 있으면 지워요 (다시 깔다 끊긴 걸 고치기가 마저 끝냈을 때)
+  first_line "$RUNTIME_HOLD"
+  if [ "$REPLY" = "$name" ]; then rm -f "$RUNTIME_HOLD"; fi
+  prefix_restored
+  rm -f "$RUNTIME_SWAP"
+}
 runtime_finish() { # RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 맞추고 확인해요. 안 돌면 이전 Wine으로 돌아가고 멈춰요
-  local bad fb st ok was keep
+  local bad st ok was keep
   read -r st ok was _ _ keep < "$RUNTIME_SWAP" || return 0
   [ "$st" = fit ] || return 0
   [ "$keep" != 1 ] || RUNTIME_KEEP=1
@@ -184,13 +221,7 @@ runtime_finish() { # RUNTIME_SWAP이 fit일 때: 새 Wine에 Windows 환경을 �
     runtime_return
     die "새 Wine(%s)이 제대로 돌지 않아서 쓰던 Wine(%s)으로 되돌렸어요." "$bad" "$(runtime_active)"
   fi
-  # 확인했으니 이전 Wine은 하나만 남겨요 (업데이트 되돌리기). 판이 같거나 남은 공간이 5GB보다 적으면 지워요
-  fb="$(free_bytes "$APP_HOME" 2>/dev/null || echo 0)"; [[ "$fb" =~ ^[0-9]+$ ]] || fb=0
-  if [ "$(cat "$WINE_PREV/.silver-runtime" 2>/dev/null)" = "$(runtime_active)" ] || { [ "$RUNTIME_KEEP" != 1 ] && [ "$fb" -le 5000000000 ]; }; then rm -rf "$WINE_PREV"; fi
-  # 이 판이 제대로 돌았으니 전에 미뤄 둔 표시가 있으면 지워요 (다시 깔다 끊긴 걸 고치기가 마저 끝냈을 때)
-  if [ "$(cat "$RUNTIME_HOLD" 2>/dev/null)" = "$(runtime_active)" ]; then rm -f "$RUNTIME_HOLD"; fi
-  prefix_restored
-  rm -f "$RUNTIME_SWAP"
+  runtime_end
 }
 runtime_settle() { # [go]  끊긴 Wine 바꾸기가 있으면 마저 끝내요 (새 Wine이 안 돌면 이전 Wine으로). 그래도 못 끝냈으면 멈춰요. go: 멈추지 않아요 (다시 깔기와 고치기)
   local REPLY held=$CHANGE_MINE
@@ -258,12 +289,12 @@ runtime_recover() {
   local CORE_FACTS=""
   ! change_marked || return 0
   if core_on; then
-    core_flag wine_running wine_running; core_fact owner "${RUNTIME_OWNER:-$$ ${SELF##*/}}"; core_fact keep "$RUNTIME_KEEP"
+    runtime_core_facts; core_flag wine_running wine_running
     if core_do recover-wine; then return 0; fi
   fi
   runtime_recover_files
 }
-runtime_recover_files() {   # Swift 판: core/WineRecovery.swift
+runtime_recover_files() {   # Swift 판: core/WineSwap.swift
   local st ok was keep
   first_line "$RUNTIME_SWAP" "swap 1 none"; read -r st ok was _ _ keep <<< "$REPLY"; [ "$keep" != 1 ] || RUNTIME_KEEP=1   # 기다리는 사이 다른 명령이 정리했을 수 있어서 다시 읽어요
   case "$st" in

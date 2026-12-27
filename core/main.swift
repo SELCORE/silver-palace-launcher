@@ -20,6 +20,9 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "set": return try set(facts, home: home)
     case "processes": return try processes(facts, home: home)
     case "recover-wine": return try recoverWine(facts, home: home)
+    case "swap-wine": return try swapWine(facts, home: home)
+    case "keep-old-wine": return try keepOldWine(facts, home: home)
+    case "end-wine-swap": return try endWineSwap(facts, home: home)
     default: throw Facts.Missing(name: "command")
     }
 }

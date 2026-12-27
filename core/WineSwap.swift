@@ -61,21 +61,57 @@ struct WineChange {
     }
 }
 
-/// Puts things right after a change of Wine was cut off (killed, no power, disk full). Only names change and leftovers go;
-/// it starts no program. It may be cut off itself at any point: the record is changed last, and the next command does the
-/// rest. The caller holds the lock (silverctl/change.sh).
-struct WineRecovery {
-    let home: Home, wineRuns: Bool
+/// Changing Wine, the part that is only files: names change and leftovers go, no program is started. Every step may be cut off
+/// anywhere (killed, no power, disk full) and done again from the start, by this or by the shell version: it goes on from what
+/// is there. The caller holds the lock (silverctl/change.sh).
+struct WineSwap {
+    let home: Home
     let owner: Text, keep: Bool   // who writes the record from here on
 
     private var wine: Path { home.wine.folder }
     private var previous: Path { home.previousWine.folder }
     private var old: Path { home.root / ".runtime-old" }
     private var record: Path { home.root / ".runtime-swap" }
+    private var shadersBuilt: Path { home.root / "shader-built" }
     private var shaders: Path { home.cache / "kosmickrisp" }
     private var oldShaders: Path { home.cache / "kosmickrisp.old" }
 
-    func run() throws {
+    /// The new Wine goes in, the one in use is put beside it.
+    func putIn(_ new: Path, oldRan: Text, oldKind: Text) throws {
+        if new.isFolder {
+            // no Wine but an old one: cut off between the two names. That old one may be the only Wine there is
+            let isFirstTry = wine.isFolder || !old.isFolder
+            if isFirstTry { try old.removeAll() }
+            try note(.swap, oldRan: oldRan, oldKind: oldKind, keep: keep)
+            if isFirstTry { try dropShaders(unlessDriverOf: new) }
+            if wine.isFolder { try wine.move(to: old) }
+            try new.move(to: wine)
+        }
+        guard wine.isFolder else { throw Path.Failed(path: new) }
+        try note(.fit, oldRan: oldRan, oldKind: oldKind, keep: keep)
+    }
+
+    /// The new Wine is in: the old one is kept for going back. One that didn't run doesn't replace one that does.
+    func keepOld(ran: Bool, now: Int) throws {
+        if oldShaders.exists { shadersBuilt.remove(); try oldShaders.removeAll() }   // they are gone, so they are made again
+        guard old.isFolder else { return }
+        guard ran || !home.previousWine.runs else { return try old.removeAll() }
+        try previous.removeAll()
+        home.wineChangedAt.replace(with: Text(now) + "\n")   // before the move: after it a second try would find nothing to do
+        try old.move(to: previous)
+    }
+
+    /// The new Wine was tried and runs: what was only kept for the case that it doesn't goes, and the change is over.
+    func end(spaceIsLow: Bool) throws {
+        let name = home.wine.name ?? ""
+        if home.previousWine.name ?? "" == name || (spaceIsLow && !keep) { try previous.removeAll() }
+        if home.heldWine.firstLine == name { home.heldWine.remove() }
+        try dropAsideEnvironment()
+        record.remove()
+    }
+
+    /// Puts things right after a change that was cut off.
+    func recover(wineRuns: Bool) throws {
         let change = WineChange(record)
         switch change.stage {
         case .prefix:
@@ -102,14 +138,17 @@ struct WineRecovery {
             try old.removeAll(); try wine.move(to: old)
         }
         if !wine.isFolder { try previous.move(to: wine) }
-        // the environment that was put aside isn't needed any more. it loses its name first: one that is only half removed
-        // must not be taken for a whole one and put back
+        try dropAsideEnvironment()
+        try old.removeAll(); try oldShaders.removeAll()
+    }
+    /// The environment that was put aside isn't needed any more. It loses its name first: one that is only half removed must
+    /// not be taken for a whole one and put back.
+    private func dropAsideEnvironment() throws {
         if home.asideWindows.isFolder {
             try home.droppedWindows.removeAll()
             try home.asideWindows.move(to: home.droppedWindows)
         }
         try home.droppedWindows.removeAll(); home.asideRegistry.remove()
-        try old.removeAll(); try oldShaders.removeAll()
     }
     /// The Windows folder as it was before the change, when it was put aside.
     private func environmentAsBefore() throws {
@@ -142,14 +181,17 @@ struct WineRecovery {
     }
     /// The shaders the arm64 Wine saved are only good for the very same driver.
     private func dropShaders(unlessDriverOf other: Path) throws {
+        guard shaders.exists else { return }   // put aside already, maybe by a try that was cut off
         try oldShaders.removeAll()
-        guard shaders.exists else { return }
         let driver: Text = "lib/external/libvulkan_kosmickrisp.dylib"
         if (wine / driver).hasContent, let now = (wine / driver).read(), now == (other / driver).read() { return }
         do { try shaders.move(to: oldShaders) } catch { try shaders.removeAll() }
     }
     private func note(_ stage: WineChange.Stage, _ change: WineChange, oldRan: Text) throws {
-        let line: Text = .joined([Text(stage.rawValue.utf8), oldRan, change.oldKind, owner, keep || change.keep ? "1" : "0"], by: " ")
+        try note(stage, oldRan: oldRan, oldKind: change.oldKind, keep: keep || change.keep)
+    }
+    private func note(_ stage: WineChange.Stage, oldRan: Text, oldKind: Text, keep: Bool) throws {
+        let line: Text = .joined([Text(stage.rawValue.utf8), oldRan, oldKind, owner, keep ? "1" : "0"], by: " ")
         guard record.replace(with: line + "\n") else { throw Path.Failed(path: record) }
     }
 }
@@ -165,8 +207,25 @@ private extension Home {
     var settingsApplied: Path { prefix.folder / ".silver-applied" }
 }
 
-/// Says nothing. When it can't finish it ends with an error, and the shell version goes on from wherever this one got to.
+/// These say nothing. When one can't finish it ends with an error, and the shell version goes on from wherever it got to.
+extension WineSwap {
+    init(_ facts: Facts, home: Home) throws {
+        self.init(home: home, owner: try facts.text("owner"), keep: try facts.flag("keep"))
+    }
+}
 func recoverWine(_ facts: Facts, home: Home) throws -> Report {
-    try WineRecovery(home: home, wineRuns: facts.flag("wine_running"), owner: facts.text("owner"), keep: facts.flag("keep")).run()
+    try WineSwap(facts, home: home).recover(wineRuns: facts.flag("wine_running"))
+    return Report()
+}
+func swapWine(_ facts: Facts, home: Home) throws -> Report {
+    try WineSwap(facts, home: home).putIn(Path(facts.text("new")), oldRan: facts.text("old_ran"), oldKind: facts.text("old_kind"))
+    return Report()
+}
+func keepOldWine(_ facts: Facts, home: Home) throws -> Report {
+    try WineSwap(facts, home: home).keepOld(ran: facts.flag("old_ran"), now: Int(time(nil)))
+    return Report()
+}
+func endWineSwap(_ facts: Facts, home: Home) throws -> Report {
+    try WineSwap(facts, home: home).end(spaceIsLow: facts.flag("low_space"))
     return Report()
 }
