@@ -7,7 +7,7 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   runtime_change_ready
   mkdir -p "$APP_HOME" "$CACHE_DIR"
   # 새 런타임은 데이터 폴더 안에서 풀어요. 데이터 폴더를 외장 디스크로 옮겼어도 마지막에 한 번에 바꿔 끼울 수 있어요.
-  rm -rf "$APP_HOME"/.runtime-new.*; rm -f "$RUNTIME_SWAP".tmp.*   # 지난번에 끊기며 남은 것 (표를 쥐고 있어서 지금 쓰는 것은 없어요)
+  runtime_new_clear
   tmp="$(mktemp -d "$APP_HOME/.runtime-new.XXXXXX")"
   if [ -n "$from" ]; then
     cp "$from" "$tmp/rt.tar.xz"
@@ -40,6 +40,12 @@ cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으
   runtime_finish
   runtime_arm64 || rm -rf "$ARM64_BK"   # 기본 Wine으로 다 돌아왔으면 떠 둔 건 필요 없어요
   rm -f "$RUNTIME_HOLD"   # 직접 다시 깔았으면 되돌려 둔 상태는 끝이에요
+}
+runtime_new_clear() { # 지난번에 끊기며 남은 것을 지워요 (표를 쥐고 있을 때만 불러요: 지금 쓰는 것은 없어요)
+  # 끊긴 설치의 tar는 혼자 남아 몇 초 더 풀어서, 지우는 동안에도 파일이 생겨요 (맥 2026-12-28). 못 지운 건 다음 설치나 고치기가 지워요
+  local i
+  for i in 1 2 3; do rm -rf "$APP_HOME"/.runtime-new.* 2>/dev/null && break; sleep 0.5; done
+  rm -f "$RUNTIME_SWAP".tmp.*
 }
 runtime_unpack() { # <꾸러미> <풀 폴더> <이름> [직접 고른 파일 이름]  Wine을 새 폴더에 풀고 이름표를 붙여요 (|| 앞에서 불러요: 1 못 풂, 2 Wine이 없음)
   if core_on; then

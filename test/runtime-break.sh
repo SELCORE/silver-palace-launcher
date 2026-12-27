@@ -162,6 +162,15 @@ if section "two at once"; then
   ok "eight at once: at least one gets through, and it runs" "$(name "$W") $(runs) $(left) $(cat "$T"/many.* | grep -c '^0$' | sed 's/^[1-9]$/some/')" "slow runs  some"
 fi
 
+if section "what a killed install leaves running"; then
+  writer() { rm -f "$T/stop"; ( while [ ! -e "$T/stop" ]; do mkdir -p "$A/.runtime-new.dead/x/wine/lib"; for i in 1 2 3 4 5 6 7 8 9; do : > "$A/.runtime-new.dead/x/wine/lib/$RANDOM"; done; done ) 2>/dev/null & s=$!; sleep 0.3; }   # like the tar of a killed install, still unpacking
+  printf '#!/bin/bash\n%s "$@"; r=$?; case "$*" in *.runtime-new.dead*) exit 1 ;; esac; exit $r\n' "$(command -v rm)" > "$T/bin/rm"; chmod +x "$T/bin/rm"; hash -r   # the folder is never empty when its turn comes
+  from a1; writer; ctl repair; ok "a repair goes on to its end" "$? $(grep -c '^repair=done' "$T/out") $(name "$W") $(runs)" "0 1 a1 runs"
+  inst a2; ok "  and so does the next install" "$? $(name "$W") $(runs)" "0 a2 runs"
+  : > "$T/stop"; wait $s; /bin/rm -f "$T/bin/rm"; hash -r; ctl repair; ok "  nothing is left once it ended" "$? $(left)" "0 "
+  from a1; ( exec -a "$W/bin/wineserver" sleep 3 ) & sleep 0.3; inst a2; ok "Wine still closing after the last command: the next one waits for it" "$? $(name "$W")" "0 a2"; wait
+fi
+
 if section "someone else's program under an old number"; then
   for how in uninstall quit; do
     from a1; mkdir -p "$A/play"; sleep 300 & s=$!; echo $s > "$A/.launcher-keeper.pid"; mkdir -p "$A/play"; w="$(sed -n 's|^WATCH_PID="$PLAY_DIR/\(.*\)"|\1|p' "$T/ctl.sh" silverctl/play-state.sh 2>/dev/null | head -1)"

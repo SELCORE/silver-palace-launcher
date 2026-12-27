@@ -120,6 +120,8 @@ wine_idle() {
   if launcher_releasable; then
     launcher_stop
     for i in $(seq 30); do wine_running || break; sleep 0.5; done
+  elif ! game_up && ! launcher_up; then   # 방금 끝난 일의 wineserver는 3초쯤 더 떠 있어요: 게임도 실행기도 없는데 끄라고 하지 않게 기다려요
+    for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
   fi
   ! wine_running
 }

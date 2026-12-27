@@ -62,7 +62,7 @@ cmd_repair() {
   for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
   wine_orphans_kill
   rm -f "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG" "$PLAY_STARTING" "$LAUNCHER_STALE"
-  rm -rf "$APP_HOME"/.runtime-new.*; rm -f "$RUNTIME_SWAP".tmp.*
+  runtime_new_clear
   runtime_settle go
   if ! runtime_runs "$WINE_DIR"; then repair_wine; fi
   apart repair_fit; rc=$APART_RC
