@@ -21,11 +21,12 @@ GUS_REL="Config/WindowsClient/GameUserSettings.ini"
 gus_file() { echo "$(saved_dir)/$GUS_REL"; }
 # 백업할 파일 (Saved 기준 상대 경로)
 CONFIG_FILES="$GUS_REL Config/WindowsClient/Engine.ini LocalCache/GraphicsQuality.json"
+ini_awk() { LC_ALL=C awk "$@"; }   # 맥의 awk는 UTF-8이 아닌 바이트를 만나면 멈춰요
 ini_set() { # <파일> <섹션> <키> <값>  키가 있으면 값을 바꾸고, 없으면 섹션 끝에 (섹션이 없으면 파일 끝에) 넣어요. 줄 끝 CR은 지켜요
   local f="$1" sec="$2" key="$3" val="$4" cr="" src="$1"
-  grep -q $'\r$' "$f" 2>/dev/null && cr=$'\r'
+  LC_ALL=C grep -q $'\r$' "$f" 2>/dev/null && cr=$'\r'
   [ -f "$f" ] || src=/dev/null
-  write_from "$f" awk -v sec="[$sec]" -v key="$key" -v val="$val" -v cr="$cr" '
+  write_from "$f" ini_awk -v sec="[$sec]" -v key="$key" -v val="$val" -v cr="$cr" '
     function flush() { if (insec && !done) { print key "=" val cr; done = 1 } }
     { line = $0; sub(/\r$/, "", line) }
     line ~ /^\[/ { flush(); insec = (line == sec) }
@@ -39,7 +40,7 @@ keep_original() { # <설정 파일> <백업 이름>  처음 바꾸기 전 원본
   rm -f "$BACKUP_DIR/$2.tmp"; return 1
 }
 ini_get() { # <파일> <섹션> <키>  그 섹션의 값을 찍어요 (없으면 빈 줄). 줄 끝 CR은 떼요
-  awk -v sec="[$2]" -v key="$3" '{ sub(/\r$/, "") } /^\[/ { s = ($0 == sec) }
+  ini_awk -v sec="[$2]" -v key="$3" '{ sub(/\r$/, "") } /^\[/ { s = ($0 == sec) }
     s && index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' "$1" 2>/dev/null || true
 }
 preset_values() { # <quiet|balanced|performance>  "프레임제한 품질단계 텍스처단계"
@@ -204,7 +205,7 @@ game_lang_apply() {
 # 게임 기본(자동)으로 둬요. 게임 프로그램 파일은 건드리지 않고, 게임이 꺼져 있을 때만 써요.
 PAD_ICON_KEY="SP.KeyIcon.ForceDeviceSet"
 ini_del() { # <파일> <섹션> <키>  그 섹션에서 그 키의 줄을 지워요
-  write_from "$1" awk -v sec="[$2]" -v key="$3" '{ line = $0; sub(/\r$/, "", line) } line ~ /^\[/ { s = (line == sec) }
+  write_from "$1" ini_awk -v sec="[$2]" -v key="$3" '{ line = $0; sub(/\r$/, "", line) } line ~ /^\[/ { s = (line == sec) }
     s && index(line, key "=") == 1 { next } { print }' "$1"
 }
 pad_icons_apply() {
@@ -238,8 +239,8 @@ web_gpu_apply() {
   mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
   keep_original "$f" Engine.ini.original || return 1
   [ -f "$f" ] || : > "$f"
-  ini_set "$f" SystemSettings "$WEB_GPU_KEY" 0
-  touch "$WEB_GPU_MARK"; echo "web_gpu_applied=0"
+  [ -e "$WEB_GPU_MARK" ] || : > "$WEB_GPU_MARK"   # 표시가 먼저예요: 쓰고 나서 끊기면 우리가 적은 줄인지 몰라서 못 지워요
+  ini_set "$f" SystemSettings "$WEB_GPU_KEY" 0; echo "web_gpu_applied=0"
 }
 # FSR 프레임 생성 -> MetalFX (fsr_metalfx): 게임 메뉴에서 프레임 생성을 FSR로 골라도 게임이 켤 때 읽는 Engine.ini의
 # r.FidelityFX.FI.Load가 0으로 남아 FSR 프레임 생성이 안 불려요 (맥 2026-12-19: 1과 r.Streamline.DLSSG.Load=0으로 고치자 돌았어요).
@@ -247,7 +248,7 @@ web_gpu_apply() {
 FSR_FG_KEYS="r.FidelityFX.FI.Load=1 r.Streamline.DLSSG.Load=0"
 FSR_FG_MARK="$APP_HOME/.fsr-fg-applied"
 ini_sections_of() { # <파일> <키>  그 키가 나오는 섹션 이름을 모두, 한 줄에 하나씩 (없으면 SystemSettings)
-  awk -v key="$2" '{ sub(/\r$/, "") } /^\[/ { sec = substr($0, 2, length($0) - 2) }
+  ini_awk -v key="$2" '{ sub(/\r$/, "") } /^\[/ { sec = substr($0, 2, length($0) - 2) }
     index($0, key "=") == 1 && !seen[sec]++ { print sec; f = 1 } END { if (!f) print "SystemSettings" }' "$1" 2>/dev/null || echo SystemSettings
 }
 fsr_fg_apply() {
@@ -281,15 +282,17 @@ fsr_fg_apply() {
 # (Unreal의 [D3DRHIPreference] PreferredRHI). 자동이면 우리가 넣은 값만 지워요. 파일은 게임을 한 번 켜야 생겨요.
 DX_MARK="$APP_HOME/.dx-applied"
 DX_CHOSEN="$APP_HOME/.dx-chosen"
+dx_settle() {
+  [ -f "$(gus_file)" ] && [ ! -f "$DX_CHOSEN" ] || return 0
+  # 0.3.26까지는 DirectX 선택이 평소 게임시작에 안 먹었어요. 그때 골라 둔 값이 갑자기 적용되지 않게 한 번 자동으로 돌려요
+  # (DX11은 게임 안 로그인 창이 까맣게 나올 수 있어요). 0.3.27부터 고른 값은 cmd_set이 표시해 둬서 그대로 써요.
+  [ "$(setting dx)" = auto ] || cmd_set dx auto >/dev/null
+  touch "$DX_CHOSEN"
+}
 dx_apply() {
   local f want cur was; f="$(gus_file)"
   [ -f "$f" ] || return 0
-  # 0.3.26까지는 DirectX 선택이 평소 게임시작에 안 먹었어요. 그때 골라 둔 값이 갑자기 적용되지 않게 한 번 자동으로 돌려요
-  # (DX11은 게임 안 로그인 창이 까맣게 나올 수 있어요). 0.3.27부터 고른 값은 cmd_set이 표시해 둬서 그대로 써요.
-  if [ ! -f "$DX_CHOSEN" ]; then
-    [ "$(setting dx)" = auto ] || cmd_set dx auto >/dev/null
-    touch "$DX_CHOSEN"
-  fi
+  dx_settle
   # arm64 Wine도 자동이면 아무것도 안 써요 (게임 기본 = DX12). 타이틀 화면은 DX11(DXMT)이 가볍지만 DX11은 그래픽 문제가 있어서 고르는 건 사용자 몫이에요
   case "$(setting dx)" in 11) want=dx11 ;; 12) want=dx12 ;; *) want="" ;; esac
   runtime_arm64 || [ "$(setting engine)" != dxmt ] || [ "$want" != dx12 ] || want=dx11   # DXMT는 DX11만 돼요 (arm64 Wine은 vkd3d로 DX12도 돼요). 자동이면 전처럼 아무것도 안 써요
@@ -297,8 +300,8 @@ dx_apply() {
     # 표시 파일: "<우리가 넣은 값> <넣기 전에 있던 값>". 자동으로 돌아가면 전에 있던 값을 돌려놔요 (없었으면 지워요)
     cur="$(ini_get "$f" D3DRHIPreference PreferredRHI)"
     if [ -f "$DX_MARK" ]; then was="$(awk 'NR==1 {print $2}' "$DX_MARK")"; else was="$cur"; fi
+    echo "$want${was:+ $was}" | write_file "$DX_MARK" || return 1   # 원래 값부터 적어요: 바꾸고 나서 끊기면 원래 값을 잃어요
     [ "$cur" = "$want" ] || ini_set "$f" D3DRHIPreference PreferredRHI "$want"
-    echo "$want${was:+ $was}" > "$DX_MARK"
   elif [ -f "$DX_MARK" ]; then
     was="$(awk 'NR==1 {print $2}' "$DX_MARK")"
     if [ -n "$was" ]; then ini_set "$f" D3DRHIPreference PreferredRHI "$was"; else ini_del "$f" D3DRHIPreference PreferredRHI; fi
@@ -342,11 +345,12 @@ rec_apply() {
   if [ -n "$want" ]; then
     # 표시가 없거나, 표시를 남긴 뒤 사용자가 게임 안에서 값을 바꿨으면 지금 값이 돌아갈 값이에요
     if [ -z "$ours" ] || [ "$cur" != "$ours" ]; then was="$cur"; fi
+    echo "$want $was" | write_file "$REC_MARK" || return 1   # 원래 값부터 적어요 (dx_apply와 같은 까닭)
     if [ "$cur" != "$want" ]; then
       ( config_backup auto ) >/dev/null 2>&1 || true
       ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$want"
     fi
-    echo "$want $was" > "$REC_MARK"; echo "rec_fps_applied=${want%%.*}"
+    echo "rec_fps_applied=${want%%.*}"
   elif [ -n "$ours" ]; then
     if [ "$cur" = "$ours" ] && [ "$was" != "$ours" ]; then   # 넣기 전에 줄이 없었으면 우리가 넣은 줄을 지워요
       if [ -n "$was" ]; then ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$was"; else ini_del "$f" /Script/Engine.GameUserSettings FrameRateLimit; fi
@@ -355,6 +359,17 @@ rec_apply() {
     rm -f "$REC_MARK"
   else rm -f "$REC_MARK"; fi
 }
+# 게임이 꺼져 있을 때 게임 설정 파일에서 맞출 것들 (core/GameSettings.swift의 Step). 하나가 안 돼도 나머지는 하고, 게임시작은 늘 이어가요
+game_settings_apply() { # <dx|rt_off|hdr_off|game_lang|pad_icons|web_gpu|fsr_fg|rec>...
+  local s
+  if core_on; then
+    case " $* " in *" dx "*) ( dx_settle ) >/dev/null 2>&1 || true ;; esac
+    CORE_FACTS=""; core_fact steps "$*"; core_fact saved "$(saved_dir)"; core_flag fsr_bridge fsr_bridge_on; core_flag recording rec_on
+    if core_do game-settings; then return 0; fi
+  fi
+  for s in "$@"; do ( "${s}_apply" ) >/dev/null 2>&1 || true; done
+}
+fsr_bridge_on() { fsr_metalfx_dir >/dev/null; }
 # 처음 설정에서 고른 그래픽 프리셋: 게임 설정 파일은 게임을 한 번 켜야 생겨서, 그다음 게임시작 때 한 번만 적용하고 지워요
 start_preset_apply() {
   local p; p="$(setting start_preset)"

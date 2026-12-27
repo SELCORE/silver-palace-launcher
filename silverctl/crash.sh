@@ -342,7 +342,7 @@ cmd_crash_fix() { # <원인>
   case "${1:-}" in
     rt)
       [ "$(setting raytracing)" = 0 ] || cmd_set raytracing 0 >/dev/null
-      if game_up; then echo "crash_fix=rt later"; else ( rt_off_apply ) >/dev/null 2>&1 || true; echo "crash_fix=rt"; fi ;;
+      if game_up; then echo "crash_fix=rt later"; else game_settings_apply rt_off; echo "crash_fix=rt"; fi ;;
     *) die "모르는 원인이에요: %s" "${1:-}" ;;
   esac
   rm -f "$CAUSE_FLAG"

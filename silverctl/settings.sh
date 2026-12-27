@@ -85,9 +85,9 @@ cmd_set() { # <이름> <값>
   # 받는 중이거나 창을 열어 둔 실행기는 표시만 해 두고 다음 게임시작 때 새로 켜요.
   case "$k" in
     launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;;
-    game_lang) game_up || ( game_lang_apply ) 2>/dev/null || true ;;   # 게임 중이면 다음 게임시작 때 맞춰요
-    pad_icons) game_up || ( pad_icons_apply ) >/dev/null 2>&1 || true ;;   # 게임 중이면 다음 게임시작 때 맞춰요
-    web_gpu) game_up || ( web_gpu_apply ) >/dev/null 2>&1 || true ;;
+    game_lang) game_up || game_settings_apply game_lang ;;   # 게임 중이면 다음 게임시작 때 맞춰요
+    pad_icons) game_up || game_settings_apply pad_icons ;;   # 게임 중이면 다음 게임시작 때 맞춰요
+    web_gpu) game_up || game_settings_apply web_gpu ;;
     log_keep_days|log_max_gb) ( logs_prune ) >/dev/null 2>&1 || true ;;
     dl_limit|dl_hours) if launcher_up; then dl_govern_ensure; fi ;;   # 받는 중이면 바로 따르게 해요
     power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)

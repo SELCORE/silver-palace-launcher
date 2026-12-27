@@ -47,14 +47,7 @@ cmd_play() { # [--safe] [--official|--launcher|--direct]
     ( start_preset_apply ) || true
     power_preset || true
     ( display_auto_apply ) || true
-    ( dx_apply ) || true
-    ( rt_off_apply ) >/dev/null 2>&1 || true
-    ( hdr_off_apply ) >/dev/null 2>&1 || true
-    game_lang_apply || true
-    pad_icons_apply || true
-    ( web_gpu_apply ) >/dev/null 2>&1 || true
-    ( fsr_fg_apply ) >/dev/null 2>&1 || true
-    ( rec_apply ) >/dev/null 2>&1 || true
+    game_settings_apply dx rt_off hdr_off game_lang pad_icons web_gpu fsr_fg rec
   fi
   local mode="${1:---auto}" exe args=() log
   ( logs_prune ) >/dev/null 2>&1 || true   # 오래된 로그와 보고서 자동 삭제 (설정에 따라)
