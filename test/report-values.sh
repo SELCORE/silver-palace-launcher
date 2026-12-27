@@ -29,7 +29,7 @@ ok "launch key" "$(hide "game.exe -Key=abc123 -x")" "game.exe -Key=<hidden> -x"
 ok "bearer" "$(hide "Bearer abc.def")" "Bearer <hidden>"
 ok "token value" "$(hide '"token": "abc"')" '"token": "<hidden>"'
 ok "mail" "$(hide "me someone@example.com")" "me <email>"
-ok "home folder" "$(hide "$HOME/x")" "~/x"
+ok "home folder" "$(hide "$HOME/x" | tr "~" H)" "H/x"
 ok "no marker is left behind" "$(hide "${K}Timeout" | LC_ALL=C tr -d '[:print:]\n' | wc -c | tr -d ' ')" 0
 
 echo "== power in the report"
