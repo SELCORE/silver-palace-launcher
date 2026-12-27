@@ -115,7 +115,7 @@ start_follow_lines() {   # Swift 판: core/GameStart.swift
       event=dialog*\ n=1) dialogs=$((dialogs + 1)) ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
       event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
       event=gamewin*) tgw="$ms"; : > "$GAMEWIN_FLAG"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$2")" ;;
-      result=*) res="${line#result=}" ;;
+      result=*) read -r res <<< "${line#result=}" ;;
     esac
   done
 }
