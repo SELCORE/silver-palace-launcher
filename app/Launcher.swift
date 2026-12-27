@@ -2584,14 +2584,22 @@ struct ContentView: View {
     @ViewBuilder var heroBanners: some View {
             if r.gpuStalled {
                 banner {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
-                    Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
-                        .font(.system(size: 12, weight: .medium))
-                    Button("강제 종료") { r.stopWine() }
-                    // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
-                    ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
-                    if let f = r.memoryFix { Button(f.title) { f.run() } }
-                    Button("문제 보고…") { r.makeReport() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
+                            Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
+                                .font(.system(size: 12, weight: .medium))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        // 권하는 설정이 많으면 단추가 여섯 개도 넘어요: 글자를 자르지 않고 다음 줄로 넘겨요
+                        ButtonRows {
+                            Button("강제 종료") { r.stopWine() }
+                            // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
+                            ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
+                            if let f = r.memoryFix { Button(f.title) { f.run() } }
+                            Button("문제 보고…") { r.makeReport() }
+                        }
+                    }
                 }
             } else if r.hung {
                 banner {
