@@ -887,7 +887,12 @@ static void op_edges( void )
     static void *(CDECL *aligned_malloc)( size_t, size_t ), *(CDECL *aligned_realloc)( void *, size_t, size_t ), (CDECL *aligned_free)( void * );
     SOCKADDR_IN6 addr = { AF_INET6, 0xffff };
     WCHAR name[MAX_PATH], pathW[MAX_PATH], shortW[10];
-    char path[MAX_PATH + 20], text[100];
+    char path[MAX_PATH + 20], text[100], longA[700];
+    WNDCLASSA cls = { 0, DefWindowProcA, 0, 0, GetModuleHandleA( NULL ) };
+    WNDCLASSW clsW = { 0, DefWindowProcW, 0, 0, cls.hInstance };
+    WCHAR longW[700];
+    WNDCLASSA infoA;
+    WNDCLASSW infoW;
     WIN32_FIND_DATAA data;
     DWORD len, size;
     void *ptr, *more;
@@ -931,6 +936,22 @@ static void op_edges( void )
     CHECK( !WSAAddressToStringA( (SOCKADDR *)&addr, sizeof(addr), NULL, text, &len ) && !strcmp( text, full ) && len == sizeof(full), len, 0 );
     len = MAX_PATH;
     CHECK( !WSAAddressToStringW( (SOCKADDR *)&addr, sizeof(addr), NULL, pathW, &len ) && len == sizeof(full), len, 0 );
+
+    /* a window class may have up to 255 letters in its name */
+    size = 200 + rnd( 400 );
+    memset( longA, 'c', sizeof(longA) );
+    sprintf( longA, "%08lx", GetCurrentThreadId() );
+    longA[8] = 'c';
+    longA[size] = 0;
+    for (len = 0; len <= size; len++) longW[len] = longA[len];
+    cls.lpszClassName = longA;
+    clsW.lpszClassName = longW;
+    CHECK( !RegisterClassA( &cls ) == (size > 255), size, 0 );
+    CHECK( !GetClassInfoA( clsW.hInstance, longA, &infoA ) == (size > 255), size, 1 );
+    CHECK( !UnregisterClassA( longA, cls.hInstance ) == (size > 255), size, 2 );
+    CHECK( !RegisterClassW( &clsW ) == (size > 255), size, 3 );
+    CHECK( !GetClassInfoW( clsW.hInstance, longW, &infoW ) == (size > 255), size, 4 );
+    CHECK( !UnregisterClassW( longW, cls.hInstance ) == (size > 255), size, 5 );
 }
 
 static void op_version( void )

@@ -1730,6 +1730,57 @@ print('applied ' + mark)
 PY
 }
 
+# A request to the wineserver carries the program's own memory (a registry value, a write to a pipe, a class name). When the size
+# reached into memory that isn't there, the first half was already on its way: the server waited for the rest, the thread for an
+# answer, for ever, and so did every thread that needed a lock it held. What is too long to be sent in one piece is now looked at
+# first, and the call gives an error, as on Windows.
+silver_bad_size() { # <dlls/ntdll/unix/server.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-bad-size v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+data = 'ntdll_get_thread_data()' if 'ntdll_get_thread_data()->request_fd' in s else 'get_thread_data()'
+send = 'send_request( req )' if 'send_request( req )' in s else 'send_request( data->request_fd, req )'  # Wine 11.21
+edits = (
+("""#include <fcntl.h>
+""", """#include <fcntl.h>
+#include <limits.h>
+"""),
+("""        for (i = 0; i < req->data_count; i++)
+        {
+            vec[i+1].iov_base = (void *)req->data[i].ptr;
+""", """        for (i = 0; i < req->data_count; i++)
+        {
+            /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a write to a pipe is all or
+             * nothing only up to PIPE_BUF. jmp_buf: somebody is ready for the fault already. */
+            if (to_write > PIPE_BUF && !""" + data + """->jmp_buf &&
+                !virtual_check_buffer_for_read( req->data[i].ptr, req->data[i].size ))
+                return STATUS_ACCESS_VIOLATION;
+            vec[i+1].iov_base = (void *)req->data[i].ptr;
+"""),
+# nothing came back: the callers would take the request for the answer (they share the memory) and wait for a random handle
+("    if ((ret = " + send + ")) return ret;\n", "    if ((ret = " + send + """))
+    {
+        memset( &req->u.reply, 0, sizeof(req->u.reply) );
+        return ret;
+    }
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/server.c: %r is not where silver_bad_size expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # Timers that the wineserver keeps wake on time, too: waitable timers, WM_TIMER, and Sleep and waits that an APC may end.
 # silver_timed_waits only covers the waits a program does by itself; the server's own wait for the next timer is a kevent(),
 # which macOS ends late in the same way. It now asks for a fifth less (2 ms less from 10 ms on), then waits for what is left.
@@ -3059,6 +3110,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted

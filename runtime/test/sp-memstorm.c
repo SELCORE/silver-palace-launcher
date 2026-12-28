@@ -445,6 +445,49 @@ static void op_badbuf( void )
     VirtualFree( mem, 0, MEM_RELEASE );
 }
 
+/* a size that reaches into memory that isn't there: an error, and the thread goes on */
+static void op_badsize( void )
+{
+    static LONG count;
+    SIZE_T good = PAGE * (1 + rnd( 20 )), start = rnd( 2 ) ? rnd( 100 ) : rnd( good ), size = good - start + 1 + rnd( PAGE );
+    char *mem = VirtualAlloc( NULL, good + PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE ), name[60];
+    DWORD done = 99, value = GetTickCount(), back = 0, mode, old;
+    HANDLE server, client;
+    LONG err;
+    HKEY key;
+    BOOL ret;
+
+    memset( mem, 'a', good + PAGE );
+    VirtualProtect( mem + good, PAGE, PAGE_NOACCESS, &old );
+
+    sprintf( name, "Software\\sp-memstorm-%lu-%lu", GetCurrentProcessId(), GetCurrentThreadId() );
+    CHECK( !(err = RegCreateKeyA( HKEY_CURRENT_USER, name, &key )), err, 0 );
+    err = RegSetValueExA( key, "bad", 0, REG_BINARY, (BYTE *)mem + start, size );
+    CHECK( err == ERROR_NOACCESS, err, size );
+    CHECK( !(err = RegSetValueExA( key, "good", 0, REG_BINARY, (BYTE *)mem + start, good - start )), err, size );
+    CHECK( !(err = RegSetValueExA( key, "v", 0, REG_DWORD, (BYTE *)&value, 4 )), err, 0 );
+    done = 4;
+    CHECK( !(err = RegQueryValueExA( key, "v", NULL, NULL, (BYTE *)&back, &done )) && back == value, err, back );
+    CHECK( RegQueryValueExA( key, "bad", NULL, NULL, NULL, &done ) == ERROR_FILE_NOT_FOUND, 0, 0 );
+    RegCloseKey( key );
+    RegDeleteKeyA( HKEY_CURRENT_USER, name );
+
+    sprintf( name, "\\\\.\\pipe\\sp-memstorm-%lu-%lu", GetCurrentProcessId(), InterlockedIncrement( &count ) );
+    server = CreateNamedPipeA( name, PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 1, 0x40000, 0x40000, 0, NULL );
+    client = CreateFileA( name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL );
+    ret = WriteFile( client, mem + start, size, &done, NULL );
+    CHECK( !ret && (GetLastError() == ERROR_NOACCESS || GetLastError() == ERROR_INVALID_USER_BUFFER), GetLastError(), size );
+    mode = PIPE_READMODE_MESSAGE;
+    CHECK( SetNamedPipeHandleState( client, &mode, NULL, NULL ), 0, 0 );
+    ret = TransactNamedPipe( client, mem + start, size, &back, 4, &done, NULL );
+    CHECK( !ret && (GetLastError() == ERROR_NOACCESS || GetLastError() == ERROR_INVALID_USER_BUFFER), GetLastError(), size );
+    CHECK( WriteFile( client, &value, 4, &done, NULL ) && done == 4, done, 0 );
+    CHECK( ReadFile( server, &back, 4, &done, NULL ) && done == 4 && back == value, done, back );
+    CloseHandle( client );
+    CloseHandle( server );
+    VirtualFree( mem, 0, MEM_RELEASE );
+}
+
 static HANDLE lock_file;
 static LONG lock_owner[4];
 
@@ -738,7 +781,7 @@ static const struct storm_op ops[] =
 #ifdef __x86_64__
     { "table", op_table },
 #endif
-    { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "lockfile", op_lockfile },
+    { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "badsize", op_badsize }, { "lockfile", op_lockfile },
     { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "gone", op_gone }, { "notempty", op_notempty }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
 };
 
