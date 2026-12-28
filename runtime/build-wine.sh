@@ -99,6 +99,10 @@
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
 #   up to 5 s (silver_boot_name).
+# - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
+#   away (silver_dsound_release).
+# - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
+#   gets an error, as on Windows, and no crash (silver_sound_missing).
 # - services: a service that is slow to start (the first start of anything under Rosetta) no longer makes every other
 #   service fail to start in that time, RpcSs for COM among them (silver_service_wait).
 # - ntoskrnl, wineserver: stopping a driver while it is still used no longer ends every driver of the program
@@ -1966,6 +1970,8 @@ silver_class_lock dlls/win32u|win32u: a window class is registered and removed i
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
 silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty
+silver_dsound_release dlls/dsound|dsound: DirectSound opened by one thread while another one closes the last use of the same device no longer gets that dying device (crash later on)
+silver_sound_missing .|xaudio2: opening the sound without an output device (or while it goes away) fails with an error instead of crashing the program
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
@@ -3862,6 +3868,211 @@ PY
 # time nothing else could be started, not even RpcSs, which COM starts when it needs it. Windows has no such limit. It waits
 # 30 s now: less than the 40 s, so a service that starts another one before it answers itself still gets there. And a
 # service that runs already says so at once. Still like this in Wine 11.21. Test: runtime/test/sp-svcwait.c.
+silver_dsound_release() { # <dlls/dsound>
+  python3 -I - "$1/dsound.c" <<'PY'
+import sys
+mark = 'silver-dsound-release v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    ref = InterlockedDecrement(&(device->ref));
+    TRACE("(%p) ref %ld\\n", device, ref);
+    if (!ref) {
+        int i;
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the last use goes away
+     * together with the entry in the list, or DirectSoundDevice_Initialize takes this device while it is destroyed */
+    EnterCriticalSection(&DSOUND_renderers_lock);
+    ref = InterlockedDecrement(&(device->ref));
+    if (!ref) list_remove(&device->entry);
+    LeaveCriticalSection(&DSOUND_renderers_lock);
+    TRACE("(%p) ref %ld\\n", device, ref);
+    if (!ref) {
+        int i;
+"""),
+("""        EnterCriticalSection(&DSOUND_renderers_lock);
+        list_remove(&device->entry);
+        LeaveCriticalSection(&DSOUND_renderers_lock);
+
+""", ""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: dsound.c: %r is not where silver_dsound_release expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+silver_sound_missing() { # <source folder>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-sound-missing v1'
+note = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': '
+faudio = 'libs/faudio/src/FAudio_platform_win32.c'
+xaudio = 'dlls/xaudio2_7/xaudio_dll.c'
+edits = {
+faudio: (
+# the device's thread: nothing to play on
+("""	IAudioRenderClient *render_client;
+	HRESULT hr = S_OK;
+	UINT frames, padding = 0;
+""", """	IAudioRenderClient *render_client = NULL;
+	HRESULT hr = S_OK;
+	UINT frames = 0, padding = 0;
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to get IAudioRenderClient service!");
+""", """	""" + note + """the device can be gone by now */
+	if (FAILED(hr))
+	{
+		FAudio_free(args);
+		return 0;
+	}
+"""),
+# opening the device
+("""	hr = FAudio_OpenDevice(deviceIndex, &device);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio device!");
+""", """	""" + note + """no device, no crash.
+	 * FAudio_CreateMasteringVoice turns the missing platformDevice into an error. */
+	hr = FAudio_OpenDevice(deviceIndex, &device);
+	if (FAILED(hr)) goto failed;
+"""),
+("""		(void **)&data->client
+	);
+	FAudio_assert(!FAILED(hr) && "Failed to create audio client!");
+	IMMDevice_Release(device);
+""", """		(void **)&data->client
+	);
+	IMMDevice_Release(device);
+	if (FAILED(hr)) goto failed;
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to initialize audio client!");
+""", """	if (FAILED(hr)) goto failed;
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to set audio client event!");
+""", """	if (FAILED(hr)) goto failed;
+"""),
+("""	*updateSize = args->updateSize;
+	*platformDevice = data;
+	return;
+}
+""", """	*updateSize = args->updateSize;
+	*platformDevice = data;
+	return;
+
+failed:
+	if (data->client) IAudioClient_Release(data->client);
+	CloseHandle(data->stopEvent);
+	CloseHandle(audioEvent);
+	FAudio_free(data);
+	FAudio_free(args);
+	FAudio_PlatformRelease();
+}
+"""),
+# asking for its format
+("""	hr = FAudio_OpenDevice(index, &device);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio endpoint!");
+""", """	""" + note + """the device can go away between any two of these calls */
+	hr = FAudio_OpenDevice(index, &device);
+	if (FAILED(hr))
+	{
+		FAudio_PlatformRelease();
+		return FAUDIO_E_DEVICE_INVALIDATED;
+	}
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to open device property store!");
+	hr = IPropertyStore_GetValue(properties, (PROPERTYKEY*)&DEVPKEY_Device_FriendlyName, &deviceName);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio device friendly name!");
+	lstrcpynW((LPWSTR)details->DisplayName, deviceName.pwszVal, ARRAYSIZE(details->DisplayName) - 1);
+	PropVariantClear(&deviceName);
+	IPropertyStore_Release(properties);
+""", """	if (SUCCEEDED(hr))
+	{
+		hr = IPropertyStore_GetValue(properties, (PROPERTYKEY*)&DEVPKEY_Device_FriendlyName, &deviceName);
+		if (SUCCEEDED(hr) && deviceName.vt == VT_LPWSTR)
+			lstrcpynW((LPWSTR)details->DisplayName, deviceName.pwszVal, ARRAYSIZE(details->DisplayName) - 1);
+		if (SUCCEEDED(hr)) PropVariantClear(&deviceName);
+		IPropertyStore_Release(properties);
+	}
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to activate audio client!");
+
+	hr = IAudioClient_GetMixFormat(client, &format);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio client mix format!");
+""", """	if (FAILED(hr))
+	{
+		IMMDevice_Release(device);
+		FAudio_PlatformRelease();
+		return FAUDIO_E_DEVICE_INVALIDATED;
+	}
+
+	hr = IAudioClient_GetMixFormat(client, &format);
+	if (FAILED(hr))
+	{
+		IAudioClient_Release(client);
+		IMMDevice_Release(device);
+		FAudio_PlatformRelease();
+		return FAUDIO_E_DEVICE_INVALIDATED;
+	}
+"""),
+),
+xaudio: (
+("""    IXAudio2Impl *This = impl_from_IXAudio2(iface);
+    FAudioEffectChain *chain;
+
+    TRACE("(%p)->(%p, %u, %u, 0x%x, %p)\\n", This,
+""", """    IXAudio2Impl *This = impl_from_IXAudio2(iface);
+    FAudioEffectChain *chain;
+    HRESULT hr;
+
+    TRACE("(%p)->(%p, %u, %u, 0x%x, %p)\\n", This,
+"""),
+("""    FAudio_CreateMasteringVoice8(This->faudio, &This->mst.faudio_voice, inputChannels,
+""", """    hr = FAudio_CreateMasteringVoice8(This->faudio, &This->mst.faudio_voice, inputChannels,
+"""),
+("""    FAudio_CreateMasteringVoice(This->faudio, &This->mst.faudio_voice, inputChannels,
+""", """    hr = FAudio_CreateMasteringVoice(This->faudio, &This->mst.faudio_voice, inputChannels,
+"""),
+("""    This->mst.in_use = TRUE;
+""", """    """ + note + """without an output there is no voice */
+    if (FAILED(hr))
+    {
+        WARN("no mastering voice, hr %#lx\\n", hr);
+        free_effect_chain(This->mst.effect_chain);
+        This->mst.effect_chain = NULL;
+        LeaveCriticalSection(&This->mst.lock);
+        *ppMasteringVoice = NULL;
+        return hr;
+    }
+
+    This->mst.in_use = TRUE;
+"""),
+),
+}
+out = {}
+for name in edits:
+    with open(sys.argv[1] + '/' + name, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ' ' + name)
+        continue
+    for old, new in edits[name]:
+        if s.count(old) != 1:
+            sys.exit('ERROR: %s: %r is not where silver_sound_missing expects it' % (name, old.strip().splitlines()[0]))
+        s = s.replace(old, new)
+    out[name] = s
+for name in out:
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(out[name])
+    print('applied ' + mark + ' ' + name)
+PY
+}
+
 silver_service_wait() { # <programs/services/rpc.c>
   python3 -I - "$1" <<'PY'
 import sys
