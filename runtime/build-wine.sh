@@ -139,6 +139,8 @@
 #   away (silver_dsound_release).
 # - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
 #   gets an error, as on Windows, and no crash (silver_sound_missing).
+# - msvcp140, concrt140, msvcr100 to 120: a C++ error that one thread keeps and another throws again (std::exception_ptr,
+#   std::future, parallel tasks) was destroyed twice, which breaks the memory of the program (silver_error_twice).
 # - winmm: the first sound call from two threads at once found half a device list or crashed, and a program that let go of
 #   winmm crashed when the output device changed later (silver_sound_start).
 # - dinput: a controller keeps its identity when it is unplugged and comes back, or at the next start. Programs that remember
@@ -1733,6 +1735,140 @@ for old, new in edits:
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
+PY
+}
+
+# A C++ program can keep an error (std::current_exception) and throw it again later, often in another thread: std::future,
+# std::async and the parallel tasks of Visual C++ all work that way. What is thrown belongs to the catch block, which destroys
+# it at its end. Wine threw the kept object itself, so it was destroyed there and again with the last std::exception_ptr: its
+# text was freed twice, and the program broke at some later allocation. Every throw gets a copy now. Two leaks beside it: an
+# assigned std::exception_ptr forgot what it had before, and std::future never let go of its error.
+# Wine 11.21 throws a copy too, but only in msvcp140, and assigning a std::exception_ptr to itself frees it there.
+silver_error_twice() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-error-twice v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_error_twice expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+assign = ("""    /* don't destroy object stored in ep */
+    if (ep->ref)
+        InterlockedDecrement(ep->ref);
+
+    *ep = *assign;
+    if (ep->ref)
+        InterlockedIncrement(ep->ref);
+""", """    /* """ + where + """: it may be the last one, or the same */
+    old = *ep;
+    if (assign->ref)
+        InterlockedIncrement(assign->ref);
+    *ep = *assign;
+    __ExceptionPtrDestroy(&old);
+""")
+assign_old = ("""void __cdecl __ExceptionPtrAssign(exception_ptr *ep, const exception_ptr *assign)
+{
+""", """void __cdecl __ExceptionPtrAssign(exception_ptr *ep, const exception_ptr *assign)
+{
+    exception_ptr old;
+
+""")
+copy = """    if (ep->rec->ExceptionCode == CXX_EXCEPTION)
+    {
+        /* """ + where + """:
+         * the catch block destroys what it gets, and ep still has it */
+        const cxx_exception_type *et = (void*)ep->rec->ExceptionInformation[2];
+        uintptr_t base = cxx_rva_base( et );
+        const cxx_type_info_table *table = cxx_rva( et->type_info_table, base );
+        const cxx_type_info *ti = cxx_rva( table->info[0], base );
+        void **data = _alloca(ti->size);
+
+        copy_exception((void*)ep->rec->ExceptionInformation[1], data, 0, ti, base);
+%s        _CxxThrowException(data, et);
+        return;
+    }
+
+"""
+
+edit('msvcrt/exception_ptr.c', [assign, assign_old, ("""#include "winternl.h"
+""", """#include <malloc.h>
+#include "winternl.h"
+"""), ("""    RaiseException(ep->rec->ExceptionCode, ep->rec->ExceptionFlags & ~EXCEPTION_UNWINDING,
+""", copy % '' + """    RaiseException(ep->rec->ExceptionCode, ep->rec->ExceptionFlags & ~EXCEPTION_UNWINDING,
+""")])
+
+edit('msvcp90/exception.c', [assign, assign_old, ("""#include <errno.h>
+""", """#include <errno.h>
+#include <malloc.h>
+"""), ("""static void exception_ptr_rethrow(const exception_ptr *ep)
+{
+    TRACE("(%p)\\n", ep);
+""", """static inline void copy_exception( void *object, void **dest, UINT catch_flags,
+                                   const cxx_type_info *type, uintptr_t base );
+#if _MSVCP_VER >= 140
+void __cdecl __ExceptionPtrDestroy(exception_ptr *ep);
+#endif
+
+static void exception_ptr_rethrow(exception_ptr *ep, BOOL last)
+{
+    EXCEPTION_RECORD rec;
+
+    TRACE("(%p %d)\\n", ep, last);
+"""), ("""    RaiseException(ep->rec->ExceptionCode, ep->rec->ExceptionFlags & ~EXCEPTION_UNWINDING,
+            ep->rec->NumberParameters, ep->rec->ExceptionInformation);
+}
+
+/* ?_Rethrow_future_exception@std@@YAXVexception_ptr@1@@Z */
+void __cdecl _Rethrow_future_exception(const exception_ptr ep)
+{
+    exception_ptr_rethrow(&ep);
+}
+""", copy % """#if _MSVCP_VER >= 140
+        if (last) __ExceptionPtrDestroy(ep);
+#endif
+""" + """    rec = *ep->rec;
+#if _MSVCP_VER >= 140
+    if (last) __ExceptionPtrDestroy(ep);
+#endif
+    RaiseException(rec.ExceptionCode, rec.ExceptionFlags & ~EXCEPTION_UNWINDING,
+            rec.NumberParameters, rec.ExceptionInformation);
+}
+
+/* ?_Rethrow_future_exception@std@@YAXVexception_ptr@1@@Z */
+void __cdecl _Rethrow_future_exception(exception_ptr ep)
+{
+    /* ep is ours, the caller made a copy for us and doesn't destroy it */
+    exception_ptr_rethrow(&ep, TRUE);
+}
+"""), ("""    exception_ptr_rethrow(ep);
+""", """    exception_ptr_rethrow((exception_ptr*)ep, FALSE);
+"""), ("""#endif
+
+#if _MSVCP_VER >= 140
+void** CDECL __current_exception(void);
+
+/* compute the this pointer""", """/* compute the this pointer"""),
+("""int __cdecl __uncaught_exceptions(void)
+""", """#endif
+
+#if _MSVCP_VER >= 140
+void** CDECL __current_exception(void);
+
+int __cdecl __uncaught_exceptions(void)
+""")])
 PY
 }
 
@@ -3399,6 +3535,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_error_twice dlls|msvcp140, concrt140, msvcr100-120: a c++ error that is thrown again in another thread (std::exception_ptr, tasks) is destroyed once, not twice, and std::future and assigning it no longer leak it
 silver_joystick_id dlls/dinput/joystick_hid.c|dinput: a controller that comes back is the same one as before for DirectInput programs, not a new one without its settings
 silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
 silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory

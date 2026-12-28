@@ -1,8 +1,8 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
 # sp-netstorm, sp-drvstorm, sp-soundstorm, sp-procstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
-# silence as the only sound. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
+# silence as the only sound. Needs mingw-w64, and clang with lld for sp-cxxerror. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WINE="$1/bin/wine"; SERVER="$1/bin/wineserver"; SECONDS_EACH="${2:-30}"; shift; [ $# -gt 0 ] && shift
@@ -50,6 +50,14 @@ for arch in "$@"; do
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
   cc -o sp-late.exe "$HERE/sp-late.c" -lwinmm -lsynchronization
   cc -o sp-soundfirst.exe "$HERE/sp-soundfirst.c"
+  cxx=()   # the tables of a microsoft compiler, mingw makes others
+  if command -v clang >/dev/null && command -v lld-link >/dev/null; then
+    libs="$("$arch-w64-mingw32-gcc" -print-file-name=libkernel32.a)"; libs="${libs%/*}"
+    clang --target="$arch-pc-windows-msvc" -Wall -fms-compatibility-version=19.20 -O1 -fexceptions -fcxx-exceptions -c -o sp-cxxerror.obj "$HERE/sp-cxxerror.cpp" &&
+      lld-link /nologo /subsystem:console /entry:mainCRTStartup /safeseh:no /out:sp-cxxerror.exe sp-cxxerror.obj "$libs/libkernel32.a" "$libs/libmsvcrt.a" ||
+      { echo "can't build sp-cxxerror.exe"; exit 2; }
+    cxx=(sp-cxxerror.exe)
+  else echo "note: no clang and lld-link, sp-cxxerror not tested"; fi
   cc -o sp-drvstorm.exe "$HERE/sp-drvstorm.c" -ladvapi32
   cc -o sp-soundstorm.exe "$HERE/sp-soundstorm.c" -lole32 -loleaut32 -luuid -ldsound -lwinmm -ldxguid
   cc -o sp-procstorm.exe "$HERE/sp-procstorm.c" -ldbghelp -luser32
@@ -61,6 +69,7 @@ for arch in "$@"; do
   run "$TMP/$arch/sp-svcwait.exe" 6
   run "$TMP/$arch/sp-late.exe" 40; grep late "$TMP/out" | tr -d '\r' | sed 's/^/      /'   # numbers to look at, a busy machine is late too
   run "$TMP/$arch/sp-soundfirst.exe" 40
+  for exe in ${cxx[@]+"${cxx[@]}"}; do run "$TMP/$arch/$exe"; done
   for seed in 1 2; do
     run "$TMP/$arch/sp-winstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-kernstorm.exe" "$SECONDS_EACH" 6 $seed ${kern[@]+"${kern[@]}"}

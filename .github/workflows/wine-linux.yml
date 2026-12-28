@@ -36,7 +36,7 @@ jobs:
       - name: Build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev libgnutls28-dev
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 clang lld flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev libgnutls28-dev
       - uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
