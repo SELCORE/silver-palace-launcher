@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#undef min   /* the macro asks rnd() twice in min( size, rnd( n ) ) */
+static inline unsigned int min( unsigned int a, unsigned int b ) { return a < b ? a : b; }
+
 #define MAX_THREADS 32
 #define LIMIT_MS 30000
 
