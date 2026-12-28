@@ -67,9 +67,11 @@ no reports yet for: macOS 26.3-26.5, 8 GB macs, plain M1 and M2, and fps + memor
 
 the window copies the layout of my azur promilia launcher. on top is the official launcher's own background art (or the hero video from the official site, muted, if you turn that on in settings > general). the bar at the bottom has a status card, the title, one big button and **Settings**. art and video come from the official sources and only get saved on your mac, they're not in this repo or in releases.
 
-first launch asks for a language. you get the 12 the game ships (korean, english, japanese, simplified + traditional chinese, thai, french, german, spanish, russian, portuguese, indonesian), with your mac's language picked already (or english). change it later in settings > general.
+it opens in your mac's language. there are 12, the ones the game ships (korean, english, japanese, simplified + traditional chinese, thai, french, german, spanish, russian, portuguese, indonesian). switch at the top of the first screen or later in settings > general.
 
-the big button takes you through it:
+press **Install** once. it puts in the recommended settings for your mac, gets rosetta 2 if it's missing, wine and D3DMetal (pressing it accepts apple's license for that, the link is right below the button) and goes straight on to the game download. you only accept the game company's terms and log in yourself. want to pick things yourself first? **Custom setup** is under the button. already have the game somewhere? **Already have it…** is there too.
+
+if it gets cut off, the big button at the bottom right shows the next step:
 1. **Set Up** - downloads silver wine (~295 MB) and makes the windows environment
 2. **Download** - gets the pc installer from the [official site](https://silverpalace.elementagames.com), runs it in wine to install the official launcher, then goes straight to step 3. the installer is kept in the launcher's own data folder, not Downloads, so macOS never asks for folder access. click through the installer window and accept its terms yourself
 3. **Download Game** - the official launcher downloads the game (~42 GB) in the background with its window hidden. progress is on the left card
