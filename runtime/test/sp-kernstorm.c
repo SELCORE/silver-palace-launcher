@@ -12,6 +12,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <tlhelp32.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -592,13 +593,464 @@ static void op_process( void )
     CloseHandle( pi.hThread );
 }
 
+/* --- what launchers, anti-cheat and engines ask the system about, while everything above goes on --- */
+
+static void op_snapshot( void )
+{
+    HANDLE snap = CreateToolhelp32Snapshot( TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD | TH32CS_SNAPMODULE, 0 );
+    PROCESSENTRY32 process = { sizeof(process) };
+    THREADENTRY32 thread = { sizeof(thread) };
+    MODULEENTRY32 module = { sizeof(module) };
+    BOOL own_process = FALSE, own_thread = FALSE, own_module = FALSE;
+
+    CHECK( snap != INVALID_HANDLE_VALUE, 0, 0 );
+    if (snap == INVALID_HANDLE_VALUE) return;
+    for (BOOL ok = Process32First( snap, &process ); ok; ok = Process32Next( snap, &process ))
+        own_process |= process.th32ProcessID == GetCurrentProcessId();
+    for (BOOL ok = Thread32First( snap, &thread ); ok; ok = Thread32Next( snap, &thread ))
+        own_thread |= thread.th32ThreadID == GetCurrentThreadId() && thread.th32OwnerProcessID == GetCurrentProcessId();
+    for (BOOL ok = Module32First( snap, &module ); ok; ok = Module32Next( snap, &module ))
+        own_module |= module.hModule == GetModuleHandleW( NULL );
+    CHECK( own_process && own_thread && own_module, own_process, own_thread * 2 + own_module );
+    CloseHandle( snap );
+}
+
+static void op_query( void )
+{
+    MEMORY_BASIC_INFORMATION info;
+    char *addr = NULL, *stack = (char *)&info;
+    int count = 0, seen = 0;
+
+    if (rnd( 4 )) return;
+    while (VirtualQuery( addr, &info, sizeof(info) ) == sizeof(info))
+    {
+        CHECK( info.BaseAddress == addr && info.RegionSize, addr, info.RegionSize );
+        if (info.BaseAddress != addr || !info.RegionSize || ++count > 200000) break;
+        if (stack >= addr && stack < addr + info.RegionSize) seen = info.State == MEM_COMMIT && info.Protect == PAGE_READWRITE;
+        addr += info.RegionSize;
+        if (!addr) break;
+    }
+    CHECK( count > 20 && count <= 200000 && seen, count, seen );
+}
+
+static void op_handles( void )
+{
+    static LONG (WINAPI *query)( int, void *, ULONG, ULONG * );
+    struct { ULONG_PTR count, reserved; struct { void *object; ULONG_PTR pid, handle; ULONG access; USHORT trace, type; ULONG attr, reserved; } h[1]; } *info = NULL;
+    HANDLE event = CreateEventW( NULL, TRUE, FALSE, NULL );
+    ULONG size = 0x10000, needed = 0;
+    LONG status = -1;
+    BOOL found = FALSE;
+
+    if (!query) query = (void *)GetProcAddress( GetModuleHandleW( L"ntdll" ), "NtQuerySystemInformation" );
+    for (int i = 0; i < 20; i++, size = max( size * 2, needed + 0x4000 ))
+    {
+        info = HeapAlloc( GetProcessHeap(), 0, size );
+        if ((status = query( 64 /* SystemExtendedHandleInformation */, info, size, &needed )) != (LONG)0xc0000004) break;
+        HeapFree( GetProcessHeap(), 0, info );
+        info = NULL;
+    }
+    CHECK( !status && info, status, size );
+    if (!status && info)
+        for (ULONG_PTR i = 0; i < info->count; i++)
+            found |= info->h[i].pid == GetCurrentProcessId() && info->h[i].handle == (ULONG_PTR)event;
+    CHECK( found, info ? info->count : 0, event );
+    HeapFree( GetProcessHeap(), 0, info );
+    CloseHandle( event );
+}
+
+static BOOL start_child( const char *arg, DWORD flags, PROCESS_INFORMATION *pi )
+{
+    STARTUPINFOA si = { sizeof(si) };
+    char exe[MAX_PATH], cmd[MAX_PATH + 20];
+    BOOL ret;
+
+    GetModuleFileNameA( NULL, exe, sizeof(exe) );
+    sprintf( cmd, "\"%s\" %s", exe, arg );
+    ret = CreateProcessA( exe, cmd, NULL, NULL, FALSE, flags, NULL, NULL, &si, pi );
+    CHECK( ret, 0, 0 );
+    return ret;
+}
+
+static void op_job( void )
+{
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info = {0};
+    PROCESS_INFORMATION pi;
+    DWORD code = 0;
+    BOOL in = FALSE;
+    HANDLE job;
+
+    if (rnd( 6 ) || !start_child( "wait", rnd( 2 ) ? CREATE_SUSPENDED : 0, &pi )) return;
+    job = CreateJobObjectW( NULL, NULL );
+    CHECK( AssignProcessToJobObject( job, pi.hProcess ), 0, 0 );
+    CHECK( IsProcessInJob( pi.hProcess, job, &in ) && in, in, 0 );
+    CHECK( QueryInformationJobObject( job, JobObjectBasicAccountingInformation, &info, sizeof(info), NULL ) && info.ActiveProcesses == 1, info.ActiveProcesses, 0 );
+    if (rnd( 2 )) Sleep( rnd( 20 ) );
+    CHECK( TerminateJobObject( job, 77 ), 0, 0 );
+    CHECK( WaitForSingleObject( pi.hProcess, 25000 ) == WAIT_OBJECT_0, 0, 0 );
+    CHECK( GetExitCodeProcess( pi.hProcess, &code ) && code == 77, code, 0 );
+    CloseHandle( pi.hProcess );
+    CloseHandle( pi.hThread );
+    CloseHandle( job );
+}
+
+static void op_remote( void )
+{
+    char out[3000], in[3000] = {0}, *mem;
+    MEMORY_BASIC_INFORMATION info;
+    PROCESS_INFORMATION pi;
+    SIZE_T done = 0;
+    DWORD old = 0, code = 0, suspended = rnd( 2 ) ? CREATE_SUSPENDED : 0;
+
+    if (rnd( 6 ) || !start_child( "wait", suspended, &pi )) return;
+    memset( out, 1 + rnd( 200 ), sizeof(out) );
+    mem = VirtualAllocEx( pi.hProcess, NULL, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE );
+    CHECK( mem, 0, 0 );
+    CHECK( WriteProcessMemory( pi.hProcess, mem + 0xffe, out, sizeof(out), &done ) && done == sizeof(out), done, 0 );
+    CHECK( VirtualProtectEx( pi.hProcess, mem, 0x10000, PAGE_READONLY, &old ) && old == PAGE_READWRITE, old, 0 );
+    CHECK( ReadProcessMemory( pi.hProcess, mem + 0xffe, in, sizeof(in), &done ) && !memcmp( in, out, sizeof(in) ), done, in[0] );
+    CHECK( VirtualFreeEx( pi.hProcess, mem, 0, MEM_RELEASE ), 0, 0 );
+    CHECK( VirtualQueryEx( pi.hProcess, mem, &info, sizeof(info) ) && (info.State == MEM_FREE || !suspended), info.State, 0 );  /* a running one may use it again */
+    CHECK( TerminateProcess( pi.hProcess, 78 ), 0, 0 );
+    CHECK( WaitForSingleObject( pi.hProcess, 25000 ) == WAIT_OBJECT_0, 0, 0 );
+    CHECK( GetExitCodeProcess( pi.hProcess, &code ) && code == 78, code, 0 );
+    CloseHandle( pi.hProcess );
+    CloseHandle( pi.hThread );
+}
+
+static void op_cancel( void )
+{
+    char name[80], buffer[64], byte = 7;
+    OVERLAPPED ov = { .hEvent = CreateEventW( NULL, TRUE, FALSE, NULL ) };
+    HANDLE server, client;
+    DWORD count = 0;
+    BOOL ret;
+
+    sprintf( name, "\\\\.\\pipe\\cancel-%lu-%d-%ld", GetCurrentProcessId(), self->id, ++self->seq );
+    server = CreateNamedPipeA( name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 1, 4096, 4096, 0, NULL );
+    client = CreateFileA( name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL );
+    CHECK( server != INVALID_HANDLE_VALUE && client != INVALID_HANDLE_VALUE, 0, 0 );
+    CHECK( !ReadFile( server, buffer, sizeof(buffer), NULL, &ov ) && GetLastError() == ERROR_IO_PENDING, 0, 0 );
+    switch (rnd( 3 ))
+    {
+    case 0:
+        CHECK( CancelIoEx( server, &ov ), 0, 0 );
+        CHECK( !GetOverlappedResult( server, &ov, &count, TRUE ) && GetLastError() == ERROR_OPERATION_ABORTED, count, 0 );
+        CHECK( !CancelIoEx( server, &ov ) && GetLastError() == ERROR_NOT_FOUND, 0, 0 );
+        break;
+    case 1:
+        WriteFile( client, &byte, 1, &count, NULL );
+        CancelIo( server );  /* may be too late */
+        ret = GetOverlappedResult( server, &ov, &count, TRUE );
+        CHECK( ret ? count == 1 && buffer[0] == 7 : GetLastError() == ERROR_OPERATION_ABORTED, ret, count );
+        break;
+    case 2:
+        CloseHandle( client );
+        client = 0;
+        CHECK( !GetOverlappedResult( server, &ov, &count, TRUE ) && GetLastError() == ERROR_BROKEN_PIPE, count, 0 );
+        break;
+    }
+    if (client) CloseHandle( client );
+    CloseHandle( server );
+    CloseHandle( ov.hEvent );
+}
+
+static void op_dirwatch( void )
+{
+    char path[MAX_PATH], sub[MAX_PATH], buffer[2048];
+    OVERLAPPED ov = { .hEvent = CreateEventW( NULL, TRUE, FALSE, NULL ) };
+    FILE_NOTIFY_INFORMATION *info = (void *)buffer;
+    HANDLE dir, file;
+    DWORD count = 0;
+
+    sprintf( sub, "%s\\w%ld", self->dir, ++self->seq );
+    CHECK( CreateDirectoryA( sub, NULL ), 0, 0 );
+    dir = CreateFileA( sub, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, NULL );
+    CHECK( ReadDirectoryChangesW( dir, buffer, sizeof(buffer), FALSE, FILE_NOTIFY_CHANGE_FILE_NAME, NULL, &ov, NULL ), 0, 0 );
+    if (rnd( 2 ))
+    {
+        sprintf( path, "%s\\new", sub );
+        file = CreateFileA( path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_FLAG_DELETE_ON_CLOSE, NULL );
+        CHECK( file != INVALID_HANDLE_VALUE, 0, 0 );
+        CHECK( WaitForSingleObject( ov.hEvent, 10000 ) == WAIT_OBJECT_0, 0, 0 );
+        CHECK( GetOverlappedResult( dir, &ov, &count, FALSE ) && count && info->Action == FILE_ACTION_ADDED &&
+               info->FileNameLength == 6 && !memcmp( info->FileName, L"new", 6 ), count, info->Action );
+        CloseHandle( file );
+    }
+    else CHECK( CancelIoEx( dir, NULL ) && !GetOverlappedResult( dir, &ov, &count, TRUE ), count, 0 );
+    CloseHandle( dir );
+    CHECK( RemoveDirectoryA( sub ), 0, 0 );
+    CloseHandle( ov.hEvent );
+}
+
+static void op_regnotify( void )
+{
+    HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
+    char name[80];
+    DWORD value = 1;
+    HKEY key;
+
+    sprintf( name, "Software\\sp-kernstorm\\n%lu-%d", GetCurrentProcessId(), self->id );
+    CHECK( !RegCreateKeyExA( HKEY_CURRENT_USER, name, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL ), 0, 0 );
+    CHECK( !RegNotifyChangeKeyValue( key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, event, TRUE ), 0, 0 );
+    CHECK( WaitForSingleObject( event, 0 ) == WAIT_TIMEOUT, 0, 0 );
+    CHECK( !RegSetValueExA( key, "v", 0, REG_DWORD, (BYTE *)&value, sizeof(value) ), 0, 0 );
+    CHECK( WaitForSingleObject( event, 10000 ) == WAIT_OBJECT_0, 0, 0 );
+    RegCloseKey( key );
+    CHECK( !RegDeleteKeyA( HKEY_CURRENT_USER, name ), 0, 0 );
+    CloseHandle( event );
+}
+
+static void WINAPI fls_gone( void *arg ) { InterlockedIncrement( arg ); }
+static DWORD WINAPI fls_thread( void *arg )
+{
+    DWORD *index = arg;
+    FlsSetValue( index[0], &index[1] );
+    return FlsGetValue( index[0] ) == &index[1];
+}
+
+static void op_tls( void )
+{
+    DWORD tls = TlsAlloc(), code = 0, fls[2] = { FlsAlloc( fls_gone ), 0 };
+    HANDLE thread;
+
+    CHECK( tls != TLS_OUT_OF_INDEXES && !TlsGetValue( tls ), tls, 0 );
+    CHECK( TlsSetValue( tls, &tls ) && TlsGetValue( tls ) == &tls, tls, 0 );
+    CHECK( TlsFree( tls ), tls, 0 );
+    CHECK( fls[0] != FLS_OUT_OF_INDEXES && !FlsGetValue( fls[0] ), fls[0], 0 );
+    thread = CreateThread( NULL, 0, fls_thread, fls, 0, NULL );
+    CHECK( WaitForSingleObject( thread, 25000 ) == WAIT_OBJECT_0 && GetExitCodeThread( thread, &code ) && code == 1, code, 0 );
+    CHECK( fls[1] == 1, fls[1], 0 );
+    CloseHandle( thread );
+    FlsSetValue( fls[0], &fls[1] );
+    CHECK( FlsFree( fls[0] ) && fls[1] == 2, fls[1], 0 );
+}
+
+struct meet { SYNCHRONIZATION_BARRIER barrier; INIT_ONCE once; LONG last, inits, wrong; };
+static BOOL CALLBACK init_once( INIT_ONCE *once, void *arg, void **context )
+{
+    if (((struct meet *)arg)->inits++) return FALSE;
+    SwitchToThread();
+    *context = arg;
+    return TRUE;
+}
+static DWORD WINAPI meet_thread( void *arg )
+{
+    struct meet *m = arg;
+    void *context = NULL;
+
+    if (EnterSynchronizationBarrier( &m->barrier, 0 )) InterlockedIncrement( &m->last );
+    if (!InitOnceExecuteOnce( &m->once, init_once, m, &context ) || context != m) InterlockedIncrement( &m->wrong );
+    if (EnterSynchronizationBarrier( &m->barrier, SYNCHRONIZATION_BARRIER_FLAGS_BLOCK_ONLY )) InterlockedIncrement( &m->last );
+    return 0;
+}
+
+static void op_meet( void )
+{
+    struct meet m = { .once = INIT_ONCE_STATIC_INIT };
+    HANDLE threads[3];
+
+    CHECK( InitializeSynchronizationBarrier( &m.barrier, 4, rnd( 2 ) ? -1 : 100 ), 0, 0 );
+    for (int i = 0; i < 3; i++) threads[i] = CreateThread( NULL, 0, meet_thread, &m, 0, NULL );
+    meet_thread( &m );
+    CHECK( WaitForMultipleObjects( 3, threads, TRUE, 25000 ) == WAIT_OBJECT_0, 0, 0 );
+    CHECK( m.last == 2 && m.inits == 1 && !m.wrong, m.last, m.inits * 100 + m.wrong );
+    DeleteSynchronizationBarrier( &m.barrier );
+    for (int i = 0; i < 3; i++) CloseHandle( threads[i] );
+}
+
+static LONG named_a[3], named_b[3];
+static void op_named( void )
+{
+    int n = rnd( 3 );
+    WCHAR name[40];
+    HANDLE mutex, again;
+
+    swprintf( name, ARRAYSIZE(name), L"Local\\kernstorm-%lu-%d", GetCurrentProcessId(), n );
+    mutex = CreateMutexW( NULL, FALSE, name );
+    CHECK( mutex && WaitForSingleObject( mutex, 25000 ) == WAIT_OBJECT_0, n, 0 );
+    named_a[n]++;
+    again = OpenMutexW( SYNCHRONIZE, FALSE, name );
+    CHECK( again && WaitForSingleObject( again, 0 ) == WAIT_OBJECT_0 && ReleaseMutex( mutex ), n, 0 );
+    CHECK( named_a[n] == ++named_b[n], named_a[n], named_b[n] );
+    CHECK( ReleaseMutex( again ), 0, 0 );
+    CHECK( CloseHandle( again ) && CloseHandle( mutex ), 0, 0 );
+}
+
+static void CALLBACK tpwait_cb( TP_CALLBACK_INSTANCE *instance, void *arg, TP_WAIT *wait, TP_WAIT_RESULT result ) { InterlockedIncrement( arg ); }
+static void CALLBACK tptimer_cb( TP_CALLBACK_INSTANCE *instance, void *arg, TP_TIMER *timer ) { InterlockedIncrement( arg ); }
+
+static void op_tpwait( void )
+{
+    HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
+    LONG waits = 0, ticks = 0;
+    TP_WAIT *wait = CreateThreadpoolWait( tpwait_cb, &waits, NULL );
+    TP_TIMER *timer = CreateThreadpoolTimer( tptimer_cb, &ticks, NULL );
+    ULARGE_INTEGER due = { .QuadPart = -(LONGLONG)rnd( 30000 ) };
+    FILETIME ft = { due.LowPart, due.HighPart };
+    DWORD start = GetTickCount();
+
+    SetThreadpoolWait( wait, event, NULL );
+    SetThreadpoolTimer( timer, &ft, rnd( 2 ), 0 );
+    SetEvent( event );
+    while (!waits && GetTickCount() - start < 25000) Sleep( 0 );
+    CHECK( waits == 1, waits, 0 );
+    if (rnd( 2 )) while (!ticks && GetTickCount() - start < 25000) Sleep( 1 );
+    SetThreadpoolWait( wait, NULL, NULL );
+    WaitForThreadpoolWaitCallbacks( wait, TRUE );
+    SetThreadpoolTimer( timer, NULL, 0, 0 );
+    WaitForThreadpoolTimerCallbacks( timer, TRUE );
+    CloseThreadpoolWait( wait );
+    CloseThreadpoolTimer( timer );
+    ticks = waits = -1;
+    if (!rnd( 4 )) Sleep( 2 );
+    CHECK( ticks == -1 && waits == -1, ticks, waits );
+    CloseHandle( event );
+}
+
+static DWORD WINAPI pong( void *arg )
+{
+    HANDLE *events = arg;
+    for (int i = 0; i < 50; i++)
+    {
+        if (i ? SignalObjectAndWait( events[1], events[0], 25000, FALSE ) : WaitForSingleObject( events[0], 25000 )) return 1;
+        events[2] = (HANDLE)((ULONG_PTR)events[2] + 1);
+    }
+    SetEvent( events[1] );
+    return 0;
+}
+
+static void op_pingpong( void )
+{
+    HANDLE events[3] = { CreateEventW( NULL, FALSE, FALSE, NULL ), CreateEventW( NULL, FALSE, FALSE, NULL ), 0 };
+    HANDLE thread = CreateThread( NULL, 0, pong, events, 0, NULL );
+    DWORD code = 1;
+
+    for (int i = 0; i < 50; i++)
+    {
+        DWORD ret = SignalObjectAndWait( events[0], events[1], 25000, FALSE );
+        CHECK( !ret && (ULONG_PTR)events[2] == i + 1, ret, events[2] );
+        if (ret) break;
+    }
+    CHECK( !WaitForSingleObject( thread, 25000 ) && GetExitCodeThread( thread, &code ) && !code, code, 0 );
+    CloseHandle( thread );
+    CloseHandle( events[0] );
+    CloseHandle( events[1] );
+}
+
+static void op_heaps( void )
+{
+    HANDLE heap = HeapCreate( rnd( 2 ) ? HEAP_NO_SERIALIZE : 0, 0, 0 );
+    BYTE *blocks[60];
+    DWORD sizes[60];
+
+    CHECK( heap, 0, 0 );
+    if (!heap) return;
+    for (int i = 0; i < 60; i++)
+    {
+        sizes[i] = rnd( 5 ) ? rnd( 3000 ) + 1 : rnd( 800000 ) + 1;
+        blocks[i] = HeapAlloc( heap, HEAP_ZERO_MEMORY, sizes[i] );
+        CHECK( blocks[i] && !blocks[i][0] && !blocks[i][sizes[i] - 1], sizes[i], 0 );
+        if (blocks[i]) memset( blocks[i], i + 1, sizes[i] );
+        if (i && !rnd( 3 )) { int k = rnd( i ); if (blocks[k]) { CHECK( HeapFree( heap, 0, blocks[k] ), k, 0 ); blocks[k] = NULL; } }
+    }
+    for (int i = 0; i < 60; i++)
+        if (blocks[i]) CHECK( blocks[i][0] == i + 1 && blocks[i][sizes[i] - 1] == i + 1 && HeapSize( heap, 0, blocks[i] ) == sizes[i], i, sizes[i] );
+    CHECK( HeapValidate( heap, 0, NULL ), 0, 0 );
+    CHECK( HeapDestroy( heap ), 0, 0 );
+}
+
+static void op_mapfile( void )
+{
+    char path[MAX_PATH], moved[MAX_PATH], buffer[0x1000];
+    HANDLE file = temp_file( path, 0 ), section;
+    DWORD size = 0x10000 * (1 + rnd( 8 )) + rnd( 5000 ), offset = rnd( size - sizeof(buffer) ), count = 0, high = 0;
+    char *view;
+
+    section = CreateFileMappingW( file, NULL, PAGE_READWRITE, 0, size, NULL );
+    CHECK( section && GetFileSize( file, &high ) == size, size, high );
+    view = MapViewOfFile( section, FILE_MAP_WRITE, 0, 0, 0 );
+    CHECK( view && !view[offset], offset, 0 );
+    memset( view + offset, 0x5a, sizeof(buffer) );
+    SetFilePointer( file, offset, NULL, FILE_BEGIN );
+    CHECK( ReadFile( file, buffer, sizeof(buffer), &count, NULL ) && count == sizeof(buffer) && !memcmp( buffer, view + offset, sizeof(buffer) ), offset, buffer[0] );
+    memset( buffer, 0x33, sizeof(buffer) );
+    SetFilePointer( file, offset, NULL, FILE_BEGIN );
+    CHECK( WriteFile( file, buffer, sizeof(buffer), &count, NULL ) && view[offset] == 0x33 && view[offset + 0xfff] == 0x33, offset, view[offset] );
+    CHECK( SetFilePointer( file, 0, NULL, FILE_BEGIN ) == 0 && !SetEndOfFile( file ) && GetLastError() == ERROR_USER_MAPPED_FILE, 0, 0 );
+    CHECK( FlushViewOfFile( view, 0 ) && UnmapViewOfFile( view ), 0, 0 );
+    CloseHandle( section );
+    sprintf( moved, "%s.moved", path );
+    CHECK( MoveFileExA( path, moved, MOVEFILE_REPLACE_EXISTING ), 0, 0 );
+    CHECK( DeleteFileA( moved ), 0, 0 );
+    CloseHandle( file );
+    CHECK( GetFileAttributesA( moved ) == INVALID_FILE_ATTRIBUTES, 0, 0 );
+}
+
+static void op_image( void )
+{
+    static const char *names[] = { "ntdll.dll", "kernel32.dll", "user32.dll", "shell32.dll" };
+    const char *name = names[rnd( ARRAYSIZE(names) )];
+    char path[MAX_PATH];
+    HANDLE file, section;
+    BYTE *view;
+    HMODULE module;
+
+    GetSystemDirectoryA( path, sizeof(path) - 20 );
+    sprintf( path + strlen( path ), "\\%s", name );
+    file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL );
+    section = CreateFileMappingW( file, NULL, PAGE_READONLY | SEC_IMAGE, 0, 0, NULL );
+    view = MapViewOfFile( section, FILE_MAP_READ, 0, 0, 0 );
+    CHECK( view && view[0] == 'M' && *(DWORD *)(view + *(DWORD *)(view + 0x3c)) == IMAGE_NT_SIGNATURE, view, 0 );
+    UnmapViewOfFile( view );
+    CloseHandle( section );
+    CloseHandle( file );
+    module = LoadLibraryExA( path, NULL, LOAD_LIBRARY_AS_DATAFILE );
+    CHECK( module && FindResourceA( module, MAKEINTRESOURCEA(1), (LPCSTR)RT_VERSION ), module, 0 );
+    CHECK( FreeLibrary( module ), 0, 0 );
+}
+
+static void op_env( void )
+{
+    char name[40], value[60], got[60] = "", *all;
+    BOOL found = FALSE;
+
+    sprintf( name, "STORM%d", self->id );
+    sprintf( value, "%ld-%u", ++self->seq, rnd( 1000000 ) );
+    CHECK( SetEnvironmentVariableA( name, value ), 0, 0 );
+    CHECK( GetEnvironmentVariableA( name, got, sizeof(got) ) == strlen( value ) && !strcmp( got, value ), strlen( got ), 0 );
+    all = GetEnvironmentStringsA();
+    for (char *p = all; *p; p += strlen( p ) + 1)
+        found |= !strncmp( p, name, strlen( name ) ) && p[strlen( name )] == '=' && !strcmp( p + strlen( name ) + 1, value );
+    CHECK( found, self->id, 0 );
+    FreeEnvironmentStringsA( all );
+    CHECK( SetEnvironmentVariableA( name, NULL ) && !GetEnvironmentVariableA( name, got, sizeof(got) ), 0, 0 );
+}
+
+static void op_dup( void )
+{
+    HANDLE event = CreateEventW( NULL, TRUE, FALSE, NULL ), dups[30];
+
+    for (int i = 0; i < 30; i++)
+        CHECK( DuplicateHandle( GetCurrentProcess(), i ? dups[i - 1] : event, GetCurrentProcess(), &dups[i], 0, FALSE,
+                                DUPLICATE_SAME_ACCESS | (i % 3 ? 0 : DUPLICATE_CLOSE_SOURCE) ) && dups[i], i, dups[i] );
+    CHECK( SetEvent( dups[29] ), 0, 0 );
+    CHECK( WaitForSingleObject( dups[28], 0 ) == WAIT_OBJECT_0, 0, 0 );
+    for (int i = 0; i < 30; i++) if (i == 29 || (i + 1) % 3) CHECK( CloseHandle( dups[i] ), i, dups[i] );
+}
+
 static const struct { const char *name; void (*func)( void ); } ops[] =
 {
     { "valloc", op_valloc }, { "map", op_map }, { "file", op_file }, { "iocp", op_iocp }, { "pipe", op_pipe },
     { "sock", op_sock }, { "thread", op_thread }, { "kill", op_kill }, { "suspend", op_suspend }, { "apc", op_apc },
     { "pool", op_pool }, { "lock", op_lock }, { "cv", op_cv }, { "address", op_address }, { "mutex", op_mutex },
     { "heap", op_heap }, { "dll", op_dll }, { "reg", op_reg }, { "fault", op_fault }, { "fiber", op_fiber },
-    { "clock", op_clock }, { "process", op_process },
+    { "clock", op_clock }, { "process", op_process }, { "snapshot", op_snapshot }, { "query", op_query },
+    { "handles", op_handles }, { "job", op_job }, { "remote", op_remote }, { "cancel", op_cancel },
+    { "dirwatch", op_dirwatch }, { "regnotify", op_regnotify }, { "tls", op_tls }, { "meet", op_meet },
+    { "named", op_named }, { "tpwait", op_tpwait }, { "pingpong", op_pingpong }, { "heaps", op_heaps },
+    { "mapfile", op_mapfile }, { "image", op_image }, { "env", op_env }, { "dup", op_dup },
 };
 static int used_ops[ARRAYSIZE(ops)], used_count;
 
@@ -637,6 +1089,7 @@ int main( int argc, char **argv )
     WSADATA wsa;
 
     if (argc > 1 && !strcmp( argv[1], "child" )) return 55;
+    if (argc > 1 && !strcmp( argv[1], "wait" )) Sleep( 60000 );
     setvbuf( stdout, NULL, _IONBF, 0 );
     SetErrorMode( SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS );
     for (int i = 0; i < ARRAYSIZE(ops); i++)
