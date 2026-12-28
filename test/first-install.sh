@@ -35,10 +35,10 @@ cmd_init_prefix() { did windows; touch "$APP_HOME/prefix-made"; }; prefix_ok() {
 cmd_get_game() { did game; echo "first_download=ok"; }
 codesign() { :; }; xattr() { :; }; gptk_find() { :; }
 if ! command -v ditto >/dev/null; then ditto() { cp -a "$1" "$2"; }; fi
-curl() { local o=""; while [ $# -gt 0 ]; do [ "$1" != -o ] || o="$2"; shift; done; cp "$T/License.rtf" "$o"; }
+curl() { [ ! -f "$T/no-license" ] || return 1; local o=""; while [ $# -gt 0 ]; do [ "$1" != -o ] || o="$2"; shift; done; cp "$T/License.rtf" "$o"; }
 download() { did d3dmetal; [ ! -f "$T/offline" ] || return 1; cp "$T/d3dm.tar.xz" "$2"; }
 X2
-fresh() { N=$((N + 1)); export SILVER_HOME="$T/home$N"; mkdir -p "$SILVER_HOME"; rm -f "$T"/did "$T"/no-rosetta "$T"/needs-password "$T"/cancel "$T"/offline; }
+fresh() { N=$((N + 1)); export SILVER_HOME="$T/home$N"; mkdir -p "$SILVER_HOME"; rm -f "$T"/did "$T"/no-rosetta "$T"/needs-password "$T"/cancel "$T"/offline "$T"/no-license; }
 # $1 = what to break first, the rest is the command
 run() { /bin/bash -c '. "$1"; . "$2"; eval "$3"; shift 3; "$@"' _ "$T/lib.sh" "$T/fakes.sh" "$@" > "$T/out" 2>&1; RC=$?; }
 press() { run "${1:-:}" cmd_install_all --accept-d3dmetal; }
@@ -69,6 +69,10 @@ press; ok "and it works once there is room" "$RC $(state)" "0 d3dmetal - apple"
 fresh; press 'cmd_get_game() { false; }'; ok "a failure after the d3dmetal step is still an error" "$([ "$RC" != 0 ] && echo failed)" failed
 fresh; touch "$T/offline"; press 'cmd_get_game() { die "x"; }'; ok "also when d3dmetal had failed before it" "$RC $(errors)" "1 1"
 fresh; press 'download() { kill -9 $$; }'; press; ok "killed in the middle of the download, pressed again" "$RC $(state)" "0 d3dmetal - apple"
+fresh; touch "$T/no-license"; press; ok "apple's license can't be fetched: no d3dmetal either" "$RC $(did) $([ -e "$SILVER_HOME/engines/d3dmetal" ] && echo there)" "0 wine windows game "
+fresh; press 'ditto() { mkdir -p "$2"; kill -9 $$ $BASHPID; }'; touch "$SILVER_HOME/prefix-made"; ok "killed while it is copied: half of it is there" "$(ls "$SILVER_HOME/engines/d3dmetal/external")" D3DMetal.framework
+rm -f "$T/did"; press; ok "and the next press repairs it" "$RC $(did) / $(state)" "0 game / d3dmetal - apple"
+fresh; press 'd3dmetal_fetch() { kill -9 $$; }'; touch "$T/offline"; press; ok "cut off before d3dmetal, then offline: the game still comes" "$RC $(did) $(errors) / $(state)" "0 wine windows d3dmetal game 0 / dxmt auto -"
 
 echo "== not for everyone"
 fresh; run : cmd_set engine dxmt; press; ok "dxmt picked by hand stays" "$RC $(did) / $(state)" "0 wine windows game / dxmt - -"
