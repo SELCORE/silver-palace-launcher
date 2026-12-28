@@ -732,6 +732,96 @@ for name, text in files.items():
 print('added ' + mark)
 PY
 }
+# Every start of Wine (wineboot, before any other program goes on) asked the network for the full name
+# of this Mac. On a Mac whose name is not in /etc/hosts that question can take 5 seconds (the same as
+# Java's getLocalHost), so the launcher and the game started that much later. Now it
+# is asked once and then only after the Mac was renamed, and the question gets half a second. Newer Wine asks
+# differently for the same reason (bug 60322).
+silver_boot_name() { # <programs/wineboot>
+  python3 -I - "$1/wineboot.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-boot-name v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: programs/wineboot/wineboot.c: %r is not where silver_boot_name expects it' % old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit('''static void create_computer_name_keys(void)
+{
+    struct addrinfo hints = {0}, *res;
+    char *dot, buffer[256], *name = buffer;
+    HKEY key, subkey;
+
+    if (gethostname( buffer, sizeof(buffer) )) return;
+    hints.ai_flags = AI_CANONNAME;
+    if (getaddrinfo( buffer, NULL, &hints, &res ) != 0)
+        res = NULL;
+    else if (strcasecmp( res->ai_canonname, "localhost" ) != 0)
+        name = res->ai_canonname;
+    dot = strchr( name, '.' );
+    if (dot) *dot++ = 0;
+    else dot = name + strlen(name);
+    SetComputerNameExA( ComputerNamePhysicalDnsDomain, dot );
+    SetComputerNameExA( ComputerNamePhysicalDnsHostname, name );
+    if (res) freeaddrinfo( res );
+''', '''/* ''' + tag + ''':
+ * the full name of this Mac can take the system 5 s to find. It is asked for on a thread that may
+ * be left behind, so the names are static, and only when this Mac has another name than the last
+ * time (SilverHostName); the names stored then stay as they are. */
+static char host_name[256], canonical_name[256];
+
+static DWORD WINAPI canonical_name_thread( void *arg )
+{
+    struct addrinfo hints = { .ai_flags = AI_CANONNAME }, *res;
+
+    if (getaddrinfo( host_name, NULL, &hints, &res )) return FALSE;
+    if (res->ai_canonname) lstrcpynA( canonical_name, res->ai_canonname, sizeof(canonical_name) );
+    freeaddrinfo( res );
+    return *canonical_name && strcasecmp( canonical_name, "localhost" );
+}
+
+static BOOL find_canonical_name(void)
+{
+    DWORD found = FALSE;
+    HANDLE thread = CreateThread( NULL, 0, canonical_name_thread, NULL, 0, NULL );
+
+    if (!thread) return FALSE;
+    if (WaitForSingleObject( thread, 500 ) || !GetExitCodeThread( thread, &found )) found = FALSE;
+    CloseHandle( thread );
+    return found;
+}
+
+static void create_computer_name_keys(void)
+{
+    static const char tcpip_key[] = "System\\\\CurrentControlSet\\\\Services\\\\Tcpip\\\\Parameters";
+    char *dot, buffer[256] = "";
+    DWORD len = sizeof(buffer);
+    HKEY key, subkey;
+
+    if (gethostname( host_name, sizeof(host_name) )) return;
+    if (RegGetValueA( HKEY_LOCAL_MACHINE, tcpip_key, "SilverHostName", RRF_RT_REG_SZ, NULL, buffer, &len ) ||
+        strcmp( buffer, host_name ))
+    {
+        strcpy( buffer, find_canonical_name() ? canonical_name : host_name );
+        dot = strchr( buffer, '.' );
+        if (dot) *dot++ = 0;
+        else dot = buffer + strlen(buffer);
+        SetComputerNameExA( ComputerNamePhysicalDnsDomain, dot );
+        SetComputerNameExA( ComputerNamePhysicalDnsHostname, buffer );
+        RegSetKeyValueA( HKEY_LOCAL_MACHINE, tcpip_key, "SilverHostName", REG_SZ, host_name, strlen(host_name) + 1 );
+    }
+''')
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
 # TerminateThread on a thread inside ntdll's Unix side could leave a lock taken for ever, after which
 # the process hung or, once macOS gave the dead thread's port name to a new thread, os_unfair_lock
 # trapped (illegal instruction) and CreateThread, ReadFile and other calls failed with 0xC000001D.
@@ -1559,6 +1649,7 @@ silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms e
 silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
 silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
+silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
