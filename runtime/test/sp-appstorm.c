@@ -350,13 +350,15 @@ static void op_crypt( void )
 /* a certificate of our own, for op_tls */
 static const CERT_CONTEXT *make_certificate(void)
 {
-    CRYPT_KEY_PROV_INFO info = { (WCHAR *)L"sp-appstorm", NULL, PROV_RSA_SCHANNEL, 0, 0, NULL, AT_KEYEXCHANGE };
+    static WCHAR container[40];   /* several of these programs may run in one prefix */
+    CRYPT_KEY_PROV_INFO info = { container, NULL, PROV_RSA_SCHANNEL, 0, 0, NULL, AT_KEYEXCHANGE };
     BYTE name[64];
     CERT_NAME_BLOB subject = { sizeof(name), name };
     const CERT_CONTEXT *cert;
     HCRYPTPROV prov;
     HCRYPTKEY key;
 
+    swprintf( container, ARRAYSIZE(container), L"sp-appstorm-%lu", GetCurrentProcessId() );
     CryptAcquireContextW( &prov, info.pwszContainerName, NULL, PROV_RSA_SCHANNEL, CRYPT_DELETEKEYSET );
     if (!CryptAcquireContextW( &prov, info.pwszContainerName, NULL, PROV_RSA_SCHANNEL, CRYPT_NEWKEYSET )) return NULL;
     if (!CryptGenKey( prov, AT_KEYEXCHANGE, 2048 << 16 | CRYPT_EXPORTABLE, &key )) return NULL;
