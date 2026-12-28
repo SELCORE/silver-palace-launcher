@@ -58,6 +58,8 @@ jobs:
           key: wine-linux-${{ github.sha }}
       - name: Stress tests
         run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
+      - name: Broken registry files
+        run: runtime/test/sp-regbreak.sh "$RUNNER_TEMP/wine"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -120,6 +120,8 @@
 # - ntdll: a Wine folder that was moved or renamed starts again. Links to its old place stayed in the temporary folder of
 #   macOS (silver_moved_wine).
 # - ntdll: every TransmitFile kept its 64 KB buffer (silver_transmit_leak).
+# - wineserver: a registry file that is empty or cut short, because the Mac went down right after it was written, no longer
+#   ends the prefix or every later change of the settings. The one before it is kept as *.reg.bak (silver_reg_backup).
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
 # - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
 #   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
@@ -882,6 +884,159 @@ edit('kernelbase/file.c', [("""    LARGE_INTEGER count, offset;
     }
     return set_ntstatus( status );
 """)])
+PY
+}
+silver_reg_backup() { # <server/registry.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-reg-backup v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/registry.c is not as silver_reg_backup expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+
+edit("""/* load one of the initial registry files */
+static int load_init_registry_from_file( const char *filename, struct key *key )
+{
+    FILE *f;
+
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a new registry file is renamed over
+ * the old one at once, but its contents may reach the disk later. When the machine goes down in between, the file is
+ * empty or cut short: without system.reg no program starts, and a user.reg like that was never written again. So the
+ * file before is kept as *.reg.bak, and each file says that it has a last line and has one. */
+static const char registry_head[] = "WINE REGISTRY Version 2\\n";
+static const char registry_note[] = ";; Complete with its last line\\n";
+static const char registry_end[] = ";; End\\n";
+
+/* 1: whole, 0: broken, -1: not there */
+static int check_registry_file( const char *filename )
+{
+    char head[sizeof(registry_head) + sizeof(registry_note)] = "", end[sizeof(registry_end)] = "";
+    int fd, ret = 0;
+    off_t size;
+
+    if ((fd = open( filename, O_RDONLY )) == -1) return -1;
+    size = lseek( fd, 0, SEEK_END );
+    if (size >= (off_t)sizeof(registry_end) && pread( fd, head, sizeof(head) - 1, 0 ) > 0 &&
+        pread( fd, end, sizeof(end) - 1, size - sizeof(end) + 1 ) == sizeof(end) - 1 &&
+        !strncmp( head, registry_head, sizeof(registry_head) - 1 ))
+    {
+        if (strstr( head, registry_note )) ret = !strcmp( end, registry_end );
+        else ret = end[sizeof(end) - 2] == '\\n';  /* from another Wine */
+    }
+    close( fd );
+    return ret;
+}
+
+/* put the file before in the place of a broken one */
+static void repair_registry_file( const char *filename )
+{
+    char bak[32], broken[32];
+
+    if (check_registry_file( filename )) return;
+    snprintf( bak, sizeof(bak), "%s.bak", filename );
+    snprintf( broken, sizeof(broken), "%s.broken", filename );
+    if (check_registry_file( bak ) == 1)
+    {
+        fprintf( stderr, "wineserver: %s is damaged, going on with %s\\n", filename, bak );
+        if (!rename( filename, broken )) rename( bak, filename );
+    }
+    else if (strcmp( filename, "system.reg" ))
+    {
+        fprintf( stderr, "wineserver: %s is damaged, starting a new one\\n", filename );
+        rename( filename, broken );
+    }
+}
+
+/* Keep the file that is about to be replaced, if it was written one periodic save ago or earlier. Then fsync has little
+ * left to do, and a new prefix is complete. */
+static void backup_registry_file( const char *filename )
+{
+    struct stat st;
+    char bak[32];
+    int fd, ret;
+
+    if (lstat( filename, &st ) || (time( NULL ) - st.st_mtime < 25 && time( NULL ) >= st.st_mtime)) return;
+    if ((fd = open( filename, O_RDONLY )) == -1) return;
+    ret = fsync( fd );
+    close( fd );
+    if (ret) return;
+    snprintf( bak, sizeof(bak), "%s.bak", filename );
+    unlink( bak );
+    link( filename, bak );
+}
+
+/* load one of the initial registry files */
+static int load_init_registry_from_file( const char *filename, struct key *key )
+{
+    FILE *f;
+
+    repair_registry_file( filename );
+""")
+edit("""    fprintf( f, "WINE REGISTRY Version 2\\n" );
+    fprintf( f, ";; All keys relative to " );
+""", """    fputs( registry_head, f );
+    if (whole) fputs( registry_note, f );
+    fprintf( f, ";; All keys relative to " );
+""")
+edit("""static void save_all_subkeys( struct key *key, FILE *f )
+""", """static void save_all_subkeys( struct key *key, FILE *f, int whole )
+""")
+edit("""    save_subkeys( key, key, f );
+}
+
+/* save a registry branch to a file handle */
+""", """    save_subkeys( key, key, f );
+    if (whole) fputs( registry_end, f );
+}
+
+/* save a registry branch to a file handle */
+""")
+edit("""            save_all_subkeys( key, f );
+""", """            save_all_subkeys( key, f, 0 );
+""")
+edit("""    int fd, count = 0, ret = 0;
+    FILE *f;
+""", """    char bak[32];
+    struct stat bak_st;
+    int fd, count = 0, ret = 0;
+    FILE *f;
+""")
+edit("""    /* test the file type */
+
+""", """    /* """ + mark + """: a backup that is still the file itself (stopped halfway) */
+    snprintf( bak, sizeof(bak), "%s.bak", filename );
+    if (!lstat( bak, &bak_st ) && !lstat( filename, &st ) && bak_st.st_ino == st.st_ino && bak_st.st_dev == st.st_dev)
+        unlink( bak );
+
+    /* test the file type */
+
+""")
+edit("""    save_all_subkeys( key, f );
+    ret = !fclose(f);
+""", """    save_all_subkeys( key, f, 1 );
+    ret = !ferror(f);
+    if (fclose(f)) ret = 0;
+""")
+edit("""        if (ret) ret = !rename( tmp, filename );
+""", """        if (ret) backup_registry_file( filename );
+        if (ret) ret = !rename( tmp, filename );
+""")
+if '#include <time.h>' not in s:
+    edit("""#include <sys/types.h>
+""", """#include <sys/types.h>
+#include <time.h>
+""")
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
 PY
 }
 silver_tls_key_leak() { # <dlls/secur32>
@@ -2532,6 +2687,7 @@ silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread po
 silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
 silver_moved_wine dlls/ntdll/unix/loader.c|ntdll: Wine still starts after its folder was moved or renamed (it kept links to the old place in the temporary folder until the next restart of the Mac)
 silver_transmit_leak dlls/ntdll/unix/socket.c|ntdll: every TransmitFile no longer keeps its 64 KB buffer
+silver_reg_backup server/registry.c|wineserver: a registry file that the Mac could not finish writing (it went down right then) is replaced by the one before it, which is kept as *.reg.bak
 silver_tls_key_leak dlls/secur32|secur32: the credentials of a secure connection with an own certificate are freed whole, key and all
 silver_file_lock dlls|ntdll, kernelbase: LockFileEx on a file opened for overlapped use waits for the lock of somebody else, it no longer lets the program go on without it
 silver_stack_guard dlls|ntdll, kernelbase: a program's handler for a full stack gets the room Windows promises (SetThreadStackGuarantee too), and a thread that has no room left ends the program instead of vanishing with its locks
