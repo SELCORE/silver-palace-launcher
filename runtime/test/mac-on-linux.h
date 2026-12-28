@@ -1,4 +1,5 @@
 /* The mac calls in our Wine edits, so that the same source builds on linux: gcc -D_GNU_SOURCE -include mac-on-linux.h */
+#ifdef __linux__  /* mingw gets the same flags for a few files */
 #include <time.h>
 #include <unistd.h>
 #include <sys/syscall.h>
@@ -18,3 +19,4 @@ static inline int pthread_threadid_np( void *thread, __uint64_t *id )
     *id = syscall( SYS_gettid );
     return 0;
 }
+#endif
