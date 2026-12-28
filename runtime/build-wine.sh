@@ -6186,12 +6186,14 @@ check_libs() { # [package folder]
          { own = file; name = lib; sub(/.*\//, "", own); sub(/.*\//, "", name) }
          own == name { next }   # its own name
          { at = lib; sub(/^@loader_path/, dir, at); print at "\t" file "\t" lib }' |
-    while IFS=$'\t' read -r at file lib; do
-      case "$lib" in
-        @loader_path/*) [ -e "$at" ] || echo "$file: $lib is missing" ;;
-        @rpath/*) [ -e "${file%/*}/${lib#@rpath/}" ] || [ -e "$dist/lib/${lib#@rpath/}" ] || echo "$file: $lib is missing" ;;
-        *) echo "$file: $lib is outside the package" ;;
-      esac
+    while IFS=$'\t' read -r at file lib; do   # no case in here: /bin/bash 3.2 can't read one inside $( )
+      if [ "${lib#@loader_path/}" != "$lib" ]; then
+        [ -e "$at" ] || echo "$file: $lib is missing"
+      elif [ "${lib#@rpath/}" != "$lib" ]; then
+        [ -e "${file%/*}/${lib#@rpath/}" ] || [ -e "$dist/lib/${lib#@rpath/}" ] || echo "$file: $lib is missing"
+      else
+        echo "$file: $lib is outside the package"
+      fi
     done)"
   [ -z "$bad" ] || die "libraries that a player's Mac does not have:
 $bad"

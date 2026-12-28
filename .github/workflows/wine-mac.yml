@@ -1,23 +1,26 @@
-name: wine-audio
+name: wine-mac
 
-# Sound that follows the Mac's output device, with virtual devices on a runner (nobody's real speakers).
+# What needs a mac but not the maintainer's: sound that follows the output device (virtual devices, nobody's real
+# speakers), the package's library check under macOS's own bash and otool, and waiting (msync).
 
 on:
   push:
     paths:
-      - .github/workflows/wine-audio.yml
+      - .github/workflows/wine-mac.yml
+      - runtime/build-wine.sh
       - runtime/test/ci-audio*
       - runtime/test/sp-audiofollow.c
+      - runtime/test/sp-msync.c
 
 permissions:
   contents: read
 
 concurrency:
-  group: wine-audio-${{ github.ref }}
+  group: wine-mac-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  audio:
+  mac:
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -50,6 +53,20 @@ jobs:
             sleep 2; ./ci-audiodev remove pods; wait $p
           done
           ./ci-audiodev list
+      - name: The check for missing libraries, on a good and a broken package
+        run: |
+          gh release download wine-sp16-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w; top="$(find w -path '*/bin/wine' | head -1)"; top="${top%/bin/wine}"
+          { echo 'die() { echo "$*"; exit 1; }'; sed -n '/^check_libs() {/,/^}/p' runtime/build-wine.sh; echo 'check_libs "$1"'; } > check.sh
+          out="$(/bin/bash -euo pipefail check.sh "$top" 2>&1)" || { echo "a good package fails: $out"; exit 1; }
+          [ -z "$out" ] || { echo "it says: $out"; exit 1; }
+          cp -R "$top" broken; tls="$(find broken/lib -name 'libgnutls*.dylib' -type f | head -1)"
+          install_name_tool -change @loader_path/libnettle.8.dylib /Users/x/lib/libnettle.8.dylib "$tls"
+          if out="$(/bin/bash -euo pipefail check.sh broken 2>&1)"; then echo "a library outside the package passes: $out"; exit 1; fi
+          grep 'libnettle.8.dylib is outside the package' <<< "$out"
+          rm -rf broken; cp -R "$top" broken; rm broken/lib/libnettle.8.dylib
+          if out="$(/bin/bash -euo pipefail check.sh broken 2>&1)"; then echo "a missing library passes: $out"; exit 1; fi
+          grep 'libnettle.8.dylib is missing' <<< "$out"; rm -rf broken
       - name: Build the sound driver
         run: |
           brew install mingw-w64 bison
@@ -68,10 +85,20 @@ jobs:
           WINEDLLOVERRIDES: mscoree,mshtml=
           WINEDEBUG: "-all"
         run: |
-          gh release download wine-sp16-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
-          mkdir w && tar -xf wine.tar.xz -C w; wine="$(find w -path '*/bin/wine' | head -1)"; lib="${wine%/bin/wine}/lib"
+          wine="$(find w -path '*/bin/wine' | head -1)"; lib="${wine%/bin/wine}/lib"
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/$lib:/usr/lib"
           x86_64-w64-mingw32-gcc -O1 -Wall -o sp-audiofollow.exe runtime/test/sp-audiofollow.c -lole32 -luuid
           "$wine" wineboot -i; "${wine}server" -w || true
           so="$(find "$lib" -name winecoreaudio.so)"; cp "$so" old.so; cp build/dlls/winecoreaudio.drv/winecoreaudio.so new.so
           runtime/test/ci-audiofollow.sh "$wine" "$so" old.so new.so
+      - name: Waiting
+        if: always()
+        env:
+          WINEPREFIX: ${{ github.workspace }}/prefix
+          WINEDLLOVERRIDES: mscoree,mshtml=
+          WINEDEBUG: "-all"
+          WINEMSYNC: "1"
+        run: |
+          wine="$(find w -path '*/bin/wine' | head -1)"; export DYLD_FALLBACK_LIBRARY_PATH="$PWD/${wine%/bin/wine}/lib:/usr/lib"
+          x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-msync.exe runtime/test/sp-msync.c
+          "$wine" sp-msync.exe 10

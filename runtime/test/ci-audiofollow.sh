@@ -2,7 +2,7 @@
 # ci-audiofollow.sh <wine> <its winecoreaudio.so> <old .so> <new .so>
 # Changes the default output device while sp-audiofollow.exe plays and looks at which device runs then.
 # The old driver must fail (it can't tell the latency once the first device is gone) and the new one pass.
-# Only for .github/workflows/wine-audio.yml (see ci-audiodev.c).
+# Only for .github/workflows/wine-mac.yml (see ci-audiodev.c).
 set -u
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "GitHub runners only" >&2; exit 2; }
 wine=$1; so=$2; old=$3; new=$4; bad=0
