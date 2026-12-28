@@ -1107,6 +1107,7 @@ final class Runner: ObservableObject {
         if settings["raytracing"] == "1" { a.append(String(localized: "레이 트레이싱")) }
         if (settings["metalfx"] ?? "1") != "0" { a.append("MetalFX") }
         if settings["fsr_metalfx"] == "1" { a.append(String(localized: "FSR 프레임 생성")) }
+        if arm64Wine && settings["arm64_apple"] == "1" { a.append(String(localized: "Apple 번역기")) }
         if !(settings["env_vars"] ?? "").isEmpty { a.append(String(localized: "직접 넣은 환경 변수")) }
         return a
     }
@@ -2027,6 +2028,14 @@ final class Runner: ObservableObject {
             let msg = out.split(separator: "\n").last(where: { $0.hasPrefix("오류: ") }).map { L10n.message(String($0.dropFirst(4))) }
             self.showNotice(msg ?? String(localized: "환경 변수를 저장하지 못했어요."))
             revert(self.settings["env_vars"] ?? "")
+        }
+    }
+    var hasAppleTranslator: Bool { !(status["crossarch"] ?? "").isEmpty }
+    /// 사용권에 동의한 다음: 받아서 바로 켜요 (못 받으면 꺼진 채로 둬요)
+    func getAppleTranslator() {
+        run(["get-translator", "--accept"]) { _, ok in
+            self.refresh()
+            if ok { self.toggle("arm64_apple").wrappedValue = true }
         }
     }
     func toggle(_ k: String) -> Binding<Bool> {
@@ -3212,14 +3221,17 @@ struct D3DMetalLicenseSheet: View {
     @ObservedObject var r: Runner
     let ver: String
     var readOnly = false   // 처음 설정 화면: 읽기만 하고, 동의는 그 화면의 단추로 해요
+    var translator = false   // 같은 압축(판 4)에서 D3DMetal 대신 arm64 Wine에서 쓸 Apple 번역기를 가져와요
     @Environment(\.dismiss) var dismiss
     @State var text = ""
     @State var failed = false
     @State var agreed = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: String(localized: "Apple 사용권 (D3DMetal)") + (ver == "4" ? " 4.0 beta" : " 3.0")).font(.system(size: 15, weight: .semibold))
-            Text("D3DMetal은 Apple의 Game Porting Toolkit에 든 파일이에요. 이 런처는 Apple 사용권에 따라 고치지 않은 파일을 돈을 받지 않고 나눠 줘요. 받기 전에 아래 사용권을 읽어 주세요.")
+            Text(verbatim: (translator ? String(localized: "Apple 사용권 (Apple 번역기)") : String(localized: "Apple 사용권 (D3DMetal)")) + (ver == "4" ? " 4.0 beta" : " 3.0"))
+                .font(.system(size: 15, weight: .semibold))
+            Text(translator ? "Apple 번역기는 Apple의 Game Porting Toolkit에 든 파일이에요. 이 런처는 Apple 사용권에 따라 고치지 않은 파일을 돈을 받지 않고 나눠 줘요. 받기 전에 아래 사용권을 읽어 주세요."
+                            : "D3DMetal은 Apple의 Game Porting Toolkit에 든 파일이에요. 이 런처는 Apple 사용권에 따라 고치지 않은 파일을 돈을 받지 않고 나눠 줘요. 받기 전에 아래 사용권을 읽어 주세요.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 Text(verbatim: text.isEmpty ? (failed ? String(localized: "Apple 사용권을 받지 못했어요.") : String(localized: "불러오는 중…")) : text)
@@ -3232,7 +3244,7 @@ struct D3DMetalLicenseSheet: View {
                 Spacer()
                 Button(readOnly ? "닫기" : "취소") { dismiss() }.keyboardShortcut(.cancelAction)
                 if !readOnly {
-                    Button("동의하고 받기") { r.run(["get-d3dmetal", "--accept", ver]); dismiss() }
+                    Button("동의하고 받기") { if translator { r.getAppleTranslator() } else { r.run(["get-d3dmetal", "--accept", ver]) }; dismiss() }
                         .keyboardShortcut(.defaultAction).disabled(!agreed || text.isEmpty || r.busy)
                 }
             }
@@ -3288,6 +3300,7 @@ struct SettingsPanel: View {
     @State var askClearShaders = false
     @State var showD3DMetalLicense = false
     @State var askRaytracing = false
+    @State var showTranslatorLicense = false
     @State var accountName = ""
     @State var askAccounts = false
     @State var d3dVer = "4"
@@ -4043,6 +4056,14 @@ struct SettingsPanel: View {
                 if let a = r.status["runtime_arm64"], a != "1" {
                     Text(a == "macos" ? "macOS 27 이상에서만 켤 수 있어요." : "arm64 Wine은 아직 준비 중이에요.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                if r.arm64Wine {   // 기본 Wine은 로제타가 번역해서 고를 게 없어요
+                    Toggle("Apple 번역기 쓰기 (실험)", isOn: Binding(get: { r.settings["arm64_apple"] == "1" },
+                                                                 set: { on in if on && !r.hasAppleTranslator { showTranslatorLicense = true } else { r.toggle("arm64_apple").wrappedValue = on } }))
+                        .disabled(r.busy)
+                        .sheet(isPresented: $showTranslatorLicense) { D3DMetalLicenseSheet(r: r, ver: "4", translator: true) }
+                    Text("게임을 번역하는 부분을 arm64 Wine에 든 FEX 대신 Apple이 만든 번역기로 바꿔요. 게임에서 더 빠른지는 아직 몰라요. 게임 없이 한 시험에서는 프로그램이 멈추거나 잘못 도는 문제가 남아 있었어요. 안티치트가 어떻게 볼지도 몰라서 계정이 정지될 수 있어요. 게임이 멈추면 꺼 주세요. 다음 게임시작부터 적용돼요.")
+                        .font(.caption).foregroundStyle(Ink.waiting).fixedSize(horizontal: false, vertical: true)
                 }
             } header: {
                 Text(verbatim: "Wine")

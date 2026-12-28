@@ -2,11 +2,11 @@
 # play: starting the game
 
 # 안전 모드 (play --safe): 계속 튕길 때 한 판만, 튕김과 엮였던 것들을 다 빼고 켜 봐요. 설정 파일은 그대로 두고 이 판에만 덮어요.
-#   Metal 4 끔(Metal 3 방식), 레이 트레이싱 끔(D3DM_SUPPORT_DXR=0, 게임 설정 파일의 값도 꺼요), MetalFX 끔, FSR 프레임 생성 다리 끔,
+#   Metal 4 끔(Metal 3 방식), 레이 트레이싱 끔(D3DM_SUPPORT_DXR=0, 게임 설정 파일의 값도 꺼요), MetalFX 끔, FSR 프레임 생성 다리 끔, Apple 번역기 끔 (arm64 Wine),
 #   고급 탭에 직접 넣은 환경 변수 빼기, 진단 기록 끔, Metal HUD(FPS 기록) 안 띄움. 엔진, DirectX, Wine, 해상도는 그대로예요.
 # 게임은 숨긴 공식 실행기의 환경 값을 물려받아서, 떠 있는 실행기는 끄고 이 값으로 새로 켜요. 다음 보통 게임시작 때도 새로 켜요.
-SAFE_OVERRIDE="metal4=0 raytracing=0 metalfx=0 fsr_metalfx=0 metal_hud=0 rec_mode=0 wine_log=0 env_vars="
-SAFE_KEEP_KEYS="metal4 raytracing metalfx fsr_metalfx"   # 안전 모드가 괜찮았을 때 설정으로 굳히는 값 (safe-keep)
+SAFE_OVERRIDE="metal4=0 raytracing=0 metalfx=0 fsr_metalfx=0 arm64_apple=0 metal_hud=0 rec_mode=0 wine_log=0 env_vars="
+SAFE_KEEP_KEYS="metal4 raytracing metalfx fsr_metalfx arm64_apple"   # 안전 모드가 괜찮았을 때 설정으로 굳히는 값 (safe-keep)
 SAFE_RUN="$APP_HOME/.safe-run"          # "<때>": 마지막 게임시작이 안전 모드였어요 (다음 보통 게임시작이 실행기를 새로 켜요)
 SAFE_RESULT="$APP_HOME/.safe-result"    # "<끝난 때> <논 초> <ok|bad>": 안전 모드 판이 어떻게 끝났나요
 cmd_safe_keep() {

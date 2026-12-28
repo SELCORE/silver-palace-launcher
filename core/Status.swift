@@ -21,6 +21,7 @@ func status(_ facts: Facts, home: Home, settings: Settings) throws -> Report {
     out.put("low_spec", home.lowSpec.isFile)
     out.put("runtime_lite", try facts.flag("runtime_lite"))
     out.put("runtime_arm64", try facts.text("runtime_arm64"))
+    out.put("crossarch", (home.appleTranslator / "VERSION").firstLine ?? "")
     out.put("disk_need", try facts.text("disk_need"))
     out.put("disk_free", try facts.text("disk_free"))
     out.put("runtime_update", home.wineIsOutdated(pinned))

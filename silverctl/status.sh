@@ -56,6 +56,7 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   flag01 low_spec test -f "$LOW_SPEC_SAVED"
   flag01 runtime_lite lite_ready
   echo "runtime_arm64=$arm"
+  first_line "$CROSSARCH/VERSION"; echo "crossarch=$REPLY"   # 가져와 둔 Apple 번역기 (없으면 빈칸)
   echo "disk_need=$need"; echo "disk_free=$free"
   flag01 runtime_update runtime_outdated
   flag01 runtime_custom runtime_custom

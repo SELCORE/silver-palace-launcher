@@ -1189,3 +1189,13 @@
 "누르면 D3DMetal의 Apple 사용권에 동의하는 거예요." = "Ao clicar, você aceita a licença da Apple para o D3DMetal.";
 "사용권 보기" = "Ler a licença";
 "처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요." = "Na primeira vez a imagem pode travar por alguns minutos. Não é defeito.";
+"Apple 번역기" = "Tradutor da Apple";
+"Apple 번역기 쓰기 (실험)" = "Usar o tradutor da Apple (experimental)";
+"게임을 번역하는 부분을 arm64 Wine에 든 FEX 대신 Apple이 만든 번역기로 바꿔요. 게임에서 더 빠른지는 아직 몰라요. 게임 없이 한 시험에서는 프로그램이 멈추거나 잘못 도는 문제가 남아 있었어요. 안티치트가 어떻게 볼지도 몰라서 계정이 정지될 수 있어요. 게임이 멈추면 꺼 주세요. 다음 게임시작부터 적용돼요." = "Troca a parte que traduz o jogo: o tradutor da Apple no lugar do FEX, que vem com o Wine arm64. Ainda não sabemos se fica mais rápido no jogo. Nos nossos testes sem o jogo, alguns programas ainda travavam ou funcionavam errado. Também não sabemos como o anti-cheat vê isso, então sua conta pode ser banida. Se o jogo travar, desligue. Vale a partir do próximo início do jogo.";
+"Apple 사용권 (Apple 번역기)" = "Licença da Apple (tradutor da Apple)";
+"Apple 번역기는 Apple의 Game Porting Toolkit에 든 파일이에요. 이 런처는 Apple 사용권에 따라 고치지 않은 파일을 돈을 받지 않고 나눠 줘요. 받기 전에 아래 사용권을 읽어 주세요." = "O tradutor da Apple faz parte do Game Porting Toolkit da Apple. Conforme a licença da Apple, este iniciador distribui os arquivos sem modificação e de graça. Leia a licença abaixo antes de baixar.";
+"Apple 사용권에 동의해야 Apple 번역기를 받을 수 있어요." = "Você precisa concordar com a licença da Apple para baixar o tradutor da Apple.";
+"Apple 번역기를 가져오지 못했어요." = "Não foi possível obter o tradutor da Apple.";
+"Apple 번역기 파일이 없어서 기본 번역기로 켜요." = "Faltam os arquivos do tradutor da Apple, então o jogo abre com o tradutor padrão.";
+"번역기를 바꾸지 못했어요. 저장 공간을 확인해 주세요." = "Não foi possível trocar o tradutor. Verifique o espaço livre.";
+"Apple 번역기로 프로그램이 켜지지 않아서 기본 번역기로 되돌렸어요." = "Os programas não abriam com o tradutor da Apple, então o padrão voltou.";

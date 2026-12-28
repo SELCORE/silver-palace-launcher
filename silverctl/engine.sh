@@ -34,6 +34,7 @@ cmd_gptk_import() { # [dmg | 볼륨 | 폴더]
     for f in "$lib/wine/$d"/*; do [ -e "$f" ] || [ -L "$f" ] || continue; n="$(basename "$f")"; cp -P "$f" "$out/$d/${n/nvngx-on-metalfx/nvngx}"; done
   done
   echo "$ver" > "$out/VERSION"
+  if crossarch_in "$lib"; then crossarch_take "$lib" || true; fi   # 4.0 베타 4부터: arm64 Wine에서 쓸 수 있는 번역기도 챙겨 둬요
   [ -n "$mnt" ] && hdiutil detach "$mnt" >/dev/null
   # 이미 D3DMetal로 쓰던 중이면 새 판을 바로 넣어요. 게임이나 공식 실행기가 떠 있으면 다음 게임시작 때 넣어요 (engine_apply).
   if [ "$(engine_current)" = d3dmetal ] && d3dmetal_stale; then
@@ -87,12 +88,11 @@ d3dmetal_license_file() { # <판>  받은 사용권 파일 경로를 찍어요 (
 }
 d3dmetal_ver_arg() { case "${1:-}" in 3|4) echo "$1" ;; "") d3dmetal_default_ver ;; *) die "D3DMetal 판은 4 또는 3" ;; esac; }
 cmd_d3dmetal_license() { local f; f="$(d3dmetal_license_file "$(d3dmetal_ver_arg "${1:-}")")"; textutil -convert txt -stdout "$f"; }
-cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이미 받아 둔 압축이 있으면 그걸 써요)
-  local tmp cached lic ver
-  [ "${1:-}" = --accept ] || die "Apple 사용권에 동의해야 D3DMetal을 받을 수 있어요."
-  ver="$(d3dmetal_ver_arg "${2:-}")"
-  lic="$(d3dmetal_license_file "$ver")"
-  d3dmetal_pick "$ver" || true
+# 올려 둔 GPTK 압축을 받아서(받아 둔 게 있으면 그걸 써요) 부른 쪽의 tmp 폴더에 풀어요: $tmp/x. 사용권 파일은 lic. tmp는 부른 쪽이 지워요
+gptk_unpack() { # <판>
+  local cached
+  lic="$(d3dmetal_license_file "$1")"
+  d3dmetal_pick "$1" || true
   cached="$CACHE_DIR/$D3DMETAL_ARCHIVE"
   mkdir -p "$APP_HOME" "$CACHE_DIR"; rm -rf "$APP_HOME"/.d3dmetal-new.*
   tmp="$(mktemp -d "$APP_HOME/.d3dmetal-new.XXXXXX")"
@@ -107,6 +107,12 @@ cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이�
   mkdir -p "$tmp/x"
   tar -xJf "$cached" -C "$tmp/x" || { rm -rf "$tmp"; die "압축을 풀지 못했어요."; }
   xattr -dr com.apple.quarantine "$tmp/x" 2>/dev/null || true
+}
+cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이미 받아 둔 압축이 있으면 그걸 써요)
+  local tmp="" lic="" ver f
+  [ "${1:-}" = --accept ] || die "Apple 사용권에 동의해야 D3DMetal을 받을 수 있어요."
+  ver="$(d3dmetal_ver_arg "${2:-}")"
+  gptk_unpack "$ver"
   ( D3DMETAL_NO_HINT=1 cmd_gptk_import "$tmp/x" ) || { rm -rf "$tmp"; exit 1; }   # Apple 서명 확인은 가져오기가 해요
   touch "$ENGINE_DIR/d3dmetal/.chosen"   # 설정에서 고른 판: 3이어도 4로 올리라고 권하지 않아요
   cp "$lic" "$ENGINE_DIR/d3dmetal/License.rtf"

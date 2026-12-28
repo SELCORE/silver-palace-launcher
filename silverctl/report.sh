@@ -194,6 +194,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Wine runtime: $(runtime_active | grep . || echo none) ($([ -x "$WINE_DIR/bin/wine" ] && w --version 2>/dev/null || echo 'not installed'))"
     echo "- Runtime info: $(tr '\n' ' ' < "$WINE_DIR/.silver-wine" 2>/dev/null || echo none)"
     echo "- Graphics: $(engine_current), D3DMetal $(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo 'not imported')"
+    if runtime_arm64; then echo "- x64 translator: $(translator_now) (setting arm64_apple=$(setting arm64_apple), Apple files: $(cat "$CROSSARCH/VERSION" 2>/dev/null || echo 'not imported'))"; fi
     echo "- ACE patches: $(ace_builtin && echo built-in || echo 'not in this runtime')"
     echo "- Game version: ${gv:-unknown}"
     echo "- Game exe: $([ -f "$(exe_of game)" ] && echo found || echo 'not found'), official launcher: $([ -f "$(exe_of launcher)" ] && echo found || echo 'not found')"

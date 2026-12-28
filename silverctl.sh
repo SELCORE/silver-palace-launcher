@@ -7,6 +7,8 @@
 #   ./silverctl.sh d3dmetal-license [4|3]   이 저장소 릴리스에 올린 D3DMetal의 Apple 사용권을 글로 보여 줘요
 #   ./silverctl.sh get-d3dmetal --accept [4|3]   사용권에 동의하고 그 판의 D3DMetal(GPTK redist)을 받아서 가져와요
 #                                        (4는 macOS 27부터. 판을 안 주면 이 맥에서 받을 수 있는 가장 새 판)
+#   ./silverctl.sh get-translator --accept   사용권에 동의하고 arm64 Wine에서 쓸 Apple 번역기를 GPTK에서 가져와요
+#                                        (실험. 가져온 뒤 set arm64_apple 1로 켜요)
 #   ./silverctl.sh engine [d3dmetal|dxmt]  그래픽 엔진 보기 / 바꾸기 (UE5 DX12 게임은 d3dmetal)
 #   ./silverctl.sh install-runtime [--from <tar.xz>]   Wine을 실버 와인 최신판으로 그 자리에서 바꿔요 (Wine은 하나만 둬요,
 #                                        --from: 직접 빌드한 꾸러미. 그런 Wine은 런처가 알아서 바꾸지 않아요)
@@ -82,7 +84,7 @@ unset WINEPREFIX WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEFSYNC CX_ROOT CX
 # 이 파일들과 여기는 앱이 몇 초마다 다시 돌려서, 맨 바깥에서는 파일을 read로 읽고 프로그램을 띄우지 않아요 (test/poll-cost.sh가 세요).
 SELF="${BASH_SOURCE[0]}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR=. ;; esac
-SILVER_PARTS="config base core settings mac wine process change prefix runtime snapshots engine install play-state official-launcher
+SILVER_PARTS="config base core settings mac wine process change prefix translator runtime snapshots engine install play-state official-launcher
   download play game-config display game-mode play-watch memory perf crash shaders wine-log status report
   storage accounts profile move-home find-game update beta recovery"
 for part in $SILVER_PARTS; do
@@ -112,7 +114,7 @@ main() {
   settings_migrate
   case "$c" in
     setup) cmd_setup "$@" ;; install-all) cmd_install_all "$@" ;; install-rosetta) cmd_install_rosetta ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
-    gptk-import) cmd_gptk_import "$@" ;; d3dmetal-license) cmd_d3dmetal_license "$@" ;; get-d3dmetal) cmd_get_d3dmetal "$@" ;; engine) cmd_engine "$@" ;;
+    gptk-import) cmd_gptk_import "$@" ;; d3dmetal-license) cmd_d3dmetal_license "$@" ;; get-d3dmetal) cmd_get_d3dmetal "$@" ;; get-translator) cmd_get_translator "$@" ;; engine) cmd_engine "$@" ;;
     install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game "$@" ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; update-cancel) cmd_update_cancel ;;

@@ -61,7 +61,7 @@ change_end() { [ "$CHANGE_MINE" = 0 ] || { rm -f "$CHANGE_LOCK"; CHANGE_MINE=0; 
 change_guard() { # <명령> [인자…]  main이 불러요: 바꾸는 명령은 표를 쥐고, Wine을 켜는 명령은 바꾸는 중이면 멈춰요. 표는 silver_report가 놓아요
   case "$1 ${2:-}" in
     "runtime-rollback --check"|"snapshot delete"|"engine "|"shader-warm --skip") return 0 ;;
-    "account save"|"account use"|"snapshot "*|"engine "*|"play "*|"setup "*|"install-all "*|"install-runtime "*|"runtime-rollback "*|"init-prefix "*|"repair "*|"link-game "*|"gptk-import "*|"get-d3dmetal "*|"move-home "*|"uninstall "*|"cleanup --apply"|"shader-warm "*|"profile import")
+    "account save"|"account use"|"snapshot "*|"engine "*|"play "*|"setup "*|"install-all "*|"install-runtime "*|"runtime-rollback "*|"init-prefix "*|"repair "*|"link-game "*|"gptk-import "*|"get-d3dmetal "*|"get-translator "*|"move-home "*|"uninstall "*|"cleanup --apply"|"shader-warm "*|"profile import")
       change_must "$1" ;;
     "launcher-warm "*|"game-update "*|"get-game "*|"install "*|"install-launcher "*|"winecfg "*|"wine-terminal "*)
       ! change_live || die "다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." ;;

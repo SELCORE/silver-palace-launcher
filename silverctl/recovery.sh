@@ -34,7 +34,7 @@ repair_fit() { # Windows 환경, 레지스트리 설정, 그래픽 파일을 지
   local eng
   say "Windows 환경 다시 맞추기"
   if prefix_ok && [ ! -f "$PREFIX_PENDING" ]; then
-    rm -f "$APPLIED"   # 적어 둔 값과 상관없이 설정을 모두 다시 써요
+    rm -f "$APPLIED" "$TRANSLATOR_TRIED"   # 적어 둔 값과 상관없이 설정을 모두 다시 쓰고, Apple 번역기도 다시 켜 봐요
     reg_add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win10
     apply_settings
   else

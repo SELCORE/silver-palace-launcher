@@ -11,6 +11,7 @@ struct Home {
     var executables: Path { root / "exes.conf" }
     var prefix: WindowsFolder { WindowsFolder(folder: root / "prefix", pending: root / ".prefix-bring-back") }
     var d3dmetal: Path { root / "engines/d3dmetal" }
+    var appleTranslator: Path { root / "engines/crossarch" }   // for the arm64 Wine (silverctl/translator.sh)
     var engineChosenForUser: Path { root / ".engine-auto" }
     var lowSpec: Path { root / "low-spec.saved" }
     var launcherPaused: Path { root / ".launcher-paused" }

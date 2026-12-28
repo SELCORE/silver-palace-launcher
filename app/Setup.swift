@@ -304,6 +304,7 @@ struct MacCheckSummary: View {
             switch k {
             case "raytracing": return String(localized: "레이 트레이싱")
             case "fsr_metalfx": return String(localized: "FSR 프레임 생성을 MetalFX로 (실험)")
+            case "arm64_apple": return String(localized: "Apple 번역기")
             case "env_vars": return String(localized: "직접 넣은 환경 변수")
             case "low_spec": return String(localized: "저사양 호환")
             default: return String(k)

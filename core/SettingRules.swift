@@ -11,7 +11,7 @@ extension Setting {
         switch self {
         case .metal_hud, .retina, .left_cmd_ctrl, .metalfx, .game_hangul, .game_mode_force, .auto_quit, .tpshell, .launcher_bg,
              .launcher_close, .launcher_warm, .power_preset, .mem_guard, .web_gpu, .metal4, .vram_cap, .raytracing, .fsr_metalfx,
-             .accounts, .pad_sdl, .display_auto, .rec_mode, .rec_hud:
+             .arm64_apple, .accounts, .pad_sdl, .display_auto, .rec_mode, .rec_hud:
             return only(["0", "1"], Message("%s는 0 또는 1", Text(rawValue.utf8)))
         case .engine: return only(["d3dmetal", "dxmt"], Message("engine은 d3dmetal 또는 dxmt"))
         case .dx: return only(["auto", "11", "12"], Message("dx는 auto, 11, 12"))

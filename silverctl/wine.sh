@@ -207,6 +207,7 @@ retina_yn() {
 retina_stale() { local cur; cur="$(retina_applied)"; [ -n "$cur" ] && [ "$cur" != "$(retina_yn)" ]; }
 apply_settings() {
   local exe f REG_NOTE=1 ry; ry="$(retina_yn)"   # 적어 둔 값을 지우기 전에 봐요
+  translator_apply   # 아래 줄들이 Wine을 켜기 전에
   # 가득 찬 디스크에서는 쓴 값이 사라질 수 있어서, 썼다고 적어 두지 않고 다음에 모두 다시 써요
   f="$(free_bytes "$APP_HOME" 2>/dev/null || true)"
   if [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -lt 104857600 ]; then REG_NOTE=0; rm -f "$APPLIED"; fi

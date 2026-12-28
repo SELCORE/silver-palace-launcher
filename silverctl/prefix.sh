@@ -60,7 +60,7 @@ prefix_unrestore() { # prefix_restore를 하기 전으로 되돌려요. 하다 �
 # 32비트 쪽도 빠져서, Wine을 켜기 전에 파일에서 바꿔요 (Wine이 꺼져 있을 때만 불러요).
 prefix_wow() {
   local from=xtajit.dll to=wow64cpu.dll f="$PREFIX/system.reg"
-  if runtime_arm64; then from=wow64cpu.dll; to=xtajit.dll; fi
+  if runtime_arm64; then from=wow64cpu.dll; to=xtajit.dll; translator_put || true; fi
   LC_ALL=C grep -qxF "@=\"$from\"" "$f" 2>/dev/null || return 0
   write_from "$f" env LC_ALL=C sed "s/^@=\"$from\"\$/@=\"$to\"/" "$f"
 }

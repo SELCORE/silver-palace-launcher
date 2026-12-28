@@ -4,7 +4,7 @@
 # 값은 REPLY에 담아요: 프로그램도 하위 셸도 띄우지 않아요 (앱이 몇 초마다 부르는 status와 settings가 설정을 수십 번 읽어요)
 setting_default() {
   case "$1" in
-    engine) REPLY=d3dmetal ;; dx) REPLY=auto ;; dxmt_fps|fsr_fps) REPLY=off ;; refresh_hz) REPLY=0 ;; runtime_flavor) REPLY=standard ;; pad_icons) REPLY=game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|rec_mode) REPLY=0 ;;
+    engine) REPLY=d3dmetal ;; dx) REPLY=auto ;; dxmt_fps|fsr_fps) REPLY=off ;; refresh_hz) REPLY=0 ;; runtime_flavor) REPLY=standard ;; pad_icons) REPLY=game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|arm64_apple|accounts|pad_sdl|rec_mode) REPLY=0 ;;
     left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm|mem_guard|rec_hud) REPLY=1 ;; rec_fps) REPLY=60 ;; record) REPLY=full ;; metalfx) REPLY="$METALFX_DEFAULT" ;; metal4) REPLY=0 ;; log_keep_days|log_max_gb|dl_limit) REPLY=0 ;; shader_warm) REPLY=ask ;; bg_fps) REPLY=30 ;; display_auto) REPLY=1 ;; *) REPLY="" ;;
   esac
 }
@@ -26,7 +26,7 @@ setting_keep() {   # cmd_set의 k와 v를 확인하고 설정 파일에 적어�
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) refuse "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) refuse "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset|mem_guard|web_gpu|metal4|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|display_auto|rec_mode|rec_hud)
+    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset|mem_guard|web_gpu|metal4|vram_cap|raytracing|fsr_metalfx|arm64_apple|accounts|pad_sdl|display_auto|rec_mode|rec_hud)
       case "$v" in 0|1) ;; *) refuse "%s는 0 또는 1" "$k" ;; esac ;;
     bg_fps) case "$v" in auto|0|15|20|30|45|60) ;; *) refuse "bg_fps는 auto, 0, 15, 20, 30, 45, 60" ;; esac ;;
     rec_fps) case "$v" in off|30|60|120) ;; *) refuse "rec_fps는 off, 30, 60, 120" ;; esac ;;
@@ -95,9 +95,9 @@ cmd_set() { # <이름> <값>
         ( preset_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
         rm -f "$POWER_MARK"
       fi ;;
-    dx|metalfx|metal4|raytracing|vram_cap|fsr_metalfx|tpshell|metal_hud|record|engine|wine_log|retina|env_vars|proxy|dxmt_fps|fsr_fps|refresh_hz|pad_sdl|bg_fps|rec_mode|rec_hud|rec_fps)
-      # dx는 arm64 Wine에서만: 그때 MetalFX(nvext) 값이 dx를 따라가고, 게임은 그걸 공식 실행기한테서 물려받아요
-      if [ "$k" = dx ] && ! runtime_arm64; then :; else
+    dx|metalfx|metal4|raytracing|vram_cap|fsr_metalfx|arm64_apple|tpshell|metal_hud|record|engine|wine_log|retina|env_vars|proxy|dxmt_fps|fsr_fps|refresh_hz|pad_sdl|bg_fps|rec_mode|rec_hud|rec_fps)
+      # dx와 arm64_apple은 arm64 Wine에서만: 그때 MetalFX(nvext) 값이 dx를 따라가고, 게임은 그걸 공식 실행기한테서 물려받아요
+      if [[ "$k" = dx || "$k" = arm64_apple ]] && ! runtime_arm64; then :; else
       rm -f "$LAUNCHER_STALE"
       if launcher_up; then
         if launcher_in_use; then touch "$LAUNCHER_STALE"; else cmd_launcher_quit >/dev/null 2>&1 || true; fi
@@ -135,7 +135,7 @@ cmd_settings() {
 }
 settings_lines() {   # Swift 판: core/Settings.swift
   local k
-  for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps; do
+  for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps arm64_apple; do
     setting_read "$k"; echo "$k=$REPLY"
   done
   echo "game_mode_tool=${CORE_FACTS##*=}"

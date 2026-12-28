@@ -82,7 +82,7 @@ the big button takes you through it:
 - storage: data folder (move to an external ssd and back), cleanup, automatic log cleanup, shader cache
 - troubleshooting: check-up + fix automatically, safe mode, low-spec mode, report a problem, windows environment snapshots, going back to an earlier launcher or wine, game file check
 - advanced: wine, finding the game, game start + official launcher, shader warm-up, env vars + proxy, uninstall
-- experimental: stuff that's barely tested or might get you banned (tpshell, metal 4, ray tracing, fsr frame gen -> metalfx, arm64 wine, account switching). all off by default except tpshell on older installs
+- experimental: stuff that's barely tested or might get you banned (tpshell, metal 4, ray tracing, fsr frame gen -> metalfx, arm64 wine and apple's x64 translator for it, account switching). all off by default except tpshell on older installs
 
 **Check Everything** (in troubleshooting) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
 

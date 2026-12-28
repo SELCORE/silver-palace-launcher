@@ -70,7 +70,7 @@ mac_air() { # 이 맥이 Apple Silicon 맥북 에어인가요. 모르는 모델 
 has_battery() { grep -q InternalBattery < <(pmset -g batt 2>/dev/null); }
 # 추천 설정은 초기화이기도 해요: 계정 정지 위험이 있거나 게임이 튕기기 쉬운 것과 직접 넣은 환경 변수를 꺼요. 지금 켜져 있는 것의
 # 이름을 rec_off로 알려서 앱이 넣기 전에 보여 줘요.
-RECOMMENDED_OFF="raytracing=0 fsr_metalfx=0 env_vars="
+RECOMMENDED_OFF="raytracing=0 fsr_metalfx=0 arm64_apple=0 env_vars="
 recommended_off_now() { # 지금 켜져 있어서 꺼질 것의 이름
   local kv out=""
   for kv in $RECOMMENDED_OFF; do [ "$(setting "${kv%%=*}")" = "${kv#*=}" ] || out="$out ${kv%%=*}"; done
