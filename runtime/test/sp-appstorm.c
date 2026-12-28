@@ -897,7 +897,11 @@ static void op_edges( void )
     WIN32_FIND_DATAA data;
     DWORD len, size;
     void *ptr, *more;
-    HANDLE find;
+    HANDLE find, dup;
+    struct timeval wait = { 0, 1000 };
+    BOOL off = FALSE;
+    SOCKET s;
+    fd_set set;
 
     len = GetModuleFileNameW( NULL, name, MAX_PATH );
     size = 1 + rnd( 9 );
@@ -937,6 +941,19 @@ static void op_edges( void )
     CHECK( !WSAAddressToStringA( (SOCKADDR *)&addr, sizeof(addr), NULL, text, &len ) && !strcmp( text, full ) && len == sizeof(full), len, 0 );
     len = MAX_PATH;
     CHECK( !WSAAddressToStringW( (SOCKADDR *)&addr, sizeof(addr), NULL, pathW, &len ) && len == sizeof(full), len, 0 );
+
+    /* a socket that ws2_32 didn't make, and things that are no socket */
+    s = socket( AF_INET, SOCK_DGRAM, 0 );
+    CHECK( !WSAIoctl( s, _WSAIOW( IOC_VENDOR, 15 ) /* SIO_UDP_NETRESET */, &off, sizeof(off), NULL, 0, &len, NULL, NULL ), WSAGetLastError(), 0 );
+    CHECK( DuplicateHandle( GetCurrentProcess(), (HANDLE)s, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS ), 0, 0 );
+    CHECK( !closesocket( (SOCKET)dup ), WSAGetLastError(), 0 );
+    CHECK( !closesocket( s ), WSAGetLastError(), 0 );
+    dup = rnd( 2 ) ? CreateEventW( NULL, TRUE, FALSE, NULL ) : CreateFileW( name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
+    FD_ZERO( &set );
+    FD_SET( (SOCKET)dup, &set );
+    CHECK( select( 0, &set, NULL, NULL, &wait ) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, WSAGetLastError(), 0 );
+    CHECK( closesocket( (SOCKET)dup ) == SOCKET_ERROR && WSAGetLastError() == WSAENOTSOCK, WSAGetLastError(), 0 );
+    CHECK( CloseHandle( dup ), 0, 0 );
 
     /* a window class may have up to 255 letters in its name */
     size = 200 + rnd( 400 );

@@ -1,0 +1,27 @@
+server: a second connect that fails on the same socket is reported like the first one, a program that waits for its FD_CONNECT waited forever.
+
+Taken from Wine 11.21.
+
+--- a/server/sock.c
++++ b/server/sock.c
+@@ -2750,6 +2750,11 @@
+             set_error( STATUS_INVALID_ADDRESS );
+             return;
+         }
++        if (sock->state == SOCK_UNCONNECTED) /* clear events */
++        {
++            sock->pending_events &= ~AFD_POLL_CONNECT_ERR;
++            sock->reported_events &= ~AFD_POLL_CONNECT_ERR;
++        }
+         if (unix_addr.addr.sa_family == AF_INET && !memcmp( &unix_addr.in.sin_addr, magic_loopback_addr, 4 ))
+             unix_addr.in.sin_addr.s_addr = htonl( INADDR_LOOPBACK );
+ 
+@@ -3008,7 +3013,7 @@
+     {
+         const struct afd_message_select_params *params = get_req_data();
+ 
+-        if (get_req_data_size() < sizeof(params))
++        if (get_req_data_size() < sizeof(*params))
+         {
+             set_error( STATUS_BUFFER_TOO_SMALL );
+             return;

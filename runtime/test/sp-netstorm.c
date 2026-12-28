@@ -133,6 +133,7 @@ static void op_refused( void )
     struct timeval wait = { 20, 0 };
     int error = 0, len = sizeof(error);
     DWORD count, flags;
+    WSANETWORKEVENTS events;
 
     CHECK( !accept_ex( listener, b, first, 0, sizeof(addr) + 16, sizeof(addr) + 16, &count, &ov ) && ERR == WSA_IO_PENDING, ERR, 0 );
     if (rnd( 2 )) closesocket( b ), b = tcp();
@@ -142,7 +143,7 @@ static void op_refused( void )
     if (bind( keeper, (void *)&addr, sizeof(addr) )) goto done;  /* somebody was faster */
 
     /* Windows tries for about two seconds before it says no */
-    switch (rnd( 3 ))
+    switch (rnd( 4 ))
     {
     case 0:
         CHECK( connect( a, (void *)&addr, sizeof(addr) ) == SOCKET_ERROR && ERR == WSAECONNREFUSED, ERR, 0 );
@@ -163,6 +164,17 @@ static void op_refused( void )
         CHECK( !connect_ex( a, (void *)&addr, sizeof(addr), NULL, 0, NULL, &ov ) && ERR == WSA_IO_PENDING, ERR, 0 );
         CHECK( !WSAWaitForMultipleEvents( 1, &ov.hEvent, TRUE, 20000, FALSE ), 0, 0 );
         CHECK( !WSAGetOverlappedResult( a, &ov, &count, FALSE, &flags ) && ERR == WSAECONNREFUSED, ERR, 0 );
+        break;
+    case 3:  /* every no is told, not only the first */
+        ResetEvent( ov.hEvent );
+        CHECK( !WSAEventSelect( a, ov.hEvent, FD_CONNECT ), ERR, 0 );
+        for (int i = 0; i < 3; i++)
+        {
+            CHECK( connect( a, (void *)&addr, sizeof(addr) ) == SOCKET_ERROR && ERR == WSAEWOULDBLOCK, ERR, i );
+            if (WSAWaitForMultipleEvents( 1, &ov.hEvent, TRUE, 20000, FALSE )) { CHECK( 0, WSA_WAIT_TIMEOUT, i ); break; }
+            CHECK( !WSAEnumNetworkEvents( a, ov.hEvent, &events ) && events.lNetworkEvents == FD_CONNECT &&
+                   events.iErrorCode[FD_CONNECT_BIT] == WSAECONNREFUSED, events.iErrorCode[FD_CONNECT_BIT], i );
+        }
         break;
     }
 done:
