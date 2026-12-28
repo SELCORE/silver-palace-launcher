@@ -1,11 +1,12 @@
-/* Does the sound of a running program follow the default output device? (silver_audio_follow)
+/* Does the sound of a running program follow the default output device? (the base's
+ * audio-follow-default patch, silver_audio_device)
  *
- *   x86_64-w64-mingw32-gcc -O1 -Wall -o sp-audiofollow.exe sp-audiofollow.c -lole32 -luuid
+ *   x86_64-w64-mingw32-gcc -O1 -Wall -static -o sp-audiofollow.exe sp-audiofollow.c -lole32 -luuid
  *   wine sp-audiofollow.exe [seconds [volume]]
  *
  * Plays silence on the default device like a game does (shared mode, event driven) and prints every half
  * second how much of it was played. The caller changes the devices meanwhile and looks at which one runs,
- * see .github/workflows/wine-audio.yml. Exit code 1: the sound stood still for 2 s or a call failed.
+ * see ci-audiofollow.sh. Exit code 1: the sound stood still for 2 s or a call failed.
  * With a volume (0..1) the program also sets its own volume, which must not touch the device's.
  */
 #define COBJMACROS

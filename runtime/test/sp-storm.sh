@@ -24,7 +24,7 @@ run() { # <program> <args>...
 }
 for arch in "$@"; do
   mkdir "$TMP/$arch"; cd "$TMP/$arch" || exit 2
-  cc() { "$arch-w64-mingw32-gcc" -O2 -Wall "$@" || { echo "can't build $2"; exit 2; }; }
+  cc() { "$arch-w64-mingw32-gcc" -O2 -Wall -static "$@" || { echo "can't build $2"; exit 2; }; }
   cc -o sp-exitwait.exe "$HERE/sp-exitwait.c"
   cc -shared -DSP_DLL -o sp-exitwait.dll "$HERE/sp-exitwait.c" -lsynchronization
   cc -o sp-classrace.exe "$HERE/sp-classrace.c"

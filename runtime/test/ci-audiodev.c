@@ -1,4 +1,4 @@
-/* Sound devices for the CI test of silver_audio_follow. It changes the Mac's default output device, so it
+/* Sound devices for the CI test ci-audiofollow.sh. It changes the Mac's default output device, so it
  * only runs on a GitHub runner.
  *
  *   clang -O1 -Wall -o ci-audiodev ci-audiodev.c -framework CoreAudio -framework AudioToolbox -framework CoreFoundation

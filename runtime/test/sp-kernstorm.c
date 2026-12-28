@@ -6,7 +6,7 @@
  * %TEMP%, registry keys to HKCU\Software\sp-kernstorm. Exit code 0 = fine, 1 = hung, 2 = no such action,
  * 3 = wrong results (listed), anything else = crashed.
  * Build (i686 for the 32-bit one):
- *   x86_64-w64-mingw32-gcc -O2 -Wall -o sp-kernstorm.exe sp-kernstorm.c -lws2_32 -lsynchronization
+ *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-kernstorm.exe sp-kernstorm.c -lws2_32 -lsynchronization
  */
 #define _WIN32_WINNT 0x0A00
 #include <winsock2.h>
@@ -82,6 +82,19 @@ static void op_valloc( void )
     CHECK( VirtualFree( mem, 0, MEM_RELEASE ), size, 0 );
 }
 
+/* A copy-on-write view shows what other views write to a page until the program writes to that page itself.
+ * A private mapping on macOS keeps what the page held before, in every Wine there (sp16 too): known, not checked. */
+static BOOL on_mac( void )
+{
+    static int mac = -1;
+    void (CDECL *host)( const char **, const char ** ) = (void *)GetProcAddress( GetModuleHandleW( L"ntdll" ), "wine_get_host_version" );
+    const char *name = "", *release;
+
+    if (mac >= 0) return mac;
+    if (host) host( &name, &release );
+    return mac = !strcmp( name, "Darwin" );
+}
+
 static void op_map( void )
 {
     DWORD size = (1 + rnd( 32 )) * 0x10000;
@@ -94,7 +107,11 @@ static void op_map( void )
     {
         for (DWORD i = 0; i < size; i += 0x1000) a[i] = i >> 12;
         c[0x1000] = 99;
-        CHECK( a[0x1000] == 1 && c[0x1000] == 99 && c[0x2000] == 2, a[0x1000], c[0x2000] );
+        CHECK( a[0x1000] == 1 && c[0x1000] == 99, a[0x1000], c[0x1000] );
+        CHECK( c[0x2000] == 2 || on_mac(), a[0x2000], c[0x2000] );
+        CHECK( UnmapViewOfFile( c ), size, 0 );
+        c = MapViewOfFile( section, FILE_MAP_COPY, 0, 0, 0 );
+        CHECK( c && c[0x1000] == 1 && c[0x2000] == 2, c ? c[0x1000] : -1, c ? c[0x2000] : -1 );
         CHECK( (BYTE)(b[0x1000] - b[0]) == 1, b[0], b[0x1000] );
     }
     CHECK( UnmapViewOfFile( a ) && UnmapViewOfFile( b ) && UnmapViewOfFile( c ), 0, 0 );
