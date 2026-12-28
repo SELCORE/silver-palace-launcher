@@ -99,6 +99,12 @@
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
 #   up to 5 s (silver_boot_name).
+# - services: a service that is slow to start (the first start of anything under Rosetta) no longer makes every other
+#   service fail to start in that time, RpcSs for COM among them (silver_service_wait).
+# - ntoskrnl, wineserver: stopping a driver while it is still used no longer ends every driver of the program
+#   (silver_driver_unload), nor does a timer that a driver sets again while it fires stop them for good
+#   (silver_driver_timer), and two drivers that watch opened processes no longer keep each other busy without end
+#   (silver_driver_echo).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
@@ -1930,6 +1936,9 @@ silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device ma
 silver_hid_remove dlls/hidclass.sys|hidclass: a controller is only taken apart once no request is using it, and a cancel no longer looks at a freed queue; a program that closed a controller or asked it something while it was unplugged could end the program that runs the controller drivers, or make every controller request hang
 silver_pnp_stale dlls/ntoskrnl.exe/pnp.c|ntoskrnl: a device that was removed is also taken off the list of devices to look at again, so the thread that notices new devices does not work on freed memory
 silver_irp_cancel dlls/ntoskrnl.exe/ntoskrnl.c|ntoskrnl: a cancel that arrives after its request has ended is ignored, it used to work on freed memory and could end the program that runs the controller drivers
+silver_driver_unload dlls/ntoskrnl.exe|ntoskrnl: a driver is only unloaded once no request and no notification uses it any more, and taking back one kind of notification leaves the others on; before, the program that runs all drivers could crash when one was stopped
+silver_driver_echo .|wineserver, ntoskrnl: with two or more drivers that want to know about opened processes, their hosts no longer report their own opening to each other without end (busy processors, and new requests stuck behind it), and each of them is told the name of a loaded DLL, not only the first
+silver_driver_timer dlls/ntoskrnl.exe|ntoskrnl: a driver can set a timer again or cancel it while it fires, or from its own routine, without stopping every driver for good; KeFlushQueuedDpcs waits for running timer routines
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
@@ -1952,6 +1961,7 @@ silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB 
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
 silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
+silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
@@ -3007,6 +3017,885 @@ for name, old, new in edits:
     src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# Three ways to lose the process that all drivers of a program run in (winedevice), seen with a test driver that is started,
+# used, stopped and removed from several threads (runtime/test/sp-drvstorm.c); its loss ends every driver in it:
+# - A driver was unloaded while the thread that hands out requests was about to call it, or did (4 crashes in 12 s).
+#   Windows only unloads a driver that nobody uses. Now no request reaches a driver that is being stopped, and its code
+#   and data go away once the request that was on its way is through.
+# - A routine for notifications (processes, threads, DLLs, handles) could still run while the driver took it back and was
+#   unloaded, and the lists changed under the thread that went through them. Taking one back now waits for it, as on Windows.
+# - When the last driver took back its routine for handles, wineserver also stopped telling about new DLLs.
+# The waits give up after 5 s, a driver that can't be freed then stays in memory. Newer Wine (11.21) has the first one too.
+silver_driver_unload() { # <dlls/ntoskrnl.exe>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-driver-unload v1'
+files = {n: open(sys.argv[1] + '/' + n, encoding='utf-8').read() for n in ('ntoskrnl.c', 'ntoskrnl_private.h')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntoskrnl.exe has only part of ' + mark + ': run fetch for a new tree')
+
+def edit(name, old, new, count=1):
+    if files[name].count(old) != count:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/%s: %r is not where silver_driver_unload expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = files[name].replace(old, new)
+
+def cut(name, start, end, new):
+    s = files[name]
+    if s.count(start) != 1 or end not in s[s.index(start):]:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/%s: %r is not where silver_driver_unload expects it' % (name, start.strip().splitlines()[0]))
+    a = s.index(start)
+    files[name] = s[:a] + new + s[s.index(end, a):]
+
+edit('ntoskrnl_private.h', """    struct list root_pnp_devices;
+};
+""", """    struct list root_pnp_devices;
+    BOOL unloading;  /* """ + mark + """: gets no more requests */
+};
+
+/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: something that is running now and
+ * uses a driver's code: 'what' is the driver, one of its routines, or a name for a kind of work */
+struct running
+{
+    struct list entry;
+    const void *what;
+    ULONG64 id;
+    DWORD thread;
+};
+void begin_running( struct running *run, const void *what );
+void end_running( struct running *run );
+BOOL wait_not_running( const void *what );
+""")
+
+n = 'ntoskrnl.c'
+edit(n, """static PLOAD_IMAGE_NOTIFY_ROUTINE load_image_notify_routines[8];
+static unsigned int load_image_notify_routine_count;
+""", """/* """ + mark + """: what runs now, needs running_cs. The routines for notifications below need it too; an empty
+ * slot is NULL. */
+static struct list running_list = LIST_INIT( running_list );
+static CONDITION_VARIABLE running_cv = CONDITION_VARIABLE_INIT;
+static ULONG64 last_running_id;
+DECLARE_CRITICAL_SECTION(running_cs);
+
+void begin_running( struct running *run, const void *what )
+{
+    run->what = what;
+    run->thread = GetCurrentThreadId();
+    EnterCriticalSection( &running_cs );
+    run->id = ++last_running_id;
+    list_add_tail( &running_list, &run->entry );
+    LeaveCriticalSection( &running_cs );
+}
+
+void end_running( struct running *run )
+{
+    EnterCriticalSection( &running_cs );
+    list_remove( &run->entry );
+    LeaveCriticalSection( &running_cs );
+    WakeAllConditionVariable( &running_cv );
+}
+
+/* Wait until other threads are done with what they do now. It only gives up when a thread is stuck. */
+BOOL wait_not_running( const void *what )
+{
+    ULONGLONG now, end = GetTickCount64() + 5000;
+    struct running *run;
+    ULONG64 last;
+    BOOL busy;
+
+    EnterCriticalSection( &running_cs );
+    last = last_running_id;
+    for (;;)
+    {
+        busy = FALSE;
+        LIST_FOR_EACH_ENTRY( run, &running_list, struct running, entry )
+            if (run->what == what && run->id <= last && run->thread != GetCurrentThreadId()) busy = TRUE;
+        if (!busy || (now = GetTickCount64()) >= end) break;
+        SleepConditionVariableCS( &running_cv, &running_cs, end - now );
+    }
+    LeaveCriticalSection( &running_cs );
+    if (busy) ERR( "%p is still in use after 5 s\\n", what );
+    return !busy;
+}
+
+/* the routine in a slot, which stays there until end_running() */
+static void *begin_routine( struct running *run, void **slot )
+{
+    void *routine;
+
+    EnterCriticalSection( &running_cs );
+    if ((routine = *slot)) begin_running( run, routine );
+    LeaveCriticalSection( &running_cs );
+    return routine;
+}
+
+static NTSTATUS add_routine( void **slots, unsigned int count, void *routine )
+{
+    NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
+    unsigned int i;
+
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < count && slots[i]; i++) /* nothing */;
+    if (i < count)
+    {
+        slots[i] = routine;
+        status = STATUS_SUCCESS;
+    }
+    LeaveCriticalSection( &running_cs );
+    return status;
+}
+
+static NTSTATUS remove_routine( void **slots, unsigned int count, void *routine )
+{
+    unsigned int i;
+
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < count && slots[i] != routine; i++) /* nothing */;
+    if (i < count) slots[i] = NULL;
+    LeaveCriticalSection( &running_cs );
+    if (i == count) return STATUS_PROCEDURE_NOT_FOUND;
+    wait_not_running( routine );
+    return STATUS_SUCCESS;
+}
+
+static PLOAD_IMAGE_NOTIFY_ROUTINE load_image_notify_routines[8];
+""")
+edit(n, """static unsigned int ob_op_registration_count;
+static ULONG_PTR ob_last_group;
+DECLARE_CRITICAL_SECTION(ob_callback_cs);
+""", """static ULONG_PTR ob_last_group;
+""")
+for old in ('process_notify_routine_count', 'process_notify_routine_ex_count', 'thread_notify_routine_count'):
+    edit(n, 'static unsigned int ' + old + ';\n', '')
+
+# the calls
+for kind, args in (('pre', 'pre'), ('post', 'post')):
+    edit(n, """    for (i = 0; i < ob_op_registration_count; i++)
+    {
+        if (!ob_op_registrations[i].object_type || *ob_op_registrations[i].object_type != type) continue;
+        if (!(ob_op_registrations[i].operations & operation)) continue;
+        if (!ob_op_registrations[i].%s) continue;
+        ob_op_registrations[i].%s( ob_op_registrations[i].context, &information );
+    }
+""" % (kind, kind), """    for (i = 0; i < ARRAY_SIZE(ob_op_registrations); i++)
+    {
+        struct ob_op_registration reg;
+        struct running run;
+
+        EnterCriticalSection( &running_cs );
+        reg = ob_op_registrations[i];
+        if (!reg.group || !reg.object_type || *reg.object_type != type || !(reg.operations & operation)) reg.%s = NULL;
+        if (reg.%s) begin_running( &run, (void *)reg.group );
+        LeaveCriticalSection( &running_cs );
+        if (!reg.%s) continue;
+        reg.%s( reg.context, &information );
+        end_running( &run );
+    }
+""" % (kind, kind, kind, kind))
+edit(n, """    TRACE( "process %p (%s): %u Ex + %u legacy routines\\n", process, process->imageName,
+           process_notify_routine_ex_count, process_notify_routine_count );
+""", """    TRACE( "process %p (%s)\\n", process, process->imageName );
+""")
+edit(n, """    TRACE( "thread %p: %u routines\\n", thread, thread_notify_routine_count );
+""", """    TRACE( "thread %p\\n", thread );
+""")
+
+def call(old, decl, array, args):
+    edit(n, old, """    for (i = 0; i < ARRAY_SIZE(%s); i++)
+    {
+        %s;
+        struct running run;
+
+        if (!(routine = begin_routine( &run, (void **)&%s[i] ))) continue;
+        routine( %s );
+        end_running( &run );
+    }
+""" % (array, decl, array, args))
+
+call("""    for (i = 0; i < process_notify_routine_ex_count; i++)
+        process_notify_routines_ex[i]( process, pid, &info );
+""", 'PCREATE_PROCESS_NOTIFY_ROUTINE_EX routine', 'process_notify_routines_ex', 'process, pid, &info')
+call("""    for (i = 0; i < process_notify_routine_count; i++)
+        process_notify_routines[i]( parent, pid, TRUE );
+""", 'PCREATE_PROCESS_NOTIFY_ROUTINE routine', 'process_notify_routines', 'parent, pid, TRUE')
+call("""    for (i = 0; i < thread_notify_routine_count; i++)
+        thread_notify_routines[i]( id.UniqueProcess, id.UniqueThread, TRUE );
+""", 'PCREATE_THREAD_NOTIFY_ROUTINE routine', 'thread_notify_routines', 'id.UniqueProcess, id.UniqueThread, TRUE')
+call("""    for (i = 0; i < load_image_notify_routine_count; i++)
+        load_image_notify_routines[i]( &name, pid, &info );
+""", 'PLOAD_IMAGE_NOTIFY_ROUTINE routine', 'load_image_notify_routines', '&name, pid, &info')
+edit(n, """    if (module && load_image_notify_routine_count)
+""", """    if (module)
+""")
+edit(n, """        for (i = 0; i < load_image_notify_routine_count; ++i)
+        {
+            TRACE("Calling image load notify %p.\\n", load_image_notify_routines[i]);
+            load_image_notify_routines[i](&module_name, NULL, &info);
+            TRACE("Called image load notify %p.\\n", load_image_notify_routines[i]);
+        }
+""", """        for (i = 0; i < ARRAY_SIZE(load_image_notify_routines); ++i)
+        {
+            PLOAD_IMAGE_NOTIFY_ROUTINE routine;
+            struct running run;
+
+            if (!(routine = begin_routine( &run, (void **)&load_image_notify_routines[i] ))) continue;
+            TRACE("Calling image load notify %p.\\n", routine);
+            routine(&module_name, NULL, &info);
+            TRACE("Called image load notify %p.\\n", routine);
+            end_running( &run );
+        }
+""")
+
+# registering
+edit(n, """    ULONG_PTR group;
+    unsigned int i;
+
+    TRACE( "callback %p, handle %p.\\n", callback, handle );
+""", """    ULONG_PTR group;
+    unsigned int i, slot, unused = 0;
+
+    TRACE( "callback %p, handle %p.\\n", callback, handle );
+""")
+edit(n, """    EnterCriticalSection( &ob_callback_cs );
+
+    if (ob_op_registration_count + callback->OperationRegistrationCount > ARRAY_SIZE(ob_op_registrations))
+    {
+        LeaveCriticalSection( &ob_callback_cs );
+""", """    EnterCriticalSection( &running_cs );
+
+    for (slot = 0; slot < ARRAY_SIZE(ob_op_registrations); slot++) if (!ob_op_registrations[slot].group) unused++;
+    if (callback->OperationRegistrationCount > unused)
+    {
+        LeaveCriticalSection( &running_cs );
+""")
+edit(n, """    group = ++ob_last_group;
+    for (i = 0; i < callback->OperationRegistrationCount; i++)
+    {
+""", """    group = ++ob_last_group;
+    for (i = slot = 0; i < callback->OperationRegistrationCount; i++)
+    {
+        while (ob_op_registrations[slot].group) slot++;
+""")
+edit(n, 'ob_op_registrations[ob_op_registration_count]', 'ob_op_registrations[slot]', 6)
+edit(n, """        ob_op_registration_count++;
+    }
+
+    LeaveCriticalSection( &ob_callback_cs );
+
+    /* ask the server to forward handle operations from other processes */
+    SERVER_START_REQ( ob_register_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+""", """    }
+
+    start_server_notifications();
+    LeaveCriticalSection( &running_cs );
+""")
+cut(n, """    unsigned int i = 0, w = 0;
+
+    TRACE( "(%p)\\n", handle );
+""", """/***""", """    unsigned int i;
+
+    TRACE( "(%p)\\n", handle );
+
+    if (!group) return;
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < ARRAY_SIZE(ob_op_registrations); i++)
+        if (ob_op_registrations[i].group == group) memset( &ob_op_registrations[i], 0, sizeof(ob_op_registrations[i]) );
+    stop_server_notifications();
+    LeaveCriticalSection( &running_cs );
+    wait_not_running( (void *)group );
+}
+
+""")
+edit(n, """/***********************************************************************
+ *           ObRegisterCallbacks (NTOSKRNL.EXE.@)
+""", """/* ask the server to forward handle operations and image loads from other processes, needs running_cs */
+static void start_server_notifications(void)
+{
+    SERVER_START_REQ( ob_register_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+}
+
+/* no more of them once no driver wants any, needs running_cs */
+static void stop_server_notifications(void)
+{
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE(ob_op_registrations); i++) if (ob_op_registrations[i].group) return;
+    for (i = 0; i < ARRAY_SIZE(load_image_notify_routines); i++) if (load_image_notify_routines[i]) return;
+    SERVER_START_REQ( ob_unregister_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+}
+
+/***********************************************************************
+ *           ObRegisterCallbacks (NTOSKRNL.EXE.@)
+""")
+for array in ('process_notify_routines', 'process_notify_routines_ex'):
+    counter = array.replace('routines', 'routine') + '_count'
+    edit(n, """    unsigned int i;
+
+    TRACE( "(%%p, %%d)\\n", callback, remove );
+
+    if (remove)
+    {
+        for (i = 0; i < %s; i++)
+            if (%s[i] == callback)
+            {
+                %s[i] = %s[--%s];
+                return STATUS_SUCCESS;
+            }
+        return STATUS_PROCEDURE_NOT_FOUND;
+    }
+
+    if (%s == MAX_PROCESS_NOTIFY_ROUTINES)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    %s[%s++] = callback;
+    return STATUS_SUCCESS;
+""" % (counter, array, array, array, counter, counter, array, counter), """    TRACE( "(%%p, %%d)\\n", callback, remove );
+
+    if (remove) return remove_routine( (void **)%s, ARRAY_SIZE(%s), callback );
+    return add_routine( (void **)%s, ARRAY_SIZE(%s), callback );
+""" % (array, array, array, array))
+edit(n, """    if (thread_notify_routine_count == MAX_THREAD_NOTIFY_ROUTINES)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    thread_notify_routines[thread_notify_routine_count++] = NotifyRoutine;
+    return STATUS_SUCCESS;
+""", """    return add_routine( (void **)thread_notify_routines, ARRAY_SIZE(thread_notify_routines), NotifyRoutine );
+""")
+edit(n, """    unsigned int i;
+
+    TRACE( "(%p)\\n", NotifyRoutine );
+
+    for (i = 0; i < thread_notify_routine_count; i++)
+        if (thread_notify_routines[i] == NotifyRoutine)
+        {
+            thread_notify_routines[i] = thread_notify_routines[--thread_notify_routine_count];
+            return STATUS_SUCCESS;
+        }
+    return STATUS_PROCEDURE_NOT_FOUND;
+""", """    TRACE( "(%p)\\n", NotifyRoutine );
+
+    return remove_routine( (void **)thread_notify_routines, ARRAY_SIZE(thread_notify_routines), NotifyRoutine );
+""")
+edit(n, """    unsigned int i;
+
+    TRACE("routine %p.\\n", routine);
+
+    for (i = 0; i < load_image_notify_routine_count; ++i)
+        if (load_image_notify_routines[i] == routine)
+        {
+            --load_image_notify_routine_count;
+            memmove(&load_image_notify_routines[i], &load_image_notify_routines[i + 1],
+                    sizeof(*load_image_notify_routines) * (load_image_notify_routine_count - i));
+            return STATUS_SUCCESS;
+        }
+    return STATUS_PROCEDURE_NOT_FOUND;
+""", """    NTSTATUS status;
+
+    TRACE("routine %p.\\n", routine);
+
+    if ((status = remove_routine( (void **)load_image_notify_routines, ARRAY_SIZE(load_image_notify_routines), routine ))) return status;
+    EnterCriticalSection( &running_cs );
+    stop_server_notifications();
+    LeaveCriticalSection( &running_cs );
+    return STATUS_SUCCESS;
+""")
+edit(n, """    FIXME("routine %p, flags %Ix semi-stub.\\n", routine, flags);
+
+    if (load_image_notify_routine_count == ARRAY_SIZE(load_image_notify_routines))
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    load_image_notify_routines[load_image_notify_routine_count++] = routine;
+
+    /* ask the server to forward image loads from other processes */
+    SERVER_START_REQ( ob_register_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+
+    return STATUS_SUCCESS;
+""", """    NTSTATUS status;
+
+    FIXME("routine %p, flags %Ix semi-stub.\\n", routine, flags);
+
+    EnterCriticalSection( &running_cs );
+    if (!(status = add_routine( (void **)load_image_notify_routines, ARRAY_SIZE(load_image_notify_routines), routine )))
+        start_server_notifications();
+    LeaveCriticalSection( &running_cs );
+    return status;
+""")
+
+# requests and the end of a driver
+edit(n, """static NTSTATUS dispatch_irp( DEVICE_OBJECT *device, IRP *irp, struct dispatch_context *context )
+{
+""", """static const char requests[] = "requests";  /* the main loop has or gets one, for wait_not_running() */
+static NTSTATUS WINAPI unhandled_irp( DEVICE_OBJECT *device, IRP *irp );
+
+static NTSTATUS dispatch_irp( DEVICE_OBJECT *device, IRP *irp, struct dispatch_context *context )
+{
+    struct wine_driver *driver = CONTAINING_RECORD( device->DriverObject, struct wine_driver, driver_obj );
+    struct running run;
+    BOOL unloading;
+""")
+edit(n, """    KeEnterCriticalRegion();
+    status = IoCallDriver( device, irp );
+    KeLeaveCriticalRegion();
+""", """    EnterCriticalSection( &running_cs );
+    if (!(unloading = driver->unloading)) begin_running( &run, driver );
+    LeaveCriticalSection( &running_cs );
+    if (unloading)
+    {
+        --irp->CurrentLocation;  /* as IoCallDriver does */
+        --irp->Tail.Overlay.CurrentStackLocation;
+        status = unhandled_irp( device, irp );
+    }
+    else
+    {
+        KeEnterCriticalRegion();
+        status = IoCallDriver( device, irp );
+        KeLeaveCriticalRegion();
+        end_running( &run );
+    }
+""")
+edit(n, """    driver->driver_obj.DriverUnload( &driver->driver_obj );
+
+""", """    EnterCriticalSection( &running_cs );
+    driver->unloading = TRUE;
+    LeaveCriticalSection( &running_cs );
+    wait_not_running( driver );
+
+    driver->driver_obj.DriverUnload( &driver->driver_obj );
+
+""")
+edit(n, """    FreeLibrary( ldr->DllBase );
+    IoDeleteDriver( &driver->driver_obj );
+""", """    /* its devices are gone, but a request for one may already be on its way */
+    if (wait_not_running( requests )) FreeLibrary( ldr->DllBase );
+    else ObReferenceObject( &driver->driver_obj );  /* keep both */
+    IoDeleteDriver( &driver->driver_obj );
+""")
+edit(n, """    struct wine_driver *driver;
+    HANDLE handles[2];
+""", """    struct wine_driver *driver;
+    struct running run;
+    HANDLE handles[2];
+""")
+edit(n, """        EnterCriticalSection( &irp_completion_cs );
+
+        SERVER_START_REQ( get_next_device_request )
+""", """        begin_running( &run, requests );
+        EnterCriticalSection( &irp_completion_cs );
+
+        SERVER_START_REQ( get_next_device_request )
+""")
+edit(n, """            status = dispatch_funcs[context.params.type]( &context );
+            if (!context.in_buff) context.in_size = 4096;
+            break;
+""", """            status = dispatch_funcs[context.params.type]( &context );
+            end_running( &run );
+            if (!context.in_buff) context.in_size = 4096;
+            break;
+""")
+edit(n, """            context.in_buff = NULL;
+            /* restart with larger buffer */
+            break;
+        case STATUS_PENDING:
+""", """            context.in_buff = NULL;
+            end_running( &run );
+            /* restart with larger buffer */
+            break;
+        default:
+            end_running( &run );
+            break;
+        case STATUS_PENDING:
+            end_running( &run );
+""")
+for name, s in files.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# wineserver tells every driver that asked about each process or thread that is opened, and Wine then opens that process
+# or thread itself to hand it to the driver. wineserver left out what the same driver host opened, but with two hosts
+# (each driver without a load order group has its own) every report made the other one open it again, for ever: both and
+# wineserver were busy all the time, new requests waited behind the queue, and a third host made it grow. What any of
+# these hosts opens is no longer reported, and a driver that only asked for loaded DLLs doesn't open anything.
+# With two hosts only the first one was told the names of loaded DLLs, the others got an empty one. And wineserver took a
+# host that wanted no more reports off its list twice, which wrote to the entries (maybe freed) that were next to it before:
+# other hosts got no more reports either, and one that asked again got none.
+silver_driver_echo() { # <Wine source directory>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-driver-echo v1'
+edits = {
+    'server/device.c': [
+        ("""    if (list_empty( &ob_managers )) return;
+
+    memset( &params, 0, sizeof(params) );
+    params.ob.type        = IRP_CALL_OB;
+""", """    if (list_empty( &ob_managers )) return;
+
+    /* Not a handle that a driver host opened: ntoskrnl opens the process or thread a notification is about to hand it
+     * to the driver's callbacks, and reporting that would queue the next notification, endlessly.
+     * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: nor to the other hosts, whose
+     * opens would come back here. */
+    LIST_FOR_EACH_ENTRY( manager, &ob_managers, struct device_manager, ob_entry )
+        if (current && get_process_id( current->process ) == manager->ob_host) return;
+
+    memset( &params, 0, sizeof(params) );
+    params.ob.type        = IRP_CALL_OB;
+"""),
+        ("""        /* Not a handle the driver host opened itself: ntoskrnl opens the process or thread a
+         * notification is about to hand it to the driver's callbacks, and reporting that open
+         * would queue the next notification, endlessly. */
+        if (current && get_process_id( current->process ) == manager->ob_host) continue;
+""", ''),
+        ("""    else if (!list_empty( &manager->ob_entry )) list_remove( &manager->ob_entry );
+""", """    else if (!list_empty( &manager->ob_entry ))
+    {
+        list_remove( &manager->ob_entry );
+        list_init( &manager->ob_entry );  /* """ + mark + """: it is looked at and removed again later */
+    }
+"""),
+        ("""    if (list_empty( &ob_managers )) return;
+    if (!(iosb = create_iosb_buffer( name, name_len ))) return;
+""", """    if (list_empty( &ob_managers )) return;
+"""),
+        ("""        if ((irp = create_irp( NULL, &params, NULL )))
+        {
+            irp->iosb = (struct iosb *)grab_object( iosb );
+            add_irp_to_queue( manager, irp, NULL );
+            release_object( irp );
+        }
+    }
+    release_object( iosb );
+}
+""", """        /* """ + mark + """: a name for each host, the first one to get its request takes it away */
+        if (!(iosb = create_iosb_buffer( name, name_len ))) return;
+        if ((irp = create_irp( NULL, &params, NULL )))
+        {
+            irp->iosb = (struct iosb *)grab_object( iosb );
+            add_irp_to_queue( manager, irp, NULL );
+            release_object( irp );
+        }
+        release_object( iosb );
+    }
+}
+"""),
+    ],
+    'dlls/ntoskrnl.exe/ntoskrnl.c': [
+        ("""    void *object = NULL;
+    HANDLE handle;
+
+    if (context->params.ob.object_type == OBJ_NOTIFY_PROCESS)
+    {
+""", """    void *object = NULL;
+    HANDLE handle;
+    unsigned int i;
+
+    /* """ + mark + """: wineserver sends these to a driver that only asked for loaded images too */
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < ARRAY_SIZE(ob_op_registrations) && !ob_op_registrations[i].group; i++) /* nothing */;
+    LeaveCriticalSection( &running_cs );
+    if (i == ARRAY_SIZE(ob_op_registrations)) return STATUS_SUCCESS;
+
+    if (context->params.ob.object_type == OBJ_NOTIFY_PROCESS)
+    {
+"""),
+    ],
+}
+files = {n: open(sys.argv[1] + '/' + n, encoding='utf-8').read() for n in edits}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: the tree has only part of ' + mark + ': run fetch for a new tree')
+for name, changes in edits.items():
+    for old, new in changes:
+        if files[name].count(old) != 1:
+            sys.exit('ERROR: %s: %r is not where silver_driver_echo expects it' % (name, old.strip().splitlines()[0]))
+        files[name] = files[name].replace(old, new)
+for name, s in files.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A kernel timer that a driver sets again just as it fires stopped the process that all drivers run in: KeSetTimerEx held
+# the lock that the timer's callback was waiting for, and waited for that callback. A driver that cancelled a timer from the
+# timer's own routine waited for itself. Now a timer that is set again or cancelled is just taken off a list, and a callback
+# that comes too late does nothing, as on Windows: KeCancelTimer doesn't wait, KeFlushQueuedDpcs does (it was a stub), and
+# a driver is unloaded after such a wait. After its routine has started a timer that fires once is not touched any more, so
+# the routine may free it, and it no longer counts as set. Still like this in Wine 11.21.
+silver_driver_timer() { # <dlls/ntoskrnl.exe>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-driver-timer v1'
+files = {n: open(sys.argv[1] + '/' + n, encoding='utf-8').read() for n in ('sync.c', 'ntoskrnl.c', 'ntoskrnl_private.h')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntoskrnl.exe has only part of ' + mark + ': run fetch for a new tree')
+
+def edit(name, old, new):
+    if files[name].count(old) != 1:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/%s: %r is not where silver_driver_timer expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = files[name].replace(old, new)
+
+def cut(start, end, new):
+    s = files['sync.c']
+    if s.count(start) != 1 or end not in s[s.index(start):]:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/sync.c: %r is not where silver_driver_timer expects it' % start.strip().splitlines()[0])
+    a = s.index(start)
+    files['sync.c'] = s[:a] + new + s[s.index(end, a):]
+
+cut("""static void CALLBACK ke_timer_complete_proc(""", """/***********************************************************************
+ *           KeInitializeTimerEx """, """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the timers that are set, needs
+ * sync_cs. A callback only trusts this list, its timer may be cancelled, set again or freed by then. */
+struct active_timer
+{
+    struct list entry;
+    KTIMER *timer;
+    KDPC *dpc;
+    LONG period;
+    TP_TIMER *tp;
+};
+static struct list active_timers = LIST_INIT( active_timers );
+static const char dpcs[] = "dpcs";  /* for wait_not_running() */
+
+/* take a timer off the list; the caller closes what it returns, without the lock */
+static TP_TIMER *remove_active_timer( const KTIMER *timer )
+{
+    struct active_timer *active;
+
+    LIST_FOR_EACH_ENTRY( active, &active_timers, struct active_timer, entry )
+    {
+        TP_TIMER *tp = active->tp;
+
+        if (active->timer != timer) continue;
+        list_remove( &active->entry );
+        free( active );
+        return tp;
+    }
+    return NULL;
+}
+
+static void close_timer( TP_TIMER *tp )
+{
+    if (!tp) return;
+    SetThreadpoolTimer( tp, NULL, 0, 0 );
+    CloseThreadpoolTimer( tp );
+}
+
+static void CALLBACK ke_timer_complete_proc(PTP_CALLBACK_INSTANCE instance, void *context, PTP_TIMER tp_timer)
+{
+    PKDEFERRED_ROUTINE routine = NULL;
+    struct active_timer *active;
+    void *args[3] = { NULL };
+    TP_TIMER *done = NULL;
+    HANDLE event = NULL;
+    struct running run;
+    KDPC *dpc = NULL;
+    KTIMER *timer;
+
+    TRACE("instance %p, tp_timer %p.\\n", instance, tp_timer);
+
+    EnterCriticalSection( &sync_cs );
+    LIST_FOR_EACH_ENTRY( active, &active_timers, struct active_timer, entry ) if (active->tp == tp_timer) break;
+    if (&active->entry == &active_timers)
+    {
+        LeaveCriticalSection( &sync_cs );  /* cancelled or set again just now */
+        return;
+    }
+    timer = active->timer;
+    if ((dpc = active->dpc) && (routine = dpc->DeferredRoutine))
+    {
+        args[0] = dpc->DeferredContext;
+        args[1] = dpc->SystemArgument1;
+        args[2] = dpc->SystemArgument2;
+    }
+    timer->Header.SignalState = TRUE;
+    /* threads that wait already go on after the routine */
+    if (timer->Header.WaitListHead.Blink)
+        DuplicateHandle( GetCurrentProcess(), timer->Header.WaitListHead.Blink, GetCurrentProcess(), &event, 0, FALSE, DUPLICATE_SAME_ACCESS );
+    if (!active->period)
+    {
+        timer->Header.Inserted = FALSE;
+        done = remove_active_timer( timer );
+    }
+    begin_running( &run, dpcs );
+    LeaveCriticalSection( &sync_cs );
+
+    if (routine)
+    {
+        TRACE("Calling dpc->DeferredRoutine %p, dpc->DeferredContext %p.\\n", routine, args[0]);
+        routine( dpc, args[0], args[1], args[2] );
+    }
+    end_running( &run );
+    if (event)
+    {
+        SetEvent( event );
+        CloseHandle( event );
+    }
+    if (done) CloseThreadpoolTimer( done );
+}
+
+/***********************************************************************
+ *           KeFlushQueuedDpcs   (NTOSKRNL.EXE.@)
+ */
+void WINAPI KeFlushQueuedDpcs(void)
+{
+    TRACE("\\n");
+    wait_not_running( dpcs );
+}
+
+""")
+cut("""    BOOL ret;
+
+    TRACE("timer %p, duetime %s, period %ld, dpc %p.\\n",
+""", """/***********************************************************************
+ *           KeDelayExecutionThread """, """    struct active_timer *active;
+    TP_TIMER *old;
+    BOOL ret;
+
+    TRACE("timer %p, duetime %s, period %ld, dpc %p.\\n",
+        timer, wine_dbgstr_longlong(duetime.QuadPart), period, dpc);
+
+    EnterCriticalSection( &sync_cs );
+    old = remove_active_timer( timer );
+    ret = timer->Header.Inserted;
+    timer->DueTime.QuadPart = duetime.QuadPart;
+    timer->Period = period;
+    timer->Dpc = dpc;
+    timer->Header.SignalState = FALSE;
+    if (timer->Header.WaitListHead.Blink) ResetEvent( timer->Header.WaitListHead.Blink );
+
+    if ((active = malloc( sizeof(*active) )) && (active->tp = CreateThreadpoolTimer( ke_timer_complete_proc, NULL, NULL )))
+    {
+        active->timer = timer;
+        active->dpc = dpc;
+        active->period = period;
+        list_add_tail( &active_timers, &active->entry );
+        timer->Header.Inserted = TRUE;
+        SetThreadpoolTimer( active->tp, (FILETIME *)&duetime, period, 0 );
+    }
+    else
+    {
+        ERR("Could not create thread pool timer.\\n");
+        free( active );
+        timer->Header.Inserted = FALSE;
+    }
+    LeaveCriticalSection( &sync_cs );
+    close_timer( old );
+    return ret;
+}
+
+BOOLEAN WINAPI KeCancelTimer( KTIMER *timer )
+{
+    TP_TIMER *old;
+    BOOL ret;
+
+    TRACE("timer %p.\\n", timer);
+
+    EnterCriticalSection( &sync_cs );
+    old = remove_active_timer( timer );
+    ret = timer->Header.Inserted;
+    timer->Header.Inserted = FALSE;
+    LeaveCriticalSection( &sync_cs );
+    close_timer( old );
+    return ret;
+}
+
+""")
+edit('ntoskrnl.c', """/*********************************************************************
+ *           KeFlushQueuedDpcs    (NTOSKRNL.@)
+ */
+void WINAPI KeFlushQueuedDpcs(void)
+{
+    FIXME("stub!\\n");
+}
+
+""", "")
+edit('ntoskrnl.c', """    /* its devices are gone, but a request for one may already be on its way */
+""", """    KeFlushQueuedDpcs();  /* """ + mark + """ */
+    /* its devices are gone, but a request for one may already be on its way */
+""")
+edit('ntoskrnl_private.h', """BOOL wait_not_running( const void *what );
+""", """BOOL wait_not_running( const void *what );
+void WINAPI KeFlushQueuedDpcs(void);  /* """ + mark + """ */
+""")
+for name, s in files.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A program's StartService waited 3 s at most for another service that was being started, then failed (ERROR_SERVICE_DATABASE_LOCKED).
+# A service that starts for the first time under Rosetta can take 20 s (CrossOver gives it 40 s for that reason), and in that
+# time nothing else could be started, not even RpcSs, which COM starts when it needs it. Windows has no such limit. It waits
+# 30 s now: less than the 40 s, so a service that starts another one before it answers itself still gets there. And a
+# service that runs already says so at once. Still like this in Wine 11.21. Test: runtime/test/sp-svcwait.c.
+silver_service_wait() { # <programs/services/rpc.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-service-wait v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """    if (!scmdatabase_lock_startup(service->service_entry->db, 3000))
+        return ERROR_SERVICE_DATABASE_LOCKED;
+"""
+new = """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: another service may take long
+     * to start, which doesn't matter for one that runs already */
+    service_lock(service->service_entry);
+    running = service->service_entry->process &&
+              WaitForSingleObject(service->service_entry->process->process, 0) == WAIT_TIMEOUT;
+    service_unlock(service->service_entry);
+    if (running) return ERROR_SERVICE_ALREADY_RUNNING;
+
+    if (!scmdatabase_lock_startup(service->service_entry->db, 30000))
+        return ERROR_SERVICE_DATABASE_LOCKED;
+"""
+head = """    struct sc_service_handle *service;
+    DWORD err;
+
+    WINE_TRACE("(%p, %ld, %p)\\n", hService, dwNumServiceArgs, lpServiceArgVectors);
+"""
+for text in (old, head):
+    if s.count(text) != 1:
+        sys.exit('ERROR: programs/services/rpc.c: %r is not where silver_service_wait expects it' % text.strip().splitlines()[0])
+s = s.replace(old, new).replace(head, head.replace('    DWORD err;\n', '    BOOL running;\n    DWORD err;\n'))
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
 print('applied ' + mark)
 PY
 }
