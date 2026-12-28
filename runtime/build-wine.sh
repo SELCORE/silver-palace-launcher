@@ -76,7 +76,8 @@
 #   A controller that comes back at once gets new device names (silver_bus_name, silver_xinput_name,
 #   silver_hid_name). One that goes away while it is still being set up no longer leaves an entry behind that
 #   can stop the device thread (silver_pnp_stale), and a read that is cancelled just as it ends no longer stops the
-#   driver host (silver_irp_cancel).
+#   driver host (silver_irp_cancel). Nor does a program that uses a controller at the moment it goes away
+#   (silver_hid_remove).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1440,6 +1441,7 @@ silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off
 silver_bus_name dlls/winebus.sys|winebus: every controller device gets a new name, so a controller that comes back very quickly does not fail on the name of the old one
 silver_xinput_name dlls/winexinput.sys|winexinput: the same for the two devices made for a controller
 silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
+silver_hid_remove dlls/hidclass.sys|hidclass: a controller is only taken apart once no request is using it, and a cancel no longer looks at a freed queue; a program that closed a controller or asked it something while it was unplugged could end the program that runs the controller drivers, or make every controller request hang
 silver_pnp_stale dlls/ntoskrnl.exe/pnp.c|ntoskrnl: a device that was removed is also taken off the list of devices to look at again, so the thread that notices new devices does not work on freed memory
 silver_irp_cancel dlls/ntoskrnl.exe/ntoskrnl.c|ntoskrnl: a cancel that arrives after its request has ended is ignored, it used to work on freed memory and could end the program that runs the controller drivers
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
@@ -2019,6 +2021,311 @@ if src.count(old) != 1 or src.count(var) != 1:
 src = src.replace(var, var + '    static LONG name_index;\n').replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# hidclass.sys looked at a controller's "removed" flag once at the start of a request and then went on with the
+# request queue, the report descriptor and the parent device, while the removal freed them on another thread. With a
+# pause put in there (Linux, Wine 11.0, sp-hidstorm.c, freed memory filled) a close at that moment crashed
+# winedevice.exe in 4 of 4 runs and an ioctl in 3 of 12; a cancel spun on the lock of a freed queue, so every
+# request to every device hung (3 of 12, once more with the ioctl). After: 0 of 32. Without the pause none of it
+# was seen. Wine 11.21 has the same code. A request now holds remove_lock shared, the removal waits for it.
+silver_hid_remove() { # <dlls/hidclass.sys>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-hid-remove v1'
+d = sys.argv[1]
+src = {}
+for name in ('hid.h', 'device.c', 'pnp.c'):
+    with open(d + '/' + name, encoding='utf-8') as f:
+        src[name] = f.read()
+if all(mark in s for s in src.values()):
+    print('already ' + mark)
+    sys.exit(0)
+
+def edit(name, what, old, new, count=1):
+    if src[name].count(old) != count:
+        sys.exit('ERROR: dlls/hidclass.sys/%s is not as expected (silver-hid-remove): %s' % (name, what))
+    src[name] = src[name].replace(old, new)
+
+edit('hid.h', 'struct phys_device', r"""    struct list queues;
+    BOOL removed;
+""", r"""    struct list queues;
+    BOOL removed;
+    SRWLOCK remove_lock;  /* Silver Palace, """ + mark + r""": shared while a request runs, a removal
+                           * sets removed with it exclusive. Never complete an IRP with it exclusive:
+                           * a cancel that waits for a request would never end */
+""")
+edit('hid.h', 'the queue functions', r"""void hid_queue_remove_pending_irps( struct hid_queue *queue );
+void hid_queue_destroy( struct hid_queue *queue );
+""", r"""void hid_queue_take_pending_irps( struct hid_queue *queue, LIST_ENTRY *irps );
+void hid_queue_free( struct hid_queue *queue );
+void hid_complete_removed_irps( LIST_ENTRY *irps );
+BOOL hid_request_begin( struct phys_device *pdo );
+void hid_request_end( struct phys_device *pdo );
+void hid_set_removed( struct phys_device *pdo );
+""")
+
+edit('device.c', 'read_cancel_routine', r"""    struct hid_queue *queue = irp->Tail.Overlay.OriginalFileObject->FsContext;
+    KIRQL irql;
+
+    TRACE("cancel %p IRP on device %p\n", irp, device);
+
+    IoReleaseCancelSpinLock(irp->CancelIrql);
+
+    KeAcquireSpinLock( &queue->lock, &irql );
+
+    RemoveEntryList(&irp->Tail.Overlay.ListEntry);
+
+    KeReleaseSpinLock( &queue->lock, irql );
+""", r"""    struct hid_queue *queue = irp->Tail.Overlay.OriginalFileObject->FsContext;
+    struct phys_device *pdo = pdo_from_DEVICE_OBJECT( device );
+    KIRQL irql, queue_irql;
+
+    TRACE("cancel %p IRP on device %p\n", irp, device);
+
+    IoReleaseCancelSpinLock(irp->CancelIrql);
+
+    /* """ + mark + r""": a removal frees the queues with pdo->lock held, after it took every IRP off
+     * them. An IRP that is still on its queue means that the queue is still there. */
+    KeAcquireSpinLock( &pdo->lock, &irql );
+    if (!IsListEmpty( &irp->Tail.Overlay.ListEntry ))
+    {
+        KeAcquireSpinLock( &queue->lock, &queue_irql );
+        RemoveEntryList(&irp->Tail.Overlay.ListEntry);
+        KeReleaseSpinLock( &queue->lock, queue_irql );
+    }
+    KeReleaseSpinLock( &pdo->lock, irql );
+""")
+edit('device.c', 'hid_queue_remove_pending_irps', r"""void hid_queue_remove_pending_irps( struct hid_queue *queue )
+{
+    IRP *irp;
+
+    while ((irp = hid_queue_pop_irp( queue )))
+    {
+        irp->IoStatus.Status = STATUS_DEVICE_NOT_CONNECTED;
+        IoCompleteRequest( irp, IO_NO_INCREMENT );
+    }
+}
+
+void hid_queue_destroy( struct hid_queue *queue )
+{
+    hid_queue_remove_pending_irps( queue );
+    while (queue->length--) hid_report_decref( queue->reports[queue->length] );
+    list_remove( &queue->entry );
+    free( queue );
+}
+""", r"""void hid_queue_take_pending_irps( struct hid_queue *queue, LIST_ENTRY *irps )
+{
+    IRP *irp;
+
+    while ((irp = hid_queue_pop_irp( queue ))) InsertTailList( irps, &irp->Tail.Overlay.ListEntry );
+}
+
+/* the caller has taken it off the device's list, and its IRPs off it */
+void hid_queue_free( struct hid_queue *queue )
+{
+    while (queue->length--) hid_report_decref( queue->reports[queue->length] );
+    free( queue );
+}
+
+/* call it without pdo->lock: a cancel waits for that lock and keeps the completion of IRPs waiting */
+void hid_complete_removed_irps( LIST_ENTRY *irps )
+{
+    LIST_ENTRY *entry;
+    IRP *irp;
+
+    while ((entry = RemoveHeadList( irps )) != irps)
+    {
+        irp = CONTAINING_RECORD( entry, IRP, Tail.Overlay.ListEntry );
+        irp->IoStatus.Status = STATUS_DEVICE_NOT_CONNECTED;
+        IoCompleteRequest( irp, IO_NO_INCREMENT );
+    }
+}
+
+/* """ + mark + r""": a request used to look at removed once and then go on with the queue, the
+ * collection and the parent device, which the removal frees on another thread. Now the removal waits. */
+BOOL hid_request_begin( struct phys_device *pdo )
+{
+    AcquireSRWLockShared( &pdo->remove_lock );
+    if (!pdo->removed) return TRUE;
+    ReleaseSRWLockShared( &pdo->remove_lock );
+    return FALSE;
+}
+
+void hid_request_end( struct phys_device *pdo )
+{
+    ReleaseSRWLockShared( &pdo->remove_lock );
+}
+
+void hid_set_removed( struct phys_device *pdo )
+{
+    KIRQL irql;
+
+    AcquireSRWLockExclusive( &pdo->remove_lock );
+    KeAcquireSpinLock( &pdo->lock, &irql );  /* for hid_device_queue_input */
+    pdo->removed = TRUE;
+    KeReleaseSpinLock( &pdo->lock, irql );
+    ReleaseSRWLockExclusive( &pdo->remove_lock );
+}
+""")
+
+check = r"""    KeAcquireSpinLock( &pdo->lock, &irql );
+    removed = pdo->removed;
+    KeReleaseSpinLock( &pdo->lock, irql );
+
+    if (removed)
+    {
+"""
+edit('device.c', 'the checks for a removed device', check, r"""    if (!hid_request_begin( pdo ))
+    {
+""", 4)
+
+# pdo_ioctl
+edit('device.c', 'the variables of pdo_ioctl', r"""    const WCHAR *str;
+    BOOL removed;
+    KIRQL irql;
+""", r"""    const WCHAR *str;
+""")
+edit('device.c', 'the end of pdo_ioctl', r"""            status = STATUS_NOT_SUPPORTED;
+            break;
+        }
+    }
+
+    if (status != STATUS_PENDING)
+""", r"""            status = STATUS_NOT_SUPPORTED;
+            break;
+        }
+    }
+    hid_request_end( pdo );
+
+    if (status != STATUS_PENDING)
+""")
+
+# pdo_read
+edit('device.c', 'the variables of pdo_read', r"""    HIDP_COLLECTION_DESC *desc = pdo->collection_desc;
+    IO_STACK_LOCATION *irpsp = IoGetCurrentIrpStackLocation(irp);
+    struct hid_report *report;
+    BOOL removed;
+    KIRQL irql;
+""", r"""    IO_STACK_LOCATION *irpsp = IoGetCurrentIrpStackLocation(irp);
+    struct hid_report *report;
+    NTSTATUS status;
+""")
+edit('device.c', 'pdo_read', r"""    if (irpsp->Parameters.Read.Length < desc->InputLength)
+    {
+        irp->IoStatus.Status""", r"""    if (irpsp->Parameters.Read.Length < pdo->collection_desc->InputLength)
+    {
+        hid_request_end( pdo );
+        irp->IoStatus.Status""")
+edit('device.c', 'pdo_read', r"""    if ((report = hid_queue_pop_report( queue )))
+    {
+        memcpy( irp->AssociatedIrp.SystemBuffer""", r"""    if ((report = hid_queue_pop_report( queue )))
+    {
+        hid_request_end( pdo );
+        memcpy( irp->AssociatedIrp.SystemBuffer""")
+edit('device.c', 'pdo_read', r"""    return hid_queue_push_irp( queue, irp );
+""", r"""    status = hid_queue_push_irp( queue, irp );
+    hid_request_end( pdo );
+    return status;
+""")
+
+# pdo_write
+edit('device.c', 'pdo_write', r"""    NTSTATUS status = hid_device_xfer_report( pdo, IOCTL_HID_WRITE_REPORT, irp );
+""", r"""    NTSTATUS status = STATUS_DELETE_PENDING;
+
+    if (hid_request_begin( pdo ))
+    {
+        status = hid_device_xfer_report( pdo, IOCTL_HID_WRITE_REPORT, irp );
+        hid_request_end( pdo );
+    }
+""")
+
+# pdo_create
+edit('device.c', 'the variables of pdo_create', r"""    struct hid_queue *queue;
+    BOOL removed;
+    KIRQL irql;
+""", r"""    struct hid_queue *queue;
+    KIRQL irql;
+""")
+edit('device.c', 'pdo_create', r"""        irp->Tail.Overlay.OriginalFileObject->FsContext = queue;
+        irp->IoStatus.Status = STATUS_SUCCESS;
+    }
+""", r"""        irp->Tail.Overlay.OriginalFileObject->FsContext = queue;
+        irp->IoStatus.Status = STATUS_SUCCESS;
+    }
+    hid_request_end( pdo );
+""")
+
+# pdo_close
+edit('device.c', 'the variables of pdo_close', r"""    struct phys_device *pdo = pdo_from_DEVICE_OBJECT( device );
+    BOOL removed;
+    KIRQL irql;
+""", r"""    struct phys_device *pdo = pdo_from_DEVICE_OBJECT( device );
+    LIST_ENTRY irps;
+    KIRQL irql;
+""")
+edit('device.c', 'pdo_close', r"""        list_remove( &queue->entry );
+        KeReleaseSpinLock( &pdo->lock, irql );
+        hid_queue_destroy( queue );
+    }
+""", r"""        list_remove( &queue->entry );
+        KeReleaseSpinLock( &pdo->lock, irql );
+        InitializeListHead( &irps );
+        hid_queue_take_pending_irps( queue, &irps );
+        hid_queue_free( queue );
+        hid_complete_removed_irps( &irps );
+    }
+    hid_request_end( pdo );
+""")
+
+edit('pnp.c', 'the variables of pdo_pnp', r"""    struct hid_queue *queue, *next;
+    KIRQL irql;
+
+    TRACE("irp %p, minor""", r"""    struct hid_queue *queue, *next;
+    LIST_ENTRY irps;
+    KIRQL irql;
+
+    TRACE("irp %p, minor""")
+edit('pnp.c', 'the removal in pdo_pnp', r"""        case IRP_MN_REMOVE_DEVICE:
+            send_wm_input_device_change( pdo, GIDC_REMOVAL );
+""", r"""        case IRP_MN_REMOVE_DEVICE:
+            hid_set_removed( pdo );  /* """ + mark + r""" */
+            send_wm_input_device_change( pdo, GIDC_REMOVAL );
+""")
+edit('pnp.c', 'the queues in pdo_pnp', r"""            KeAcquireSpinLock( &pdo->lock, &irql );
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+                hid_queue_destroy( queue );
+            KeReleaseSpinLock( &pdo->lock, irql );
+""", r"""            InitializeListHead( &irps );
+            KeAcquireSpinLock( &pdo->lock, &irql );
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+            {
+                hid_queue_take_pending_irps( queue, &irps );
+                list_remove( &queue->entry );
+                hid_queue_free( queue );
+            }
+            KeReleaseSpinLock( &pdo->lock, irql );
+            hid_complete_removed_irps( &irps );
+""")
+edit('pnp.c', 'the surprise removal in pdo_pnp', r"""            KeAcquireSpinLock( &pdo->lock, &irql );
+            pdo->removed = TRUE;
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+                hid_queue_remove_pending_irps( queue );
+            KeReleaseSpinLock( &pdo->lock, irql );
+""", r"""            hid_set_removed( pdo );
+            InitializeListHead( &irps );
+            KeAcquireSpinLock( &pdo->lock, &irql );
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+                hid_queue_take_pending_irps( queue, &irps );
+            KeReleaseSpinLock( &pdo->lock, irql );
+            hid_complete_removed_irps( &irps );
+""")
+
+for name, s in src.items():
+    with open(d + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
 print('applied ' + mark)
 PY
 }
