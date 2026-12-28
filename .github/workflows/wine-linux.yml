@@ -33,10 +33,6 @@ jobs:
           files() { find "$WORK/wine-src" -type f -print0 | sort -z | xargs -0 sha256sum; }
           files > before; runtime/build-wine.sh patch > patch.log 2>&1 || { tail -5 patch.log; exit 1; }
           files > after; diff before after
-      - name: The patches under our edits (once, goes away again)
-        run: |
-          cd "$WORK/endfield"; tar -cJf /tmp/e.tar.xz x64; sha256sum /tmp/e.tar.xz
-          echo BEGIN64; base64 -w 2000 /tmp/e.tar.xz | sed 's/^/@@/'; echo END64
       - name: Build tools
         run: |
           sudo apt-get update -qq

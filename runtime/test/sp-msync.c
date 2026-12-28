@@ -225,29 +225,40 @@ static void test_any(void)
     if (sent != taken) failed = 1;
 }
 
-static double create_some( HANDLE *list, int count )
+static HANDLE new_event(void)
+{
+    HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
+    if (!event) printf( "no event: %lu\n", GetLastError() ), exit( 1 );
+    return event;
+}
+
+/* closes an old event and makes two new ones, over and over; the time for each of these three */
+enum { ROUNDS = 1000 };
+static double churn( HANDLE *old, HANDLE *made )
 {
     double t = now();
-    for (int i = 0; i < count; i++) if (!(list[i] = CreateEventW( NULL, FALSE, FALSE, NULL ))) printf( "no event: %lu\n", GetLastError() ), exit( 1 );
-    return (now() - t) * 1e6 / count;
+    for (int i = 0; i < ROUNDS; i++) { CloseHandle( old[i] ); made[2 * i] = new_event(); made[2 * i + 1] = new_event(); }
+    return (now() - t) * 1e6 / ROUNDS / 3;
 }
 
 static void test_create(void)
 {
-    enum { LIVE = 40000, SOME = 2000 };
-    static HANDLE live[LIVE], few[SOME], more[SOME];
-    double first, later;
+    static const int lives[] = { 0, 5000, 20000, 80000 };
+    static HANDLE live[80000], old[ROUNDS], made[2 * ROUNDS];
+    double us[ARRAYSIZE(lives)];
 
-    first = create_some( few, SOME );
-    create_some( live, LIVE );
-    CloseHandle( few[0] );
-    Sleep( 100 );
-    later = create_some( more, SOME );
-    for (int i = 1; i < SOME; i++) CloseHandle( few[i] );
-    for (int i = 0; i < LIVE; i++) CloseHandle( live[i] );
-    for (int i = 0; i < SOME; i++) CloseHandle( more[i] );
-    printf( "create            %s: %.1f us an event with few objects, %.1f us with %d\n", later > first * 4 + 5 ? "BAD" : "ok ", first, later, LIVE );
-    if (later > first * 4 + 5) failed = 1;
+    for (unsigned int n = 0; n < ARRAYSIZE(lives); n++)
+    {
+        for (int i = 0; i < ROUNDS; i++) old[i] = new_event();
+        for (int i = 0; i < lives[n]; i++) live[i] = new_event();
+        us[n] = churn( old, made );
+        for (int i = 0; i < 2 * ROUNDS; i++) CloseHandle( made[i] );
+        for (int i = 0; i < lives[n]; i++) CloseHandle( live[i] );
+    }
+    printf( "create            %s: us to make or close an event", us[3] > us[0] * 2 + 5 ? "BAD" : "ok " );
+    for (unsigned int n = 0; n < ARRAYSIZE(lives); n++) printf( "%s %.1f with %d others", n ? "," : "", us[n], lives[n] );
+    printf( "\n" );
+    if (us[3] > us[0] * 2 + 5) failed = 1;
 }
 
 int main( int argc, char **argv )
