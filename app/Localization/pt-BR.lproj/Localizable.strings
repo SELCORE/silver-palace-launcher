@@ -981,7 +981,6 @@
 "이 폴더는 이미 런처의 게임 자리예요. 다른 곳에 있는 게임 폴더를 골라 주세요: %@" = "Esta pasta já é o local do jogo do launcher. Escolha uma pasta do jogo de outro lugar: %@";
 "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %@" = "Não foi possível trazer a pasta do jogo. Verifique o espaço livre e a pasta original: %@";
 "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)." = "Não foi possível restaurar os ajustes (o disco pode estar sem espaço).";
-"저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요." = "O Modo de Pouca Energia está ativado. O jogo pode ficar lento ou travar. Você pode desativá-lo em Ajustes do Sistema > Bateria.";
 "데이터 폴더가 있는 디스크에 공간이 %@ MB밖에 없어요. 가득 차면 게임과 Wine 설정이 저장되지 않을 수 있어요. 공간을 비워 주세요." = "Restam só %@ MB no disco da pasta de dados. Se ele encher, as configurações do jogo e do Wine podem não ser salvas. Libere espaço.";
 "맥이 이 폴더를 읽지 못하게 막았어요. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 Silver Palace Launcher를 허용해 주세요: %@" = "O macOS bloqueou a leitura desta pasta. Permita o Silver Palace Launcher em Ajustes do Sistema > Privacidade e Segurança > Arquivos e Pastas: %@";
 "받아 둔 런타임을 써요." = "Usando o runtime já baixado.";
@@ -1116,9 +1115,6 @@
 "게임이 커서 수십 분 걸릴 수 있어요. 그동안 맥이 잠들지 않게 해 두고, 게임할 때는 이 디스크를 늘 연결해 둬야 해요." = "O jogo é grande, então pode levar dezenas de minutos. O Mac fica acordado enquanto isso. O disco precisa estar sempre conectado quando você jogar.";
 "디스크 유틸리티 열기" = "Abrir Utilitário de Disco";
 "D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요." = "Falta o D3DMetal, então o jogo é desenhado com DXMT (DX11). Podem aparecer buracos pretos em folhas e cabelos, e pode ficar mais lento.";
-"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Com o Wine arm64, o jogo é desenhado com DXMT em vez de D3DMetal. Se a imagem ficar estranha, desative em Ajustes > Experimental.";
-"게임이 DXMT(DX11)로 그려지고 있어요. 화면이 이상하면 D3DMetal로 바꿔 보세요." = "O jogo é desenhado com DXMT (DX11). Se a imagem ficar estranha, tente o D3DMetal.";
-"D3DMetal로 바꾸기" = "Mudar para D3DMetal";
 "그런 스냅샷이 없어요: %@" = "Esse snapshot não existe: %@";
 "스냅샷으로 되돌리는 중이에요. 끝난 뒤에 다시 해 주세요." = "Voltando para um snapshot agora. Tente de novo quando terminar.";
 "Windows 환경이 망가져 있어서 스냅샷을 만들지 않았어요. ‘자동으로 고치기’를 눌러 주세요." = "O ambiente Windows está danificado, então nenhum snapshot foi criado. Clique em “Corrigir automaticamente”.";

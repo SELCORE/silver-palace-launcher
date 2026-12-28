@@ -981,7 +981,6 @@
 "이 폴더는 이미 런처의 게임 자리예요. 다른 곳에 있는 게임 폴더를 골라 주세요: %@" = "Dieser Ordner ist schon der Spielort des Launchers. Wähle einen Spielordner an einem anderen Ort: %@";
 "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %@" = "Der Spielordner konnte nicht übernommen werden. Prüfe den freien Speicher und den Originalordner: %@";
 "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)." = "Die Einstellungen konnten nicht wiederhergestellt werden (vielleicht zu wenig Speicher).";
-"저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요." = "Der Stromsparmodus ist an. Das Spiel kann langsam laufen oder ruckeln. Du kannst ihn unter Systemeinstellungen > Batterie ausschalten.";
 "데이터 폴더가 있는 디스크에 공간이 %@ MB밖에 없어요. 가득 차면 게임과 Wine 설정이 저장되지 않을 수 있어요. 공간을 비워 주세요." = "Auf dem Laufwerk mit dem Datenordner sind nur noch %@ MB frei. Wenn es voll ist, werden Spiel- und Wine-Einstellungen eventuell nicht gespeichert. Gib Speicherplatz frei.";
 "맥이 이 폴더를 읽지 못하게 막았어요. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 Silver Palace Launcher를 허용해 주세요: %@" = "macOS hat das Lesen dieses Ordners blockiert. Erlaube Silver Palace Launcher unter Systemeinstellungen > Datenschutz & Sicherheit > Dateien und Ordner: %@";
 "받아 둔 런타임을 써요." = "Die bereits heruntergeladene Laufzeit wird verwendet.";
@@ -1116,9 +1115,6 @@
 "게임이 커서 수십 분 걸릴 수 있어요. 그동안 맥이 잠들지 않게 해 두고, 게임할 때는 이 디스크를 늘 연결해 둬야 해요." = "Das Spiel ist groß, das kann einige zehn Minuten dauern. Der Mac bleibt so lange wach. Beim Spielen muss das Laufwerk immer angeschlossen sein.";
 "디스크 유틸리티 열기" = "Festplattendienstprogramm öffnen";
 "D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요." = "D3DMetal fehlt, daher wird das Spiel mit DXMT (DX11) gezeichnet. In Blättern und Haaren können schwarze Löcher auftauchen, und es kann langsamer sein.";
-"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Mit arm64-Wine wird das Spiel mit DXMT statt D3DMetal gezeichnet. Wenn das Bild falsch aussieht, kannst du es unter Einstellungen > Experimentell ausschalten.";
-"게임이 DXMT(DX11)로 그려지고 있어요. 화면이 이상하면 D3DMetal로 바꿔 보세요." = "Das Spiel wird mit DXMT (DX11) gezeichnet. Wenn das Bild falsch aussieht, probiere D3DMetal.";
-"D3DMetal로 바꾸기" = "Zu D3DMetal wechseln";
 "그런 스냅샷이 없어요: %@" = "Diesen Snapshot gibt es nicht: %@";
 "스냅샷으로 되돌리는 중이에요. 끝난 뒤에 다시 해 주세요." = "Gerade wird ein Snapshot wiederhergestellt. Versuche es danach noch einmal.";
 "Windows 환경이 망가져 있어서 스냅샷을 만들지 않았어요. ‘자동으로 고치기’를 눌러 주세요." = "Die Windows-Umgebung ist beschädigt, daher wurde kein Snapshot erstellt. Drücke „Automatisch reparieren“.";

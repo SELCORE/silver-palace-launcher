@@ -1,5 +1,6 @@
 #!/bin/bash
-# The first screen of the app: one press has to be enough, and it has to fit in every language. The app's own code with a fake
+# The first screen of the app: one press has to be enough, and it has to fit in every language. Then the
+# windows of Game Start and crashes: each comes once. The app's own code with a fake
 # silverctl.sh, own settings, nothing opens on the screen. Needs swiftc, so only a mac runs it.
 #   test/first-setup.sh [folder for the pictures]
 set -uo pipefail
@@ -32,6 +33,8 @@ echo "$*" >> "$SILVER_HOME/did"
 case "$*" in
   status|settings) cat "$SILVER_HOME/$1" ;;
   mac-check) printf '%s\n' "spec_chip=Apple M4" spec_mem_gb=16 spec_gpu_cores=10 spec_macos=15.7 spec_air=1 rec_preset=quiet rec_retina=0 rec_vram_cap=1 rec_runtime_flavor=standard rec_power_preset=1 rec_bg_fps=20 ;;
+  install-runtime) [ ! -f "$SILVER_HOME/fail" ] || { echo "오류: no network"; exit 1; } ;;
+  "crash-fix rt") echo "crash_fix=rt" ;;
   "mac-check --apply") sleep 0.7; [ ! -f "$SILVER_HOME/fail" ] || exit 1; echo "$* done" >> "$SILVER_HOME/did" ;;
 esac
 C

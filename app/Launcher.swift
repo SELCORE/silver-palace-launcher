@@ -757,7 +757,7 @@ final class Runner: ObservableObject {
             logLine(text)
             let fixes = gpuStallFixes()
             if !fixes.isEmpty { text += " " + String(localized: "또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요.") }
-            showNotice(text, actions: fixes)
+            tellOnce("gpu", text, fixes)
             // 끈 뒤 감시꾼이 남기는 GPU 멈춤 기록(gpu_crash)으로 같은 알림을 또 띄우지 않게 해요
             UserDefaults.standard.set(Date().timeIntervalSince1970 + 120, forKey: "gpuCrashSeen")
             warmBlocked = true
@@ -766,8 +766,9 @@ final class Runner: ObservableObject {
         if let t = Double(s["auto_quit_at"] ?? ""), t > UserDefaults.standard.double(forKey: "autoQuitSeen") {
             UserDefaults.standard.set(t, forKey: "autoQuitSeen")
             if !first {
-                showNotice(String(localized: "게임이 멈춰서 자동으로 껐어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요."),
-                           action: String(localized: "문제 보고…")) { self.makeReport() }
+                let text = String(localized: "게임이 멈춰서 자동으로 껐어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요.")
+                logLine(text)
+                tellOnce("hang", text, [(title: String(localized: "문제 보고…"), run: { self.makeReport() })])
             }
         }
         // 창 없이 메모리가 너무 커진 게임을 감시꾼이 껐으면 한 번 알려요 (mem_quit="<때> <Wine 전체 MB>"). 런처가 닫혀 있던
@@ -818,7 +819,7 @@ final class Runner: ObservableObject {
             }
             addRollbackOffer(&text, &actions)
             logLine(text)
-            showNotice(text, actions: actions)
+            tellOnce("gpu", text, actions)
         }
         noteMemLow(s)
         // 게임이 튕겼으면 (macOS 크래시 보고서나 UE 크래시 폴더) 한 번 알려요. 멈춘 순간의 보고서는 런처가 이미 떠 뒀어요
@@ -831,7 +832,7 @@ final class Runner: ObservableObject {
                 var actions: [(title: String, run: () -> Void)] = [(title: String(localized: "진단 보내기…"), run: { self.makeReport() })]
                 addRollbackOffer(&text, &actions)
                 logLine(text)
-                showNotice(text, actions: actions)
+                tellOnce("crash", text, actions)
             }
         }
         tryShaderWarm()
@@ -961,8 +962,15 @@ final class Runner: ObservableObject {
             self.warmTried = .distantPast   // 바꾸려고 꺼 둔 공식 실행기를 바로 다시 미리 켜요
             // 실패하면 silverctl이 말한 진짜 이유를 같이 보여 줘요 (받기 말고도 실행기가 켜져 있거나 체크섬이 틀려도 실패해요)
             let why = self.lastError.map { String(localized: "Wine을 바꾸지 못했어요: \($0)") + " " + String(localized: "설정 > 고급에서 다시 해 볼 수 있어요.") }
-            self.showNotice(ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
-                               : why ?? String(localized: "새 Wine을 받지 못했어요. 설정 > 고급에서 다시 해 볼 수 있어요."))
+            let text = ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
+                          : why ?? String(localized: "새 Wine을 받지 못했어요. 설정 > 고급에서 다시 해 볼 수 있어요.")
+            // 저절로 바꾼 건 잘 됐으면 기록에만 남겨요. 안 됐으면 그 판에 한 번만 알려요 (켤 때마다 다시 해 보거든요)
+            if !auto { self.showNotice(text) } else {
+                self.logLine(text)
+                if !ok {
+                    if AskOnce.first("wineUpdate", expected) { self.showNotice(text) } else { self.lastError = nil; self.lastErrorKey = nil }
+                }
+            }
             then?(ok)
         }
     }
@@ -973,31 +981,30 @@ final class Runner: ObservableObject {
     func play() {
         // 처음에 알려 줄 것은 한 창에 모아서 한 번만 보여 줘요 (예전에는 최대 네 창이 차례로 떴어요)
         if let first = firstPlayNotice() {
+            first.seen()   // 닫기를 누르거나 설정을 열어도 본 거예요 (예전에는 ‘그래도 게임시작’만 쳐서, 닫으면 누를 때마다 다시 떴어요)
             showNotice(first.text, actions: first.fixes + [
-                (title: String(localized: "그래도 게임시작"), run: { first.seen(); self.play() }),   // 방금 적은 값 덕분에 이번에는 안내 없이 바로 켜요
+                (title: String(localized: "그래도 게임시작"), run: { self.play() }),
             ])
             return
         }
         // MetalFX나 Metal 4를 켠 판에서 GPU 멈춤이 두 번 쌓였으면 한 번 눌러 끄고 시작하게 해요 (지난번에 고른 뒤로 센 것만)
+        // 안전 모드 권유와 한 번에 하나만: 이걸 보여 준 판에는 안전 모드도 권한 걸로 쳐요
         if let offer = gpuHangOffer() {
+            let now = Date().timeIntervalSince1970
+            UserDefaults.standard.set(now, forKey: "gpuHangAck"); AskOnce.mark("gpuHangs", offer.about)
+            UserDefaults.standard.set(now, forKey: "safeOfferAck")
             showNotice(offer.text, actions: [
-                (title: String(localized: "끄고 게임시작"), run: {
-                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gpuHangAck")
-                    self.turnOffForHangs(offer.keys) { self.play() }
-                }),
-                (title: String(localized: "그대로 게임시작"), run: {
-                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gpuHangAck")
-                    self.play()
-                }),
+                (title: String(localized: "끄고 게임시작"), run: { self.turnOffForHangs(offer.keys) { self.play() } }),
+                (title: String(localized: "그대로 게임시작"), run: { self.play() }),
             ])
             return
         }
         // 최근 하루 동안 두 번 넘게 잘못 꺼졌으면 안전 모드를 한 번 권해요
         if let n = safeOfferCount {
-            let ack = { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "safeOfferAck") }
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "safeOfferAck"); AskOnce.mark("safeOffer", noticeAbout)
             showNotice(String(localized: "최근 하루 동안 게임이 \(String(n))번 잘못 꺼졌어요. 안전 모드로 한 번 켜 볼까요? 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수 없이 켜요. 설정은 바뀌지 않아요."), actions: [
-                (title: String(localized: "안전 모드로 게임시작"), run: { ack(); self.playSafe() }),
-                (title: String(localized: "그대로 게임시작"), run: { ack(); self.play() }),
+                (title: String(localized: "안전 모드로 게임시작"), run: { self.playSafe() }),
+                (title: String(localized: "그대로 게임시작"), run: { self.play() }),
             ])
             return
         }
@@ -1023,7 +1030,8 @@ final class Runner: ObservableObject {
         })
     }
     /// 최근 2주 GPU 멈춤 가운데 지난번에 고른 뒤의 것, MetalFX나 Metal 4를 켠 판만 (status gpu_hangs "<때>:<MetalFX>:<Metal 4>,…")
-    func gpuHangOffer() -> (text: String, keys: [String])? {
+    /// 같은 Wine과 같은 설정으로는 한 번만 물어요.
+    func gpuHangOffer() -> (text: String, keys: [String], about: String)? {
         let ack = UserDefaults.standard.double(forKey: "gpuHangAck")
         let hangs = (status["gpu_hangs"] ?? "").split(separator: ",").compactMap { e -> (Double, Bool, Bool)? in
             let f = e.split(separator: ":"); guard f.count == 3, let t = Double(f[0]) else { return nil }
@@ -1033,9 +1041,10 @@ final class Runner: ObservableObject {
         var keys: [String] = []
         if settings["metalfx"] == "1" { keys.append("metalfx") }
         if settings["metal4"] == "1" { keys.append("metal4") }
-        guard !keys.isEmpty else { return nil }
+        let about = noticeAbout + "|" + keys.joined(separator: "+")
+        guard !keys.isEmpty, AskOnce.isNew("gpuHangs", about) else { return nil }
         let names = keys.map { $0 == "metalfx" ? "MetalFX" : "Metal 4" }.joined(separator: ", ")
-        return (String(localized: "최근 게임에서 그래픽 멈춤(GPU 응답 없음)이 \(String(hangs.count))번 있었어요. 멈춘 판은 모두 MetalFX나 Metal 4를 켠 상태였어요. 끄고 시작할까요? (\(names), 설정에서 언제든 다시 켤 수 있어요)"), keys)
+        return (String(localized: "최근 게임에서 그래픽 멈춤(GPU 응답 없음)이 \(String(hangs.count))번 있었어요. 멈춘 판은 모두 MetalFX나 Metal 4를 켠 상태였어요. 끄고 시작할까요? (\(names), 설정에서 언제든 다시 켤 수 있어요)"), keys, about)
     }
     private func turnOffForHangs(_ keys: [String], then: @escaping () -> Void) {
         guard let k = keys.first else { then(); return }
@@ -1072,13 +1081,14 @@ final class Runner: ObservableObject {
             addRollbackOffer(&text, &actions)
         }
         logLine(text)
-        showNotice(text, actions: actions)
+        tellOnce(["rt", "oom"].contains(f[1]) ? "crash." + f[1] : "crash", text, actions)
     }
     /// 원인을 한 번에 고쳐요 (silverctl crash-fix)
     func crashFix(_ cause: String) {
         run(["crash-fix", cause], quiet: true) { out, ok in
             self.refresh()
             guard ok else { return }
+            AskOnce.forget("crash." + cause)
             let later = (Runner.parse(out)["crash_fix"] ?? "").hasSuffix("later")   // 게임이 켜져 있어서 게임 설정 파일은 다음 게임시작 때 꺼요
             self.showNotice(later ? String(localized: "레이 트레이싱을 껐어요. 다음 게임시작부터 적용돼요.")
                                   : String(localized: "레이 트레이싱을 런처 설정과 게임 설정 파일에서 껐어요. 이제 게임시작을 눌러도 돼요."))
@@ -1108,6 +1118,7 @@ final class Runner: ObservableObject {
     }
     /// 최근 하루 동안 보통 판이 두 번 넘게 잘못 끝났으면 (지난번에 고른 뒤로 센 것만) 그 횟수. 게임시작 때 안전 모드를 한 번 권해요
     var safeOfferCount: Int? {
+        guard AskOnce.isNew("safeOffer", noticeAbout) else { return nil }   // 같은 Wine으로는 한 번만 권해요
         let ack = UserDefaults.standard.double(forKey: "safeOfferAck")
         let n = (status["bad_ends"] ?? "").split(separator: ",").filter { e in
             let f = e.split(separator: ":")
@@ -1127,7 +1138,7 @@ final class Runner: ObservableObject {
             // 같은 판의 꺼진 원인 알림이 이미 떴을 수 있어서 덮지 않고 기록에만 남겨요
             let text = String(localized: "안전 모드에서도 게임이 잘못 꺼졌어요. 그래픽 옵션(Metal 4, 레이 트레이싱, MetalFX) 때문이 아닐 가능성이 커요. 진단을 보내 주면 원인을 찾는 데 도움이 돼요.")
             logLine(text)
-            if notice == nil { showNotice(text, action: String(localized: "진단 보내기…")) { self.makeReport() } }
+            if notice == nil { tellOnce("safeBad", text, [(title: String(localized: "진단 보내기…"), run: { self.makeReport() })]) }
             return
         }
         let diff = safeModeDiff
@@ -1135,7 +1146,7 @@ final class Runner: ObservableObject {
         let names = diff.joined(separator: ", ")
         let text = String(localized: "안전 모드로는 \(Fmt.duration(secs)) 동안 문제없이 됐어요. 평소에 켜 둔 것(\(names)) 가운데 하나가 원인일 수 있어요. 이것들을 끈 채로 계속 쓸까요? 설정에서 언제든 다시 켤 수 있어요.")
         logLine(text)
-        showNotice(text, actions: [
+        tellOnce("safeGood", about: noticeAbout + "|" + names, text, [
             (title: String(localized: "끈 채로 쓰기"), run: {
                 self.run(["safe-keep"], quiet: true) { _, ok in
                     self.refresh()
@@ -1207,17 +1218,18 @@ final class Runner: ObservableObject {
     @Published var shaderWarming = false
     private var shaderWarmAsked = false
     /// After an update (game patch, Wine, D3DMetal, macOS) silverctl says shader_warm_due=1. Setting shader_warm: ask
-    /// (default) asks once per app launch, auto starts it by itself on AC power, off never. Only while the window is open
+    /// (default) asks once per update, auto starts it by itself on AC power, off never. Only while the window is open
     /// and nothing else runs, so it never starts the game behind the user's back unless they chose auto.
     private func tryShaderWarm() {
         let mode = settings["shader_warm"] ?? "ask"
         guard status["shader_warm_due"] == "1", playedGames > 0, mode != "off", !shaderWarmAsked, windowOpen, canPlay, !wineBusy,
               playRetry == nil, dlState == "done", notice == nil, newVersion == nil else { return }
         shaderWarmAsked = true
-        if mode == "auto" && Power.onAC { startShaderWarm(); return }
+        if mode == "auto" { if Power.onAC { startShaderWarm() }; return }   // 배터리면 묻지 않고, 다음에 런처를 켤 때 다시 봐요
+        run(["shader-warm", "--skip"], quiet: true)   // 업데이트마다 한 번만 물어요: 닫기를 눌러도 물어본 거예요
         showNotice(String(localized: "업데이트가 있었어요. 첫 게임이 끊기지 않게 게임을 타이틀까지만 한 번 켰다가 닫아서 셰이더를 미리 만들어 둘까요? 2분쯤 걸리고, 그동안 게임 창이 잠깐 떠요. 로그인은 하지 않아요."), actions: [
             (title: String(localized: "미리 데우기"), run: { self.startShaderWarm() }),
-            (title: String(localized: "이번엔 넘기기"), run: { self.run(["shader-warm", "--skip"], quiet: true) }),
+            (title: String(localized: "이번엔 넘기기"), run: {}),
         ])
     }
     func startShaderWarm() {
@@ -1540,6 +1552,12 @@ final class Runner: ObservableObject {
         var actions: [(title: String, run: () -> Void)] = []
         if let action, let perform { actions = [(action, perform)] }
         showNotice(text, actions: actions)
+    }
+    /// What crash and stall notices are about: with another Wine or D3DMetal they may be told once more.
+    var noticeAbout: String { (status["runtime"] ?? "") + "|" + (status["d3dmetal"] ?? "") }
+    /// 같은 일이 되풀이되면 첫 번째만 창으로 알려요. 나머지는 부르는 쪽이 기록에 남긴 줄로 충분해요 (AskOnce).
+    func tellOnce(_ id: String, about: String? = nil, _ text: String, _ actions: [(title: String, run: () -> Void)]) {
+        if AskOnce.first(id, about ?? noticeAbout) { showNotice(text, actions: actions) }
     }
     func showNotice(_ text: String, actions: [(title: String, run: () -> Void)]) {
         noticeActions = actions

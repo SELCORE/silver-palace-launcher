@@ -981,7 +981,6 @@
 "이 폴더는 이미 런처의 게임 자리예요. 다른 곳에 있는 게임 폴더를 골라 주세요: %@" = "Esta carpeta ya es la ubicación del juego del launcher. Elige una carpeta del juego de otro lugar: %@";
 "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %@" = "No se pudo traer la carpeta del juego. Revisa el espacio libre y la carpeta original: %@";
 "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)." = "No se pudieron restaurar los ajustes (puede que falte espacio en el disco).";
-"저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요." = "El modo de bajo consumo está activado. El juego puede ir lento o a tirones. Puedes desactivarlo en Ajustes del Sistema > Batería.";
 "데이터 폴더가 있는 디스크에 공간이 %@ MB밖에 없어요. 가득 차면 게임과 Wine 설정이 저장되지 않을 수 있어요. 공간을 비워 주세요." = "Solo quedan %@ MB en el disco de la carpeta de datos. Si se llena, puede que no se guarden los ajustes del juego y de Wine. Libera espacio.";
 "맥이 이 폴더를 읽지 못하게 막았어요. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 Silver Palace Launcher를 허용해 주세요: %@" = "macOS bloqueó la lectura de esta carpeta. Permite Silver Palace Launcher en Ajustes del Sistema > Privacidad y seguridad > Archivos y carpetas: %@";
 "받아 둔 런타임을 써요." = "Usando el runtime ya descargado.";
@@ -1116,9 +1115,6 @@
 "게임이 커서 수십 분 걸릴 수 있어요. 그동안 맥이 잠들지 않게 해 두고, 게임할 때는 이 디스크를 늘 연결해 둬야 해요." = "El juego es grande y puede tardar decenas de minutos. Mientras tanto el Mac no entra en reposo. El disco tiene que estar siempre conectado cuando juegues.";
 "디스크 유틸리티 열기" = "Abrir Utilidad de Discos";
 "D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요." = "Falta D3DMetal, así que el juego se dibuja con DXMT (DX11). Puede haber agujeros negros en hojas y pelo, y puede ir más lento.";
-"arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요." = "Con Wine arm64 el juego se dibuja con DXMT en vez de D3DMetal. Si la imagen se ve mal, puedes desactivarlo en Configuración > Experimental.";
-"게임이 DXMT(DX11)로 그려지고 있어요. 화면이 이상하면 D3DMetal로 바꿔 보세요." = "El juego se dibuja con DXMT (DX11). Si la imagen se ve mal, prueba con D3DMetal.";
-"D3DMetal로 바꾸기" = "Cambiar a D3DMetal";
 "그런 스냅샷이 없어요: %@" = "No existe esa instantánea: %@";
 "스냅샷으로 되돌리는 중이에요. 끝난 뒤에 다시 해 주세요." = "Se está volviendo a una instantánea. Inténtalo cuando termine.";
 "Windows 환경이 망가져 있어서 스냅샷을 만들지 않았어요. ‘자동으로 고치기’를 눌러 주세요." = "El entorno de Windows está dañado, así que no se creó la instantánea. Pulsa «Arreglar automáticamente».";
