@@ -85,16 +85,26 @@ pid_ours() { # <pid>
 launcher_ours() { local p; for p in $(launcher_pids); do pid_ours "$p" && return 0; done; return 1; }   # 이 런처의 Wine에서 도는 실행기만
 game_up() { if proc_fresh; then [ "$PROC_GAME" = 1 ]; else pgrep -f "$GAME_PAT" >/dev/null 2>&1; fi; }
 # wineserver가 먼저 없어지면(강제 종료, 튕김) 그 Wine의 프로그램들은 스스로 안 꺼지고 계속 남아요 (sp16에서 9개가 11분 넘게, 맥 2026-12-28).
-# 이 런처의 Wine으로 돈 것만 골라요. macOS의 ps는 다른 프로세스의 환경 변수(WINEPREFIX)를 보여 주지 않아서 (맥 2026-12-12), 그 프로세스가
-# 연 실행 파일·라이브러리(lsof txt)가 이 런처의 Wine 폴더에 있는지 봐요. 업데이트 전에 켜진 것은 비켜 둔 이전 Wine 폴더의 파일을 열고 있어요.
+# 이 런처의 Wine으로 돈 것만 골라요. macOS의 ps는 다른 프로세스의 환경 변수(WINEPREFIX)를 보여 주지 않고 (맥 2026-12-12), 이름에 .exe가
+# 없는 것도 있어요 (cmd가 켠 ping, 맥 2026-12-28). 그래서 이름은 안 보고, Wine 프로세스가 모두 메모리에 올리는 두 파일(ntdll.so와
+# locale.nls)을 이 런처의 Wine 폴더에서 올린 것을 찾아요. 읽기만 하는 다른 프로그램(압축, 검색)은 둘을 함께 올리지 않아요.
+# 업데이트 전에 켜진 것은 비켜 둔 이전 Wine 폴더의 파일을 올리고 있어요.
 wine_orphans() { # [이보다 오래된 것만, 초]  찍기만 해요 (한 줄에 pid 하나)
-  local p dirs
-  dirs="($(re_escape "$APP_HOME")|$(re_escape "$(home_real)"))/(wine|wine-previous|\.runtime-old)/"
-  for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
+  local d f p files=()
+  for d in "$APP_HOME/wine" "$APP_HOME/wine-previous" "$APP_HOME/.runtime-old"; do
+    for f in "$d"/{,wine.app/Contents/SharedSupport/wine/}{lib/wine/*-unix/ntdll.so,share/wine/nls/locale.nls}; do
+      [ ! -f "$f" ] || files+=("$f")
+    done
+  done
+  [ ${#files[@]} -gt 0 ] || return 0
+  # 올린 파일은 맥에서 txt, 리눅스에서 mem으로 나와요. 한 번만 물어서 다른 Wine의 프로그램이 많아도 느려지지 않아요
+  for p in $(timed 5 env LC_ALL=en_US.UTF-8 lsof -a -u "$(id -u)" -d txt,mem -Fpn -- "${files[@]}" 2>/dev/null | awk '
+    /^p/ { pid = substr($0, 2); so = nls = 0 }
+    /\/ntdll\.so$/ { so = 1 }
+    /\/locale\.nls$/ { nls = 1 }
+    so && nls && !seen[pid]++ { print pid }' || true); do
     [ -z "${1:-}" ] || [ "$(pid_age "$p")" -ge "$1" ] || continue
-    # grep -q는 첫 줄에서 멈춰서 lsof가 SIGPIPE로 끝나면 pipefail 때문에 거짓이 돼요. 그래서 끝까지 읽고 세요
-    [ "$(timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -cE "^n$dirs" || true)" -gt 0 ] \
-      && echo "$p"
+    echo "$p"
   done
   return 0
 }
