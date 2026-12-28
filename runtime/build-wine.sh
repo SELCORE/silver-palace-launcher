@@ -108,6 +108,8 @@
 #   job started a new thread, up to 500 of them (silver_pool_busy).
 # - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
 #   up to 5 s (silver_boot_name).
+# - rpcrt4: two threads that talk to the service manager (or another Windows service) for the first time at the same
+#   moment no longer get "invalid handle" for handles that are fine (silver_rpc_group).
 # - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
 #   away (silver_dsound_release).
 # - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
@@ -2209,6 +2211,7 @@ silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread po
 silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
+silver_rpc_group dlls/rpcrt4/rpc_assoc.c|rpcrt4: when two threads ask a Windows service something at the same moment, a handle that one of them just opened is no longer called invalid now and then (error 6)
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
@@ -4319,6 +4322,82 @@ for name in out:
 PY
 }
 
+silver_rpc_group() { # <dlls/rpcrt4/rpc_assoc.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-rpc-group v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(s, old, new, what):
+    if s.count(old) != 1:
+        sys.exit('ERROR: rpc_assoc.c: ' + what + ' is not where silver_rpc_group expects it')
+    return s.replace(old, new)
+
+s = swap(s, """    RpcConnection *NewConnection;
+    RPC_STATUS status;
+
+    *Connection = RpcAssoc_GetIdleConnection(""", """    RpcConnection *NewConnection;
+    RPC_STATUS status;
+    BOOL first;
+
+    *Connection = RpcAssoc_GetIdleConnection(""", 'the start of RpcAssoc_GetClientConnection')
+s = swap(s, """    NewConnection->assoc = assoc;
+    status = RPCRT4_OpenClientConnection(NewConnection);
+""", """    /* counted from here on, because RPCRT4_ReleaseConnection counts down for one that failed as well */
+    NewConnection->assoc = assoc;
+    InterlockedIncrement(&assoc->connection_cnt);
+    status = RPCRT4_OpenClientConnection(NewConnection);
+""", 'the open of a new connection')
+s = swap(s, """    status = RpcAssoc_BindConnection(assoc, NewConnection, InterfaceId, TransferSyntax);
+    if (status != RPC_S_OK)
+    {
+        RPCRT4_ReleaseConnection(NewConnection);
+        return status;
+    }
+
+    InterlockedIncrement(&assoc->connection_cnt);
+
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the server gives the
+       first connection a number and the others have to name it. Two first ones at a time got two numbers, and a handle
+       opened through one of them was invalid through the other. */
+    EnterCriticalSection(&assoc->cs);
+    first = !assoc->assoc_group_id;
+    if (!first) LeaveCriticalSection(&assoc->cs);
+    status = RpcAssoc_BindConnection(assoc, NewConnection, InterfaceId, TransferSyntax);
+    if (first)
+    {
+        if (status == RPC_S_OK) assoc->assoc_group_id = NewConnection->assoc_group_id;
+        LeaveCriticalSection(&assoc->cs);
+    }
+    if (status != RPC_S_OK)
+    {
+        RPCRT4_ReleaseConnection(NewConnection);
+        return status;
+    }
+
+""", 'the bind of a new connection')
+s = swap(s, """    if (InterlockedDecrement(&assoc->connection_cnt))
+        return;
+
+    TRACE("Last %p connection released\\n", assoc);
+    assoc->assoc_group_id = 0;
+""", """    EnterCriticalSection(&assoc->cs);
+    if (!InterlockedDecrement(&assoc->connection_cnt))
+    {
+        TRACE("Last %p connection released\\n", assoc);
+        assoc->assoc_group_id = 0;
+    }
+    LeaveCriticalSection(&assoc->cs);
+""", 'RpcAssoc_ConnectionReleased')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
 silver_service_wait() { # <programs/services/rpc.c>
   python3 -I - "$1" <<'PY'
 import sys

@@ -1,13 +1,13 @@
 /* sp-appstorm: a few threads do at the same time what launchers, game SDKs, crash reporters and anti cheats ask of
  * the libraries above the kernel: WMI, HTTP (from a small server inside the test), crypto, certificates, crash
- * dumps, COM, XML, pictures, services, accounts, devices, network lists, timers (sp-storm.h). Nothing here may
+ * dumps, COM, XML, pictures, services, RPC, accounts, devices, network lists, timers (sp-storm.h). Nothing here may
  * hang, crash or give a wrong answer on Windows. No window, no sound, nothing leaves the machine.
  *
  * sp-appstorm [seconds [threads [seed [op,op,...]]]]: all actions or the named ones. Files go to %TEMP%.
  * Build (i686 for the 32-bit one):
  *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-appstorm.exe sp-appstorm.c -lws2_32 -liphlpapi -lwinhttp -lwininet \
  *     -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion \
- *     -ladvapi32 -luser32 -lpdh -lwinmm
+ *     -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4
  */
 #define _WIN32_WINNT 0x0A00
 #define COBJMACROS
@@ -27,6 +27,8 @@
 #include <shlwapi.h>
 #include <setupapi.h>
 #include <sddl.h>
+#include <rpc.h>
+#include <rpcndr.h>
 #include <knownfolders.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -843,11 +845,116 @@ static void op_counters( void )
     CHECK( !PdhCloseQuery( query ), 0, 0 );
 }
 
+/* A tiny RPC service in a child process: call 0 opens a handle, call 1 gives its number back. */
+static LONG rpc_opened;
+static void __RPC_USER rpc_rundown( void *context ) { }
+
+static void __RPC_STUB rpc_dispatch( PRPC_MESSAGE msg )
+{
+    DWORD in[5], value;
+    NDR_SCONTEXT context;
+
+    if (msg->ProcNum) memcpy( in, msg->Buffer, sizeof(in) );
+    context = NDRSContextUnmarshall2( msg->Handle, msg->ProcNum ? in : NULL, msg->DataRepresentation, NULL, RPC_CONTEXT_HANDLE_DEFAULT_FLAGS );
+    if (!msg->ProcNum) *NDRSContextValue( context ) = ULongToPtr( InterlockedIncrement( &rpc_opened ) );
+    value = PtrToUlong( *NDRSContextValue( context ) );
+    msg->BufferLength = 24;
+    if (I_RpcGetBuffer( msg )) return;
+    NDRSContextMarshall2( msg->Handle, context, msg->Buffer, rpc_rundown, NULL, RPC_CONTEXT_HANDLE_DEFAULT_FLAGS );
+    ((DWORD *)msg->Buffer)[5] = value;
+}
+
+static RPC_DISPATCH_FUNCTION rpc_functions[] = { rpc_dispatch, rpc_dispatch, NULL };
+static RPC_DISPATCH_TABLE rpc_table = { 2, rpc_functions };
+static RPC_SERVER_INTERFACE rpc_interface = { sizeof(rpc_interface),
+    {{ 0x51e0a9d2, 0x3b0c, 0x4f6e, { 0x9d, 0x55, 0x1b, 0x7a, 0x60, 0x2f, 0xc4, 0x18 }}, { 1, 0 }},
+    {{ 0x8a885d04, 0x1ceb, 0x11c9, { 0x9f, 0xe8, 0x08, 0x00, 0x2b, 0x10, 0x48, 0x60 }}, { 2, 0 }}, &rpc_table };
+
+static int rpc_server( char *name )
+{
+    HANDLE ready = OpenEventA( EVENT_MODIFY_STATE, FALSE, name );
+
+    if (RpcServerUseProtseqEpA( (RPC_CSTR)"ncalrpc", RPC_C_PROTSEQ_MAX_REQS_DEFAULT, (RPC_CSTR)name, NULL )) return 5;
+    if (RpcServerRegisterIf( &rpc_interface, NULL, NULL ) || RpcServerListen( 1, 20, TRUE )) return 6;
+    SetEvent( ready );
+    Sleep( 60000 );
+    return 0;
+}
+
+static RPC_STATUS rpc_call( RPC_BINDING_HANDLE binding, int proc, DWORD data[6] )
+{
+    RPC_MESSAGE msg = { .Handle = binding, .ProcNum = proc, .DataRepresentation = 0x10, .BufferLength = 20,
+                        .RpcInterfaceInformation = &rpc_interface };
+    RPC_STATUS status;
+
+    if ((status = I_RpcGetBuffer( &msg ))) return status;
+    memcpy( msg.Buffer, data, 20 );
+    if ((status = I_RpcSendReceive( &msg ))) return status;
+    memcpy( data, msg.Buffer, 24 );
+    I_RpcFreeBuffer( &msg );
+    return RPC_S_OK;
+}
+
+static DWORD WINAPI rpc_client( void *binding )
+{
+    DWORD data[6] = {0}, value;
+    RPC_STATUS status = rpc_call( binding, 0, data );
+
+    value = data[5];
+    for (int i = 0; i < 4 && !status; i++) if (!(status = rpc_call( binding, 1, data )) && data[5] != value) status = 1;
+    return status;
+}
+
+/* a service that is not there yet, that two threads talk to at the same moment, and that dies and comes back */
+static void op_rpc( void )
+{
+    static LONG number;
+    PROCESS_INFORMATION pi;
+    STARTUPINFOA si = { sizeof(si) };
+    char self_name[MAX_PATH], cmd[MAX_PATH + 60], name[40];
+    RPC_BINDING_HANDLE binding;
+    DWORD data[6] = {0}, code;
+    RPC_CSTR string;
+    RPC_STATUS status;
+    HANDLE ready, threads[2];
+
+    sprintf( name, "sp-rpc-%lx-%lx", GetCurrentProcessId(), InterlockedIncrement( &number ) );
+    GetModuleFileNameA( NULL, self_name, MAX_PATH );
+    sprintf( cmd, "\"%s\" rpc %s", self_name, name );
+    ready = CreateEventA( NULL, FALSE, FALSE, name );
+    RpcStringBindingComposeA( NULL, (RPC_CSTR)"ncalrpc", NULL, (RPC_CSTR)name, NULL, &string );
+    CHECK( !(status = RpcBindingFromStringBindingA( string, &binding )), status, 0 );
+    RpcStringFreeA( &string );
+
+    for (int i = rnd( 3 ); i; i--) CHECK( (status = rpc_call( binding, 0, data )) == RPC_S_SERVER_UNAVAILABLE, status, i );
+    for (int life = 0; life < 2; life++)
+    {
+        CHECK( CreateProcessA( NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi ), life, 0 );
+        CHECK( !WaitForSingleObject( ready, 25000 ), life, 0 );
+        /* the connections of its first life are broken, and each of them may say so once */
+        for (int i = 0; life && i < 3 && (status = rpc_call( binding, 0, data )); i++) ;
+        CHECK( !life || !status, status, life );
+        for (int i = 0; i < 2; i++) threads[i] = CreateThread( NULL, 0, rpc_client, binding, 0, NULL );
+        for (int i = 0; i < 2; i++)
+        {
+            CHECK( !WaitForSingleObject( threads[i], 25000 ) && GetExitCodeThread( threads[i], &code ), life, i );
+            CHECK( !code, code, life );
+            CloseHandle( threads[i] );
+        }
+        TerminateProcess( pi.hProcess, 0 );
+        WaitForSingleObject( pi.hProcess, 25000 );
+        CloseHandle( pi.hProcess );
+        CloseHandle( pi.hThread );
+    }
+    RpcBindingFree( &binding );
+    CloseHandle( ready );
+}
+
 static const struct storm_op ops[] =
 {
     { "http", op_http }, { "ahttp", op_ahttp }, { "inet", op_inet }, { "wmi", op_wmi }, { "crypt", op_crypt }, { "cert", op_cert },
     { "dump", op_dump }, { "xml", op_xml }, { "marshal", op_marshal }, { "picture", op_picture }, { "shell", op_shell },
-    { "services", op_services }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
+    { "services", op_services }, { "rpc", op_rpc }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
     { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "locale", op_locale }, { "actctx", op_actctx },
     { "stack", op_stack }, { "counters", op_counters },
 };
@@ -860,6 +967,7 @@ int main( int argc, char **argv )
     WSADATA wsa;
 
     if (argc > 1 && !strcmp( argv[1], "wait" )) Sleep( 60000 );
+    if (argc > 2 && !strcmp( argv[1], "rpc" )) return rpc_server( argv[2] );
     SetErrorMode( SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS );
     WSAStartup( MAKEWORD( 2, 2 ), &wsa );
     InitializeCriticalSection( &dbghelp_cs );

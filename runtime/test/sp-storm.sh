@@ -37,7 +37,7 @@ for arch in "$@"; do
   cc -o sp-winstorm.exe "$HERE/sp-winstorm.c" -lgdi32
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
   cc -o sp-appstorm.exe "$HERE/sp-appstorm.c" -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid \
-    -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm
+    -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
   cc -o sp-drvstorm.exe "$HERE/sp-drvstorm.c" -ladvapi32
   cc -o sp-soundstorm.exe "$HERE/sp-soundstorm.c" -lole32 -loleaut32 -luuid -ldsound -lwinmm -ldxguid
