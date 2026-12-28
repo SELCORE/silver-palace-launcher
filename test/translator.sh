@@ -13,7 +13,9 @@ printf '#!/bin/bash\n[ ! -e "$T/unsigned" ]\n' > "$T/bin/codesign"; chmod +x "$T
 # a real game or launcher on the machine that runs this must not count
 fn() { SILVER_HOME="$H" /bin/bash -c '. "$1"; set -e
   game_up() { [ -n "${GAME:-}" ]; }; launcher_up() { [ -n "${UP:-}" ]; }; wine_running() { [ -n "${BUSY:-}" ]; }; [ -z "${BUSY:-}" ] || sleep() { :; }
-  spwin_exe() { echo spwin.exe; }; eval "$2"' _ "$T/lib.sh" "$1" 2>&1; }
+  spwin_exe() { echo spwin.exe; }
+  # says it on stdout like the real one when there is no Info.plist
+  /usr/libexec/PlistBuddy() { [ -f "$3" ] && cat "$3" || { echo "File Doesnt Exist, Will Create: $3"; echo "Print: Entry, Does Not Exist"; return 1; }; }; eval "$2"' _ "$T/lib.sh" "$1" 2>&1; }
 
 # the fake Wine runs an x64 program only when the DLL the registry names is really there, like ntdll does
 cat > "$T/wine" <<'W'
@@ -37,7 +39,7 @@ apple() { # <folder> <text>: Apple's files as they are in the GPTK
   echo "$2" > "$f/Versions/A/CrossArchitecture"; ln -s A "$f/Versions/Current"; ln -s Versions/Current/CrossArchitecture "$f/CrossArchitecture"
   echo "$2 dll" > "$l/wine/aarch64-windows/libcrossarchitecture.dll"; echo "$2 so" > "$l/wine/aarch64-unix/libcrossarchitecture.so"
 }
-apple "$T/gptk" one; apple "$T/gptk2" two
+apple "$T/gptk" one; apple "$T/gptk2" two; echo 2.0 > "$T/gptk2/redist/lib/external/CrossArchitecture.framework/Versions/A/Resources/Info.plist"
 mkwine() { # <folder> <arch>
   mkdir -p "$1/bin" "$1/lib/external" "$1/lib/wine/aarch64-windows" "$1/lib/wine/aarch64-unix"
   cp "$T/wine" "$1/bin/wine"; printf '#!/bin/bash\nexit 0\n' > "$1/bin/wineserver"; chmod +x "$1/bin/wineserver"
@@ -132,12 +134,13 @@ on; apply; mkwine "$T/new$N" arm64; rm -rf "$W"; mv "$T/new$N" "$W"; touch "$T/a
 echo "== getting Apple's files"
 fresh; touch "$T/unsigned"; take; ok "not signed by Apple: not taken" "$([ -e "$H/engines/crossarch" ] && echo taken)" ""
 rm "$T/unsigned"; take; ok "signed: taken" "$(fn 'first_line "$CROSSARCH/VERSION"; [ -n "$REPLY" ] && echo yes')" yes
+ok "no version in it: ?" "$(cat "$H/engines/crossarch/VERSION")" "?"
 fn "cp() { return 1; }; crossarch_take \"$T/gptk2/redist/lib\"" >/dev/null; ok "full disk: the old ones stay whole" "$(cat "$H/engines/crossarch/libcrossarchitecture.so") $([ -e "$H/engines/crossarch.new" ] && echo half)" "one so "
 ok "never without a yes" "$(fn cmd_get_translator | grep -c '^오류: ')" 1
 get='d3dmetal_license_file() { echo "$T/lic"; }; tar() { mkdir -p "$4"; command cp -R "$T/$SRC/redist" "$4/"; }; sha_of() { echo "$D3DMETAL_SHA256"; }; xattr() { :; }; macos_major_read() { REPLY=27; }
   mkdir -p "$CACHE_DIR"; touch "$CACHE_DIR/gptk-4.0b4-redist.tar.xz"; cmd_get_translator --accept'
 echo license > "$T/lic"; mkdir -p "$T/old/redist/lib/external"
-fresh; SRC=gptk fn "$get" >/dev/null; ok "fetched: files and license" "$(ls "$H/engines/crossarch" | tr '\n' ' ')" "CrossArchitecture.framework License.rtf VERSION libcrossarchitecture.dll libcrossarchitecture.so "
+fresh; SRC=gptk fn "$get" >/dev/null; ok "fetched: files and license" "$(LC_ALL=C ls "$H/engines/crossarch" | tr '\n' ' ')" "CrossArchitecture.framework License.rtf VERSION libcrossarchitecture.dll libcrossarchitecture.so "
 ok "D3DMetal is left alone" "$([ -e "$H/engines/d3dmetal" ] && echo changed) $(find "$H" -maxdepth 1 -name '.d3dmetal-new*' | wc -l | tr -d ' ')" " 0"
 fresh; ok "archive without it: said" "$(SRC=old fn "$get" | grep -c '^오류: ') $([ -e "$H/engines/crossarch" ] && echo taken)" "1 "
 echo "passed $PASS, failed $FAIL"; [ "$FAIL" = 0 ]

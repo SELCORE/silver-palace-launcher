@@ -17,7 +17,7 @@ crossarch_in() { # <GPTK의 lib 폴더>  Apple 번역기가 들어 있나요
 crossarch_take() { # <GPTK의 lib 폴더>  Apple이 서명한 것만 engines/에 둬요
   local n="$CROSSARCH.new" ver
   codesign -v -R="anchor apple" "$1/external/CrossArchitecture.framework" >/dev/null 2>&1 || return 1
-  ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/external/CrossArchitecture.framework/Versions/A/Resources/Info.plist" 2>/dev/null || echo '?')"
+  ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/external/CrossArchitecture.framework/Versions/A/Resources/Info.plist" 2>/dev/null)" || ver='?'   # 파일이 없으면 PlistBuddy가 오류를 stdout에 써요
   rm -rf "$n"
   { mkdir -p "$n" && clone_dir "$1/external/CrossArchitecture.framework" "$n/CrossArchitecture.framework" &&
     cp "$1/wine/aarch64-windows/$CROSSARCH_DLL" "$1/wine/aarch64-unix/$CROSSARCH_SO" "$n/" && echo "$ver" > "$n/VERSION"; } 2>/dev/null || { rm -rf "$n"; return 1; }
@@ -74,10 +74,8 @@ translator_put() {
   return $rc
 }
 translator_right() { # 이미 설정대로인가요
-  local REPLY
   if ! translator_apple; then [ "$(translator_now)" = fex ]; return; fi
-  first_line "$TRANSLATOR_TRIED"
-  [ "$REPLY" = "$(cat "$CROSSARCH/VERSION")" ] && [ "$(translator_now)" = apple ] && translator_files check
+  cmp -s "$CROSSARCH/VERSION" "$TRANSLATOR_TRIED" && [ "$(translator_now)" = apple ] && translator_files check
 }
 translator_runs() { # 지금 번역기로 x64 프로그램이 켜지나요 (앱에 든 spwin.exe가 x64예요). 볼 수 없으면 켜진 걸로 쳐요
   local e out; e="$(spwin_exe)" || return 0
