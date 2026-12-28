@@ -32,10 +32,6 @@ struct DownloadSample {
         let moved = time > 0 && new != bytes
         return DownloadSample(time: now, bytes: new, changed: moved || changed <= 0 ? now : changed)
     }
-    /// MB per second since this sample.
-    func rate(bytes new: Int, now: Int) -> Int {
-        time > 0 && new > bytes && now > time ? (new - bytes) / (now - time) / 1_048_576 : 0
-    }
 }
 
 /// The download folder measured in one pass.
@@ -148,14 +144,13 @@ func downloadStatus(_ facts: Facts, home: Home, settings: Settings) throws -> Re
     let game = GameFolder(folder: Path(try facts.text("game_dir")), launcherPIDs: try facts.text("launcher_pids"), now: now)
     let isHeld = try facts.flag("download_held")
     var out = Report()
-    var state: DownloadState, bytes = 0, parts = 0, rate = 0
+    var state: DownloadState, bytes = 0, parts = 0
     var sample = DownloadSample(time: now, bytes: 0, changed: now)
 
     if game.download.isFolder {
         let before = DownloadSample(home.downloadSample.record), received = ReceivedFiles(game.download)
         bytes = received.bytes; parts = received.parts
         state = before.state(bytes: bytes, now: now, launcherRuns: launcherRuns) { game.isUnpacking }
-        rate = before.rate(bytes: bytes, now: now)
         sample = before.next(bytes: bytes, now: now)
         if launcherRuns, home.downloadApplying.firstLine != Unpacking.folderStillThere {
             out.changes.append(.write(home.downloadApplying, Unpacking.folderStillThere + "\n"))
@@ -175,7 +170,6 @@ func downloadStatus(_ facts: Facts, home: Home, settings: Settings) throws -> Re
     let tenths = (bytes * 10 + 536_870_912) / 1_073_741_824
     out.put("gb", Text(tenths / 10) + "." + Text(tenths % 10))
     out.put("parts", parts)
-    out.put("rate_mb", rate)
     out.put("launcher", launcherRuns ? "running" : "off")
     out.put("window", home.launcherShown.isFile ? "shown" : "hidden")
     out.put("game_dir", game.folder.text)

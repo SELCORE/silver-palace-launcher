@@ -40,12 +40,12 @@ space_check() {
   exit 3
 }
 # 받는 폴더를 한 번 재서 DLS_* 변수에 담아요 (download-status와 dl_state가 같이 써요). 지난번 잰 값과 견줘서 받는 중인지,
-# 푸는 중인지, 멈췄는지 정하고, 이번 값을 표본 파일에 적어요. DL_PEEK=1이면 견주기만 하고 적지 않아요: status가 3초마다
-# 도는 download-status 사이에 끼어 표본을 새로 쓰면, 바로 뒤의 download-status가 0초 사이를 재서 속도가 0으로 나와요.
+# 푸는 중인지, 멈췄는지 정하고, 이번 값을 표본 파일에 적어요. DL_PEEK=1이면 견주기만 하고 적지 않아요. 속도는 여기서 재지
+# 않아요: 공식 실행기가 몰아서 써서, 3초 사이만 보면 잘 받는 중에도 0이 나와요. 앱이 1분을 평균 내요 (app/Download.swift).
 dl_sample() {
   local now last=0 lastb=0 changed=0
   proc_fresh || proc_snap
-  DLS_bytes=0; DLS_parts=0; DLS_rate=0; DLS_state=""
+  DLS_bytes=0; DLS_parts=0; DLS_state=""
   game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="${DL_AT:-$(date +%s)}"
   [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" 2>/dev/null || true
   [[ "$last" =~ ^[0-9]{1,12}$ && "$lastb" =~ ^[0-9]{1,18}$ ]] || { last=0; lastb=0; changed=0; }   # 없거나 깨진 표본은 첫 표본처럼 다뤄요
@@ -56,7 +56,6 @@ dl_sample() {
     DLS_parts="$(find "$DLS_dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
     if [ "$last" -gt 0 ] && [ "$DLS_bytes" -gt "$lastb" ]; then
       DLS_state=downloading; changed=$now
-      [ "$now" -gt "$last" ] && DLS_rate=$(( (DLS_bytes - lastb) / (now - last) / 1048576 ))
     elif [ "$last" -gt 0 ] && [ "$DLS_bytes" -lt "$lastb" ]; then DLS_state=installing; changed=$now
     elif [ "$last" -eq 0 ]; then DLS_state=downloading   # 첫 표본: 아직 비교할 게 없어요
     # 그대로인 채로 실행기가 꺼져 있으면 30초, 떠 있으면 90초(푸는 중이나 잠깐 쉬는 틈일 수 있어요) 넘으면 멈춘 거예요
@@ -103,7 +102,6 @@ download_status_lines() {
   echo "bytes=$DLS_bytes"
   tenths=$(( (DLS_bytes * 10 + 536870912) / 1073741824 )); echo "gb=$((tenths / 10)).$((tenths % 10))"   # GB, 소수 한 자리로 반올림
   echo "parts=$DLS_parts"
-  echo "rate_mb=$DLS_rate"
   if launcher_up; then echo "launcher=running"; else echo "launcher=off"; fi
   if [ -f "$SHOW_FLAG" ]; then echo "window=shown"; else echo "window=hidden"; fi
   echo "game_dir=$DLS_dir"

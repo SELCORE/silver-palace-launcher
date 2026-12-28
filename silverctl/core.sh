@@ -7,7 +7,7 @@
 #   swift    Swift 판 (베타의 기본). 파일이 없거나 0이 아닌 코드로 끝나면 셸 판이 대신 답해요 (Swift 판은 다 만든 다음에만 찍어서 반쪽 답이 없어요).
 #            못 한 것은 logs/core-failed.log에 하루에 한 줄씩 적어요
 #   compare  셸 판이 답하고, Swift 판도 돌려서 다르면 logs/core-diff.log에 적어요. 파일을 고치는 명령이 있어서 Swift 판이 먼저,
-#            보기만 해요 (only_look). 받는 중에는 둘이 재는 사이에도 폴더가 커져서 bytes, gb, rate_mb가 조금 다를 수 있어요
+#            보기만 해요 (only_look). 받는 중에는 둘이 재는 사이에도 폴더가 커져서 bytes, gb가 조금 다를 수 있어요
 #   only     Swift 판만 (시험용: 대신 답하지 않고 실패해요)
 # Swift 판이 아직 스스로 못 알아내는 것은 셸이 SILVER_FACTS로 넘겨요 (이름=값을 \037로 이어요). 명령줄로 넘기지 않아요: 경로에 든
 # .exe 이름을 보고 pgrep이 게임으로 알 수 있어요.

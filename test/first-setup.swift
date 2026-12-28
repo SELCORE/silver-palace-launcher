@@ -4,6 +4,8 @@ import SwiftUI
 /// The first screen of the app, with the real app code and a fake silverctl.sh (test/first-setup.sh): draws it into a picture, and
 /// presses its button.
 ///   FirstSetup shot <file.png>      FirstSetup flow
+/// And the bar at the bottom while the game downloads: what it says, and a picture of every state.
+///   FirstSetup download             FirstSetup bar <start of the file names>
 @main struct FirstSetupTest {
     @MainActor static var failed = 0
     @MainActor static func ok(_ name: String, _ good: Bool, _ got: String = "") { print(good ? "  ok   \(name)" : "  FAIL \(name) \(got)"); if !good { failed += 1 } }
@@ -44,6 +46,20 @@ import SwiftUI
         _ = w.performKeyEquivalent(with: e)
     }
 
+    static let gb: Int64 = 1 << 30
+    /// the bar as it is when the official launcher has downloaded this much, at this speed for the last minute (nil: nothing came)
+    @MainActor static func downloading(_ state: String = "downloading", tenths: Int64 = 10, target: String = "", game: String = "", speed: Int64? = 8) {
+        put("status", none + wine + "game=\(game)\nlauncher=/x/Launcher.exe\nlauncher_running=1\n")
+        let bytes = tenths * gb / 10, r = Runner.shared
+        put("download-status", "state=\(state)\ndl_hours=2-7\nbytes=\(bytes)\ngb=\(tenths / 10).\(tenths % 10)\nparts=0\nlauncher=running\nwindow=hidden\ntarget=\(target)\n")
+        var back = false
+        r.refresh { back = true }; wait(10) { back }
+        r.dlSpeed = DownloadSpeed()
+        for s in stride(from: Int64(57), through: 3, by: -3) { r.dlSpeed.saw(bytes - s * (speed ?? 0) << 20, at: Date().addingTimeInterval(TimeInterval(-s))) }
+        r.poll(); wait(5) { r.dlState == state && r.dl["bytes"] == String(bytes) && r.dlTarget == target }; wait(0.3)
+    }
+    @MainActor static func bar() -> ContentView { ContentView(r: Runner.shared) }
+
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.accessory)
         defer { d.removePersistentDomain(forName: id) }
@@ -57,6 +73,48 @@ import SwiftUI
             let v = window().contentView!, pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
             v.cacheDisplay(in: v.bounds, to: pic)
             try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+            d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
+        }
+        if args[1] == "download" {
+            fresh()
+            func says(_ name: String, _ title: String, _ detail: String, _ button: String) {
+                let got = [r.downloadTitle, r.downloadDetail, bar().primaryTitle]
+                ok(name, got == [title, detail, button] && bar().subtitle != detail, "\(got) and below the title '\(bar().subtitle)'")
+            }
+            downloading()
+            says("first download", "Downloading the game", "1.0 of about 42 GB · 8.0 MB/s · about 1h 30m left", "Downloading 2%")
+            downloading(speed: nil)
+            says("nothing comes in for a while: says so, no 0 MB/s", "Downloading the game", "1.0 of about 42 GB · nothing coming in right now, waiting", "Downloading 2%")
+            downloading(tenths: 431)
+            says("more than the size we know", "Downloading the game", "43.1 GB downloaded · 8.0 MB/s", "Downloading…")
+            downloading(target: "1.0.1.0")
+            says("a version folder but no game yet: not called a new version", "Downloading the game", "1.0 GB downloaded · 8.0 MB/s", "Downloading…")
+            downloading(target: "1.0.1.0", game: "/x/SilverPalaceClient.exe", speed: 25)
+            says("an update", "Downloading version 1.0.1.0", "1.0 GB downloaded · 25 MB/s", "Downloading…")
+            downloading("installing", tenths: 300)
+            says("unpacking", "Unpacking game files", "Unpacking into the game folder · 30.0 GB left", "Installing…")
+            print(failed == 0 ? "all good" : "\(failed) failed")
+            d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
+        }
+        if args[1] == "bar" {
+            fresh()
+            let states: [(String, () -> Void)] = [
+                ("first", { downloading() }), ("waiting", { downloading(speed: nil) }), ("update", { downloading(target: "1.0.1.0", game: "/x/a.exe") }),
+                ("unpacking", { downloading("installing", tenths: 300) }), ("stalled", { downloading("stalled") }), ("scheduled", { downloading("scheduled") })]
+            for (name, go) in states {
+                go()
+                // the card is 330 wide with 12 on both sides, and has room for two lines (statusCard in Launcher.swift)
+                let font = NSFont.systemFont(ofSize: 11), room: CGFloat = 330 - 24
+                let box = (r.downloadDetail as NSString).boundingRect(with: CGSize(width: room, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+                ok("\(AppLanguage.current.rawValue) \(name): fits the card", box.height < 3 * 13, "\(Int(box.height)) high: \(r.downloadDetail)")
+                let v = NSHostingView(rootView: bar().bottomBar.foregroundStyle(.white).background(Color.black).environment(\.colorScheme, .dark))
+                v.frame = NSRect(x: 0, y: 0, width: ContentView.width, height: ContentView.barHeight)
+                let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.3)
+                let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-" + name + ".png"))
+            }
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
         let install = "install-all --accept-d3dmetal"
