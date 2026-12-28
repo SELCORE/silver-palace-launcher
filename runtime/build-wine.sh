@@ -123,7 +123,9 @@
 # - wineserver: a registry file that is empty or cut short, because the Mac went down right after it was written, no longer
 #   ends the prefix or every later change of the settings. The one before it is kept as *.reg.bak (silver_reg_backup).
 # - wineserver: waitable timers, WM_TIMER and sleeps that an APC may end wake on time on macOS, not up to 2 ms late
-#   (silver_server_timers).
+#   (silver_server_timers). So do condition variables, WaitOnAddress, thread pool timers and timeSetEvent (silver_alert_waits).
+# - ntdll, win32u: when the system clock is changed, thread pool timers and waits (silver_pool_clock) and waits for messages
+#   (silver_message_wait) take as long as they should.
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
 # - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
 #   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
@@ -1443,6 +1445,254 @@ open(path, 'w', encoding='utf-8').write(s)
 print('added ' + mark)
 PY
 }
+# Waits for a condition variable, WaitOnAddress, a slim lock or critical section, thread pool timers and timeSetEvent end on
+# time as well. They all sit in NtWaitForAlertByThreadId, which silver_timed_waits left out: up to 2 ms late on macOS.
+# A relative timeout counts on the monotonic clock there too: when the system clock was set back while a thread waited and a
+# signal broke into the wait (another thread suspended it, for example), it went on for as long as the clock had gone back.
+silver_alert_waits() { # <dlls/ntdll/unix/sync.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-alert-waits v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""#if defined(USE_FUTEX) || defined(HAVE_KQUEUE)
+static LONGLONG get_absolute_timeout( const LARGE_INTEGER *timeout )
+{
+    LARGE_INTEGER now;
+
+    if (timeout->QuadPart >= 0) return timeout->QuadPart;
+    NtQuerySystemTime( &now );
+    return now.QuadPart - timeout->QuadPart;
+}
+""", """#if defined(USE_FUTEX) || defined(HAVE_KQUEUE)
+/* a relative timeout counts on the monotonic clock, as on Windows (the system clock can be set back), marked by the top bit of
+ * the deadline  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+#define SILVER_MONO_DEADLINE 0x8000000000000000ull
+
+static ULONGLONG get_absolute_timeout( const LARGE_INTEGER *timeout )
+{
+    LARGE_INTEGER now;
+
+    if (timeout->QuadPart >= 0) return timeout->QuadPart;
+    NtQueryPerformanceCounter( &now, NULL );
+    return (now.QuadPart - timeout->QuadPart) | SILVER_MONO_DEADLINE;
+}
+"""),
+("""static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    NtQuerySystemTime( &now );
+    timeleft = end - now.QuadPart;
+""", """static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    if (end & SILVER_MONO_DEADLINE) NtQueryPerformanceCounter( &now, NULL );
+    else NtQuerySystemTime( &now );
+    timeleft = (end & ~SILVER_MONO_DEADLINE) - now.QuadPart;
+"""),
+("""            if (timeout)
+            {
+                LONGLONG timeleft = update_timeout( end );
+                struct timespec timespec;
+
+""", """            BOOL early = FALSE;
+
+            if (timeout)
+            {
+                LONGLONG timeleft = update_timeout( end );
+                struct timespec timespec;
+
+#ifdef __APPLE__
+                /* macOS ends this late by up to a quarter of its length, 2 ms at most (timer coalescing): ask for that much
+                 * less, then wait for what is left */
+                if ((early = timeleft > 3000 && timeleft <= 400000))
+                    timeleft -= timeleft >= 100000 ? 20000 : timeleft / 5;
+#endif
+"""),
+("""            if (ret == -1 && errno == ETIMEDOUT) return STATUS_TIMEOUT;
+""", """            if (ret == -1 && errno == ETIMEDOUT && !early) return STATUS_TIMEOUT;
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/sync.c: %r is not where silver_alert_waits expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Thread pool timers and waits (SetThreadpoolTimer, SetThreadpoolWait, RegisterWaitForSingleObject) keep going when the system
+# clock is set back: they were kept as moments of the system clock, so an hour back meant an hour without a single callback.
+# Now they are moments of the monotonic clock (Wine 11.21 has timers for this that 11.0 has not).
+silver_pool_clock() { # <dlls/ntdll/threadpool.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pool-clock v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'REL_TIMER' in s:
+    print('not needed, this Wine has timers for relative times')
+    sys.exit(0)
+edits = (
+("""/***********************************************************************
+ *           timerqueue_thread_proc    (internal)
+ */
+""", """/* The moment of the monotonic clock for a timeout, which is a time from now or a moment of the system clock. That one can be set
+ * back.  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+static ULONGLONG get_deadline( LONGLONG timeout )
+{
+    LARGE_INTEGER now, system;
+
+    RtlQueryPerformanceCounter( &now );
+    if (timeout < 0) return now.QuadPart - timeout;
+    NtQuerySystemTime( &system );
+    return timeout > system.QuadPart ? now.QuadPart + (timeout - system.QuadPart) : now.QuadPart;
+}
+
+/* and what is left until then */
+static LARGE_INTEGER get_time_left( ULONGLONG deadline )
+{
+    LARGE_INTEGER now, left;
+
+    left.QuadPart = MAXLONGLONG;  /* no timeout */
+    if (deadline >= MAXLONGLONG) return left;
+    RtlQueryPerformanceCounter( &now );
+    left.QuadPart = deadline > now.QuadPart ? now.QuadPart - (LONGLONG)deadline : 0;
+    return left;
+}
+
+/***********************************************************************
+ *           timerqueue_thread_proc    (internal)
+ */
+"""),
+("""        NtQuerySystemTime( &now );
+
+        /* Check for expired timers. */
+""", """        RtlQueryPerformanceCounter( &now );
+
+        /* Check for expired timers. */
+"""),
+("""            timeout.QuadPart = timeout_lower;
+            RtlSleepConditionVariableCS(""", """            timeout = get_time_left( timeout_lower );
+            RtlSleepConditionVariableCS("""),
+("""        NtQuerySystemTime( &now );
+        timeout.QuadPart = MAXLONGLONG;
+""", """        RtlQueryPerformanceCounter( &now );
+        timeout.QuadPart = MAXLONGLONG;
+"""),
+("""            handles[num_handles] = bucket->update_event;
+            RtlLeaveCriticalSection( &waitqueue.cs );
+""", """            handles[num_handles] = bucket->update_event;
+            RtlLeaveCriticalSection( &waitqueue.cs );
+            timeout = get_time_left( timeout.QuadPart );
+"""),
+("""        timestamp = timeout->QuadPart;
+        if ((LONGLONG)timestamp < 0)
+        {
+            LARGE_INTEGER now;
+            NtQuerySystemTime( &now );
+            timestamp = now.QuadPart - timestamp;
+        }
+        else if (!timestamp)
+""", """        timestamp = timeout->QuadPart;
+        if (timestamp) timestamp = get_deadline( timestamp );
+        else
+"""),
+("""                LARGE_INTEGER now;
+                NtQuerySystemTime( &now );
+                timestamp = now.QuadPart + (ULONGLONG)period * 10000;
+""", """                LARGE_INTEGER now;
+                RtlQueryPerformanceCounter( &now );
+                timestamp = now.QuadPart + (ULONGLONG)period * 10000;
+"""),
+("""            timestamp = timeout->QuadPart;
+            if ((LONGLONG)timestamp < 0)
+            {
+                LARGE_INTEGER now;
+                NtQuerySystemTime( &now );
+                timestamp = now.QuadPart - timestamp;
+            }
+""", """            timestamp = get_deadline( timeout->QuadPart );
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/threadpool.c: %r is not where silver_pool_clock expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# MsgWaitForMultipleObjects with a timeout also counted on the system clock: set back while a thread waited for messages, it went on
+# for as long as the clock had gone back, set ahead it ended at once.
+silver_message_wait() { # <dlls/win32u/message.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-message-wait v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    LARGE_INTEGER time, now, *abs;
+    void *ret_ptr;
+""", """    LARGE_INTEGER time, now, *left;
+    LONGLONG deadline = 0;
+    void *ret_ptr;
+"""),
+("""    if ((abs = get_nt_timeout( &time, timeout )))
+    {
+        NtQuerySystemTime( &now );
+        abs->QuadPart = now.QuadPart - abs->QuadPart;
+    }
+""", """    /* on the monotonic clock, the system clock can be set back  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    if ((left = get_nt_timeout( &time, timeout )))
+    {
+        NtQueryPerformanceCounter( &now, NULL );
+        deadline = now.QuadPart - left->QuadPart;
+    }
+"""),
+("""    do ret = NtWaitForMultipleObjects( count, handles, type, !!(flags & MWMO_ALERTABLE), abs );
+    while (""", """    do
+    {
+        if (left)
+        {
+            NtQueryPerformanceCounter( &now, NULL );
+            left->QuadPart = min( now.QuadPart - deadline, 0 );
+        }
+        ret = NtWaitForMultipleObjects( count, handles, type, !!(flags & MWMO_ALERTABLE), left );
+    }
+    while ("""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: win32u/message.c: %r is not where silver_message_wait expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # Timers that the wineserver keeps wake on time, too: waitable timers, WM_TIMER, and Sleep and waits that an APC may end.
 # silver_timed_waits only covers the waits a program does by itself; the server's own wait for the next timer is a kevent(),
 # which macOS ends late in the same way. It now asks for a fifth less (2 ms less from 10 ms on), then waits for what is left.
@@ -2768,6 +3018,9 @@ silver_wmi_leak dlls/wbemprox/builtin.c|wbemprox: asking WMI for Win32_ComputerS
 silver_socket_close .|ws2_32, wineserver: closing a socket while a send, receive or accept waits on it ends that one with the error Windows gives (aborted, interrupted), not with one that no program knows (676 or "invalid argument")
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
+silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, addresses, slim locks and thread pool timers end on time (up to 2 ms late on macOS), also when the clock is set back
+silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
+silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted

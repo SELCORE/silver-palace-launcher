@@ -4,7 +4,7 @@ name: wine-linux
 on:
   push:
     branches: [main, "claude/**"]
-    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
+    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
         run: |
           mkdir build && cd build
           CC="ccache gcc" x86_64_CC="ccache x86_64-w64-mingw32-gcc" i386_CC="ccache i686-w64-mingw32-gcc" \
-          CFLAGS="-O1 -g -D_GNU_SOURCE -include $PWD/../runtime/test/mac-on-linux.h" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
+          ac_cv_search_clock_gettime="none required" CFLAGS="-O1 -g -D_GNU_SOURCE -include $PWD/../runtime/test/mac-on-linux.h" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
             --disable-tests --without-x --with-vulkan --without-opengl --without-gstreamer --without-cups --without-alsa \
             --without-pulse --without-dbus --without-wayland --without-ffmpeg --without-krb5 --without-netapi
           make -k -j"$(nproc)" > ../make.log 2>&1 || { grep -nE ' error: |undefined reference|\*\*\* \[' ../make.log | cut -c1-300 | head -40; exit 1; }
@@ -58,6 +58,8 @@ jobs:
           key: wine-linux-${{ github.sha }}
       - name: Stress tests
         run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
+      - name: System clock set back and ahead
+        run: runtime/test/ci-clock.sh "$RUNNER_TEMP/wine"
       - name: Broken registry files
         run: runtime/test/sp-regbreak.sh "$RUNNER_TEMP/wine"
       - uses: actions/upload-artifact@v4
