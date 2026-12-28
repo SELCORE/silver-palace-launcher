@@ -28,7 +28,7 @@ installer_find() {
   echo "$best"
 }
 cmd_install_launcher() { # [설치 프로그램 .exe]
-  need_prefix
+  need_start
   { prefix_ok && [ ! -f "$PREFIX_PENDING" ]; } || cmd_init_prefix   # 덜 만들어진 환경이면 먼저 다시 만들어요 (이슈 #17)
   local exe log; log="$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log"
   exe="${1:-$(installer_find)}"
@@ -134,7 +134,7 @@ cmd_get_installer() {
 cmd_get_game() { # [--force]  --force: 남은 공간이 모자라도 받아요
   local l exe a force=0
   for a in "$@"; do [ "$a" = --force ] && force=1; done
-  need_prefix
+  need_start
   [ $force = 1 ] || space_check
   l="$(exe_of launcher)"
   if [ -z "$l" ] || [ ! -f "$l" ]; then

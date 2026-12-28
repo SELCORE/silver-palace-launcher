@@ -160,7 +160,7 @@ launcher_has_open() { # <폴더>
 }
 cmd_download_resume() {
   local e dl b0 b1 i
-  need_prefix
+  need_start
   game_up && die "게임을 켜 둔 동안에는 이어 받을 수 없어요."
   dl="$(game_dir)/Downloading"
   [ -d "$dl" ] || die "이어 받을 게 없어요."

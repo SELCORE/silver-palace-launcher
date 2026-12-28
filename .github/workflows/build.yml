@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
@@ -103,6 +103,9 @@ jobs:
       - name: Who counts as the game (fake processes with real command lines)
         if: ${{ !cancelled() }}
         run: ./test/who-is-the-game.sh
+      - name: Programs a dead wineserver left behind go before the next start, nobody else's do (fake programs, temp folder)
+        if: ${{ !cancelled() }}
+        run: ./test/wine-orphans.sh
       - name: What a problem report shows and hides, and the power numbers in it (made up values)
         if: ${{ !cancelled() }}
         run: ./test/report-values.sh

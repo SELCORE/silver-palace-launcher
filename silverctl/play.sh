@@ -27,7 +27,7 @@ cmd_play() { # [--safe] [--official|--launcher|--direct]
   for a in "$@"; do if [ "$a" = --safe ]; then safe=1; else rest+=("$a"); fi; done
   [ "${SILVER_SAFE:-0}" != 1 ] || safe=1   # 안전 모드 판이 업데이트로 꺼져서 감시꾼이 다시 켜는 게임도 안전 모드예요
   set -- ${rest[@]+"${rest[@]}"}
-  need_prefix
+  need_start
   if [ $safe = 1 ]; then
     game_up && die "게임이 켜져 있어요."
     launcher_downloading && die "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요."

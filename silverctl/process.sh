@@ -84,21 +84,32 @@ pid_ours() { # <pid>
 }
 launcher_ours() { local p; for p in $(launcher_pids); do pid_ours "$p" && return 0; done; return 1; }   # 이 런처의 Wine에서 도는 실행기만
 game_up() { if proc_fresh; then [ "$PROC_GAME" = 1 ]; else pgrep -f "$GAME_PAT" >/dev/null 2>&1; fi; }
-# wineserver가 없는데 남은 이 런처의 Wine 프로세스(explorer.exe 같은)를 꺼요. 다른 Wine(CrossOver 등)은 건드리지 않게
-# 환경 변수 WINEPREFIX가 이 런처의 것인 프로세스만 골라요.
-# wineserver 없이 남은 .exe 가운데 이 런처의 Wine으로 돈 것만 꺼요. macOS의 ps는 다른 프로세스의 환경 변수(WINEPREFIX)를
-# 보여 주지 않아서 (맥 2026-12-12), 그 프로세스가 연 실행 파일·라이브러리(lsof txt)가 이 런처의 Wine 폴더에 있는지 봐요.
-wine_orphans() { # 찍기만 해요 (한 줄에 pid 하나)
-  local p real
-  real="$(home_real)/wine/"
+# wineserver가 먼저 없어지면(강제 종료, 튕김) 그 Wine의 프로그램들은 스스로 안 꺼지고 계속 남아요 (sp16에서 9개가 11분 넘게, 맥 2026-12-28).
+# 이 런처의 Wine으로 돈 것만 골라요. macOS의 ps는 다른 프로세스의 환경 변수(WINEPREFIX)를 보여 주지 않아서 (맥 2026-12-12), 그 프로세스가
+# 연 실행 파일·라이브러리(lsof txt)가 이 런처의 Wine 폴더에 있는지 봐요. 업데이트 전에 켜진 것은 비켜 둔 이전 Wine 폴더의 파일을 열고 있어요.
+wine_orphans() { # [이보다 오래된 것만, 초]  찍기만 해요 (한 줄에 pid 하나)
+  local p dirs
+  dirs="($(re_escape "$APP_HOME")|$(re_escape "$(home_real)"))/(wine|wine-previous|\.runtime-old)/"
   for p in $(pgrep -f '\.exe' 2>/dev/null || true); do
+    [ -z "${1:-}" ] || [ "$(pid_age "$p")" -ge "$1" ] || continue
     # grep -q는 첫 줄에서 멈춰서 lsof가 SIGPIPE로 끝나면 pipefail 때문에 거짓이 돼요. 그래서 끝까지 읽고 세요
-    [ "$(timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -cE "^n($(re_escape "$WINE_DIR/")|$(re_escape "$real"))" || true)" -gt 0 ] \
+    [ "$(timed 3 env LC_ALL=en_US.UTF-8 lsof -a -p "$p" -d txt -Fn 2>/dev/null | grep -cE "^n$dirs" || true)" -gt 0 ] \
       && echo "$p"
   done
   return 0
 }
 wine_orphans_kill() { local p; for p in $(wine_orphans); do kill -KILL "$p" 2>/dev/null || true; done; }
+# Wine을 새로 켜기 전에 불러요. 막 켜지는 Wine의 프로그램은 wineserver보다 먼저 보일 수 있어서 1분 넘은 것만 끄고, 찾는 사이
+# wineserver가 떴으면 그만둬요. 게임이 보이면 아무것도 안 해요
+WINE_ORPHAN_AGE=60
+wine_orphans_clear() {
+  local p found
+  PROC_AT=-9   # 조금 전에 본 목록 말고 지금을 봐요
+  if game_up || wine_running; then return 0; fi
+  found="$(wine_orphans "$WINE_ORPHAN_AGE")"
+  if [ -z "$found" ] || wine_running; then return 0; fi
+  for p in $found; do kill -KILL "$p" 2>/dev/null || true; done
+}
 # <파일>에 한 줄에 하나씩 적힌 pid 가운데 살아 있는 게 있나요
 pid_file_alive() {
   local p
@@ -113,8 +124,9 @@ game_pid() { # 게임 창을 가진 프로세스 (Shipping exe, 없으면 맨 �
   echo "$p"
 }
 # 게임 프로세스가 뜬 지 몇 초 됐나요 (없으면 0). ps의 etime은 [[일-]시:]분:초예요.
-game_age() {
-  local p; p="$(game_pid)"
+game_age() { pid_age "$(game_pid)"; }
+pid_age() { # <pid>  뜬 지 몇 초 (없으면 0)
+  local p="$1"
   [ -n "$p" ] || { echo 0; return 0; }
   ps -o etime= -p "$p" 2>/dev/null | awk -F'[-:]' '{ n = NF; s = $n + 60 * $(n-1); if (n > 2) s += 3600 * $(n-2); if (n > 3) s += 86400 * $(n-3); print s + 0; f = 1 } END { if (!f) print 0 }'
 }
