@@ -6125,6 +6125,30 @@ print('%s: %d modules, %.0f MB -> %.0f MB, everything that is loaded unchanged' 
 PY
 }
 
+# Every library a packaged file loads is macOS's own or in the package. The base's bundle step copies only
+# what sits in this work folder's x86/lib, so in a copied work folder, whose libraries still name the old
+# folder, it left out what GnuTLS needs and the package looked fine (sp17-beta4, found by its file count).
+check_libs() { # [package folder]
+  local dist="${1:-$WORK/dist/wine}" bad
+  bad="$(find "$dist/bin" "$dist/lib" -type f \( -name '*.dylib' -o -name '*.so' -o -name wine -o -name wineserver \) \
+      -exec otool -L {} + |
+    awk '/^[^\t]/ { file = $0; sub(/( \(architecture [^)]*\))?:$/, "", file); dir = file; sub(/\/[^\/]*$/, "", dir); next }
+         { lib = $0; sub(/^\t/, "", lib); sub(/ \(compatibility version .*$/, "", lib) }
+         lib ~ "^(/System/|/usr/lib/)" { next }
+         { own = file; name = lib; sub(/.*\//, "", own); sub(/.*\//, "", name) }
+         own == name { next }   # its own name
+         { at = lib; sub(/^@loader_path/, dir, at); print at "\t" file "\t" lib }' |
+    while IFS=$'\t' read -r at file lib; do
+      case "$lib" in
+        @loader_path/*) [ -e "$at" ] || echo "$file: $lib is missing" ;;
+        @rpath/*) [ -e "${file%/*}/${lib#@rpath/}" ] || [ -e "$dist/lib/${lib#@rpath/}" ] || echo "$file: $lib is missing" ;;
+        *) echo "$file: $lib is outside the package" ;;
+      esac
+    done)"
+  [ -z "$bad" ] || die "libraries that a player's Mac does not have:
+$bad"
+}
+
 base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
@@ -6139,7 +6163,7 @@ step() {
     prepare) cmd_prepare ;;
     fetch) cmd_prepare; base fetch; cmd_silver_patches ;;
     patch) cmd_prepare; cmd_silver_patches ;;
-    package) cmd_prepare; write_marker; write_engine_env; write_licenses; base package ;;
+    package) cmd_prepare; check_libs; write_marker; write_engine_env; write_licenses; base package ;;
     package-lite) cmd_package_lite ;;
     dxmt-edits) # <DXMT source directory>: this script's DXMT edits (the base's dxmt step calls it)
       [ -d "${2:-}" ] || die "usage: dxmt-edits <DXMT source directory>"
