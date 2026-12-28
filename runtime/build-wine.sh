@@ -85,6 +85,8 @@
 # - winecoreaudio: shared-mode playback keeps at least 60 ms in its buffer (Wine gave 30 ms), and when the game's
 #   audio thread is late anyway, float sound fades out and back in instead of a click; gaps go to the log
 #   (silver_audio_cushion; WINE_SILVER_AUDIO_MIN_MS, 0 = Wine's size; WINE_SILVER_AUDIO_LOG=0).
+# - winecoreaudio: the sound moves along when the Mac's output device changes during the game (AirPods connected or
+#   gone); it stayed on the old device or fell silent (silver_audio_follow, WINE_SILVER_AUDIO_FOLLOW=0 turns it off).
 # - ntdll: a new process starts with posix_spawn, not a double fork() that froze the game for 30-230 ms each time
 #   it started a helper (its sound skipped a cycle; silver_spawn, WINE_SILVER_SPAWN=0 turns it off).
 # - ntdll: a program that quits while a thread that is already gone held a lock ends instead of staying behind
@@ -1792,6 +1794,7 @@ silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is 
 silver_pad_nowait dlls/xinput1_3/main.c|xinput: the thread that watches the controllers no longer waits for a read that another thread has started again, so it does not stop for good when XInputEnable is called just as a controller goes away
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
+silver_audio_follow dlls/winecoreaudio.drv|winecoreaudio: sound opened on the default output moves along when the Mac's output device changes during the game (WINE_SILVER_AUDIO_FOLLOW=0 turns it off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
 silver_native_fullscreen dlls/winemac.drv|winemac.drv: the game's window can go into a full-screen Space of its own (green button, Window > Enter Full Screen, Ctrl+Cmd+F), windowed or full screen (WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off)
 silver_cursor_hold dlls/winemac.drv|winemac.drv: in a full-screen game a mouse move over another app's overlay no longer brings the hidden Mac cursor back, and a cursor the game wants hidden is hidden again within 0.5 s if it shows (silver-cursor: lines in the log; WINE_SILVER_CURSOR_HOLD=0 turns it off)
@@ -5596,6 +5599,85 @@ once('timer loop',
 
 open(path, 'w', encoding='utf-8').write(s)
 print('applied ' + mark)
+PY
+}
+
+# --- sound follows the Mac's output device ---------------------------------------------------------
+#
+# macOS moves a program's sound along when the output device changes (AirPods connect or run empty, a
+# cable is pulled) if the program plays on the "default output" unit. winecoreaudio always bound its unit
+# to the one device that was the default when the game started, so the game kept playing on the old
+# device, or fell silent when that device was gone, until it was restarted. A stream opened on the device
+# that is the default at that moment now uses the default output unit; a stream on another device stays
+# there, as asked. What Wine asks the device for (latency, volume) goes to the device in use.
+# WINE_SILVER_AUDIO_FOLLOW=0 turns it off. Test: runtime/test/sp-audiofollow.c with ci-audiodev.c.
+silver_audio_follow() { # <dlls/winecoreaudio.drv>
+  python3 -I - "$1/coreaudio.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-audio-follow v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+def swap(name, old, new, times=1):
+    global s
+    if s.count(old) != times:
+        sys.exit('ERROR: dlls/winecoreaudio.drv/coreaudio.c is not as expected (silver-audio-follow): ' + name)
+    s = s.replace(old, new)
+
+swap('stream field',
+     '    AudioDeviceID dev_id;\n',
+     '    AudioDeviceID dev_id;\n'
+     '    BOOL silver_follow;  /* ' + mark + ' */\n')
+swap('unit for a device',
+     'static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid)\n{\n',
+     '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': sound opened on\n'
+     ' * the default output moves along when the Mac\'s output device changes. */\n'
+     'static BOOL silver_is_default_output(AudioDeviceID dev_id)\n'
+     '{\n'
+     '    static const AudioObjectPropertyAddress addr = {kAudioHardwarePropertyDefaultOutputDevice,\n'
+     '        kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};\n'
+     '    AudioDeviceID id = kAudioObjectUnknown;\n'
+     '    UInt32 size = sizeof(id);\n'
+     '\n'
+     '    return dev_id != kAudioObjectUnknown && silver_env_int("WINE_SILVER_AUDIO_FOLLOW", 1) &&\n'
+     '           AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &id) == noErr && id == dev_id;\n'
+     '}\n'
+     '\n'
+     '/* the device that the stream plays on right now */\n'
+     'static AudioDeviceID silver_stream_device(const struct coreaudio_stream *stream)\n'
+     '{\n'
+     '    AudioDeviceID id = kAudioObjectUnknown;\n'
+     '    UInt32 size = sizeof(id);\n'
+     '\n'
+     '    if(stream->silver_follow && AudioUnitGetProperty(stream->unit, kAudioOutputUnitProperty_CurrentDevice,\n'
+     '                                                     kAudioUnitScope_Global, 0, &id, &size) == noErr &&\n'
+     '       id != kAudioObjectUnknown)\n'
+     '        return id;\n'
+     '    return stream->dev_id;\n'
+     '}\n'
+     '\n'
+     'static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid, BOOL follow)\n{\n')
+swap('kind of unit',
+     '    desc.componentSubType = kAudioUnitSubType_HALOutput;\n',
+     '    desc.componentSubType = follow ? kAudioUnitSubType_DefaultOutput : kAudioUnitSubType_HALOutput;\n')
+swap('bind to the device',
+     '    sc = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,\n',
+     '    if(follow) return unit;  /* ' + mark + ' */\n\n'
+     '    sc = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,\n')
+swap('stream unit',
+     '    if(!(stream->unit = get_audiounit(stream->flow, stream->dev_id))){\n',
+     '    stream->silver_follow = stream->flow == eRender && stream->share == AUDCLNT_SHAREMODE_SHARED &&\n'
+     '                            silver_is_default_output(stream->dev_id);\n'
+     '    if(!(stream->unit = get_audiounit(stream->flow, stream->dev_id, stream->silver_follow))){\n')
+swap('format test unit',
+     '    unit = get_audiounit(params->flow, dev_id);\n',
+     '    unit = get_audiounit(params->flow, dev_id, FALSE);\n')
+swap('current device (read)', 'PropertyData(stream->dev_id, ', 'PropertyData(silver_stream_device(stream), ', 4)
+swap('current device (size)', 'PropertyDataSize(stream->dev_id, ', 'PropertyDataSize(silver_stream_device(stream), ')
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
 PY
 }
 

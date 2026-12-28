@@ -6,7 +6,8 @@ on:
   push:
     paths:
       - .github/workflows/wine-audio.yml
-      - runtime/test/ci-audiodev.c
+      - runtime/test/ci-audio*
+      - runtime/test/sp-audiofollow.c
 
 permissions:
   contents: read
@@ -21,6 +22,8 @@ jobs:
     timeout-minutes: 60
     env:
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      WORK: ${{ github.workspace }}/wine-work
+      GH_TOKEN: ${{ github.token }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - uses: actions/checkout@v4
@@ -47,3 +50,28 @@ jobs:
             sleep 2; ./ci-audiodev remove pods; wait $p
           done
           ./ci-audiodev list
+      - name: Build the sound driver
+        run: |
+          brew install mingw-w64 bison
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          softwareupdate --install-rosetta --agree-to-license || true
+          runtime/build-wine.sh fetch > fetch.log 2>&1 || { tail -20 fetch.log; exit 1; }
+          mkdir build && cd build
+          arch -x86_64 "$WORK/wine-src/configure" CC="clang -arch x86_64" CFLAGS=-O2 --build=x86_64-apple-darwin --enable-archs=x86_64 \
+            --disable-tests --without-freetype --without-gnutls --without-sdl --without-vulkan --without-opengl --without-gstreamer \
+            --without-cups --without-ffmpeg --without-krb5 --with-coreaudio > ../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
+          arch -x86_64 make -j"$(sysctl -n hw.ncpu)" dlls/winecoreaudio.drv/winecoreaudio.so > ../make.log 2>&1 || { grep -nE ' error: |ndefined symbol|\*\*\* \[' ../make.log | head -30; exit 1; }
+          grep -A3 'coreaudio.c.*warning' ../make.log || true
+      - name: Wine with and without it
+        env:
+          WINEPREFIX: ${{ github.workspace }}/prefix
+          WINEDLLOVERRIDES: mscoree,mshtml=
+          WINEDEBUG: "-all"
+        run: |
+          gh release download wine-sp16-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w; wine="$(find w -path '*/bin/wine' | head -1)"; lib="${wine%/bin/wine}/lib"
+          export DYLD_FALLBACK_LIBRARY_PATH="$PWD/$lib:/usr/lib"
+          x86_64-w64-mingw32-gcc -O1 -Wall -o sp-audiofollow.exe runtime/test/sp-audiofollow.c -lole32 -luuid
+          "$wine" wineboot -i; "${wine}server" -w || true
+          so="$(find "$lib" -name winecoreaudio.so)"; cp "$so" old.so; cp build/dlls/winecoreaudio.drv/winecoreaudio.so new.so
+          runtime/test/ci-audiofollow.sh "$wine" "$so" old.so new.so
