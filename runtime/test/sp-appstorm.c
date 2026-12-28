@@ -7,7 +7,7 @@
  * Build (i686 for the 32-bit one):
  *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-appstorm.exe sp-appstorm.c -lws2_32 -liphlpapi -lwinhttp -lwininet \
  *     -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion \
- *     -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4 -lsecur32
+ *     -ladvapi32 -luser32 -lgdi32 -lpdh -lwinmm -lrpcrt4 -lsecur32
  */
 #define _WIN32_WINNT 0x0A00
 #define COBJMACROS
@@ -40,6 +40,7 @@
 
 static int port;
 static CRITICAL_SECTION dbghelp_cs;  /* dbghelp is for one thread at a time */
+static CRITICAL_SECTION lowfont_cs;
 
 /* The server: /<n> = n bytes, /chunk/<n> the same in pieces, /to/<n> = redirect to /<n>, /echo = the body that came,
  * /cut = promises more than it sends, /slow = answers after 50 ms. Byte i of a body is i * 7. */
@@ -980,6 +981,127 @@ static void op_version( void )
     GetSystemPowerStatus( &power );
 }
 
+static LRESULT CALLBACK language_proc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
+{
+    if (msg == WM_INPUTLANGCHANGE) *(WPARAM *)GetWindowLongPtrW( hwnd, GWLP_USERDATA ) = wp;
+    return DefWindowProcW( hwnd, msg, wp, lp );
+}
+
+static INT_PTR CALLBACK result_proc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
+{
+    return msg == WM_INITDIALOG && EndDialog( hwnd, lp );
+}
+
+/* The keyboard's language, and settings of the own process. No window appears, but it has the focus of its thread. */
+static void op_settings( void )
+{
+    static const struct { WORD id; BYTE charset; } languages[] =
+    {
+        { 0x0412, HANGUL_CHARSET }, { 0x0411, SHIFTJIS_CHARSET }, { 0x0804, GB2312_CHARSET }, { 0x0404, CHINESEBIG5_CHARSET },
+        { 0x0419, RUSSIAN_CHARSET }, { 0x0408, GREEK_CHARSET }, { 0x041f, TURKISH_CHARSET }, { 0x040d, HEBREW_CHARSET },
+        { 0x0401, ARABIC_CHARSET }, { 0x0415, EASTEUROPE_CHARSET }, { 0x0407, ANSI_CHARSET }, { 0x041e, THAI_CHARSET },
+    };
+    static DPI_AWARENESS_CONTEXT (WINAPI *process_context)( HANDLE );
+    HKL layout = GetKeyboardLayout( 0 ), now, set[2] = { (HKL)(ULONG_PTR)0x55555555, (HKL)(ULONG_PTR)0x55555555 };
+    int n = rnd( ARRAYSIZE(languages) );
+    struct { DLGTEMPLATE head; WORD menu, class, title; } dialog = { { WS_POPUP, 0, 0, 0, 0, 10, 10 } };
+    INT_PTR result = (INT_PTR)((ULONG_PTR)rnd( 0x7fffffff ) << (rnd( 2 ) * 16)) + 1, got;
+    WPARAM charset = ~0u;
+    HANDLE process;
+    HWND hwnd;
+
+    CHECK( SystemParametersInfoW( SPI_GETDEFAULTINPUTLANG, 0, set, 0 ), 0, 0 );
+    CHECK( LOWORD( set[0] ) == LOWORD( layout ) && set[1] == (HKL)(ULONG_PTR)0x55555555, LOWORD( set[0] ), (ULONG_PTR)set[1] );
+
+    if (!process_context)
+    {
+        BOOL (WINAPI *set_context)( DPI_AWARENESS_CONTEXT ) = (void *)GetProcAddress( GetModuleHandleA( "user32" ), "SetProcessDpiAwarenessContext" );
+        set_context( DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE );  /* only the first time counts */
+        process_context = (void *)GetProcAddress( GetModuleHandleA( "user32" ), "GetDpiAwarenessContextForProcess" );
+    }
+    process = OpenProcess( PROCESS_QUERY_INFORMATION, FALSE, GetCurrentProcessId() );
+    CHECK( process_context( process ) == process_context( GetCurrentProcess() ), (ULONG_PTR)process_context( process ), 0 );
+    CloseHandle( process );
+
+    got = DialogBoxIndirectParamW( NULL, &dialog.head, 0, result_proc, result );
+    CHECK( got == result, got >> 16, result >> 16 );
+
+    hwnd = CreateWindowW( L"Static", L"language", WS_POPUP, 0, 0, 10, 10, 0, 0, 0, NULL );
+    SetWindowLongPtrW( hwnd, GWLP_USERDATA, (LONG_PTR)&charset );
+    SetWindowLongPtrW( hwnd, GWLP_WNDPROC, (LONG_PTR)language_proc );
+    SetFocus( hwnd );
+    now = (HKL)(ULONG_PTR)MAKELONG( LOWORD( layout ), languages[n].id );  /* these keys, in the language of the program */
+    if (GetFocus() == hwnd && now != layout && ActivateKeyboardLayout( now, 0 ) && GetKeyboardLayout( 0 ) == now)
+    {
+        CHECK( charset == languages[n].charset, charset, languages[n].id );
+        ActivateKeyboardLayout( layout, 0 );
+    }
+    DestroyWindow( hwnd );
+}
+
+static DWORD big_endian( const BYTE *data, int size ) { return size ? big_endian( data, size - 1 ) << 8 | data[size - 1] : 0; }
+
+/* A font whose quotes are above what it says is its top: the box of such a letter can't be higher than the letter. */
+static void op_lowfont( void )
+{
+    static const UINT formats[] = { GGO_METRICS, GGO_BITMAP, GGO_GRAY2_BITMAP, GGO_GRAY4_BITMAP, GGO_GRAY8_BITMAP, GGO_NATIVE };
+    static const MAT2 same = { { 0, 1 }, { 0, 0 }, { 0, 0 }, { 0, 1 } };
+    static BYTE *file;
+    static DWORD size;
+    HDC dc = CreateCompatibleDC( 0 );
+    int height = 10 + rnd( 60 );
+    HGDIOBJ font, old, memory;
+    DWORD count = 0;
+    char name[40];
+
+    EnterCriticalSection( &lowfont_cs );
+    if (!file)
+    {
+        BYTE *data, *end;
+
+        old = SelectObject( dc, CreateFontA( -20, 0, 0, 0, 0, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "Tahoma" ) );
+        size = GetFontData( dc, 0, 0, NULL, 0 );
+        CHECK( size && size != GDI_ERROR, size, 0 );
+        data = malloc( size );
+        GetFontData( dc, 0, 0, data, size );
+        DeleteObject( SelectObject( dc, old ) );
+        end = data + size;
+        for (BYTE *table = data + 12; table < data + 12 + 16 * big_endian( data + 4, 2 ); table += 16)
+        {
+            BYTE *start = data + big_endian( table + 8, 4 );
+            if (!memcmp( table, "OS/2", 4 )) start[74] = 1;  /* the top is at 256 to 511 of 2048 */
+            if (!memcmp( table, "hhea", 4 )) start[4] = 1;
+            if (!memcmp( table, "name", 4 ))
+                for (BYTE *p = start; p < start + big_endian( table + 12, 4 ) && p + 12 <= end; p++)
+                {
+                    if (!memcmp( p, "\0T\0a\0h\0o\0m\0a", 12 )) p[1] = 'L';
+                    if (!memcmp( p, "Tahoma", 6 )) p[0] = 'L';
+                }
+        }
+        file = data;
+    }
+    LeaveCriticalSection( &lowfont_cs );
+
+    memory = AddFontMemResourceEx( file, size, NULL, &count );
+    CHECK( memory && count, count, 0 );
+    font = CreateFontA( -height, 0, 0, 0, 0, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "Lahoma" );
+    old = SelectObject( dc, font );
+    GetTextFaceA( dc, sizeof(name), name );
+    if (!strcmp( name, "Lahoma" ))
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            GLYPHMETRICS box = { 0 };
+            DWORD need = GetGlyphOutlineA( dc, "\"'^A"[i % 4], formats[i], &box, 0, NULL, &same );
+            CHECK( need != GDI_ERROR && need < 0x10000, need, formats[i] );
+            CHECK( box.gmBlackBoxY <= 2 * height, box.gmBlackBoxY, height );
+        }
+    }
+    DeleteObject( SelectObject( dc, old ) );
+    DeleteDC( dc );
+    RemoveFontMemResourceEx( memory );
+}
+
 /* Text and time for one language, which every thread changes for itself only. */
 static void op_locale( void )
 {
@@ -1188,7 +1310,7 @@ static const struct storm_op ops[] =
     { "tls", op_tls }, { "protect", op_protect },
     { "dump", op_dump }, { "xml", op_xml }, { "marshal", op_marshal }, { "picture", op_picture }, { "shell", op_shell },
     { "services", op_services }, { "rpc", op_rpc }, { "rpccopy", op_rpccopy }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
-    { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "edges", op_edges }, { "locale", op_locale }, { "actctx", op_actctx },
+    { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "edges", op_edges }, { "settings", op_settings }, { "lowfont", op_lowfont }, { "locale", op_locale }, { "actctx", op_actctx },
     { "stack", op_stack }, { "counters", op_counters },
 };
 
@@ -1204,6 +1326,7 @@ int main( int argc, char **argv )
     SetErrorMode( SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS );
     WSAStartup( MAKEWORD( 2, 2 ), &wsa );
     InitializeCriticalSection( &dbghelp_cs );
+    InitializeCriticalSection( &lowfont_cs );
     if (RpcBindingFromStringBindingA( (RPC_CSTR)"ncalrpc:[sp-rpc-shared]", &rpc_shared )) return 4;
     if (!(tls_cert = make_certificate()) || tls_cred( &tls_shared[0], FALSE ) || tls_cred( &tls_shared[1], TRUE )) return 5;
     listener = socket( AF_INET, SOCK_STREAM, 0 );

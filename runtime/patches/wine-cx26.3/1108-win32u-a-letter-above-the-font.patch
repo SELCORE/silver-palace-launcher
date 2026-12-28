@@ -1,0 +1,21 @@
+win32u: the box of a letter that lies above the top of its font no longer has a height of four billion.
+
+Taken from Wine 11.21.
+
+--- a/dlls/win32u/freetype.c
++++ b/dlls/win32u/freetype.c
+@@ -3175,6 +3175,14 @@
+         TEXTMETRICW *ptm = &base_font->otm.otmTextMetrics;
+         INT top = min( metrics.horiBearingY, ptm->tmAscent << 6 );
+         INT bottom = max( metrics.horiBearingY - metrics.height, -(ptm->tmDescent << 6) );
++
++        if (top < bottom)
++        {
++            INT t = top;
++            top = bottom;
++            bottom = t;
++        }
++
+         metrics.horiBearingY = top;
+         metrics.height = top - bottom;
+ 
