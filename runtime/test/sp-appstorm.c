@@ -880,6 +880,59 @@ static void op_timers( void )
     CloseHandle( event );
 }
 
+/* the ends of buffers and numbers */
+static void op_edges( void )
+{
+    static const char full[] = "[1111:2222:3333:4444:5555:6666:7777:8888%4294967295]:65535";
+    static void *(CDECL *aligned_malloc)( size_t, size_t ), *(CDECL *aligned_realloc)( void *, size_t, size_t ), (CDECL *aligned_free)( void * );
+    SOCKADDR_IN6 addr = { AF_INET6, 0xffff };
+    WCHAR name[MAX_PATH], pathW[MAX_PATH], shortW[10];
+    char path[MAX_PATH + 20], text[100];
+    WIN32_FIND_DATAA data;
+    DWORD len, size;
+    void *ptr, *more;
+    HANDLE find;
+
+    len = GetModuleFileNameW( NULL, name, MAX_PATH );
+    size = 1 + rnd( 9 );
+    memset( shortW, 0x55, sizeof(shortW) );
+    CHECK( GetModuleFileNameW( NULL, shortW, size ) == size && GetLastError() == ERROR_INSUFFICIENT_BUFFER, len, size );
+    CHECK( !shortW[size - 1] && !wcsncmp( shortW, name, size - 1 ), size, shortW[size - 1] );
+    size = 1 + rnd( 9 );
+    memset( text, 0x55, sizeof(text) );
+    CHECK( GetModuleFileNameA( NULL, text, size ) == size && !text[size - 1], size, text[size - 1] );
+
+    sprintf( path, "%s\\listed", self->dir );
+    CHECK( CreateDirectoryA( path, NULL ), 0, 0 );
+    strcat( path, "\\*" );
+    find = FindFirstFileA( path, &data );
+    CHECK( find != INVALID_HANDLE_VALUE, 0, 0 );
+    path[strlen( path ) - 2] = 0;
+    CHECK( RemoveDirectoryA( path ), 0, 0 );
+    FindClose( find );
+
+    if (!aligned_malloc)
+    {
+        HMODULE crt = LoadLibraryA( "ucrtbase" );
+        aligned_realloc = (void *)GetProcAddress( crt, "_aligned_realloc" );
+        aligned_free = (void *)GetProcAddress( crt, "_aligned_free" );
+        aligned_malloc = (void *)GetProcAddress( crt, "_aligned_malloc" );
+    }
+    CHECK( !(ptr = aligned_malloc( (size_t)0 - 1 - rnd( 24 ), 16 )), 0, 0 );
+    ptr = aligned_malloc( 100, 16 );
+    memset( ptr, 7, 100 );
+    CHECK( !(more = aligned_realloc( ptr, (size_t)0 - 1 - rnd( 24 ), 16 )), 0, 0 );
+    if (!more) CHECK( ((char *)ptr)[99] == 7 && !((DWORD_PTR)ptr & 15), 0, 0 );
+    aligned_free( more ? more : ptr );
+
+    for (int i = 0; i < 16; i++) addr.sin6_addr.s6_addr[i] = (i / 2 + 1) * 0x11;
+    addr.sin6_scope_id = ~0u;
+    len = sizeof(text);
+    CHECK( !WSAAddressToStringA( (SOCKADDR *)&addr, sizeof(addr), NULL, text, &len ) && !strcmp( text, full ) && len == sizeof(full), len, 0 );
+    len = MAX_PATH;
+    CHECK( !WSAAddressToStringW( (SOCKADDR *)&addr, sizeof(addr), NULL, pathW, &len ) && len == sizeof(full), len, 0 );
+}
+
 static void op_version( void )
 {
     WCHAR path[MAX_PATH], text[200];
@@ -1114,7 +1167,7 @@ static const struct storm_op ops[] =
     { "tls", op_tls }, { "protect", op_protect },
     { "dump", op_dump }, { "xml", op_xml }, { "marshal", op_marshal }, { "picture", op_picture }, { "shell", op_shell },
     { "services", op_services }, { "rpc", op_rpc }, { "rpccopy", op_rpccopy }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
-    { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "locale", op_locale }, { "actctx", op_actctx },
+    { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "edges", op_edges }, { "locale", op_locale }, { "actctx", op_actctx },
     { "stack", op_stack }, { "counters", op_counters },
 };
 
