@@ -73,6 +73,7 @@ ok "the list names every file with its size" "$(run : game_list "$EX")" "$(print
 old; out="$(link "$EX" 'game_list() { :; }')"; ok "no list to compare: doesn't count as the same" "$(no "$out") $(what) $(left)" "0 old 0"
 old; out="$(link "$EX" 'eval "real_$(declare -f ren)"; ren() { case "$2" in */SilverPalace) [ -d "$GAME_IMPORT" ] && return 1 ;; esac; real_ren "$@"; }')"; ok "the new one can't take its place" "$(no "$out") $(what) $(left)" "0 old 0"
 old; out="$(link "$EX" 'wine_idle() { false; }')"; ok "game running: refused" "$(no "$out") $(what)" "0 old"
+old; out="$(link "$EX" 'launcher_up() { true; }; game_up() { true; }')"; ok "the launcher of another Wine is open: fine" "$(no "$out") $(what) $(left)" "1 ex 0"
 old; out="$(link "$EX" 'wine_running() { [ -d "$GAME_IMPORT" ]; }')"; ok "game started while it copied: refused" "$(no "$out") $(what) $(left)" "0 old 0"
 # power cut: nothing gets to clean up
 cut='trap() { :; }; game_import_settle() { :; }'

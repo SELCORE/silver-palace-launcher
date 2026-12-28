@@ -176,6 +176,18 @@ if section "what a killed install leaves running"; then
   from a1; ( exec -a "$W/bin/wineserver" sleep 3 ) & sleep 0.3; inst a2; ok "Wine still closing after the last command: the next one waits for it" "$? $(name "$W")" "0 a2"; wait
 fi
 
+if section "Swift gets killed while its tar unpacks"; then
+  if [ -z "${CORE_FILE:-}" ]; then echo "  only with CORE_FILE"; else
+    from a1; tar="$(command -v tar)"
+    printf '#!/bin/bash\necho x >> "%s"; sleep 1.5; "%s" "$@"; r=$?; echo x >> "%s"; exit $r\n' "$T/tar.on" "$tar" "$T/tar.done" > "$T/bin/tar"
+    mv "$T/silvercore" "$T/silvercore.all"; printf '#!/bin/bash\n[ "$1" = unpack-wine ] || exec "%s" "$@"\n"%s" "$@" & p=$!; until [ -e "%s" ]; do sleep 0.1; done; sleep 0.3; kill -9 $p; wait $p\n' "$T/silvercore.all" "$T/core" "$T/tar.on" > "$T/silvercore"
+    chmod +x "$T/bin/tar" "$T/silvercore"; hash -r
+    inst a2; ok "the shell unpacks it instead" "$? $(name "$W") $(runs) $(left)" "0 a2 runs "
+    sleep 2.5; ok "  and the first tar was stopped, only the shell's went on to its end" "$(wc -l < "$T/tar.on" | tr -d ' ') $(wc -l < "$T/tar.done" | tr -d ' ') $(ls "$A"/.core-child.* 2>/dev/null)" "2 1 "
+    rm -f "$T/bin/tar"; mv "$T/silvercore.all" "$T/silvercore"; hash -r
+  fi
+fi
+
 if section "someone else's program under an old number"; then
   for how in uninstall quit; do
     from a1; mkdir -p "$A/play"; sleep 300 & s=$!; echo $s > "$A/.launcher-keeper.pid"; mkdir -p "$A/play"; w="$(sed -n 's|^WATCH_PID="$PLAY_DIR/\(.*\)"|\1|p' "$T/ctl.sh" silverctl/play-state.sh 2>/dev/null | head -1)"

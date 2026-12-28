@@ -43,6 +43,10 @@ if [ "$both" != shell ]; then
   done
   echo "== Swift stops half way"
   mv "$T/silvercore" "$T/core"; want="$(good | follow shell | tail -n +4)"
+  # everything comes in one piece, and Swift is killed for a log over 1024 bytes. the line it had just read is the only one it may lose
+  { printf 'x%.0s' $(seq 1023); printf '\nevent=wnd ms=1000100 id=1\n'; good; } > "$T/burst"
+  printf '#!/bin/bash\nulimit -f 1; exec "%s" "$@"\n' "$T/core" > "$T/silvercore"; chmod +x "$T/silvercore"
+  ok "killed in the middle of lines that came all at once: none of the rest is lost" "$(follow swift < "$T/burst" | grep '^[0-9]*,.*,')" "1001000,1002000,1009000,1025340,2,1,ok"
   for at in 0.3 0.9 1.5 2.1; do
     printf '#!/bin/bash\n"%s" "$@" <&0 & p=$!; ( sleep %s; kill -9 $p ) >/dev/null 2>&1 & wait $p\n' "$T/core" $at > "$T/silvercore"; chmod +x "$T/silvercore"
     ok "killed after $at s: the shell takes it from there" "$(good | while IFS= read -r l; do printf '%s\n' "$l"; sleep 0.25; done | follow swift | sed -n '/^[0-9]*,/,$p')" "$want"

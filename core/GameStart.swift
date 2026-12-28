@@ -20,12 +20,12 @@ struct GameStart {
     }
 
     /// Until the lines end. Each one is in the log before anything else is done with it: when this stops half way, the shell
-    /// takes them from there.
+    /// takes them from there. So nothing is read ahead: a line that is out of the pipe and not in the log would be lost.
     mutating func follow(_ input: Int32) throws {
         let logging = log.withCPath { open($0, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o666) }
         guard logging >= 0 else { throw Path.Failed(path: log) }
         defer { close(logging) }
-        var waiting: [UInt8] = [], buffer = [UInt8](repeating: 0, count: 4096)
+        var waiting: [UInt8] = [], buffer = [UInt8](repeating: 0, count: 1)
         while true {
             let n = read(input, &buffer, buffer.count)
             if n < 0 && errno == EINTR { continue }

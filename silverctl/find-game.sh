@@ -110,7 +110,8 @@ cmd_link_game() { # <게임 폴더>  게임이 든 윗폴더를 줘도 돼요
     copy_progress "$real" "$GAME_IMPORT" "$kb" || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
   fi
   game_same "$real" "$GAME_IMPORT" || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
-  if wine_running || game_up || launcher_up; then die "게임과 공식 실행기를 끈 뒤에 가져와 주세요."; fi
+  # 앞의 wine_idle처럼 이 런처의 Wine만 봐요: 정식 앱이나 CrossOver의 실행기는 떠 있어도 돼요 (다 복사한 다음에 버리지 않게)
+  if wine_running; then die "게임과 공식 실행기를 끈 뒤에 가져와 주세요."; fi
   mkdir -p "$GAME_ROOT"
   { ren "$GAME_ROOT" "$GAME_OLD" && ren "$GAME_IMPORT" "$GAME_ROOT"; } || die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
   note "가져왔어요: %s" 'C:\Games\SilverPalace'
