@@ -732,6 +732,146 @@ for name, text in files.items():
 print('added ' + mark)
 PY
 }
+# Two threads of one program using window classes at the same time. UnregisterClass removed the class
+# from the server before it took win32u's own lock. Every CreateWindow and GetClassInfo looks through
+# all classes of the program with that lock held, and waits for ever on one that the server has just
+# freed: the lock stays taken and all windows of the program freeze. RegisterClass told the server about
+# the class before it filled it in, so another thread that registered the same class was told "already
+# there" and then got no window from it. Both now do it all under the lock, as newer Wine does.
+silver_class_lock() { # <dlls/win32u>
+  python3 -I - "$1/class.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-class-lock v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/win32u/class.c: %r is not where silver_class_lock expects it' % old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit('''    if (!(object = class->shared)) return STATUS_INVALID_HANDLE;
+
+    if (!lock->id || !shared_object_release_seqlock( object, lock->seq ))
+    {
+        shared_object_acquire_seqlock( object, &lock->seq );
+        *class_shm = &object->shm.class;
+        lock->id = object->id;
+        return STATUS_PENDING;
+''', '''    if (!(object = class->shared)) return STATUS_INVALID_HANDLE;
+
+    if (!lock->id || !shared_object_release_seqlock( object, lock->seq ))
+    {
+        shared_object_acquire_seqlock( object, &lock->seq );
+        *class_shm = &object->shm.class;
+        /* ''' + tag + ''':
+         * no id means that the server has freed the class, the caller would ask again for ever */
+        if (!(lock->id = object->id)) return STATUS_INVALID_HANDLE;
+        return STATUS_PENDING;
+''')
+edit('''    class->local      = !is_builtin && !(wc->style & CS_GLOBALCLASS);
+
+    SERVER_START_REQ( create_class )
+''', '''    class->local      = !is_builtin && !(wc->style & CS_GLOBALCLASS);
+
+    /* Other non-null values must be set by caller */
+    if (wc->hIcon && !wc->hIconSm)
+        sm_icon = CopyImage( wc->hIcon, IMAGE_ICON,
+                             get_system_metrics( SM_CXSMICON ),
+                             get_system_metrics( SM_CYSMICON ),
+                             LR_COPYFROMRESOURCE );
+
+    /* other threads can use the class once the server knows it, they have to wait until it
+     * is filled in (''' + mark + ''') */
+    user_lock();
+    SERVER_START_REQ( create_class )
+''')
+edit('''    if (!ret)
+    {
+        free( class );
+        return 0;
+    }
+''', '''    if (!ret) goto failed;
+''')
+edit('''            wine_server_call( req );
+        }
+        SERVER_END_REQ;
+        free( class );
+        return 0;
+    }
+
+    /* Other non-null values must be set by caller */
+    if (wc->hIcon && !wc->hIconSm)
+        sm_icon = CopyImage( wc->hIcon, IMAGE_ICON,
+                             get_system_metrics( SM_CXSMICON ),
+                             get_system_metrics( SM_CYSMICON ),
+                             LR_COPYFROMRESOURCE );
+
+    user_lock();
+    if (class->local)''', '''            wine_server_call( req );
+        }
+        SERVER_END_REQ;
+        goto failed;
+    }
+
+    if (class->local)''')
+edit('''    class->shared        = shared;
+    release_class_ptr( class );
+    return atom;
+}
+''', '''    class->shared        = shared;
+    release_class_ptr( class );
+    return atom;
+
+failed:
+    user_unlock();
+    if (sm_icon) NtUserDestroyCursor( sm_icon, 0 );
+    free( class );
+    return 0;
+}
+''')
+edit('''    get_desktop_window();
+
+    SERVER_START_REQ( destroy_class )
+''', '''    get_desktop_window();
+
+    /* no other thread may find the class in our list when the server has freed it (''' + tag + ''') */
+    user_lock();
+    SERVER_START_REQ( destroy_class )
+''')
+edit('''    if (!class) return FALSE;
+
+    TRACE( "%p\\n", class );
+
+    user_lock();
+''', '''    if (!class)
+    {
+        user_unlock();
+        return FALSE;
+    }
+
+    TRACE( "%p\\n", class );
+
+''')
+edit('''        atom = class_shm->atom;
+    }
+    if (status) return 0;
+''', '''        atom = class_shm->atom;
+    }
+    if (status)
+    {
+        release_class_ptr( class );  /* ''' + mark + ''' */
+        return 0;
+    }
+''')
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
 # Every start of Wine (wineboot, before any other program goes on) asked the network for the full name
 # of this Mac. On a Mac whose name is not in /etc/hosts that question can take 5 seconds (the same as
 # Java's getLocalHost), so the launcher and the game started that much later. Now it
@@ -1650,6 +1790,7 @@ silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB 
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
 silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
+silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
