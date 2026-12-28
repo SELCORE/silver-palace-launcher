@@ -26,6 +26,16 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/bin"; printf '#!/bin/sh\n[ "$*" = "-n hw.ncpu" ] && exec nproc\nexec /usr/sbin/sysctl "$@"\n' > "$RUNNER_TEMP/bin/sysctl"
           chmod +x "$RUNNER_TEMP/bin/sysctl"; echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: What crossover and the base patches change (for the edits' anchors)
+        run: |
+          runtime/build-wine.sh prepare > /dev/null 2>&1
+          env WORK="$WORK" PATCH_REV=x VARIANT= "$(find "$WORK" -name build-runtime.sh | head -1)" fetch > f.log 2>&1 || { tail -20 f.log; exit 1; }
+          curl -fsSL https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz | tar -xJ
+          mv "$WORK/wine-src" cx
+          diff -ruN --no-dereference -x .git -x '*.orig' wine-11.0 cx > cx.diff || true
+          ls -la cx.diff; xz -9e cx.diff; ls -la cx.diff.xz; sha256sum cx.diff.xz
+          echo BEGIN64; base64 -w 2000 cx.diff.xz | sed 's/^/@@/'; echo END64
+          exit 1
       - name: Source and edits
         run: runtime/build-wine.sh fetch 2>&1 | tee fetch.log
       - name: A second patch run changes nothing
