@@ -122,6 +122,8 @@
 # - ntdll: every TransmitFile kept its 64 KB buffer (silver_transmit_leak).
 # - wineserver: a registry file that is empty or cut short, because the Mac went down right after it was written, no longer
 #   ends the prefix or every later change of the settings. The one before it is kept as *.reg.bak (silver_reg_backup).
+# - wineserver: waitable timers, WM_TIMER and sleeps that an APC may end wake on time on macOS, not up to 2 ms late
+#   (silver_server_timers).
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
 # - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
 #   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
@@ -1441,6 +1443,71 @@ open(path, 'w', encoding='utf-8').write(s)
 print('added ' + mark)
 PY
 }
+# Timers that the wineserver keeps wake on time, too: waitable timers, WM_TIMER, and Sleep and waits that an APC may end.
+# silver_timed_waits only covers the waits a program does by itself; the server's own wait for the next timer is a kevent(),
+# which macOS ends late in the same way. It now asks for a fifth less (2 ms less from 10 ms on), then waits for what is left.
+silver_server_timers() { # <server/fd.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-server-timers v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""static int get_next_timeout( struct timespec *ts )
+{
+    timeout_t ret = user_shared_data ? user_shared_data_timeout : -1;
+""", """static int get_next_timeout( struct timespec *ts )
+{
+    timeout_t ret = user_shared_data ? user_shared_data_timeout : -1;
+    timeout_t next = -1;  /* the next timer, without the regular update of the shared data */
+"""),
+("""            timeout_t diff = timeout->when - current_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+""", """            timeout_t diff = timeout->when - current_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+            next = diff;
+"""),
+("""            timeout_t diff = -timeout->when - monotonic_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+        }
+    }
+""", """            timeout_t diff = -timeout->when - monotonic_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+            if (next == -1 || diff < next) next = diff;
+        }
+    }
+
+#ifdef __APPLE__
+    /* macOS ends a kevent() late by up to a quarter of its length, 2 ms at most (timer coalescing): wake up early, the main
+     * loop then waits for the rest.  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    if (next > 3000 && next <= 400000)
+    {
+        next -= next > 100000 ? 20000 : next / 5;
+        if (next < ret || ret == -1) ret = next;
+    }
+#else
+    (void)next;
+#endif
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/fd.c: %r is not where silver_server_timers expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # The first window or window class of a program. win32u then registers the built-in classes (button, edit
 # and so on) and lets the program load their cursors and uxtheme.dll, all behind a pthread_once. That needs
 # the loader lock. When another thread was loading a DLL that registers a class as it starts (comctl32 does),
@@ -2701,6 +2768,7 @@ silver_wmi_leak dlls/wbemprox/builtin.c|wbemprox: asking WMI for Win32_ComputerS
 silver_socket_close .|ws2_32, wineserver: closing a socket while a send, receive or accept waits on it ends that one with the error Windows gives (aborted, interrupted), not with one that no program knows (676 or "invalid argument")
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
+silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
 silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data

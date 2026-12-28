@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm, sp-netstorm,
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm, sp-netstorm,
 # sp-drvstorm, sp-soundstorm, sp-procstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
 # silence as the only sound. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
@@ -48,6 +48,7 @@ for arch in "$@"; do
     -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4 -lsecur32
   cc -o sp-netstorm.exe "$HERE/sp-netstorm.c" -lws2_32 -lmswsock
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
+  cc -o sp-late.exe "$HERE/sp-late.c" -lwinmm -lsynchronization
   cc -o sp-drvstorm.exe "$HERE/sp-drvstorm.c" -ladvapi32
   cc -o sp-soundstorm.exe "$HERE/sp-soundstorm.c" -lole32 -loleaut32 -luuid -ldsound -lwinmm -ldxguid
   cc -o sp-procstorm.exe "$HERE/sp-procstorm.c" -ldbghelp -luser32
@@ -57,6 +58,7 @@ for arch in "$@"; do
   run "$TMP/$arch/sp-closewalk.exe"
   run "$TMP/$arch/sp-classrace.exe" 300
   run "$TMP/$arch/sp-svcwait.exe" 6
+  run "$TMP/$arch/sp-late.exe" 40; grep late "$TMP/out" | tr -d '\r' | sed 's/^/      /'   # numbers to look at, a busy machine is late too
   for seed in 1 2; do
     run "$TMP/$arch/sp-winstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-kernstorm.exe" "$SECONDS_EACH" 6 $seed ${kern[@]+"${kern[@]}"}
