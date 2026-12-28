@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-classrace, sp-winstorm, sp-kernstorm), in a throwaway prefix with the null graphics driver, so nothing
+# are wrong (sp-exitwait, sp-classrace, sp-winstorm, sp-kernstorm, sp-appstorm), in a throwaway prefix with the null graphics driver, so nothing
 # shows up on the screen. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,11 +30,14 @@ for arch in "$@"; do
   cc -o sp-classrace.exe "$HERE/sp-classrace.c" -lgdi32 -lusp10
   cc -o sp-winstorm.exe "$HERE/sp-winstorm.c" -lgdi32
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
+  cc -o sp-appstorm.exe "$HERE/sp-appstorm.c" -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid \
+    -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm
   run "$TMP/$arch/sp-exitwait.exe" 1
   run "$TMP/$arch/sp-classrace.exe" 300
   for seed in 1 2; do
     run "$TMP/$arch/sp-winstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-kernstorm.exe" "$SECONDS_EACH" 6 $seed
+    run "$TMP/$arch/sp-appstorm.exe" "$SECONDS_EACH" 6 $seed
   done
 done
 [ $failed = 0 ] && echo "all fine" || { echo "$failed failed"; exit 1; }

@@ -4,7 +4,7 @@ name: wine-linux
 on:
   push:
     branches: [main, "claude/**"]
-    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*.c", ".github/workflows/wine-linux.yml"]
+    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
       - name: Build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev libgnutls28-dev
       - uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
@@ -44,15 +44,11 @@ jobs:
           restore-keys: wine-linux-
       - name: Build (no graphics, no sound)
         run: |
-          # the mac calls in our edits
-          printf '%s\n' '#include <time.h>' '#define CLOCK_UPTIME_RAW CLOCK_MONOTONIC' \
-            'static inline unsigned long long clock_gettime_nsec_np( clockid_t c )' \
-            '{ struct timespec t; clock_gettime( c, &t ); return t.tv_sec * 1000000000ull + t.tv_nsec; }' > mac.h
           mkdir build && cd build
           CC="ccache gcc" x86_64_CC="ccache x86_64-w64-mingw32-gcc" i386_CC="ccache i686-w64-mingw32-gcc" \
-          CFLAGS="-O1 -g -D_GNU_SOURCE -include $PWD/../mac.h" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
+          CFLAGS="-O1 -g -D_GNU_SOURCE -include $PWD/../runtime/test/mac-on-linux.h" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
             --disable-tests --without-x --with-vulkan --without-opengl --without-gstreamer --without-cups --without-alsa \
-            --without-pulse --without-dbus --without-gnutls --without-wayland --without-ffmpeg --without-krb5 --without-netapi
+            --without-pulse --without-dbus --without-wayland --without-ffmpeg --without-krb5 --without-netapi
           make -k -j"$(nproc)" > ../make.log 2>&1 || { grep -nE ' error: |undefined reference|\*\*\* \[' ../make.log | cut -c1-300 | head -40; exit 1; }
           make install > ../install.log 2>&1 || { tail -40 ../install.log; exit 1; }
       - uses: actions/cache/save@v4
