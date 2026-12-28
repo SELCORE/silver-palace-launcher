@@ -87,6 +87,12 @@
 #   (silver_audio_cushion; WINE_SILVER_AUDIO_MIN_MS, 0 = Wine's size; WINE_SILVER_AUDIO_LOG=0).
 # - ntdll: a new process starts with posix_spawn, not a double fork() that froze the game for 30-230 ms each time
 #   it started a helper (its sound skipped a cycle; silver_spawn, WINE_SILVER_SPAWN=0 turns it off).
+# - ntdll: a program that quits while a thread that is already gone held a lock ends instead of staying behind
+#   without a window (silver_exit_waits).
+# - win32u: a program no longer freezes when one thread removes a window class while another one opens a window
+#   (silver_class_lock).
+# - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
+#   up to 5 s (silver_boot_name).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
