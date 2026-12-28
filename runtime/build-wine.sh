@@ -73,6 +73,7 @@
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
 #   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
 #   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
+#   A controller that comes back at once gets new device names (silver_xinput_name, silver_hid_name).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1433,6 +1434,8 @@ silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WIN
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
 silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
+silver_xinput_name dlls/winexinput.sys|winexinput: the devices made for a controller get a new name every time, so a controller that comes back very quickly does not fail on the name of the old one
+silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
@@ -1880,6 +1883,102 @@ new = ('    if (!GetOverlappedResult(controller->device, &controller->hid.read_o
        '        if (GetLastError() == ERROR_OPERATION_ABORTED) return;\n')
 if src.count(old) != 1:
     sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-nowait)')
+src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# winexinput names the two devices it makes for a pad after the address of the pad's winebus device. When a pad
+# goes and another comes quickly, the new winebus device can get the address of the old one while the old
+# pair is still there: IoCreateDevice fails ("failed to create gamepad device, status 0xc0000035") and the
+# new pad is lost until it is connected again. A number that is new for every pair keeps the names apart;
+# nothing else in Wine reads them.
+silver_xinput_name() { # <dlls/winexinput.sys>
+  python3 -I - "$1/main.c" <<'PY'
+import sys
+mark = 'silver-xinput-name v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    (r'''    NTSTATUS status;
+
+    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&0",
+             device->DriverObject, fdo->bus_device);
+''',
+     r'''    NTSTATUS status;
+    static LONG name_index;  /* Silver Palace, ''' + mark + r''': a name is never used twice */
+    ULONG index = (ULONG)InterlockedIncrement(&name_index);
+
+    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&%lu&0",
+             device->DriverObject, fdo->bus_device, index);
+'''),
+    (r'''    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&1",
+             device->DriverObject, fdo->bus_device);
+''',
+     r'''    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&%lu&1",
+             device->DriverObject, fdo->bus_device, index);
+'''),
+]
+if src.count('static NTSTATUS create_child_pdos(DEVICE_OBJECT *device)\n') != 1:
+    sys.exit('ERROR: dlls/winexinput.sys/main.c is not as expected (silver-xinput-name): create_child_pdos')
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/winexinput.sys/main.c is not as expected (silver-xinput-name): ' + old.strip().splitlines()[-2].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# hidclass names a controller's HID device the same way, after the address of its winebus device, and fails
+# the same way (STATUS_OBJECT_NAME_COLLISION, 177 and 2100 times in two runs that unplugged and replugged
+# a pad all the time): the new pad gets no HID device. The same number in the name helps here too. Nothing
+# reads the name back: the ids come from device_id and instance_id, the interface paths from the instance id.
+silver_hid_name() { # <dlls/hidclass.sys/pnp.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-hid-name v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = r"""    NTSTATUS status;
+    INT i;
+
+    for (i = 0; i < fdo->device_desc.CollectionDescLength; ++i)
+    {
+        if (fdo->device_desc.CollectionDescLength > 1)
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p&%d", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject, i );
+        else
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject );
+"""
+new = r"""    NTSTATUS status;
+    INT i;
+    static LONG name_index;  /* Silver Palace, """ + mark + r""": a name is never used twice */
+    ULONG index = (ULONG)InterlockedIncrement( &name_index );
+
+    for (i = 0; i < fdo->device_desc.CollectionDescLength; ++i)
+    {
+        if (fdo->device_desc.CollectionDescLength > 1)
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p&%lu&%d", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject, index, i );
+        else
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p&%lu", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject, index );
+"""
+if src.count('static NTSTATUS create_child_pdos( minidriver *minidriver, DEVICE_OBJECT *device )\n') != 1 or src.count(old) != 1:
+    sys.exit('ERROR: dlls/hidclass.sys/pnp.c is not as expected (silver-hid-name): create_child_pdos')
 src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
