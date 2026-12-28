@@ -37,22 +37,6 @@ jobs:
           brew install --cask blackhole-2ch blackhole-16ch
           sudo killall coreaudiod; sleep 5
           ./ci-audiodev list
-      - name: How plain output units behave
-        run: |
-          a=BlackHole16ch_UID b=BlackHole2ch_UID
-          for kind in hal def; do
-            echo "== $kind: default a, at 2 s a new device, at 4 s it goes away, at 6 s default b"
-            ./ci-audiodev default $a; ./ci-audiodev play $kind 8 & p=$!
-            sleep 2; ./ci-audiodev make pods $b; ./ci-audiodev default pods
-            sleep 2; ./ci-audiodev remove pods
-            sleep 2; ./ci-audiodev default $b
-            wait $p
-            echo "== $kind: starts on the new device, which goes away at 2 s"
-            ./ci-audiodev default $a; ./ci-audiodev make pods $b; ./ci-audiodev default pods; sleep 1
-            ./ci-audiodev play $kind 5 & p=$!
-            sleep 2; ./ci-audiodev remove pods; wait $p
-          done
-          ./ci-audiodev list
       - name: The check for missing libraries, on a good and a broken package
         run: |
           gh release download wine-sp16-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
