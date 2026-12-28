@@ -3202,18 +3202,7 @@ struct LogSheet: View {
     @State var copied: Bool?   // 마지막 복사가 됐는지 (nil: 아직 안 눌렀어요)
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("기록").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Button("복사") {
-                    copying = true; copied = nil
-                    r.copyLog { copying = false; copied = $0 }
-                }
-                .disabled(r.log.isEmpty || copying)
-                Button("로그 폴더") { r.run(["logs"], quiet: true) }
-                Button("지우기") { r.log = ""; copied = nil }.disabled(r.log.isEmpty)
-                Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            header
             ScrollViewReader { proxy in
                 ScrollView {
                     Text(verbatim: r.log.isEmpty ? String(localized: "아직 한 일이 없어요.") : r.log.trimmingCharacters(in: .newlines))
@@ -3238,6 +3227,20 @@ struct LogSheet: View {
         .frame(width: 720, height: 460)
         .foregroundStyle(Ink.silver)
         .background(Ink.ground)
+    }
+    var header: some View {
+        HStack {
+            Text("기록").font(.system(size: 15, weight: .semibold))
+            Spacer()
+            Button("복사") {
+                copying = true; copied = nil
+                r.copyLog { copying = false; copied = $0 }
+            }
+            .disabled(r.log.isEmpty || copying)
+            Button("로그 폴더") { r.run(["logs"], quiet: true) }
+            Button("지우기") { r.log = ""; copied = nil }.disabled(r.log.isEmpty)
+            Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
     }
 }
 

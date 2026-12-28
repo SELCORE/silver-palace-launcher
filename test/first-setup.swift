@@ -165,6 +165,8 @@ import SwiftUI
             put("fail", ""); r.log = "secret"
             ok("\(lang): can't mask: says so, what was on the clipboard stays", copy() == false && board.string(forType: .string)?.hasSuffix("40 MB") == true)
             r.log = (1...40).map { "[12:00:\($0)] \($0) MB\n" }.joined()
+            let row = NSHostingView(rootView: LogSheet(r: r).header.fixedSize()).fittingSize.width
+            ok("\(lang): the buttons fit, \(Int(row)) of 680 wide", row > 100 && row <= 680)
             for (name, copied) in [("copied", true), ("failed", false)] {
                 let v = NSHostingView(rootView: LogSheet(r: r, copied: copied).environment(\.colorScheme, .dark))
                 v.frame = NSRect(x: 0, y: 0, width: 720, height: 460)
