@@ -673,6 +673,7 @@ edit('ntdll_misc.h', '''extern void loader_init( CONTEXT *context, void **entry 
 ''', '''extern void loader_init( CONTEXT *context, void **entry );
 extern const LARGE_INTEGER *exit_wait_timeout(void);  /* ''' + tag + ''' */
 extern void DECLSPEC_NORETURN exit_wait_failed(void);
+extern NTSTATUS exit_wait_alert( const LARGE_INTEGER *timeout );
 ''')
 edit('loader.c', '''/******************************************************************
  *		RtlExitUserProcess (NTDLL.@)
@@ -699,6 +700,16 @@ void DECLSPEC_NORETURN exit_wait_failed(void)
     for (;;) NtTerminateProcess( GetCurrentProcess(), exit_code );
 }
 
+/* a wait of RtlWaitOnAddress, which the SRW locks and condition variables use as well */
+NTSTATUS exit_wait_alert( const LARGE_INTEGER *timeout )
+{
+    NTSTATUS ret;
+
+    if (timeout) return NtWaitForAlertByThreadId( NULL, timeout );
+    if ((ret = NtWaitForAlertByThreadId( NULL, exit_wait_timeout() )) == STATUS_TIMEOUT) exit_wait_failed();
+    return ret;
+}
+
 /******************************************************************
  *		RtlExitUserProcess (NTDLL.@)
  */
@@ -716,11 +727,8 @@ edit('sync.c', '''            if (InterlockedCompareExchangePointer( &once->Ptr,
                 NtWaitForKeyedEvent( 0, &next, FALSE, exit_wait_timeout() ) == STATUS_TIMEOUT)
                 exit_wait_failed();  /* ''' + tag + ''' */
 ''')
-edit('sync.c', '''    ret = NtWaitForAlertByThreadId( NULL, timeout );
-''', '''    if (timeout) ret = NtWaitForAlertByThreadId( NULL, timeout );
-    else if ((ret = NtWaitForAlertByThreadId( NULL, exit_wait_timeout() )) == STATUS_TIMEOUT)
-        exit_wait_failed();  /* ''' + tag + ''' */
-''')
+# with or without silver_futex_kill, which has changed the line around it
+edit('sync.c', 'NtWaitForAlertByThreadId( NULL, timeout )', 'exit_wait_alert( timeout )')
 edit('threadpool.c', '''    while (!object_is_finished( object, group_wait ))
 ''', '''    /* a callback is gone with its thread when the process ends (''' + tag + ''') */
     while (!RtlDllShutdownInProgress() && !object_is_finished( object, group_wait ))
@@ -899,6 +907,9 @@ def edit(old, new):
         sys.exit('ERROR: programs/wineboot/wineboot.c: %r is not where silver_boot_name expects it' % old.strip().splitlines()[0])
     s = s.replace(old, new)
 
+# CrossOver looks for a missing name here, plain Wine does not
+s = s.replace('else if (res->ai_canonname && strcasecmp( res->ai_canonname, "localhost" ) != 0)',
+              'else if (strcasecmp( res->ai_canonname, "localhost" ) != 0)')
 edit('''static void create_computer_name_keys(void)
 {
     struct addrinfo hints = {0}, *res;
