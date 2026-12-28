@@ -40,9 +40,7 @@ cmd_play() { # [--safe] [--official|--launcher|--direct]
     if launcher_up; then touch "$LAUNCHER_STALE"; fi   # 안전 모드 값으로 켜진 실행기가 남아 있으면 새로 켜요
   fi
   disk_low_warn
-  if low_power_on; then warn "저전력 모드가 켜져 있어요. 게임이 느리거나 끊길 수 있어요. 시스템 설정 > 배터리에서 끌 수 있어요."; fi
   ( crash_prune ) >/dev/null 2>&1 || true
-  if macos_old; then warn "macOS 26.2에서는 게임 창이 뜨지 않고 메모리만 늘어난다는 보고가 있어요. 26.6과 27에서는 게임이 켜졌어요. 게임이 안 켜지면 macOS를 업데이트해 주세요."; fi
   if ! game_up; then   # 그래픽이나 언어를 못 바꿔도 게임은 켜요
     ( start_preset_apply ) || true
     power_preset || true

@@ -198,7 +198,7 @@ struct MoveSheet: View {
 // MARK: - DXMT로 그리는 중 배너
 
 /// 게임이 D3DMetal이 아니라 DXMT로 그려질 때 첫 화면에 까닭과 할 일 하나를 보여 줘요 (status dxmt_why).
-/// 닫으면 까닭이나 Wine 판이 바뀔 때까지 다시 띄우지 않아요.
+/// 사용자가 고른 DXMT나 arm64 Wine은 알리지 않아요: 이미 아는 일이에요. 한 번 닫으면 다시 뜨지 않아요.
 struct DXMTBanner: View {
     @ObservedObject var r: Runner
     let openGraphics: () -> Void
@@ -206,29 +206,16 @@ struct DXMTBanner: View {
     @State private var license = false
 
     var why: String { r.status["dxmt_why"] ?? "" }
-    var key: String { why + " " + (r.status["runtime"] ?? "") }
-    var message: LocalizedStringKey {
-        switch why {
-        case "auto", "missing": "D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요."
-        case "arm64": "arm64 Wine이라 게임이 D3DMetal 대신 DXMT로 그려져요. 화면이 이상하면 설정 > 실험에서 끌 수 있어요."
-        default: "게임이 DXMT(DX11)로 그려지고 있어요. 화면이 이상하면 D3DMetal로 바꿔 보세요."
-        }
-    }
+    /// 예전 앱은 "<까닭> <Wine>"으로 적었어요
+    var closed: Bool { seen.split(separator: " ").first.map(String.init) == why }
 
     var body: some View {
-        if !why.isEmpty && seen != key && !r.busy {
+        if ["auto", "missing"].contains(why) && !closed && !r.busy {
             HStack(spacing: 10) {
-                Image(systemName: "paintbrush.pointed.fill").foregroundStyle(why == "auto" || why == "missing" ? Ink.waiting : Ink.silver)
-                Text(message).font(.system(size: 12, weight: .medium)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                switch why {
-                case "auto", "missing":
-                    if r.d3dmetalDL { Button("D3DMetal 받기…") { license = true } } else { Button("그래픽 설정 열기", action: openGraphics) }
-                case "chosen":
-                    if r.gptkOK { Button("D3DMetal로 바꾸기") { r.binding("engine").wrappedValue = "d3dmetal" }.disabled(r.gameRunning) }
-                    else { Button("그래픽 설정 열기", action: openGraphics) }
-                default: EmptyView()
-                }
-                Button { seen = key } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                Image(systemName: "paintbrush.pointed.fill").foregroundStyle(Ink.waiting)
+                Text("D3DMetal이 없어서 게임이 DXMT(DX11)로 그려져요. 나뭇잎과 머리카락에 검은 구멍이 보이고 더 느릴 수 있어요.").font(.system(size: 12, weight: .medium)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if r.d3dmetalDL { Button("D3DMetal 받기…") { license = true } } else { Button("그래픽 설정 열기", action: openGraphics) }
+                Button { seen = why } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
                     .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7)).help("닫기")
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
