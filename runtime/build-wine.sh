@@ -141,6 +141,8 @@
 #   gets an error, as on Windows, and no crash (silver_sound_missing).
 # - winmm: the first sound call from two threads at once found half a device list or crashed, and a program that let go of
 #   winmm crashed when the output device changed later (silver_sound_start).
+# - dinput: a controller keeps its identity when it is unplugged and comes back, or at the next start. Programs that remember
+#   their button settings by it lost them, or saw a second controller (silver_joystick_id).
 # - services: a service that is slow to start (the first start of anything under Rosetta) no longer makes every other
 #   service fail to start in that time, RpcSs for COM among them (silver_service_wait).
 # - wineboot, services: "wineboot -i" (how a new prefix is made) started a second service manager beside the running one.
@@ -1729,6 +1731,61 @@ for old, new in edits:
 for old, new in edits:
     s = s.replace(old, new)
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# DirectInput names a controller by a GUID (guidInstance). Windows gives the same one every time, and games store their button
+# settings under it. Wine made it from a handle that is new after every plug and every start. It comes from the device path
+# now, which stays the same. Wine 11.21 keeps a list in the registry for that.
+silver_joystick_id() { # <dlls/dinput/joystick_hid.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-joystick-id v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+for old, new in [
+    ("""    DWORD type, size, button_count = 0;
+    HIDP_BUTTON_CAPS buttons[10];
+    HIDP_VALUE_CAPS value;
+    HANDLE device_file;
+    ULONG node_count;
+    NTSTATUS status;
+    UINT32 handle;
+    USHORT count;
+""", """    DWORD type, button_count = 0;
+    HIDP_BUTTON_CAPS buttons[10];
+    HIDP_VALUE_CAPS value;
+    HANDLE device_file;
+    ULONG node_count;
+    NTSTATUS status;
+    UINT32 i, hash = 0;
+    USHORT count;
+"""),
+    ("""    if (!DeviceIoControl( device_file, IOCTL_HID_GET_WINE_RAWINPUT_HANDLE, NULL, 0, &handle, sizeof(handle), &size, NULL ))
+    {
+        ERR( "failed to get raw input handle, error %lu\\n", GetLastError() );
+        goto failed;
+    }
+
+    instance->guidInstance = hid_joystick_guid;
+    instance->guidInstance.Data1 ^= handle;
+""", """    /* """ + where + """:
+     * the path stays the same for the same controller, a handle doesn't */
+    for (i = 0; path[i]; i++) hash = hash * 31 + towlower( path[i] );
+    instance->guidInstance = hid_joystick_guid;
+    instance->guidInstance.Data1 ^= hash;
+""")]:
+    if s.count(old) != 1:
+        sys.exit('ERROR: joystick_hid.c is not as silver_joystick_id expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
 PY
@@ -3342,6 +3399,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_joystick_id dlls/dinput/joystick_hid.c|dinput: a controller that comes back is the same one as before for DirectInput programs, not a new one without its settings
 silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
 silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
 silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
