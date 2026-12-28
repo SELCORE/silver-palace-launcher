@@ -46,10 +46,10 @@ jobs:
         run: |
           mkdir build && cd build
           CC="ccache gcc" x86_64_CC="ccache x86_64-w64-mingw32-gcc" i386_CC="ccache i686-w64-mingw32-gcc" \
-          CFLAGS="-O1 -g" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
+          CFLAGS="-O1 -g -DCLOCK_UPTIME_RAW=CLOCK_MONOTONIC" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
             --disable-tests --without-x --without-vulkan --without-opengl --without-gstreamer --without-cups --without-alsa \
             --without-pulse --without-dbus --without-gnutls --without-wayland --without-ffmpeg --without-krb5 --without-netapi
-          make -j"$(nproc)" > ../make.log 2>&1 || { grep -nE 'error|\*\*\*' ../make.log | head -40; exit 1; }
+          make -k -j"$(nproc)" > ../make.log 2>&1 || { grep -nE 'error|\*\*\*' ../make.log | head -40; exit 1; }
           make install > ../install.log 2>&1 || { tail -40 ../install.log; exit 1; }
       - name: Stress tests
         run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
