@@ -1,7 +1,8 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-appstorm, sp-drvstorm, sp-soundstorm, sp-procstorm), in a throwaway prefix with
-# the null graphics driver, so nothing shows up on the screen, and with silence as the only sound. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-appstorm, sp-netstorm, sp-drvstorm,
+# sp-soundstorm, sp-procstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
+# silence as the only sound. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WINE="$1/bin/wine"; SERVER="$1/bin/wineserver"; SECONDS_EACH="${2:-30}"; shift; [ $# -gt 0 ] && shift
@@ -11,6 +12,8 @@ TMP="$(mktemp -d)"; export WINEPREFIX="$TMP/prefix" WINEDEBUG=-all WINEDLLOVERRI
 [ "$(uname)" != Darwin ] || export DYLD_FALLBACK_LIBRARY_PATH="${WINE%/bin/wine}/lib"
 trap '"$SERVER" -k 2>/dev/null; "$SERVER" -w 2>/dev/null; rm -rf "$TMP"' EXIT
 failed=0
+# every wine on macos: a program that watches a folder never hears of a change, wineserver can only do that with linux's inotify
+kern=(); [ "$(uname)" != Darwin ] || { kern=(-dirwatch); echo "note: watching a folder doesn't work on macos, not tested"; }
 ddk=()   # the driver headers include each other without their folder
 while read -r dir; do [ -d "$dir/ddk" ] && ddk+=("-I$dir/ddk"); done < <(x86_64-w64-mingw32-gcc -E -Wp,-v -xc /dev/null 2>&1 >/dev/null)
 
@@ -38,6 +41,7 @@ for arch in "$@"; do
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
   cc -o sp-appstorm.exe "$HERE/sp-appstorm.c" -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid \
     -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4
+  cc -o sp-netstorm.exe "$HERE/sp-netstorm.c" -lws2_32 -lmswsock
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
   cc -o sp-drvstorm.exe "$HERE/sp-drvstorm.c" -ladvapi32
   cc -o sp-soundstorm.exe "$HERE/sp-soundstorm.c" -lole32 -loleaut32 -luuid -ldsound -lwinmm -ldxguid
@@ -50,8 +54,9 @@ for arch in "$@"; do
   run "$TMP/$arch/sp-svcwait.exe" 6
   for seed in 1 2; do
     run "$TMP/$arch/sp-winstorm.exe" "$SECONDS_EACH" 6 $seed
-    run "$TMP/$arch/sp-kernstorm.exe" "$SECONDS_EACH" 6 $seed
+    run "$TMP/$arch/sp-kernstorm.exe" "$SECONDS_EACH" 6 $seed ${kern[@]+"${kern[@]}"}
     run "$TMP/$arch/sp-appstorm.exe" "$SECONDS_EACH" 6 $seed
+    run "$TMP/$arch/sp-netstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-drvstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-soundstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-procstorm.exe" "$SECONDS_EACH" 4 $seed

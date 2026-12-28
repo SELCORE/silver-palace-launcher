@@ -115,6 +115,11 @@
 # - sechost: that leak also kept the connection itself, which was good for the speed. One is kept on purpose now
 #   (silver_service_link).
 # - wbemprox: every question for Win32_ComputerSystem kept two strings (silver_wmi_leak).
+# - ws2_32, wineserver: a send, receive or accept that waits while its socket is closed ends with the errors Windows gives
+#   (silver_socket_close).
+# - ntdll: a Wine folder that was moved or renamed starts again. Links to its old place stayed in the temporary folder of
+#   macOS (silver_moved_wine).
+# - ntdll: every TransmitFile kept its 64 KB buffer (silver_transmit_leak).
 # - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
 #   away (silver_dsound_release).
 # - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
@@ -682,6 +687,117 @@ PY
 # lock (since Windows 7), and waits for thread pool callbacks end. Newer Wine has the thread pool part
 # (bug 59178, Genshin Impact hangs when it is closed), the locks still hang in 11.21.
 # runtime/test/sp-exitwait.c shows it.
+silver_moved_wine() { # <dlls/ntdll/unix/loader.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-moved-wine v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/loader.c: create_tempdir is not as silver_moved_wine expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+
+swap("""    char *str, *ntdll, *p, *tempdir = malloc(MAX_PATH);
+    struct stat st;
+    size_t n;
+""", """    char *str, *ntdll, *p, *tempdir = malloc(MAX_PATH);
+    struct stat st;
+    size_t n;
+    unsigned int place = 0;
+""")
+swap("""    if (!asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec))
+        goto fail;
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the links in there hold the
+     * whole path, so a Wine that was moved needs a folder of its own. With the old one it did not start any more. */
+    for (n = 0; wineloader_path[n]; n++) place = place * 31 + (unsigned char)wineloader_path[n];
+    if (asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu-%x/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec, place) < 0)
+        goto fail;
+""")
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_transmit_leak() { # <dlls/ntdll/unix/socket.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-transmit-leak v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/socket.c is not as silver_transmit_leak expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+
+swap("""    *info = async->head_cursor + async->file_cursor + async->tail_cursor;
+    release_fileio( &async->io );
+""", """    *info = async->head_cursor + async->file_cursor + async->tail_cursor;
+    free( async->buffer );  /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    release_fileio( &async->io );
+""")
+swap("""        if (file_needs_close) close( file_fd );
+
+        if (file_type != FD_TYPE_FILE)
+        {
+            FIXME( "unsupported file type %#x\\n", file_type );
+            return STATUS_NOT_IMPLEMENTED;
+        }
+""", """        if (file_type != FD_TYPE_FILE)
+        {
+            FIXME( "unsupported file type %#x\\n", file_type );
+            if (file_needs_close) close( file_fd );
+            return STATUS_NOT_IMPLEMENTED;
+        }
+""")
+swap("""    if (!(async = (struct async_transmit_ioctl *)alloc_fileio( sizeof(*async), async_transmit_proc, handle )))
+        return STATUS_NO_MEMORY;
+""", """    if (!(async = (struct async_transmit_ioctl *)alloc_fileio( sizeof(*async), async_transmit_proc, handle )))
+    {
+        if (file_needs_close) close( file_fd );
+        return STATUS_NO_MEMORY;
+    }
+""")
+swap("""    if (!(async->buffer = malloc( async->buffer_size )))
+    {
+        release_fileio( &async->io );
+""", """    if (!(async->buffer = malloc( async->buffer_size )))
+    {
+        if (file_needs_close) close( file_fd );
+        release_fileio( &async->io );
+""")
+swap("""        information = async->head_cursor + async->file_cursor + async->tail_cursor;
+        set_async_direct_result( &wait_handle, options, io, status, information, TRUE );
+    }
+
+    if (status != STATUS_PENDING)
+        release_fileio( &async->io );
+""", """        information = async->head_cursor + async->file_cursor + async->tail_cursor;
+        set_async_direct_result( &wait_handle, options, io, status, information, TRUE );
+    }
+    if (file_needs_close) close( file_fd );  /* not before try_transmit, which reads from it */
+
+    if (status != STATUS_PENDING)
+    {
+        free( async->buffer );
+        release_fileio( &async->io );
+    }
+""")
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
 silver_pool_busy() { # <dlls/ntdll/threadpool.c>
   python3 -I - "$1" <<'PY'
 import sys
@@ -2214,12 +2330,15 @@ silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddr
 silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
 silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread pool has not started yet no longer makes the pool start a new thread for every later job (up to 500 idle threads)
 silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
+silver_moved_wine dlls/ntdll/unix/loader.c|ntdll: Wine still starts after its folder was moved or renamed (it kept links to the old place in the temporary folder until the next restart of the Mac)
+silver_transmit_leak dlls/ntdll/unix/socket.c|ntdll: every TransmitFile no longer keeps its 64 KB buffer
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
 silver_rpc_group dlls/rpcrt4/rpc_assoc.c|rpcrt4: when two threads ask a Windows service something at the same moment, a handle that one of them just opened is no longer called invalid now and then (error 6)
 silver_rpc_binding dlls/rpcrt4|rpcrt4: opening the service manager no longer keeps memory every time, and copying a connection description in two threads no longer miscounts its users (a crash much later)
 silver_service_link dlls/sechost/service.c|sechost: a program keeps one connection to the service manager instead of making a new one for every OpenSCManager
 silver_wmi_leak dlls/wbemprox/builtin.c|wbemprox: asking WMI for Win32_ComputerSystem no longer keeps the maker and the model every time
+silver_socket_close .|ws2_32, wineserver: closing a socket while a send, receive or accept waits on it ends that one with the error Windows gives (aborted, interrupted), not with one that no program knows (676 or "invalid argument")
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
@@ -4526,6 +4645,107 @@ if s.count(old) != 1:
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
     f.write(s.replace(old, new))
 print('applied ' + mark)
+PY
+}
+silver_socket_close() { # <.>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-socket-close v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_socket_close expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('server/sock.c', [("""        struct accept_req *accept_req, *accept_next;
+        struct poll_req *poll_req, *poll_next;
+
+        if (sock->accept_recv_req)
+""", """        struct accept_req *accept_req, *accept_next;
+        struct poll_req *poll_req, *poll_next;
+        unsigned int status = STATUS_CANCELLED;
+
+        /* """ + where + """: what Windows says about
+         * sends and receives that wait while the socket closes. free_async_queue() says STATUS_HANDLES_CLOSED. */
+        if (sock->type == WS_SOCK_STREAM && sock->state == SOCK_CONNECTED) status = STATUS_CONNECTION_ABORTED;
+        async_wake_up( &sock->read_q, status );
+        async_wake_up( &sock->write_q, status );
+
+        if (sock->accept_recv_req)
+""")])
+edit('dlls/ws2_32/socket.c', [("""static DWORD wait_event_alertable( HANDLE event )
+{
+""", """/* """ + where + """: a call that blocks and is
+ * cancelled, because another thread closed the socket, was interrupted */
+static DWORD blocking_error( NTSTATUS status )
+{
+    return status == STATUS_CANCELLED ? WSAEINTR : NtStatusToWSAError( status );
+}
+
+static DWORD wait_event_alertable( HANDLE event )
+{
+"""), ("""        TRACE( "failed, status %#lx\\n", status );
+        WSASetLastError( NtStatusToWSAError( status ) );
+        return INVALID_SOCKET;
+    }
+
+    ret = accept_handle;
+""", """        TRACE( "failed, status %#lx\\n", status );
+        WSASetLastError( blocking_error( status ) );
+        return INVALID_SOCKET;
+    }
+
+    ret = accept_handle;
+"""), ("""        SetLastError( status == STATUS_ADDRESS_ALREADY_ASSOCIATED ? WSAEALREADY : NtStatusToWSAError( status ) );
+""", """        SetLastError( status == STATUS_ADDRESS_ALREADY_ASSOCIATED ? WSAEALREADY : blocking_error( status ) );
+"""), ("""                                    IOCTL_AFD_WINE_RECVMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (wait_event_alertable( event ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( NtStatusToWSAError( status ) );
+""", """                                    IOCTL_AFD_WINE_RECVMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (wait_event_alertable( event ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( overlapped ? NtStatusToWSAError( status ) : blocking_error( status ) );
+"""), ("""                                    IOCTL_AFD_WINE_SENDMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (WaitForSingleObject( event, INFINITE ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( NtStatusToWSAError( status ) );
+""", """                                    IOCTL_AFD_WINE_SENDMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (WaitForSingleObject( event, INFINITE ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( overlapped ? NtStatusToWSAError( status ) : blocking_error( status ) );
+""")])
 PY
 }
 silver_service_wait() { # <programs/services/rpc.c>

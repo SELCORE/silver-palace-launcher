@@ -67,7 +67,7 @@ static DWORD WINAPI worker( void *arg )
     return 0;
 }
 
-/* program [seconds [threads [seed [op,op,...]]]] */
+/* program [seconds [threads [seed [op,op,...]]]], or -op,op,... for all but those */
 static void storm( int argc, char **argv, const struct storm_op *ops, int count )
 {
     int seconds = argc > 1 ? atoi( argv[1] ) : 30, threads = argc > 2 ? atoi( argv[2] ) : 8;
@@ -79,13 +79,17 @@ static void storm( int argc, char **argv, const struct storm_op *ops, int count 
     LARGE_INTEGER freq;
 
     setvbuf( stdout, NULL, _IONBF, 0 );
+    const char *names = argc > 4 ? argv[4] : "-";
+    int but = *names == '-';
+
     storm_ops = ops;
+    names += but;
     for (int i = 0; i < count; i++)
     {
-        const char *pos = argc > 4 ? strstr( argv[4], ops[i].name ) : NULL;
+        const char *pos = strstr( names, ops[i].name );
 
-        while (pos && ((pos != argv[4] && pos[-1] != ',') || !strchr( ",", pos[strlen( ops[i].name )] ))) pos = strstr( pos + 1, ops[i].name );
-        if (argc <= 4 || pos) used_ops[used_count++] = i;
+        while (pos && ((pos != names && pos[-1] != ',') || !strchr( ",", pos[strlen( ops[i].name )] ))) pos = strstr( pos + 1, ops[i].name );
+        if (but ? !pos : pos != NULL) used_ops[used_count++] = i;
     }
     if (!used_count) TerminateProcess( GetCurrentProcess(), 2 );
     if (threads > MAX_THREADS) threads = MAX_THREADS;
