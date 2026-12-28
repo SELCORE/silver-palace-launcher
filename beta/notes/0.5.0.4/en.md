@@ -1,4 +1,4 @@
-- Setting up is one screen now. Press “Start installation” once and it applies settings for your Mac, installs Rosetta, Wine and D3DMetal, and goes on to the game download. Pressing it means you accept Apple's license for D3DMetal.
+- Setting up is one screen now. Press “Install” once and it applies settings for your Mac, installs Rosetta, Wine and D3DMetal, and goes on to the game download. Pressing it means you accept Apple's license for D3DMetal.
 - Notices that came back every time you pressed Play now show once. Closing one counts as seen. If the game crashes again, it goes to the log instead of a window.
 - The download shows its speed as a one minute average, and a rough percentage and time left on the first download. It no longer says 0 MB/s while the download is fine.
 - We haven't gone through a full new install or a real game download with this one yet. If you get stuck or a window keeps coming back, tell us.
