@@ -90,8 +90,9 @@ cmd_d3dmetal_license() { local f; f="$(d3dmetal_license_file "$(d3dmetal_ver_arg
 cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이미 받아 둔 압축이 있으면 그걸 써요)
   local tmp cached lic ver
   [ "${1:-}" = --accept ] || die "Apple 사용권에 동의해야 D3DMetal을 받을 수 있어요."
-  ver="$(d3dmetal_ver_arg "${2:-}")"
-  lic="$(d3dmetal_license_file "$ver")"
+  # || exit 1: d3dmetal_fetch가 || 앞에서 불러서 set -e가 꺼져 있어요. 사용권을 못 받았으면 D3DMetal도 받지 않아요
+  ver="$(d3dmetal_ver_arg "${2:-}")" || exit 1
+  lic="$(d3dmetal_license_file "$ver")" || exit 1
   d3dmetal_pick "$ver" || true
   cached="$CACHE_DIR/$D3DMETAL_ARCHIVE"
   mkdir -p "$APP_HOME" "$CACHE_DIR"; rm -rf "$APP_HOME"/.d3dmetal-new.*
@@ -114,11 +115,18 @@ cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이�
   echo "$D3DMETAL_LICENSE_SHA256" > "$ENGINE_DIR/d3dmetal/.license-accepted"
   rm -rf "$tmp"
 }
+# D3DMetal을 끝까지 가져왔나요: 가져오다 끊기면 폴더만 있고 VERSION(맨 끝에 써요)이 없어요
+d3dmetal_have() { [ -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ] && [ -s "$ENGINE_DIR/d3dmetal/VERSION" ]; }
+# 준비를 마칠 때: D3DMetal이 없으면 DXMT로 두고(직접 고른 DXMT는 표시 없이 그대로), 고른 엔진을 Wine에 넣어요
+engine_settle() {
+  runtime_arm64 || d3dmetal_have || [ "$(setting engine)" = dxmt ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; engine_auto_dxmt; }
+  engine_apply "$(setting engine)"
+}
 # 처음 준비할 때 D3DMetal까지 받아요 (앱에서 Apple 사용권에 동의했을 때만 불러요). 예전에는 설치가 끝난 뒤 설정 > 그래픽에서 따로
 # 받아야 했고, 안 받으면 화면이 깨지는 DXMT로 켜졌어요. 못 받아도 설치는 이어 가요: 첫 화면의 DXMT 배너에서 다시 받을 수 있어요.
 d3dmetal_fetch() {
   local l REPLY
-  ! runtime_arm64 && [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ] || return 0
+  if runtime_arm64 || d3dmetal_have; then return 0; fi
   [ "$(setting engine)" != dxmt ] || [ -f "$ENGINE_AUTO" ] || return 0   # DXMT를 직접 골랐어요
   d3dmetal_dl_list_read; [ -n "$REPLY" ] || return 0                     # 이 macOS에서 받을 수 있는 판이 없어요
   # 오류 줄은 주의로 바꿔요: 설치는 이어지는데 앱이 실패로 보여 주지 않게

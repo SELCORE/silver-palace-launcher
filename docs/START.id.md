@@ -16,7 +16,7 @@ Kamu butuh Mac dengan chip M1 atau lebih baru, sebaiknya macOS 27, dan ruang kos
    - Buka launcher dari **Aplikasi**. Pertama kali macOS akan memblokirnya, itu normal. Klik **Selesai**.
    - Buka **Pengaturan Sistem** > **Privasi & Keamanan**, gulir sampai paling bawah, lalu klik **Tetap Buka**.
    - Klik **Tetap Buka** sekali lagi. Mac mungkin meminta kata sandi atau sidik jari.
-4. Klik tombol besar. Pilih bahasa, lalu **Pengaturan cepat (disarankan)** dan **Lanjut**. Klik **Instal** di kanan bawah, lalu tunggu saja. Kalau jendela instalasi muncul, setujui ketentuannya lalu instal.
+4. Klik tombol besar. Klik **Instal** sekali, lalu tunggu saja. Gimnya ikut diunduh. Kalau jendela instalasi muncul, setujui ketentuannya lalu instal.
 
 ## Game tidak mau terbuka?
 

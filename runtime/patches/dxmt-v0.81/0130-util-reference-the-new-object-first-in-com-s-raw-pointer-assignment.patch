@@ -1,0 +1,33 @@
+util: Reference the new object first in Com's raw pointer assignment.
+from github.com/athei/dxmt fe58aba by Alexander Theißen
+
+Com<T>::operator=(T *) released the object it held before it referenced
+the new one. Assigning the pointer it already held, while it held the
+last reference, destroyed the object and then referenced and used freed
+memory. SwapDeviceContextState assigns the state to install to
+state_object_, which holds the installed state privately, so swapping
+in the installed state through a pointer the application had released
+destroyed the state and then moved the context state out of it.
+IASetIndexBuffer has the same pattern with the bound index buffer.
+
+Reference the new object before releasing the old one, as the copy
+assignment does. SetPredication no longer needs its same-query check.
+
+
+diff --git a/src/util/com/com_pointer.hpp b/src/util/com/com_pointer.hpp
+index c111d0a..4022092 100644
+--- a/src/util/com/com_pointer.hpp
++++ b/src/util/com/com_pointer.hpp
+@@ -71,9 +71,11 @@ public:
+   Com(Com &&other) : m_ptr(other.m_ptr) { other.m_ptr = nullptr; }
+ 
+   Com &operator=(T *object) {
++    // The object can be the one this holds the last reference to
++    if (object != nullptr)
++      ComRef::incRef(object);
+     this->decRef();
+     m_ptr = object;
+-    this->incRef();
+     return *this;
+   }
+ 

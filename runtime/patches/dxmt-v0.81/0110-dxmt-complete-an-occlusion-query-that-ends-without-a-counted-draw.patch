@@ -1,0 +1,44 @@
+dxmt: Complete an occlusion query that ends without a counted draw.
+from github.com/athei/dxmt f92746f by Alexander Theißen
+
+A query is done once the finish thread issued it for the command buffer
+it ended in. DXMT made that readback only for a command buffer with
+counted draws, and dropped the query right after. Begin(), Draw(),
+Flush(), End() was enough: GetData() then returned S_FALSE for ever, and
+an application that waits for the result can hang.
+
+Make the readback, without a buffer, also when a query ends in the
+command buffer.
+
+
+diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
+index 7b29f1e..9919fed 100644
+--- a/src/dxmt/dxmt_context.cpp
++++ b/src/dxmt/dxmt_context.cpp
+@@ -896,7 +896,12 @@ ArgumentEncodingContext::flushCommands(WMT::CommandBuffer cmdbuf, uint64_t seqId
+ 
+   QueryReadbacks readbacks{};
+ 
+-  if (auto count = vro_state_.reset()) {
++  // A query that ends in this command buffer needs its issue() also when no draw
++  // was counted here, or it never completes
++  auto count = vro_state_.reset();
++  if (count || std::any_of(pending_queries_.begin(), pending_queries_.end(), [=](auto &query) {
++        return query->queryEndAt() == seqId;
++      })) {
+     readbacks.visibility = std::make_unique<VisibilityResultReadback>(
+         device_, seqId, count, pending_queries_
+     );
+diff --git a/src/dxmt/dxmt_occlusion_query.hpp b/src/dxmt/dxmt_occlusion_query.hpp
+index ff311a9..3c00361 100644
+--- a/src/dxmt/dxmt_occlusion_query.hpp
++++ b/src/dxmt/dxmt_occlusion_query.hpp
+@@ -174,6 +174,8 @@ public:
+       queries(queries) {
+         visibility_result_heap_info.options = WMTResourceHazardTrackingModeUntracked;
+         visibility_result_heap_info.memory.set(nullptr);
++        if (!num_results)
++          return;
+ #ifdef __i386__
+         visibility_result_heap_info.memory.set(wsi::aligned_malloc(num_results * sizeof(uint64_t), DXMT_PAGE_SIZE));
+ #endif

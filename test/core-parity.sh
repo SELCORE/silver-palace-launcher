@@ -18,6 +18,10 @@ quit() { [ -z "$PIDS" ] || { kill $PIDS 2>/dev/null; wait $PIDS 2>/dev/null; }; 
 export HOME="$T/user" SILVER_HOME="$T/home" PATH="$T/bin:$PATH"; mkdir -p "$HOME" "$T/bin" "$T/app"
 unset SILVER_CORE SILVER_OVERRIDE SILVER_UI
 cp silverctl.sh "$T/app/"; cp -R silverctl "$T/app/"; CTL="$T/app/silverctl.sh"; CORE="$T/app/silvercore"
+# status closes a play that nobody closed and judges it in the background. compare mode asks Swift first and the shell a moment
+# later, so on a busy mac one read bad-ends before that and the other after it. here it is done before anybody looks
+perl -0pi -e 's/(rm -f "\$GPUSTALL_FLAG" \) >\/dev\/null 2>&1) &\n/$1\n/' "$T/app/silverctl/play-watch.sh"
+if [ "$(diff silverctl/play-watch.sh "$T/app/silverctl/play-watch.sh" | grep -c '^>')" != 1 ]; then echo "FAIL play_close_stale looks different now, change the line above"; exit 1; fi
 if [ -n "${CORE_FILE:-}" ]; then cp "$CORE_FILE" "$CORE"
 else STRICT=1 ./build-core.sh "$CORE" || { echo "FAIL core/ doesn't build"; exit 1; }; fi
 if [ "$(uname)" != Darwin ]; then
@@ -314,6 +318,9 @@ answers "no silvercore"
 stand_in 'exit 1'; answers "damaged silvercore"
 stand_in '#!/bin/bash
 kill -SEGV $$'; answers "silvercore crashes"
+rm -rf "$H/logs"; answers "silvercore crashes, no logs folder yet"
+if [ "$(grep -c " settings rc=139" "$H/logs/core-failed.log" 2>/dev/null)" = 1 ]; then good; else bad "a crash before there is a logs folder left no line"; fi
+rm -f "$CORE"; answers "no silvercore"; stand_in 'exit 1'; answers "damaged silvercore"
 if [ "$(grep -c " settings rc=" "$H/logs/core-failed.log" 2>/dev/null)" = 2 ]; then good; else bad "each way it failed (1 and 139) belongs in the log once: $(cat "$H/logs/core-failed.log" 2>/dev/null)"; fi
 stand_in "#!/bin/bash
 exec '$T/core.good' hang"; t0=$SECONDS; answers "silvercore never answers"; if [ $((SECONDS - t0)) -ge 15 ] && [ $((SECONDS - t0)) -le 40 ]; then good; else bad "silvercore never answers: took $((SECONDS - t0)) s"; fi

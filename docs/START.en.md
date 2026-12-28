@@ -16,7 +16,7 @@ You need a Mac with an M1 chip or newer, macOS 27 if you can, and about 125 GB o
    - Open the launcher from **Applications**. macOS blocks it the first time. That's normal. Press **Done**.
    - Open **System Settings** > **Privacy & Security**, scroll all the way down and press **Open Anyway**.
    - Press **Open Anyway** one more time. Your Mac may ask for your password or fingerprint.
-4. Press the big button. Pick your language, then **Quick setup (recommended)** and **Continue**. Press **Install** at the bottom right, then just wait. If an installer window opens, accept the terms and install.
+4. Press the big button. Press **Install** once, then just wait. It downloads the game too. If an installer window opens, accept the terms and install.
 
 ## Game won't start?
 

@@ -1,0 +1,25 @@
+dxmt: Track the hazards of a resource bound over another one.
+from github.com/athei/dxmt 41c1f6c by dttdrv
+
+BindingSet took over whether a resource can be written elsewhere only
+when its slot was empty. A texture with a render target view, bound to a
+slot that held one without, was not unbound from it when it became the
+render target, and one that cannot conflict was still checked after one
+that can.
+
+https://github.com/athei/mach9/issues/573
+
+diff --git a/src/dxmt/dxmt_binding_set.hpp b/src/dxmt/dxmt_binding_set.hpp
+index ad9256d..64bd61c 100644
+--- a/src/dxmt/dxmt_binding_set.hpp
++++ b/src/dxmt/dxmt_binding_set.hpp
+@@ -136,8 +136,8 @@ public:
+       }
+     } else {
+       bound.set(slot, true);
+-      this->hazard.set(slot, hazard);
+     }
++    this->hazard.set(slot, hazard);
+     // new (storage.data() + slot) Element(std::forward<Element>(element));
+     // std::construct_at(storage.data() + slot, std::forward<Element>(element));
+     // idk why placement construction kills performance

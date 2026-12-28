@@ -327,11 +327,9 @@ cmd_setup() { # [--accept-d3dmetal]  --accept-d3dmetal: 사용자가 앱에서 A
   SETUP_STEP="wine download"; [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
   SETUP_STEP="windows environment"; cmd_init_prefix
   SETUP_STEP="graphics"
-  if [ ! -d "$ENGINE_DIR/d3dmetal" ] && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
+  if ! d3dmetal_have && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
   [ "${1:-}" != --accept-d3dmetal ] || d3dmetal_fetch
-  # DXMT를 직접 골라 둔 사람은 그대로 둬요 (런처가 바꿨다는 표시를 남기지 않아요)
-  [ -d "$ENGINE_DIR/d3dmetal" ] || [ "$(setting engine)" = dxmt ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; engine_auto_dxmt; }
-  engine_apply "$(setting engine)"
+  engine_settle
   note "엔진: %s" "$(engine_current)"
   [ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 }
@@ -350,7 +348,7 @@ cmd_install_all() {
   elif [ -n "$accept" ]; then
     d3dmetal_fetch
     # 지금 넣어 둬요: 첫 게임시작 때 넣으면 그다음에 ‘업데이트가 있었어요’ 하고 셰이더를 물어요
-    launcher_up || game_up || engine_apply "$(setting engine)"
+    launcher_up || game_up || engine_settle
   fi
   if [ -n "$(exe_of game)" ] && [ -f "$(exe_of game)" ]; then echo "game_ready=1"; return 0; fi
   local l; l="$(exe_of launcher)"

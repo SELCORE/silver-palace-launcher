@@ -92,8 +92,8 @@ Em **Espaço > Pasta de dados** você vê o tamanho e com **Mostrar no Finder** 
 
 - Baixe o `SilverPalaceLauncher.dmg` na [página de versões](https://github.com/SELCORE/silver-palace-launcher/releases/latest), abra e arraste o app para a pasta **Aplicativos**.
 - Abra pelo Aplicativos. Se o macOS bloquear, veja a próxima pergunta.
-- Escolha o idioma e depois **Configuração rápida (recomendada)**.
-- Aperte o botão grande no canto inferior direito, na ordem: **Preparar** → **Baixar** → **Baixar jogo** → **Jogar**. O nome dele sempre diz o próximo passo.
+- Aperte **Instalar** uma vez. Ele usa os ajustes recomendados para o seu Mac e baixa tudo, inclusive o jogo. Ao apertar, você também aceita a licença do D3DMetal da Apple, que dá para ler logo abaixo do botão.
+- Aceite os termos da empresa do jogo e faça login você mesmo quando a janela aparecer. Quando o botão mostrar **Jogar**, é só jogar.
 
 Tem um guia com imagens em [Comece aqui](START.pt-BR.md).
 
@@ -107,9 +107,9 @@ O app não é notarizado, então o macOS bloqueia uma vez. É normal.
 
 Se disser que o app está danificado, apague e baixe o dmg de novo na página de versões.
 
-### 12. Configuração rápida ou personalizada?
+### 12. Preciso da configuração personalizada?
 
-Escolha **Configuração rápida (recomendada)**. Ela começa na hora com os valores recomendados. **Configuração personalizada** é para quem quer escolher logo de cara o motor gráfico, o DirectX, o comportamento ao jogar e os controles. Nos dois casos, dá para mudar tudo depois nos ajustes.
+Não. **Instalar** já usa os ajustes recomendados para o seu Mac. **Configuração personalizada**, logo abaixo, é para quem quer escolher logo de cara o motor gráfico, o DirectX, o comportamento ao jogar e os controles. Nos dois casos, dá para mudar tudo depois nos ajustes.
 
 ### 13. A preparação (ambiente Windows) trava ou mostra um erro de kernel32.dll
 

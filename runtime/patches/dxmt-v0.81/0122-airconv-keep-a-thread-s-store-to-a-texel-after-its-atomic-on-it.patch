@@ -1,0 +1,700 @@
+airconv: Keep a thread's store to a texel after its atomic on it.
+from github.com/athei/dxmt d5e0850 by Alexander Theißen
+
+Metal does not order texture.write() after an atomic the same thread did
+on the texel, with a texture.fence() between the two or without.
+Direct3D keeps the stored value without a barrier (D3D11.3 7.14.4 and
+22.17.7).
+
+texture.atomic_store() keeps the order. A store to a typed UAV is now
+one if an atomic through the same UAV runs before or after it whenever
+the store runs. Metal does not order texture.write() after an atomic
+store either, so any other store that an atomic or an atomic store can
+come before gets a fence over device memory at device scope, which keeps
+the order as well.
+
+A read after an atomic or an atomic store gets that fence too, before
+the texture fence it already had. With only one of the two, nearly every
+read after an atomic returned the texel's value from before it.
+
+A read before an atomic or an atomic store can return the later value.
+It gets a texture fence after it, unless the later access uses the
+read's result.
+
+The fences of reads go as well where no such access can be on the same
+texel.
+
+An atomic store is lost on a texture without atomic or pixel format view
+usage. DXMT gives one of them to each texture and buffer that Direct3D
+has an atomic for, but a shader whose atomic does not run, as in a
+branch not taken or after a return or a discard, can have a R16_UINT
+texture bound. The atomic that always runs tells that the texture is one
+of the former.
+
+In a vertex, hull, domain or geometry shader a loop gets none of these
+fences in its turns, as Metal ends the functions after some 20 ms. For
+the atomics before the loop there is one memory fence in front of it. An
+atomic store needs no fence, so where the atomic always runs its order
+with the store is kept in a loop too. Not covered: in a loop of these
+stages, an atomic in a branch and a store on the same texel, and an
+atomic and a read.
+
+https://github.com/athei/mach9/issues/488
+
+diff --git a/src/airconv/dxbc_converter_basicblock.cpp b/src/airconv/dxbc_converter_basicblock.cpp
+index b1dcf4c..84fdef3 100644
+--- a/src/airconv/dxbc_converter_basicblock.cpp
++++ b/src/airconv/dxbc_converter_basicblock.cpp
+@@ -96,8 +96,10 @@ llvm::Expected<llvm::BasicBlock *> convert_basicblocks(
+ 
+     for (auto &texture : current->fences)
+       dxbc.FenceTexture(texture);
+-    dxbc.StoreFences = &current->store_fences;
++    dxbc.Block = current;
+     current->instructions.for_each(dxbc);
++    if (current->memory_fence)
++      dxbc.FenceMemory();
+ 
+     if (auto err = std::visit(
+           patterns{
+diff --git a/src/airconv/dxbc_converter_cfg.cpp b/src/airconv/dxbc_converter_cfg.cpp
+index abe6c7b..088b618 100644
+--- a/src/airconv/dxbc_converter_cfg.cpp
++++ b/src/airconv/dxbc_converter_cfg.cpp
+@@ -143,68 +143,205 @@ fence_loop_ends(
+   return fenced;
+ }
+ 
+-/**
+- * Finds the fences that keep a store before a later store or atomic of the same invocation on the texel. A store that
+- * one can follow gets a fence of its own.
+- *
+- * In a vertex, hull, domain or geometry shader a store in a loop has none. For the stores and atomics after the loop
+- * there is one fence where the outermost loop ends, and those in the loop go without: Metal ends the vertex, object
+- * and mesh functions these shaders become after some 20 ms, and a fence in each turn makes a loop of stores take about
+- * three times as long.
+- */
++/* Fences device memory in front of the outermost loop around the block, where one of the blocks in earlier can come
++   first. */
+ static void
+-find_store_fences(
+-    const std::vector<std::unique_ptr<BasicBlock>> &all_bb, D3D10_SB_TOKENIZED_PROGRAM_TYPE shader_type,
+-    ShaderInfo &shader_info
++fence_loop_start(
++    const std::vector<std::unique_ptr<BasicBlock>> &all_bb, const BasicBlock *bb,
++    const std::vector<const BasicBlock *> &earlier, Reachable &reaches
+ ) {
+-  using llvm::air::StoreFence;
+-  const bool fence_each_turn = shader_type == D3D11_SB_COMPUTE_SHADER || shader_type == D3D10_SB_PIXEL_SHADER;
+-  struct Accesses {
+-    std::vector<AtomicDstOperandUAV> stores;
+-    bool atomic = false;
+-    bool atomic_after_store = false;
+-  };
+-  std::map<uint32_t, std::map<BasicBlock *, Accesses>> textures;
++  auto in_loop = [&](const BasicBlock *other) { return reaches(bb, other) && reaches(other, bb); };
++  for (auto &from : all_bb) {
++    auto next = successors(*from);
++    if (!in_loop(from.get()) && std::any_of(next.begin(), next.end(), in_loop) &&
++        std::any_of(earlier.begin(), earlier.end(), [&](auto first) {
++          return first == from.get() || reaches(first, from.get());
++        }))
++      from->memory_fence = true;
++  }
++}
++
++/* The accesses of one block to one texture. */
++struct TextureAccesses {
++  std::vector<AtomicDstOperandUAV> stores;
++  std::vector<AtomicDstOperandUAV> atomics;
++  bool atomic_before_store = false;
++  bool atomic_after_store = false;
++  bool reads = false;
++  bool atomic_before_read = false;
++  bool store_before_read = false;
++  bool atomic_after_read = false;
++  bool store_after_read = false;
++};
++using TextureUses = std::map<uint32_t, std::map<BasicBlock *, TextureAccesses>>;
+ 
++static TextureUses
++find_texture_uses(const std::vector<std::unique_ptr<BasicBlock>> &all_bb, ShaderInfo &shader_info) {
++  TextureUses textures;
+   for (auto &bb : all_bb) {
+-    auto accesses = [&](uint32_t range_id) -> Accesses * {
+-      auto type = shader_info.uavMap[range_id].resource_type;
+-      if (type == ResourceType::NonApplicable)
++    auto accesses = [&](uint32_t range_id) -> TextureAccesses * {
++      if (shader_info.uavMap[range_id].resource_type == ResourceType::NonApplicable)
+         return nullptr;
+       return &textures[range_id][bb.get()];
+     };
+     auto atomic = [&](const std::variant<AtomicDstOperandUAV, AtomicOperandTGSM> &dst) {
+       auto uav = std::get_if<AtomicDstOperandUAV>(&dst);
+-      if (auto found = uav ? accesses(uav->range_id) : nullptr) {
+-        found->atomic = true;
++      /* Metal has no atomic for float texels, so AIRBuilder makes none. */
++      if (!uav || shader_info.uavMap[uav->range_id].scaler_type == ScalerDataType::Float)
++        return;
++      if (auto found = accesses(uav->range_id)) {
++        found->atomics.push_back(*uav);
+         found->atomic_after_store |= !found->stores.empty();
++        found->atomic_after_read |= found->reads;
+       }
+     };
+     bb->instructions.for_each(patterns{
+         [&](const InstStoreUAVTyped &store) {
+-          if (auto found = accesses(store.dst.range_id))
++          if (auto found = accesses(store.dst.range_id)) {
+             found->stores.push_back(store.dst);
++            found->atomic_before_store |= !found->atomics.empty();
++            found->store_after_read |= found->reads;
++          }
++        },
++        [&](const InstLoadUAVTyped &load) {
++          if (auto found = accesses(load.src_uav.range_id)) {
++            found->reads = true;
++            found->atomic_before_read |= !found->atomics.empty();
++            found->store_before_read |= !found->stores.empty();
++          }
+         },
+         [&](const InstAtomicBinOp &op) { atomic(op.dst); },
+         [&](const InstAtomicImmCmpExchange &op) { atomic(op.dst_resource); },
+         [](const auto &) {},
+     });
+   }
++  return textures;
++}
+ 
+-  Reachable reaches;
++/* Of a discard, which is alone in its block. The block goes on to the next one, but the invocation does no more. */
++static bool
++discards(const BasicBlock &bb) {
++  bool found = false;
++  bb.instructions.for_each(patterns{[&](const InstPixelDiscard &) { found = true; }, [](const auto &) {}});
++  return found;
++}
++
++/* Whether an invocation can get from one of the blocks to another, or to its end if that is null, without the last. */
++static bool
++can_avoid(std::vector<const BasicBlock *> from, const BasicBlock *to, const BasicBlock *without) {
++  std::set<const BasicBlock *> seen;
++  while (!from.empty()) {
++    auto bb = from.back();
++    from.pop_back();
++    if (bb == without || !seen.insert(bb).second)
++      continue;
++    auto next = successors(*bb);
++    if (to ? bb == to : next.empty() || discards(*bb))
++      return true;
++    from.insert(from.end(), next.begin(), next.end());
++  }
++  return false;
++}
++
++/**
++ * Finds the stores that Metal would not keep after an earlier atomic of the same invocation on the texel. A texture
++ * fence does not help there. An atomic store does, and it needs no fence before a later atomic either.
++ *
++ * It writes nothing to a texture without atomic usage, and the application can bind such a one if the shader's atomic
++ * does not run, as in a branch or after a discard. So a store is atomic only if an atomic through the same UAV runs
++ * before or after it whenever the store runs. Any other store gets a fence over device memory before it if an atomic
++ * or an atomic store can come first: Metal would not keep it after either.
++ *
++ * A read after either gets that fence as well, before the texture fence each read of a UAV has. It needs both, in this
++ * order. A read before either gets a texture fence after it, or it could return the later value.
++ *
++ * In a vertex, hull, domain or geometry shader a store or a read in a loop has none of these fences, as they would run
++ * in each turn (find_store_fences). For the atomics before the loop there is one fence in front of it.
++ */
++static void
++find_atomic_stores(
++    const std::vector<std::unique_ptr<BasicBlock>> &all_bb, const TextureUses &textures, Reachable &reaches,
++    bool fence_each_turn
++) {
++  std::vector<const BasicBlock *> entries{all_bb.front().get()};
++  for (auto &bb : all_bb)
++    if (auto phase = std::get_if<BasicBlockInstanceBarrier>(&bb->target))
++      entries.insert(entries.end(), {phase->active, phase->sync});
++
++  /* Only shader model 5.1 has a variable index, which can name another texture each time. */
++  auto same_uav = [](const AtomicDstOperandUAV &a, const AtomicDstOperandUAV &b) {
++    auto index = std::get_if<uint32_t>(&a.index), other = std::get_if<uint32_t>(&b.index);
++    return index && other && *index == *other;
++  };
++  for (auto &[range_id, blocks] : textures) {
++    auto always_atomic = [&](const BasicBlock *bb, const AtomicDstOperandUAV &store) {
++      return std::any_of(blocks.begin(), blocks.end(), [&](auto &other) {
++        auto &[atomic_bb, there] = other;
++        return std::any_of(
++                   there.atomics.begin(), there.atomics.end(), [&](auto &atomic) { return same_uav(store, atomic); }
++               ) &&
++               (atomic_bb == bb || !can_avoid(entries, bb, atomic_bb) || !can_avoid({bb}, nullptr, atomic_bb));
++      });
++    };
++    for (auto &[bb, here] : blocks)
++      if (!here.stores.empty() && std::all_of(here.stores.begin(), here.stores.end(), [&, bb = bb](auto &store) {
++            return always_atomic(bb, store);
++          }))
++        bb->atomic_stores.insert(range_id);
++    for (auto &[bb, here] : blocks) {
++      bool atomic_stores = bb->atomic_stores.contains(range_id);
++      std::vector<const BasicBlock *> earlier, later;
++      for (auto &[other, there] : blocks) {
++        if (there.atomics.empty() && !other->atomic_stores.contains(range_id))
++          continue;
++        if (reaches(other, bb))
++          earlier.push_back(other);
++        if (reaches(bb, other))
++          later.push_back(other);
++      }
++      if (!fence_each_turn && reaches(bb, bb)) {
++        if (here.reads || (!here.stores.empty() && !atomic_stores))
++          fence_loop_start(all_bb, bb, earlier, reaches);
++        continue;
++      }
++      const bool after_atomic = !earlier.empty();
++      if (!here.stores.empty() && !atomic_stores && (here.atomic_before_store || after_atomic))
++        bb->stores_after_atomic.insert(range_id);
++      if (here.reads && (here.atomic_before_read || (atomic_stores && here.store_before_read) || after_atomic))
++        bb->reads_after_atomic.insert(range_id);
++      if (here.reads && (here.atomic_after_read || (atomic_stores && here.store_after_read) || !later.empty()))
++        bb->reads_before_atomic.insert(range_id);
++    }
++  }
++}
++
++/**
++ * Finds the fences that keep a store before a later store or atomic of the same invocation on the texel. A store that
++ * one can follow gets a fence of its own, but for an atomic store.
++ *
++ * In a vertex, hull, domain or geometry shader a store in a loop has none. For the stores and atomics after the loop
++ * there is one fence where the outermost loop ends, and those in the loop go without: Metal ends the vertex, object
++ * and mesh functions these shaders become after some 20 ms, and a fence in each turn makes a loop of stores take about
++ * three times as long.
++ */
++static void
++find_store_fences(
++    const std::vector<std::unique_ptr<BasicBlock>> &all_bb, const TextureUses &textures, Reachable &reaches,
++    bool fence_each_turn, ShaderInfo &shader_info
++) {
+   for (auto &[range_id, blocks] : textures) {
+     auto &uav = shader_info.uavMap[range_id];
+     for (auto &[bb, here] : blocks) {
+-      if (here.stores.empty())
++      if (here.stores.empty() || bb->atomic_stores.contains(range_id))
+         continue;
+       std::vector<const BasicBlock *> later;
+       for (auto &[other, there] : blocks)
+-        if ((!there.stores.empty() || there.atomic) && reaches(bb, other))
++        if ((!there.stores.empty() || !there.atomics.empty()) && reaches(bb, other))
+           later.push_back(other);
+       if (!fence_each_turn && reaches(bb, bb)) {
+         uav.fenced |= fence_loop_ends(all_bb, bb, here.stores, later, reaches);
+       } else if (here.atomic_after_store || here.stores.size() > 1 || !later.empty()) {
+-        bb->store_fences[range_id] = StoreFence::BeforeWrite;
++        bb->store_fences.insert(range_id);
+         uav.fenced = true;
+       }
+     }
+@@ -887,7 +1024,12 @@ read_control_flow(
+     call_targets = new_call_targets;
+   }
+ 
+-  find_store_fences(all_bb, sm50_shader->shader_type, shader_info);
++  auto textures = find_texture_uses(all_bb, shader_info);
++  Reachable reaches;
++  const bool fence_each_turn =
++      sm50_shader->shader_type == D3D11_SB_COMPUTE_SHADER || sm50_shader->shader_type == D3D10_SB_PIXEL_SHADER;
++  find_atomic_stores(all_bb, textures, reaches, fence_each_turn);
++  find_store_fences(all_bb, textures, reaches, fence_each_turn, shader_info);
+   return all_bb;
+ }
+ 
+diff --git a/src/airconv/dxbc_instructions.hpp b/src/airconv/dxbc_instructions.hpp
+index 7203481..71df513 100644
+--- a/src/airconv/dxbc_instructions.hpp
++++ b/src/airconv/dxbc_instructions.hpp
+@@ -22,6 +22,7 @@
+ #include <array>
+ #include <map>
+ #include <string>
++#include <set>
+ #include <string_view>
+ #include <variant>
+ #include "packed_variant_list.hpp"
+@@ -844,8 +845,17 @@ public:
+   BasicBlockTarget target;
+   std::string debug_name;
+   /* Set by find_store_fences: the textures whose stores in the block get a fence, and those fenced at its start. */
+-  std::map<uint32_t, llvm::air::StoreFence> store_fences;
++  std::set<uint32_t> store_fences;
+   std::vector<AtomicDstOperandUAV> fences;
++  /* Set by find_atomic_stores: the textures whose stores in the block are atomic, those whose stores or reads in it
++     need a fence before them because of an earlier atomic, and those whose reads need one after them because of a
++     later one. */
++  std::set<uint32_t> atomic_stores;
++  std::set<uint32_t> stores_after_atomic;
++  std::set<uint32_t> reads_after_atomic;
++  std::set<uint32_t> reads_before_atomic;
++  /* Set by find_atomic_stores: a fence over device memory at the end of the block, in front of a loop. */
++  bool memory_fence = false;
+ 
+   BasicBlock(const char *name)
+       : instructions(), target(BasicBlockUndefined{}), debug_name(name) {}
+diff --git a/src/airconv/nt/air_builder.cpp b/src/airconv/nt/air_builder.cpp
+index 24c39c0..85a97a4 100644
+--- a/src/airconv/nt/air_builder.cpp
++++ b/src/airconv/nt/air_builder.cpp
+@@ -760,6 +760,42 @@ AIRBuilder::CreateWrite(
+   return builder.CreateCall(Fn, Ops);
+ }
+ 
++CallInst *
++AIRBuilder::CreateAtomicStore(
++    const Texture &Texture, Value *Handle, Value *Pos, Value *ArrayIndex, Value *ValVec4
++) {
++  assert(Texture.kind <= Texture::last_resource_kind);
++  auto &TexInfo = TextureInfo[Texture.kind];
++
++  auto &Context = getContext();
++  auto Attrs = AttributeList::get(
++      Context,
++      {
++          {1U, Attribute::get(Context, Attribute::AttrKind::NoCapture)},
++          {~0U, Attribute::get(Context, Attribute::AttrKind::NoUnwind)},
++          {~0U, Attribute::get(Context, Attribute::AttrKind::WillReturn)},
++      }
++  );
++
++  SmallVector<Value *> Ops{Handle, ValVec4, Pos};
++  if (TexInfo.is_array)
++    Ops.push_back(ArrayIndex);
++  Ops.push_back(getInt(0)); // memory order relaxed
++  Ops.push_back(getInt(Texture.memory_access));
++
++  SmallVector<Type *> Tys;
++  for (auto Op : Ops)
++    Tys.push_back(Op->getType());
++
++  std::string FnName = "air.atomic_store_explicit_";
++  FnName += TexInfo.air_symbol_suffix;
++  FnName += getTypeOverloadSuffix(getTexelType(Texture), getTexelSign(Texture));
++
++  auto Fn = getModule()->getOrInsertFunction(FnName, FunctionType::get(getVoidTy(), Tys, false), Attrs);
++
++  return builder.CreateCall(Fn, Ops);
++}
++
+ std::pair<Value *, Value *>
+ AIRBuilder::CreateGather(
+     const Texture &Texture, Value *Handle, Value *Sampler, Value *Coord, Value *ArrayIndex, Value *Offset,
+diff --git a/src/airconv/nt/air_builder.hpp b/src/airconv/nt/air_builder.hpp
+index 9942013..a54e509 100644
+--- a/src/airconv/nt/air_builder.hpp
++++ b/src/airconv/nt/air_builder.hpp
+@@ -209,6 +209,9 @@ public:
+       Value *ValVec4, bool DeviceCoherent = false
+   );
+ 
++  /* Metal keeps it in order with the thread's atomics on the texel, unlike a write. The texture needs atomic usage. */
++  CallInst *CreateAtomicStore(const Texture &Texture, Value *Handle, Value *Pos, Value *ArrayIndex, Value *ValVec4);
++
+   std::pair<Value *, Value *> CreateAtomicCmpXchg(
+       const Texture &Texture, Value *Handle, Value *Pos, Value *CmpVec4, Value *NewVec4, Value *ArrayIndex = nullptr
+   );
+diff --git a/src/airconv/nt/dxbc_converter_base.cpp b/src/airconv/nt/dxbc_converter_base.cpp
+index 9e2c039..af1375d 100644
+--- a/src/airconv/nt/dxbc_converter_base.cpp
++++ b/src/airconv/nt/dxbc_converter_base.cpp
+@@ -1526,27 +1526,36 @@ Converter::operator()(const InstLoadUAVTyped &load) {
+     return;
+   }
+ 
+-  if (Tex->Texture.memory_access == Texture::acesss_readwrite)
+-    air.CreateTextureFence(Tex->Texture, Tex->Handle);
+-  
+   if (OOB)
+     Address = ir.CreateSelect(OOB, llvm::ConstantInt::getAllOnesValue(Address->getType()), Address);
+ 
++  const bool ReadWrite = Tex->Texture.memory_access == Texture::acesss_readwrite;
++  if (ReadWrite) {
++    if (Block->reads_after_atomic.contains(load.src_uav.range_id))
++      MarkStoreFence(air.CreateAtomicFence(MemFlags::Device, ThreadScope::Device), StoreFence::AfterAtomic);
++    air.CreateTextureFence(Tex->Texture, Tex->Handle);
++  }
++
+   auto [Value, Residency] =
+       air.CreateRead(Tex->Texture, Tex->Handle, Address, ArrayIndex, SampleIndex, air.getInt(0), Tex->GlobalCoherent);
++  if (ReadWrite && Block->reads_before_atomic.contains(load.src_uav.range_id))
++    MarkStoreFence(air.CreateTextureFence(Tex->Texture, Tex->Handle), StoreFence::BeforeAtomic);
+ 
+   StoreOperand(load.dst, MaskSwizzle(Value, GetMask(load.dst), Tex->Swizzle));
+ }
+ 
+ void
+ Converter::FenceTexture(const AtomicDstOperandUAV &DstOp) {
+-  if (res.skip_uav_writes)
+-    return;
+   auto Tex = LoadTexture(DstOp);
+   if (Tex && Tex->Texture.memory_access == llvm::air::Texture::acesss_readwrite)
+     air.CreateTextureFence(Tex->Texture, Tex->Handle);
+ }
+ 
++void
++Converter::FenceMemory() {
++  air.CreateAtomicFence(llvm::air::MemFlags::Device, llvm::air::ThreadScope::Device);
++}
++
+ void
+ Converter::operator()(const InstStoreUAVTyped &store) {
+   using namespace llvm::air;
+@@ -1592,9 +1601,15 @@ Converter::operator()(const InstStoreUAVTyped &store) {
+   if (OOB)
+     Address = ir.CreateSelect(OOB, llvm::ConstantInt::getAllOnesValue(Address->getType()), Address);
+ 
++  if (Block->atomic_stores.contains(store.dst.range_id)) {
++    air.CreateAtomicStore(Tex->Texture, Tex->Handle, Address, ArrayIndex, Value);
++    return;
++  }
++  if (Block->stores_after_atomic.contains(store.dst.range_id))
++    MarkStoreFence(air.CreateAtomicFence(MemFlags::Device, ThreadScope::Device), StoreFence::AfterAtomic);
+   air.CreateWrite(Tex->Texture, Tex->Handle, Address, ArrayIndex, nullptr, ir.getInt32(0), Value, Tex->GlobalCoherent);
+-  if (auto Fence = StoreFences->find(store.dst.range_id); Fence != StoreFences->end())
+-    MarkStoreFence(air.CreateTextureFence(Tex->Texture, Tex->Handle), Fence->second);
++  if (Block->store_fences.contains(store.dst.range_id))
++    MarkStoreFence(air.CreateTextureFence(Tex->Texture, Tex->Handle), StoreFence::BeforeWrite);
+ }
+ 
+ llvm::Value *
+diff --git a/src/airconv/nt/dxbc_converter_base.hpp b/src/airconv/nt/dxbc_converter_base.hpp
+index 3237e9f..66e6486 100644
+--- a/src/airconv/nt/dxbc_converter_base.hpp
++++ b/src/airconv/nt/dxbc_converter_base.hpp
+@@ -159,7 +159,9 @@ public:
+   }
+ 
+   void FenceTexture(const AtomicDstOperandUAV &DstOp);
+-  const std::map<uint32_t, llvm::air::StoreFence> *StoreFences = nullptr; // of the block that is converted
++
++  void FenceMemory();
++  const BasicBlock *Block = nullptr; // the one that is converted
+ 
+   llvm::Optional<SamplerHandle> LoadSampler(const SrcOperandSampler &SrcOp);
+ 
+diff --git a/src/airconv/transforms/drop_texture_fences.cpp b/src/airconv/transforms/drop_texture_fences.cpp
+index 8bb28ee..fa4f4d7 100644
+--- a/src/airconv/transforms/drop_texture_fences.cpp
++++ b/src/airconv/transforms/drop_texture_fences.cpp
+@@ -39,7 +39,18 @@ Callee(const CallInst &Call) {
+ 
+ static bool
+ IsStore(const CallInst &Call) {
+-  return Callee(Call).startswith("air.write_texture");
++  return Callee(Call).startswith("air.write_texture") || Callee(Call).startswith("air.atomic_store_");
++}
++
++static bool
++IsRead(const CallInst &Call) {
++  return Callee(Call).startswith("air.read_texture");
++}
++
++/* The fence that StoreFence::AfterAtomic is for. */
++static bool
++IsMemoryFence(const CallInst &Call) {
++  return Callee(Call) == "air.atomic.fence";
+ }
+ 
+ /* A store or an atomic. Those of buffers are store instructions and air.atomic.* */
+@@ -48,6 +59,25 @@ IsWrite(const CallInst &Call) {
+   return IsStore(Call) || Callee(Call).startswith("air.atomic_");
+ }
+ 
++/**
++ * Whether the later access cannot start before the read is done, as it uses the read's result. A value that only some
++ * ways to it take from the read does not count. Seen breaks cycles.
++ */
++static bool
++Uses(const Value *V, const CallInst &Read, SmallPtrSetImpl<const Value *> &Seen) {
++  if (V == &Read)
++    return true;
++  auto *Def = dyn_cast<Instruction>(V);
++  if (!Def || isa<LoadInst>(Def) || !Seen.insert(Def).second)
++    return false;
++  auto From = [&](const Value *Operand) { return Uses(Operand, Read, Seen); };
++  if (auto *Choice = dyn_cast<SelectInst>(Def))
++    return From(Choice->getCondition()) || (From(Choice->getTrueValue()) && From(Choice->getFalseValue()));
++  if (isa<PHINode>(Def))
++    return all_of(Def->operand_values(), From);
++  return any_of(Def->operand_values(), From);
++}
++
+ /**
+  * Whether a function the shader calls stores to a texture or does an atomic on one, or may, as through a pointer to a
+  * function. Seen holds the functions already searched.
+@@ -97,22 +127,25 @@ struct Slot {
+   }
+ };
+ 
+-/* The stores and atomics one thread can run after the store with no other fence of the texture in between. */
++/**
++ * The stores, atomics and reads one thread can run after the store, atomic or read. With StoreFence, only those with no
++ * other fence of the texture in between.
++ */
+ static SmallPtrSet<CallInst *, 8>
+-WritesAfter(CallInst *Store, unsigned StoreFence, const DataLayout &DL) {
++AccessesAfter(CallInst *Access, Optional<unsigned> StoreFence, const DataLayout &DL) {
+   SmallPtrSet<CallInst *, 8> Found;
+   SmallPtrSet<BasicBlock *, 16> Seen;
+   SmallVector<BasicBlock *, 8> Next;
+-  Slot Texture(Store->getArgOperand(0), DL);
++  Slot Texture(Access->getArgOperand(0), DL);
+ 
+   auto Scan = [&](BasicBlock &Block, BasicBlock::iterator From) {
+     for (auto &I : make_range(From, Block.end())) {
+       auto *Call = dyn_cast<CallInst>(&I);
+       if (!Call)
+         continue;
+-      if (IsWrite(*Call))
++      if (IsWrite(*Call) || IsRead(*Call))
+         Found.insert(Call);
+-      else if (Callee(*Call).startswith("air.fence_texture") && !Call->getMetadata(StoreFence) &&
++      else if (StoreFence && Callee(*Call).startswith("air.fence_texture") && !Call->getMetadata(*StoreFence) &&
+                Texture.Same(Slot(Call->getArgOperand(0), DL)))
+         return;
+     }
+@@ -121,7 +154,7 @@ WritesAfter(CallInst *Store, unsigned StoreFence, const DataLayout &DL) {
+         Next.push_back(Successor);
+   };
+ 
+-  Scan(*Store->getParent(), std::next(Store->getIterator()));
++  Scan(*Access->getParent(), std::next(Access->getIterator()));
+   while (!Next.empty()) {
+     auto *Block = Next.pop_back_val();
+     Scan(*Block, Block->begin());
+@@ -406,13 +439,15 @@ private:
+   }
+ 
+   /**
+-   * The coordinates of a store or an atomic and, of an array, its layer, which AIRBuilder::CreateWrite, CreateAtomicRMW
+-   * and CreateAtomicCmpXchg pass right after the handle. Null is one the analysis does not follow.
++   * The coordinates of a store, an atomic or a read and, of an array, its layer, which AIRBuilder::CreateWrite,
++   * CreateRead, CreateAtomicRMW and CreateAtomicCmpXchg pass right after the handle, and CreateAtomicStore after the
++   * value. Null is one the analysis does not follow.
+    */
+   SmallVector<const SCEV *, 4>
+   Coordinates(CallInst *Write) {
+     SmallVector<const SCEV *, 4> All;
+-    auto *Position = Write->getArgOperand(1);
++    const unsigned At = Callee(*Write).startswith("air.atomic_store_") ? 2 : 1;
++    auto *Position = Write->getArgOperand(At);
+     if (Callee(*Write).contains("_texture_buffer"))
+       Position = ElementIndex(Write->getArgOperand(0), Position);
+     if (auto *Vector = dyn_cast<FixedVectorType>(Position->getType()))
+@@ -420,7 +455,7 @@ private:
+         All.push_back(Component(Position, I));
+     else
+       All.push_back(Scalar(Position));
+-    if (auto *Layer = Write->getArgOperand(2); Layer->getType()->isIntegerTy())
++    if (auto *Layer = Write->getArgOperand(At + 1); Callee(*Write).contains("_array"))
+       All.push_back(Scalar(Layer));
+     return All;
+   }
+@@ -430,10 +465,13 @@ private:
+ static SmallVector<CallInst *, 8>
+ NeedlessFences(Function &F, ArrayRef<CallInst *> Fences, unsigned StoreFence, FunctionAnalysisManager &AM) {
+   SmallPtrSet<const Function *, 8> Seen;
++  SmallVector<CallInst *, 8> Atomics;
+   for (auto &I : instructions(F)) {
+     auto *Call = dyn_cast<CallInst>(&I);
+     if (!Call || isa<IntrinsicInst>(Call))
+       continue;
++    if (Callee(*Call).startswith("air.atomic_"))
++      Atomics.push_back(Call);
+     /* Which texels a function of the module writes is not followed. */
+     auto *Called = Call->getCalledFunction();
+     if (!Called || WritesTexture(*Called, Seen))
+@@ -449,14 +487,40 @@ NeedlessFences(Function &F, ArrayRef<CallInst *> Fences, unsigned StoreFence, Fu
+   Texels Texels(AM.getResult<ScalarEvolutionAnalysis>(F), LI, DL);
+   SmallVector<CallInst *, 8> Found;
+   for (auto *Fence : Fences) {
+-    auto *Store = dyn_cast_or_null<CallInst>(Fence->getPrevNonDebugInstruction());
+-    if (!Store || !IsStore(*Store) || Store->getArgOperand(0) != Fence->getArgOperand(0))
++    if (IsMemoryFence(*Fence)) {
++      auto *Access = dyn_cast_or_null<CallInst>(Fence->getNextNonDebugInstruction());
++      if (Access && Callee(*Access).startswith("air.fence_texture"))
++        Access = dyn_cast_or_null<CallInst>(Access->getNextNonDebugInstruction());
++      if (!Access || !(IsStore(*Access) || IsRead(*Access)))
++        continue;
++      Slot Texture(Access->getArgOperand(0), DL);
++      if (none_of(Atomics, [&](CallInst *Atomic) {
++            return AccessesAfter(Atomic, None, DL).contains(Access) &&
++                   !Texture.Different(Slot(Atomic->getArgOperand(0), DL)) && !Texels.Apart(Atomic, Access);
++          }))
++        Found.push_back(Fence);
++      continue;
++    }
++    /* The converter takes a read's value out of its result before the fence. */
++    auto *Before = Fence->getPrevNonDebugInstruction();
++    while (isa_and_nonnull<ExtractValueInst>(Before))
++      Before = Before->getPrevNonDebugInstruction();
++    auto *Access = dyn_cast_or_null<CallInst>(Before);
++    if (!Access || !(IsStore(*Access) || IsRead(*Access)) || Access->getArgOperand(0) != Fence->getArgOperand(0))
+       continue;
+-    Slot Texture(Store->getArgOperand(0), DL);
++    Slot Texture(Access->getArgOperand(0), DL);
+     bool AtomicsOnly = Fence->getMetadata(StoreFence)->getNumOperands() != 0;
+-    if (none_of(WritesAfter(Store, StoreFence, DL), [&](CallInst *Later) {
+-          return !(AtomicsOnly && IsStore(*Later)) && !Texture.Different(Slot(Later->getArgOperand(0), DL)) &&
+-                 !Texels.Apart(Store, Later);
++    /* What the fence is not for. */
++    auto Other = [&](const CallInst &Later) {
++      if (!IsRead(*Access))
++        return !IsWrite(Later);
++      SmallPtrSet<const Value *, 16> Seen;
++      return !IsWrite(Later) || (AtomicsOnly && Callee(Later).startswith("air.write_texture")) ||
++             any_of(Later.args(), [&](const Use &Operand) { return Uses(Operand, *Access, Seen); });
++    };
++    if (none_of(AccessesAfter(Access, StoreFence, DL), [&](CallInst *Later) {
++          return !Other(*Later) && !Texture.Different(Slot(Later->getArgOperand(0), DL)) &&
++                 !Texels.Apart(Access, Later);
+         }))
+       Found.push_back(Fence);
+   }
+diff --git a/src/airconv/transforms/drop_texture_fences.hpp b/src/airconv/transforms/drop_texture_fences.hpp
+index 14396c2..e729b9a 100644
+--- a/src/airconv/transforms/drop_texture_fences.hpp
++++ b/src/airconv/transforms/drop_texture_fences.hpp
+@@ -3,20 +3,25 @@
+ 
+ namespace llvm::air {
+ 
+-/* The later accesses of a thread to the texture for which a store has a fence after it. */
++/* The other accesses of a thread to the texture for which a store or a read has a fence. */
+ enum class StoreFence {
+-  BeforeAtomic,
++  BeforeAtomic, // of a read only: an atomic or an atomic store
+   BeforeWrite, // a store or an atomic
++  AfterAtomic, // an atomic or an atomic store. The fence is one over device memory
+ };
+ 
+-/* Lets DropTextureFencesPass drop the fence, which directly follows the store. */
++/**
++ * Lets DropTextureFencesPass drop the fence, which directly follows the store or read, or is directly before it if
++ * AfterAtomic. Of a read it is then before the texture fence that each read of a UAV has.
++ */
+ void MarkStoreFence(CallInst *Fence, StoreFence Kind);
+ 
+ /**
+- * Drops the marked fences that no later access needs: one after a store stays only if a later access of its kind by the
+- * same thread can name the same texel, or if the pass cannot tell. The converter has one after each store that such an
+- * access can follow (find_store_fences), but most threads take texels of their own, as a downsampler does, and a fence
+- * makes the thread wait for the store.
++ * Drops the marked fences that no other access needs: one stays only if a later access of its kind by the same thread, or
++ * an earlier one if the fence is before the store, can name the same texel, or if the pass cannot tell. A read whose
++ * result the later access uses needs none. The converter has one after each store or read that such an access can
++ * follow (find_store_fences, find_atomic_stores), but most threads take texels of their own, as a downsampler does, and
++ * a fence makes the thread wait for the store.
+  *
+  * The converter's other fences stay, and a marked one is not needed where one of those follows before the texture's
+  * next store or atomic. The marks are removed.
