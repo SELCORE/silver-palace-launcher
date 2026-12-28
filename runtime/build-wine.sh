@@ -7211,6 +7211,7 @@ PY
 # what sits in this work folder's x86/lib, so in a copied work folder, whose libraries still name the old
 # folder, it left out what GnuTLS needs and the package looked fine (sp17-beta4, found by its file count).
 check_libs() { # [package folder]
+  # no case and no single quote in a comment inside this $( ): /bin/bash 3.2 can't read either
   local dist="${1:-$WORK/dist/wine}" bad
   bad="$(find "$dist/bin" "$dist/lib" -type f \( -name '*.dylib' -o -name '*.so' -o -name wine -o -name wineserver \) \
       -exec otool -L {} + |
@@ -7220,7 +7221,7 @@ check_libs() { # [package folder]
          { own = file; name = lib; sub(/.*\//, "", own); sub(/.*\//, "", name) }
          own == name { next }   # its own name
          { at = lib; sub(/^@loader_path/, dir, at); print at "\t" file "\t" lib }' |
-    while IFS=$'\t' read -r at file lib; do   # no case in here: /bin/bash 3.2 can't read one inside $( )
+    while IFS=$'\t' read -r at file lib; do
       if [ "${lib#@loader_path/}" != "$lib" ]; then
         [ -e "$at" ] || echo "$file: $lib is missing"
       elif [ "${lib#@rpath/}" != "$lib" ]; then
