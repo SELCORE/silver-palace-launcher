@@ -8,6 +8,8 @@ if ! command -v swiftc >/dev/null 2>&1; then
   if [ "$(uname)" = Darwin ]; then echo "FAIL no swiftc on this mac"; exit 1; fi
   echo "skipped: no swiftc here, the mac job runs it"; exit 0
 fi
+# the command line tools alone can't compile @State, xcode can (same check as build-app.sh)
+if ! xcrun --find actool >/dev/null 2>&1 && [ -d /Applications/Xcode.app/Contents/Developer ]; then export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; fi
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 SHOTS="${1:-$T/shots}"; A="$T/FirstSetup.app/Contents"
 mkdir -p "$SHOTS" "$T/src" "$T/home" "$A/MacOS" "$A/Resources"
