@@ -75,7 +75,8 @@
 #   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
 #   A controller that comes back at once gets new device names (silver_bus_name, silver_xinput_name,
 #   silver_hid_name). One that goes away while it is still being set up no longer leaves an entry behind that
-#   can stop the device thread (silver_pnp_stale).
+#   can stop the device thread (silver_pnp_stale), and a read that is cancelled just as it ends no longer stops the
+#   driver host (silver_irp_cancel).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1440,6 +1441,7 @@ silver_bus_name dlls/winebus.sys|winebus: every controller device gets a new nam
 silver_xinput_name dlls/winexinput.sys|winexinput: the same for the two devices made for a controller
 silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
 silver_pnp_stale dlls/ntoskrnl.exe/pnp.c|ntoskrnl: a device that was removed is also taken off the list of devices to look at again, so the thread that notices new devices does not work on freed memory
+silver_irp_cancel dlls/ntoskrnl.exe/ntoskrnl.c|ntoskrnl: a cancel that arrives after its request has ended is ignored, it used to work on freed memory and could end the program that runs the controller drivers
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
@@ -2101,6 +2103,107 @@ static void send_remove_device_irp( DEVICE_OBJECT *device, UCHAR code )
 for name, old, new in edits:
     if src.count(old) != 1:
         sys.exit('ERROR: dlls/ntoskrnl.exe/pnp.c is not as expected (silver-pnp-stale): ' + name)
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# When a program cancels a read (CancelIoEx), wineserver queues the cancel for the driver host with the address
+# of the request. If the request ends first, the host frees it, and the cancel that is still on its way then
+# works on freed memory, or cancels a newer request that got the same address. A controller that leaves while
+# its reads are being cancelled ended winedevice.exe that way, and no controller was seen any more until Wine
+# was started again. Every request now has a number of its own, and a cancel only counts while the request with
+# that number is still there. wineserver only hands the value back, so nothing changes there.
+silver_irp_cancel() { # <dlls/ntoskrnl.exe/ntoskrnl.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-irp-cancel v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    ('struct irp_data',
+     """    IRP *irp;
+    BOOL async;
+    BOOL complete;
+};
+""",
+     """    IRP *irp;
+    BOOL async;
+    BOOL complete;
+    client_ptr_t id;     /* Silver Palace, """ + mark + """: what wineserver knows it by */
+    struct list entry;   /* in dispatched_irps */
+};
+"""),
+    ('irp_completion_cs',
+     """DECLARE_CRITICAL_SECTION(irp_completion_cs);
+""",
+     """DECLARE_CRITICAL_SECTION(irp_completion_cs);
+
+/* """ + mark + """: requests that are not completed yet, needs irp_completion_cs */
+static struct list dispatched_irps = LIST_INIT( dispatched_irps );
+static client_ptr_t last_irp_id;
+"""),
+    ('free_dispatch_irp',
+     """        irp->UserBuffer = NULL;
+    }
+
+    free( irp_data );
+""",
+     """        irp->UserBuffer = NULL;
+    }
+
+    list_remove( &irp_data->entry );
+    free( irp_data );
+"""),
+    ('dispatch_irp',
+     """    irp_data->complete = FALSE;
+
+""",
+     """    irp_data->complete = FALSE;
+
+    EnterCriticalSection( &irp_completion_cs );
+    irp_data->id = ++last_irp_id;
+    list_add_tail( &dispatched_irps, &irp_data->entry );
+    LeaveCriticalSection( &irp_completion_cs );
+
+"""),
+    ('dispatch_cancel',
+     """    IRP *irp = wine_server_get_ptr( context->params.cancel.irp );
+
+    TRACE( "%p\\n", irp );
+
+    EnterCriticalSection( &irp_completion_cs );
+    IoCancelIrp( irp );
+    LeaveCriticalSection( &irp_completion_cs );
+""",
+     """    struct irp_data *irp_data;
+
+    /* """ + mark + """: the request may have been completed and freed in the meantime */
+    EnterCriticalSection( &irp_completion_cs );
+    LIST_FOR_EACH_ENTRY( irp_data, &dispatched_irps, struct irp_data, entry )
+    {
+        if (irp_data->id != context->params.cancel.irp) continue;
+        TRACE( "%p\\n", irp_data->irp );
+        IoCancelIrp( irp_data->irp );  /* may free irp_data */
+        break;
+    }
+    LeaveCriticalSection( &irp_completion_cs );
+"""),
+    ('wine_ntoskrnl_main_loop',
+     """                req->user_ptr = wine_server_client_ptr( irp );
+""",
+     """                req->user_ptr = context.irp_data->id;  /* """ + mark + """ */
+"""),
+]
+for name, old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/ntoskrnl.c is not as expected (silver-irp-cancel): ' + name)
     src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
