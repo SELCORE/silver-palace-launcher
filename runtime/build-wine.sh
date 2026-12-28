@@ -73,7 +73,8 @@
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
 #   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
 #   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
-#   A controller that comes back at once gets new device names (silver_xinput_name, silver_hid_name).
+#   A controller that comes back at once gets new device names (silver_bus_name, silver_xinput_name,
+#   silver_hid_name).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1434,7 +1435,8 @@ silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WIN
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
 silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
-silver_xinput_name dlls/winexinput.sys|winexinput: the devices made for a controller get a new name every time, so a controller that comes back very quickly does not fail on the name of the old one
+silver_bus_name dlls/winebus.sys|winebus: every controller device gets a new name, so a controller that comes back very quickly does not fail on the name of the old one
+silver_xinput_name dlls/winexinput.sys|winexinput: the same for the two devices made for a controller
 silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
@@ -1980,6 +1982,37 @@ new = r"""    NTSTATUS status;
 if src.count('static NTSTATUS create_child_pdos( minidriver *minidriver, DEVICE_OBJECT *device )\n') != 1 or src.count(old) != 1:
     sys.exit('ERROR: dlls/hidclass.sys/pnp.c is not as expected (silver-hid-name): create_child_pdos')
 src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# winebus names a controller's device after the address of its Unix side too. IRP_MN_REMOVE_DEVICE frees that
+# memory before it deletes the old device, so the next controller can get the same address while the old name
+# is still taken: IoCreateDevice fails ("failed to create device error", only a FIXME, so easy to miss) and
+# winebus drops the new controller. Same number as in the other two names. It comes first because unix_device
+# is 64 bits wide, which %p does not read in full in a 32-bit driver.
+silver_bus_name() { # <dlls/winebus.sys>
+  python3 -I - "$1/main.c" <<'PY'
+import sys
+mark = 'silver-bus-name v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = r"""    swprintf(dev_name, ARRAY_SIZE(dev_name), L"\\Device\\WINEBUS#%p", unix_device);
+"""
+new = r"""    /* Silver Palace, """ + mark + r""": a name is never used twice */
+    swprintf(dev_name, ARRAY_SIZE(dev_name), L"\\Device\\WINEBUS#%lu&%p",
+             (ULONG)InterlockedIncrement(&name_index), unix_device);
+"""
+var = '    WCHAR dev_name[256];\n'
+if src.count(old) != 1 or src.count(var) != 1:
+    sys.exit('ERROR: dlls/winebus.sys/main.c is not as expected (silver-bus-name)')
+src = src.replace(var, var + '    static LONG name_index;\n').replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
 print('applied ' + mark)
