@@ -136,7 +136,7 @@ on macs with 16 GB or less, D3DMetal would tell the game it can use about two th
 ## command line
 
 ```
-./build-app.sh                         # build/Silver Palace Launcher.app
+./build-app.sh                         # build/app.noindex/Silver Palace Launcher.app
 ./silverctl.sh setup                   # wine runtime + windows environment + D3DMetal (if found)
 ./silverctl.sh install-runtime         # swap wine in place for this launcher's silver wine
 ./silverctl.sh get-game [--force]      # download button: official installer (if needed), install, then game-update

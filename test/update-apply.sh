@@ -10,7 +10,7 @@ export PATH="$T/bin:$PATH"; mkdir -p "$T/bin"
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$1" = -f%%z ] && { shift; exec /usr/bin/stat -c %%s "$@"; }; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"; chmod +x "$T/bin/stat"
 fi
-grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
+./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 # the fake official launcher: <game folder> <what it does once the download folder is gone> <log>
 cat > "$T/fake.sh" <<'F'
 g="$1"; dl="$g/Downloading/1.0.0.0_1.0.1.0"; mkdir -p "$dl"

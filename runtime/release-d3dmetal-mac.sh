@@ -3,7 +3,7 @@
 # d3dmetal-<version> release of this repo. Apple's GPTK license (2A(iii), 2C) allows non-commercial distribution of
 # the whole D3DMetal.framework and the redist files; this script refuses a disk image whose license lacks that clause.
 #   runtime/release-d3dmetal-mac.sh "<Evaluation environment for Windows games ....dmg>" [--dry-run]
-# Prints the SHA-256 values to put into silverctl.sh (D3DMETAL_SHA256, D3DMETAL_LICENSE_SHA256, D3DMETAL_MB).
+# Prints the SHA-256 values to put into silverctl/config.sh (D3DMETAL_SHA256, D3DMETAL_LICENSE_SHA256, D3DMETAL_MB).
 set -euo pipefail
 fail() { echo "error: $*" >&2; exit 1; }
 DMG="${1:-}"; DRY="${2:-}"

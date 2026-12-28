@@ -311,6 +311,14 @@
 "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요." = "Close the game and the official launcher before replacing Wine.";
 "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요." = "This launcher version doesn't have the Wine runtime checksum yet, so it can't download the runtime.";
 "Wine을 바꾸지 못했어요." = "Couldn't replace Wine.";
+"다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." = "Another install, repair or game start is still running. Try again when it's done.";
+"그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요." = "Couldn't replace the graphics files. Check your free disk space.";
+"Wine을 다시 깔지 못해서 이전 Wine으로 되돌려요." = "Couldn't reinstall Wine, going back to the previous one.";
+"새 Wine이 이 맥에서 켜지지 않아서 바꾸지 않았어요." = "The new Wine doesn't start on this Mac, so nothing was changed.";
+"새 Wine(%@)이 제대로 돌지 않아서 쓰던 Wine(%@)으로 되돌렸어요." = "The new Wine (%@) didn't work properly, so the launcher went back to the one you had (%@).";
+"새 Wine이 제대로 돌지 않아서 이전 Wine으로 되돌려요." = "The new Wine doesn't work properly, going back to the previous one.";
+"이전 Wine이 켜지지 않아서 바꾸지 않았어요." = "The previous Wine doesn't start, so nothing was changed.";
+"새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요." = "The new launcher doesn't run on this Mac, so it was not installed.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Launching: %@ %@ (engine: %@, Wine: %@)";
 "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Downloads the installer from the official website, installs the official launcher, then downloads the game (about 42 GB)";
 "다운로드" = "Download";
@@ -569,7 +577,7 @@
 "D3DMetal 받기…" = "Get D3DMetal…";
 "D3DMetal 판" = "D3DMetal version";
 "4.0 베타 (기본)" = "4.0 beta (default)";
-"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요." = "Changing it downloads that version and swaps it in right away. A change made while the game runs applies from the next Start Game. If the picture freezes or the game won't start on the 4.0 beta, try 3.0.";
+"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요. 파란 줄이 깜빡이면 macOS부터 업데이트하고, 그래도 보이면 3.0으로 바꿔 보세요." = "Changing it downloads that version and swaps it in right away. A change made while the game runs applies from the next Start Game. If the picture freezes or the game won't start on the 4.0 beta, try 3.0. If blue lines flicker, update macOS first, and try 3.0 if they're still there.";
 "D3DMetal 판은 4 또는 3" = "The D3DMetal version must be 4 or 3";
 "내 플레이" = "My play";
 "%@판" = "%@ games";
@@ -1150,3 +1158,12 @@
 "게임 찾기" = "Finding the Game";
 "게임이 튕기거나 멈출 때" = "When the Game Crashes or Freezes";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "The Windows environment is being made. Stopping it halfway can break it, so please wait 1-2 minutes until it's done.";
+
+// MARK: Mac memory almost full while playing
+"그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요." = "The Mac was also almost out of memory in that game. Telling the game about less graphics memory may free some up.";
+"그래픽 메모리 줄이기 켜기" = "Turn on lower graphics memory";
+"그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요." = "Lower graphics memory is on. It applies from the next Game Start. You can turn it off again in Settings > Graphics.";
+"게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 %@). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요." = "Your Mac almost ran out of memory while you played (the game used %@). Closing other apps, such as a browser, frees some up. With “Lower graphics memory on 16 GB Macs” on, the game may use less memory. The picture may get a little blurrier, and it applies from the next Game Start.";
+"다시 알리지 않기" = "Don't tell me again";
+"맥 메모리가 거의 찼어요" = "Your Mac is almost out of memory";
+"다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요." = "Try closing other apps. Open the launcher to turn on a setting that lowers graphics memory.";

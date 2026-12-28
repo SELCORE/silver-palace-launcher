@@ -1,0 +1,88 @@
+airconv: Show a store to the threads that read the texel later.
+from github.com/athei/dxmt 24f30f2 by Alexander Theißen
+
+A thread can read what a thread of another group stored to a texture
+once it knows of the store, as from a counter in a buffer that both add
+to. Metal does not show it the store unless a texture.fence() follows
+the store in the storing thread. The fence before the read does not
+help.
+
+The last group of FidelityFX SPD reads the mip the other groups stored
+this way and makes the lower mips of it. Under GPU load these had wrong
+texels.
+
+In compute and pixel shaders each plain store to a globallycoherent
+texture that the shader reads as well now has a fence that
+DropTextureFencesPass leaves alone. It takes the place of the fence for
+a later store of the same thread.
+
+Not covered:
+- A texture without globallycoherent. Direct3D shows its stores to the
+  thread's own group only, so a shader that lacks the word can read old
+  texels.
+- Atomics, atomic stores and a thread that looks at the texel with an
+  atomic. Not tested.
+- The other stages: Metal ends their functions after some 20 ms, and a
+  fence in each turn of a loop makes them take longer.
+
+https://github.com/athei/mach9/issues/578
+
+diff --git a/src/airconv/dxbc_converter_cfg.cpp b/src/airconv/dxbc_converter_cfg.cpp
+index 088b618..2994e13 100644
+--- a/src/airconv/dxbc_converter_cfg.cpp
++++ b/src/airconv/dxbc_converter_cfg.cpp
+@@ -323,6 +323,10 @@ find_atomic_stores(
+  * there is one fence where the outermost loop ends, and those in the loop go without: Metal ends the vertex, object
+  * and mesh functions these shaders become after some 20 ms, and a fence in each turn makes a loop of stores take about
+  * three times as long.
++ *
++ * In a compute or pixel shader that also reads the texture, and has it as globallycoherent, each store has a fence that
++ * stays. Another thread can read the texel once it knows of the store, as from a counter in a buffer, and Metal does
++ * not show it the store without a fence. The last group of FidelityFX SPD reads what the others stored this way.
+  */
+ static void
+ find_store_fences(
+@@ -331,9 +335,15 @@ find_store_fences(
+ ) {
+   for (auto &[range_id, blocks] : textures) {
+     auto &uav = shader_info.uavMap[range_id];
++    const bool shown = fence_each_turn && uav.global_coherent &&
++                       std::any_of(blocks.begin(), blocks.end(), [](auto &block) { return block.second.reads; });
+     for (auto &[bb, here] : blocks) {
+       if (here.stores.empty() || bb->atomic_stores.contains(range_id))
+         continue;
++      if (shown) {
++        bb->shown_stores.insert(range_id);
++        continue;
++      }
+       std::vector<const BasicBlock *> later;
+       for (auto &[other, there] : blocks)
+         if ((!there.stores.empty() || !there.atomics.empty()) && reaches(bb, other))
+diff --git a/src/airconv/dxbc_instructions.hpp b/src/airconv/dxbc_instructions.hpp
+index 71df513..a13c1a7 100644
+--- a/src/airconv/dxbc_instructions.hpp
++++ b/src/airconv/dxbc_instructions.hpp
+@@ -846,6 +846,8 @@ public:
+   std::string debug_name;
+   /* Set by find_store_fences: the textures whose stores in the block get a fence, and those fenced at its start. */
+   std::set<uint32_t> store_fences;
++  /* Set by find_store_fences: the textures whose stores in the block have a fence that always stays. */
++  std::set<uint32_t> shown_stores;
+   std::vector<AtomicDstOperandUAV> fences;
+   /* Set by find_atomic_stores: the textures whose stores in the block are atomic, those whose stores or reads in it
+      need a fence before them because of an earlier atomic, and those whose reads need one after them because of a
+diff --git a/src/airconv/nt/dxbc_converter_base.cpp b/src/airconv/nt/dxbc_converter_base.cpp
+index af1375d..c168749 100644
+--- a/src/airconv/nt/dxbc_converter_base.cpp
++++ b/src/airconv/nt/dxbc_converter_base.cpp
+@@ -1608,7 +1608,9 @@ Converter::operator()(const InstStoreUAVTyped &store) {
+   if (Block->stores_after_atomic.contains(store.dst.range_id))
+     MarkStoreFence(air.CreateAtomicFence(MemFlags::Device, ThreadScope::Device), StoreFence::AfterAtomic);
+   air.CreateWrite(Tex->Texture, Tex->Handle, Address, ArrayIndex, nullptr, ir.getInt32(0), Value, Tex->GlobalCoherent);
+-  if (Block->store_fences.contains(store.dst.range_id))
++  if (Block->shown_stores.contains(store.dst.range_id))
++    air.CreateTextureFence(Tex->Texture, Tex->Handle);
++  else if (Block->store_fences.contains(store.dst.range_id))
+     MarkStoreFence(air.CreateTextureFence(Tex->Texture, Tex->Handle), StoreFence::BeforeWrite);
+ }
+ 

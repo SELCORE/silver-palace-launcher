@@ -367,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
     /// A launcher update downloaded in the background is swapped in after the app is gone (not at logout/shutdown).
     func applicationWillTerminate(_ notification: Notification) {
+        StartGuard().ready()
         MainActor.assumeIsolated { Runner.shared.installOnQuit() }
     }
     /// A click on a banner: a screenshot shows its file in Finder, everything else opens the launcher window

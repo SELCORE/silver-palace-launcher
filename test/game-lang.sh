@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
 export HOME="$T/user" SILVER_HOME="$T/home"; mkdir -p "$HOME"
-grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
+./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 fn() { /bin/bash -c '. "$1"; saved_dir() { echo "$SAVED"; }; eval "$2"' _ "$T/lib.sh" "$1" 2>&1; }

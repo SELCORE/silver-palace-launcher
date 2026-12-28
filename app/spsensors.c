@@ -15,6 +15,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "power-meter.h"
 
 /* ---- IOReport (private, /usr/lib/libIOReport.dylib), loaded at run time so a missing symbol only costs the power columns */
 typedef CFDictionaryRef (*CopyChannelsInGroup_t)(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
@@ -67,14 +68,15 @@ static double joules(int64_t v, CFStringRef unit)
     return -1;
 }
 
-/* Watts used between two samples: CPU = channels ending in "CPU Energy", GPU = "GPU Energy" */
+static power_meter cpu_meter, gpu_meter;
+
+/* Watts used between two samples: CPU = channels ending in "CPU Energy", GPU = "GPU Energy". -1 = can't tell */
 static void power(CFDictionaryRef a, CFDictionaryRef b, double secs, double *cpu, double *gpu)
 {
     CFDictionaryRef d;
     CFArrayRef list;
     CFIndex i, n;
     double c = 0, g = 0;
-    int got_c = 0, got_g = 0;
 
     *cpu = *gpu = -1;
     if (!a || !b || secs <= 0 || !(d = ior_delta(a, b, NULL))) return;
@@ -93,14 +95,12 @@ static void power(CFDictionaryRef a, CFDictionaryRef b, double secs, double *cpu
         if (strcmp(group, "Energy Model")) continue;
         if ((j = joules(ior_value(ch, 0), ior_unit(ch))) < 0) continue;
         l = strlen(name);
-        if (l >= 10 && !strcmp(name + l - 10, "CPU Energy")) { c += j; got_c = 1; }
-        else if (!strcmp(name, "GPU Energy")) { g += j; got_g = 1; }
+        if (l >= 10 && !strcmp(name + l - 10, "CPU Energy")) c += j;
+        else if (!strcmp(name, "GPU Energy")) g += j;
     }
     CFRelease(d);
-    /* an M5 Pro on macOS 27 reports every CPU energy channel as 0 even under load (GPU Energy works): a total of 0 means
-     * "can't read", not 0 W */
-    if (got_c && c > 0) *cpu = c / secs;
-    if (got_g && g > 0) *gpu = g / secs;
+    *cpu = power_meter_step(&cpu_meter, c, secs);
+    *gpu = power_meter_step(&gpu_meter, g, secs);
 }
 
 /* ---- SMC (AppleSMC user client; reading needs no admin rights) */
@@ -227,8 +227,8 @@ int main(int argc, char **argv)
             power(prev, cur, (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9, &cpu_w, &gpu_w);
             if (prev) CFRelease(prev);
             prev = cur;
+            t0 = t1;   /* only with a new sample: after a failed one the next covers both steps */
         }
-        t0 = t1;
         printf("%ld", (long)time(NULL));
         put(cpu_w); put(gpu_w);
         put(have_temp ? hottest(cpu_keys, n_cpu) : -1); put(have_temp ? hottest(gpu_keys, n_gpu) : -1);

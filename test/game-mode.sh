@@ -15,7 +15,7 @@ case "$(cat "$T/how" 2>/dev/null)" in fail) exit 1 ;; lies) exit 0 ;; esac
 echo "$3" > "$T/mode"
 X2
 chmod +x "$T/gpc"
-{ grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}"; cat <<'X2'
+{ ./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}"; cat <<'X2'
 gamepolicyctl_bin() { [ -e "$T/notool" ] || echo "$T/gpc"; }
 game_up() { kill -0 "$(cat "$T/game" 2>/dev/null)" 2>/dev/null; }; game_pid() { game_up && cat "$T/game" || true; }; wine_running() { game_up; }; launcher_up() { false; }
 spwin() { :; }; gamewin_now() { return 1; }; front_pid() { echo 1; }; mem_guard_check() { return 1; }; wine_mem_sample() { echo "1 1 1 1"; }; gpu_live_start() { :; }; dl_state() { echo done; }

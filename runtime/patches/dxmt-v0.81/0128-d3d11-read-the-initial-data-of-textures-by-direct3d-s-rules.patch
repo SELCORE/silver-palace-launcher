@@ -1,0 +1,259 @@
+d3d11: Read the initial data of textures by Direct3D's rules.
+from github.com/athei/dxmt 5056ef6 by Alexander Theißen
+
+A row of a texture's initial data is its texels, at the pitch times its index.
+The pitch does not count for a 1D texture, and one of 0 repeats the first row.
+
+- Default and immutable textures got no more than SysMemPitch bytes of a row,
+  and the rest from what the upload heap held. The exception for 1D textures
+  looked for Metal's 1D type, which DXMT does not use, so a 1D texture with a
+  pitch of 0 got no data. So did the mips of a block-compressed one whose pitch
+  a program computes as 0.
+- Dynamic textures got SysMemPitch bytes of each row. A pitch larger than the
+  texture's wrote past its end and read past that of the source.
+- Staging 1D textures got no data, and neither did 2D and 3D ones with a pitch
+  of 0. With a pitch larger than the row the copy read past the end of the
+  source.
+
+Dynamic textures that are not linear use the initializer of the others now, and
+InitializeTextureData is gone.
+
+https://github.com/athei/mach9/issues/590
+
+diff --git a/src/d3d11/d3d11_resource_staging.cpp b/src/d3d11/d3d11_resource_staging.cpp
+index e75fd2c..dd61c28 100644
+--- a/src/d3d11/d3d11_resource_staging.cpp
++++ b/src/d3d11/d3d11_resource_staging.cpp
+@@ -139,14 +139,16 @@ HRESULT CreateStagingTextureInternal(MTLD3D11Device *pDevice,
+     D3D11_ASSERT(subresources.size() == sub.SubresourceId);
+     auto buffer = new StagingResource(metal, buf_len, bpr, bpi);
+     if (pInitialData) {
++      uint32_t bpr_needed, _, __;
++      GetLinearTextureLayout(pDevice, finalDesc, sub.MipLevel, bpr_needed, _, __, false);
+       auto mapped = buffer->mappedImmediateMemory();
+       auto bpi_read = is_3d_tex ? pInitialData[sub.SubresourceId].SysMemSlicePitch : 0;
+       auto bpr_read = is_1d_tex ? 0 : pInitialData[sub.SubresourceId].SysMemPitch;
+       for (auto image = 0u; image < d; image++) {
+         for (auto row = 0u; row < (bpi / bpr); row++) {
+-          auto dst_data = ptr_add(mapped, image * bpi + row * bpr);
+-          auto src_data = ptr_add(pInitialData[sub.SubresourceId].pSysMem, image * bpi_read + row * bpr_read);
+-          memcpy(dst_data, src_data, std::min(bpr, bpr_read));
++          auto dst_data = ptr_add(mapped, size_t(image) * bpi + size_t(row) * bpr);
++          auto src_data = ptr_add(pInitialData[sub.SubresourceId].pSysMem, size_t(image) * bpi_read + size_t(row) * bpr_read);
++          memcpy(dst_data, src_data, bpr_needed);
+         }
+       }
+     }
+diff --git a/src/d3d11/d3d11_texture.cpp b/src/d3d11/d3d11_texture.cpp
+deleted file mode 100644
+index c692b36..0000000
+--- a/src/d3d11/d3d11_texture.cpp
++++ /dev/null
+@@ -1,73 +0,0 @@
+-#include "d3d11_texture.hpp"
+-#include "d3d11_resource.hpp"
+-
+-namespace dxmt {
+-
+-template <>
+-void InitializeTextureData(MTLD3D11Device *pDevice, WMT::Texture target,
+-                           const D3D11_TEXTURE3D_DESC1 &Desc,
+-                           const D3D11_SUBRESOURCE_DATA *subresources) {
+-  if (subresources == nullptr)
+-    return;
+-  uint32_t width = Desc.Width;
+-  uint32_t height = Desc.Height;
+-  uint32_t depth = Desc.Depth;
+-  for (uint32_t level = 0; level < Desc.MipLevels; level++) {
+-    target.replaceRegion({0, 0, 0}, {width, height, depth}, level, 0,
+-                         subresources[level].pSysMem,
+-                         subresources[level].SysMemPitch,
+-                         subresources[level].SysMemSlicePitch);
+-    width = std::max(1u, width >> 1);
+-    height = std::max(1u, height >> 1);
+-    depth = std::max(1u, depth >> 1);
+-  }
+-};
+-
+-template <>
+-void InitializeTextureData(MTLD3D11Device *pDevice, WMT::Texture target,
+-                           const D3D11_TEXTURE2D_DESC1 &Desc,
+-                           const D3D11_SUBRESOURCE_DATA *subresources) {
+-  if (subresources == nullptr)
+-    return;
+-  uint32_t width = Desc.Width;
+-  uint32_t height = Desc.Height;
+-  for (uint32_t level = 0; level < Desc.MipLevels; level++) {
+-    uint32_t bytes_per_row = 0, _, __;
+-    GetLinearTextureLayout(pDevice, Desc, level, bytes_per_row, _, __, false);
+-    for (uint32_t slice = 0; slice < Desc.ArraySize; slice++) {
+-      auto idx = D3D11CalcSubresource(level, slice, Desc.MipLevels);
+-      if (subresources[idx].SysMemPitch < bytes_per_row) {
+-        WARN("RowPitch provided ", subresources[idx].SysMemPitch,
+-             ", expect at least ", bytes_per_row);
+-      }
+-      target.replaceRegion(
+-          {0, 0, 0}, {width, height, 1}, level, slice,
+-          subresources[idx].pSysMem,
+-          std::max(subresources[idx].SysMemPitch, bytes_per_row), 0);
+-    }
+-    width = std::max(1u, width >> 1);
+-    height = std::max(1u, height >> 1);
+-  }
+-};
+-
+-template <>
+-void InitializeTextureData(MTLD3D11Device *pDevice, WMT::Texture target,
+-                           const D3D11_TEXTURE1D_DESC &Desc,
+-                           const D3D11_SUBRESOURCE_DATA *subresources) {
+-  if (subresources == nullptr)
+-    return;
+-  uint32_t width = Desc.Width;
+-  for (uint32_t level = 0; level < Desc.MipLevels; level++) {
+-    for (uint32_t slice = 0; slice < Desc.ArraySize; slice++) {
+-      auto idx = D3D11CalcSubresource(level, slice, Desc.MipLevels);
+-      uint32_t bytes_per_row = 0, _, __;
+-      GetLinearTextureLayout(pDevice, Desc, level, bytes_per_row, _, __, false);
+-      target.replaceRegion(
+-          {0, 0, 0}, {width, 1, 1}, level, slice, subresources[idx].pSysMem,
+-          std::max(subresources[idx].SysMemPitch, bytes_per_row), 0);
+-    }
+-    width = std::max(1u, width >> 1);
+-  }
+-};
+-
+-} // namespace dxmt
+\ No newline at end of file
+diff --git a/src/d3d11/d3d11_texture.hpp b/src/d3d11/d3d11_texture.hpp
+deleted file mode 100644
+index f093921..0000000
+--- a/src/d3d11/d3d11_texture.hpp
++++ /dev/null
+@@ -1,9 +0,0 @@
+-#pragma once
+-#include "d3d11_device.hpp"
+-
+-namespace dxmt {
+-template <typename TEXTURE_DESC>
+-void InitializeTextureData(
+-    MTLD3D11Device *pDevice, WMT::Texture target, const TEXTURE_DESC &Desc, const D3D11_SUBRESOURCE_DATA *subresources
+-);
+-} // namespace dxmt
+\ No newline at end of file
+diff --git a/src/d3d11/d3d11_texture_dynamic.cpp b/src/d3d11/d3d11_texture_dynamic.cpp
+index 12479e8..9f95be9 100644
+--- a/src/d3d11/d3d11_texture_dynamic.cpp
++++ b/src/d3d11/d3d11_texture_dynamic.cpp
+@@ -1,6 +1,5 @@
+ #include "com/com_pointer.hpp"
+ #include "d3d11_device.hpp"
+-#include "d3d11_texture.hpp"
+ #include "dxmt_buffer.hpp"
+ #include "dxmt_dynamic.hpp"
+ #include "dxmt_staging.hpp"
+@@ -153,8 +152,17 @@ HRESULT CreateDynamicTextureInternal(MTLD3D11Device *pDevice,
+   flags.set(TextureAllocationFlag::ShaderReadonly);
+   if (pInitialData) {
+     auto default_allocation = texture->allocate(flags);
+-    InitializeTextureData(pDevice, default_allocation->texture(), finalDesc, pInitialData);
+     texture->rename(std::move(default_allocation));
++    auto &initializer = pDevice->GetDXMTDevice().queue().initializer;
++    MTL_DXGI_FORMAT_DESC format;
++    MTLQueryDXGIFormat(pDevice->GetMTLDevice(), finalDesc.Format, format);
++    for (auto &sub : EnumerateSubresources(finalDesc)) {
++      auto &data = pInitialData[sub.SubresourceId];
++      initializer.initWithData(
++          texture.ptr(), texture->current(), sub.ArraySlice, sub.MipLevel, data.pSysMem, data.SysMemPitch,
++          data.SysMemSlicePitch, format.Flag
++      );
++    }
+     *ppTexture =
+         reinterpret_cast<typename tag::COM_IMPL *>(
+           ref(new DynamicTexture<tag>(&finalDesc, std::move(texture), pDevice, std::move(subresources))));
+diff --git a/src/d3d11/d3d11_texture_linear.cpp b/src/d3d11/d3d11_texture_linear.cpp
+index 15c6d15..3dac285 100644
+--- a/src/d3d11/d3d11_texture_linear.cpp
++++ b/src/d3d11/d3d11_texture_linear.cpp
+@@ -60,15 +60,14 @@ TDynamicLinearTexture(
+     D3D11_ASSERT(_.ptr() == nullptr);
+ 
+     if (pInitialData) {
+-      if (pInitialData->SysMemPitch != bytes_per_row_) {
+-        for (unsigned row = 0; row < this->texture_->height(); row++) {
+-          memcpy(
+-              ptr_add(allocation->mappedMemory, row * bytes_per_row_),
+-              ptr_add(pInitialData->pSysMem, row * pInitialData->SysMemPitch),
+-              pInitialData->SysMemPitch);
+-        }
+-      } else {
+-        memcpy(allocation->mappedMemory, pInitialData->pSysMem, bytes_per_image);
++      // A row ends with its last texel in both, whatever their pitches are
++      uint32_t bytes_per_row_needed, _, __;
++      GetLinearTextureLayout(device, *pDesc, 0, bytes_per_row_needed, _, __, false);
++      for (unsigned row = 0; row < this->texture_->height(); row++) {
++        memcpy(
++            ptr_add(allocation->mappedMemory, size_t(row) * bytes_per_row_),
++            ptr_add(pInitialData->pSysMem, size_t(row) * pInitialData->SysMemPitch),
++            bytes_per_row_needed);
+       }
+     }
+     dynamic_ = new DynamicLinearTexture(this->texture_.ptr(), flags);
+diff --git a/src/d3d11/meson.build b/src/d3d11/meson.build
+index 4723852..85e6117 100644
+--- a/src/d3d11/meson.build
++++ b/src/d3d11/meson.build
+@@ -9,7 +9,6 @@ d3d11_src = [
+   'd3d11_shader.cpp',
+   'd3d11_state_object.cpp',
+   'd3d11_swapchain.cpp',
+-  'd3d11_texture.cpp',
+   'd3d11_buffer.cpp',
+   'd3d11.cpp',
+   'd3d11_resource_helper.cpp',
+diff --git a/src/dxmt/dxmt_resource_initializer.cpp b/src/dxmt/dxmt_resource_initializer.cpp
+index 4aa1ac1..8ef3c8e 100644
+--- a/src/dxmt/dxmt_resource_initializer.cpp
++++ b/src/dxmt/dxmt_resource_initializer.cpp
+@@ -284,15 +284,11 @@ ResourceInitializer::initWithData(
+     break;
+   }
+ 
+-  bool is_1d_tex = (texture->textureType() == WMTTextureType1D) || (texture->textureType() == WMTTextureType1DArray);
+   bool is_3d_tex = texture->textureType() == WMTTextureType3D;
+   size_t texel_size = MTLGetTexelSize(texture->pixelFormat());
+   size_t bytes_per_row_needed = texel_size * align(width_sub, block_size) / block_size;
+-  size_t bytes_per_row_increment = is_1d_tex ? bytes_per_row_needed : row_pitch;
+-  size_t bytes_per_row_valid = is_1d_tex ? bytes_per_row_needed : std::min(row_pitch, bytes_per_row_needed);
+   size_t bytes_per_image_needed = bytes_per_row_needed * align(height_sub, block_size) / block_size;
+   size_t bytes_per_image_increment = is_3d_tex ? depth_pitch : bytes_per_image_needed;
+-  size_t bytes_per_image_valid = is_3d_tex ? std::min(depth_pitch, bytes_per_image_needed) : bytes_per_image_needed;
+   size_t total_bytes_needed = bytes_per_image_needed * depth_sub;
+ 
+   std::lock_guard<dxmt::mutex> lock(mutex_);
+@@ -304,19 +300,20 @@ ResourceInitializer::initWithData(
+     ALLOC_BLIT(wmtcmd_blit_copy_from_buffer_to_texture, copy);
+     ALLOC_GPU(temp, total_bytes_needed);
+ 
++    // Each row and each image has all its texels at the pitch times its index,
++    // so that a pitch of 0 repeats the first one (D3D11.3 5.5). 1D textures,
++    // whose pitch counts for nothing, have only the first
+     for (auto depth = 0u; depth < depth_sub; depth++) {
+-      if (bytes_per_row_increment != bytes_per_row_needed) {
++      if (row_pitch != bytes_per_row_needed) {
+         for (auto row = 0u; row < (align(height_sub, block_size) / block_size); row++) {
+           auto offset = temp_offset + depth * bytes_per_image_needed + row * bytes_per_row_needed;
+-          auto length = bytes_per_row_valid;
+-          auto src_data = ptr_add(data, depth * bytes_per_image_increment + row * bytes_per_row_increment);
+-          temp.updateContents(offset, src_data, length);
++          auto src_data = ptr_add(data, depth * bytes_per_image_increment + row * row_pitch);
++          temp.updateContents(offset, src_data, bytes_per_row_needed);
+         }
+       } else {
+         auto offset = temp_offset + depth * bytes_per_image_needed;
+-        auto length = bytes_per_image_valid;
+         auto src_data = ptr_add(data, depth * bytes_per_image_increment);
+-        temp.updateContents(offset, src_data, length);
++        temp.updateContents(offset, src_data, bytes_per_image_needed);
+       }
+     }
+ 

@@ -10,6 +10,7 @@ A finding means: fix the line. When a line really is fine, put  # lint: ok <rule
 Old lines that are not fixed yet are in test/lint-known.txt. That file may only get shorter: an entry that no longer
 matches anything is an error too.
 """
+import glob
 import os
 import re
 import subprocess
@@ -22,12 +23,14 @@ HANGUL = re.compile("[가-힣]")
 WHY = {
     "silent-exit": "with set -e + pipefail this assignment stops the whole script, without a message, when a command in it "
                    "fails (find on a file that just vanished) or is cut off by head. add || true inside the $( )",
-    "half-file": "use write_file / write_from. a direct > leaves half a file on a full disk, and a fixed .tmp name lets two "
-                 "runs at once mix their files",
+    "half-file": "use write_file / write_from. a direct > leaves half a file on a full disk, a command that reads the file at "
+                 "that moment gets an empty one, and a fixed .tmp name lets two runs at once mix their files",
     "pipe-to-write_file": "if the command before the pipe dies, write_file still gets half a text and keeps it. use "
                           "write_from <file> <command>",
     "bash-3.2": "does not work in the mac's /bin/bash 3.2 (or its seq): use a while read loop, tr, for ((i = 0; ...)), or (a) in a case "
                 "inside $( )",
+    "not-on-mac": "a stock mac doesn't have this command, so the line fails there with 127 while linux ci is green. for a time limit "
+                  "use timed in silverctl, perl -e 'alarm 60; exec @ARGV' <command> in a test. shasum -a 256, sysctl -n hw.ncpu",
     "kill-by-name": "hits other people's processes too (another wine, the beta next to the stable app). use the pids this "
                     "launcher checked itself (pid_ours, wine_pids_lsof)",
     "untranslated": "the app shows this line as it is, in korean, to everyone. use note/say/warn/die and add the text to "
@@ -36,11 +39,20 @@ WHY = {
                       "silverctl.sh and read that",
     "no-such-function": "silverctl.sh calls a helper that isn't defined anywhere in it (renamed or removed in a merge?). it only "
                         "fails when that line runs",
+    "visible-app": "macOS lists every app it finds in a normal folder, so each clone puts one more launcher into Spotlight. built "
+                   "apps belong in build/app.noindex/",
     "home-path": "this repo is public: use $HOME, or /Users/you in an example",
+    "endless-wait": "waits forever when one Wine program hangs, and the install or repair stops right there. use wine_settle, wine_end "
+                    "or wineboot_run",
+    "kill-by-number": "after a restart the number in a pid file can belong to any other program. use pid_file_kill <file> <command>",
+    "name-in-arguments": "pgrep -f also finds a shell or an editor that only has this name in its arguments. use game_up, game_pid, "
+                         "launcher_pids, or put $EXE_AT in front",
+    "same-name-twice": "the later function replaces the earlier one without a word, and every caller of the earlier one gets "
+                       "the other one's answer. pick another name",
 }
 
 # files that must never be half written: settings and records the launcher or the game reads back
-STATE = r'(?:\$\{?(?:SETTINGS|APPLIED|EXES_HISTORY|FPS_HISTORY|SETUP_LOG)\}?|[^"\s]*(?:exes\.conf|\.ini|\.reg|Common\.json))'
+STATE = r'(?:\$\{?(?:SETTINGS|APPLIED|EXES_HISTORY|FPS_HISTORY|SETUP_LOG|DL_SAMPLE|DL_APPLY|LIVE_FILE)\}?|[^"\s]*(?:exes\.conf|\.ini|\.reg|Common\.json))'
 BASH32 = [
     r"\b(?:mapfile|readarray)\b",
     r"\b(?:declare|local|typeset)\s+-[a-zA-Z]*[An]\b",
@@ -54,6 +66,7 @@ BASH32 = [
     r"bash\s+-c\s+[^\n]*BASH_SOURCE",
     r"\$\((?:[^()]|\$\([^()]*\))*?\bcase\s[^\n]*?\sin\s+(?=[^\s(])",   # $(case x in a) ...) ends at that ), $(case x in (a) ...) is fine
 ]
+NOT_ON_MAC = r"(?:^[ \t]*|[;&|({]\s*|\b(?:then|else|do|env)\s+)(?:g?timeout|nproc|sha256sum|setsid|tac|shuf|numfmt)(?=[ \t]+[^)\s=|])|\$\(nproc\)"
 EARLY = re.compile(r"\|\s*(?:LC_ALL=C\s+)?(?:head\b|grep\s+-\w*[qm]|sed\s+-n\s+\S*\d+q|awk\b(?!.*\bEND\b).*\bexit\b)", re.S)
 
 
@@ -154,20 +167,36 @@ def silent_exits(code):
             yield m.start()
 
 
-def scan(path, text):
-    """(line number, rule) for every finding."""
+def is_ctl(path):
+    """silverctl.sh or one of its parts in silverctl/."""
+    return os.path.basename(path) == "silverctl.sh" or os.path.basename(os.path.dirname(os.path.abspath(path))) == "silverctl"
+
+
+def functions(code):
+    return set(re.findall(r"(?:^|[;{\s])([A-Za-z_]\w*)\(\)", code))
+
+
+def scan(path, text, elsewhere=frozenset()):
+    """(line number, rule) for every finding. elsewhere: functions the other parts of silverctl define."""
     code, found = code_only(text) if path.endswith(".sh") else "", set()
 
     def add(pos, rule):
         found.add((code.count("\n", 0, pos) + 1, rule))
 
-    ctl = "silverctl" in os.path.basename(path)
-    if re.search(r"^set -\w*e\w*o pipefail", code, re.M):
+    ctl = is_ctl(path)
+    names = set(elsewhere)
+    for m in re.finditer(r"^([A-Za-z_]\w*)\(\)[ \t]*\{", code, re.M):
+        if m.group(1) in names:
+            add(m.start(), "same-name-twice")
+        names.add(m.group(1))
+    if ctl or re.search(r"^set -\w*e\w*o pipefail", code, re.M):
         for pos in silent_exits(code):
             add(pos, "silent-exit")
     for pat in BASH32:
         for m in re.finditer(pat, code, re.M):
             add(m.start(), "bash-3.2")
+    for m in re.finditer(NOT_ON_MAC, code, re.M):
+        add(m.end(), "not-on-mac")
     if ctl:
         for m in re.finditer(r'(?<![0-9&>])>\s*"' + STATE + r'"', code):
             if re.search(r"\[ -f [^]]*\] \|\| :\s*$", code[max(0, m.start() - 60):m.start()]):
@@ -179,12 +208,18 @@ def scan(path, text):
             producer = re.sub(r"\"(?:[^\"\\]|\\.|\"(?=[^;|&]*\)))*\"|'[^']*'", "", m.group(1)).split("&& ")[-1].strip()
             if not re.match(r"(?:.*[;(]\s*|)(?:echo|printf)\b[^;]*$|.*\}$", producer):
                 add(m.end() - 1, "pipe-to-write_file")
-        defined = set(re.findall(r"(?:^|[;{\s])([A-Za-z_]\w*)\(\)", code))
+        defined = functions(code) | set(elsewhere)
         for m in re.finditer(r"(?:^[ \t]*|\$\(\s*|&& |\|\| |\| |; |\{ |! |\b(?:then|else|do) )([a-z]\w*_\w+)(?=[ \t]+[^)\s=|]|[;\n]|(\)))", code, re.M):
             if m.group(2) and not re.search(r"\$\(\s*$", code[max(0, m.start(1) - 9):m.start(1)]):
                 continue    # name) is a case pattern
             if m.group(1) not in defined and m.group(1) not in ("sw_vers", "system_profiler"):
                 add(m.start(1), "no-such-function")
+        for m in re.finditer(r"\bwserver\s+-w\b|\bw\s+wineboot\b", code):
+            add(m.start(), "endless-wait")
+        for m in re.finditer(r"\bpgrep\s+-\w*f\s+['\"]\(?SilverPalace", code):
+            add(m.start(), "name-in-arguments")
+        for m in re.finditer(r"\bkill\s+(?:-\w+\s+)?\"?\$\((?:cat\b|<)", code):
+            add(m.start(), "kill-by-number")
         for m in re.finditer(r"(?:^|[;&|({\s])(?:pkill|killall)\s", code):
             add(m.end() - 1, "kill-by-name")
         for no, line in enumerate(code.split("\n"), 1):
@@ -197,6 +232,8 @@ def scan(path, text):
                     found.add((no, "untranslated"))
     for m in re.finditer(r"/Users/(?!runner\b|USER\b|you\b|Shared\b)[A-Za-z]\w*", text):
         found.add((text.count("\n", 0, m.start()) + 1, "home-path"))
+    for m in re.finditer(r"\bbuild/(?!app\.noindex/)[^/\n]*\.app\b", text):
+        found.add((text.count("\n", 0, m.start()) + 1, "visible-app"))
     return sorted(found)
 
 
@@ -223,7 +260,7 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                      'x="$(ps ax | awk \'{print $1; exit}\')"', 'x="$(find "$d" \\\n  -name a | sort)"'],
                     ['x="$(find "$d" | head -1 || true)"', 'x="$(find "$d")" || x=""', 'local x="$(find "$d" | head -1)"',
                      'echo "a=$(find "$d" | head -1)"', '# x="$(find "$d" | head -1)"', "echo 'x=$(find . | head -1)'"]),
-    "half-file": (['echo a > "$SETTINGS"', '{ echo a; } > "$APP_HOME/exes.conf"', 'sed s/a/b/ "$f" > "$f.tmp" && mv "$f.tmp" "$f"'],
+    "half-file": (['echo a > "$SETTINGS"', 'echo "$now $b" > "$DL_SAMPLE"', '{ echo a; } > "$APP_HOME/exes.conf"', 'sed s/a/b/ "$f" > "$f.tmp" && mv "$f.tmp" "$f"'],
                   ['[ -f "$d/Engine.ini" ] || : > "$d/Engine.ini"', 'echo a >> "$SETUP_LOG"', 'echo a > "$f.tmp.$$"', 'echo a 2> "$f.tmp"']),
     "pipe-to-write_file": (['tail -n 9 "$f" | write_file "$f"', 'if a; then sed x "$f" | write_file "$f"; fi'],
                            ['echo a | write_file "$f"', '{ echo a; echo b; } | write_file "$f"', 'x && echo "$(b; c)" | write_file "$f"']),
@@ -231,12 +268,20 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
                   'x="$(case "$(b c)" in *a*) echo y ;; esac)"'],
                  ['done < <(list)', 'for i in $(seq 20); do :; done', '[[ $x =~ ^a{1,255}$ ]]', 'echo "${x:-a}"', '# mapfile',
                   'x="$(case "$y" in (*a*) echo y ;; esac)"', 'case "$(b)" in a) c ;; esac']),
+    "not-on-mac": (['t0=1; timeout 60 /bin/bash x', 'n="$(nproc)"', 'if a; then sha256sum f; fi'],
+                   ['timed 60 a', 'timeout=5', 'a --timeout 5', "R='(crash|timeout|hang)|(a|timeout)'", "perl -e 'alarm 60; exec @ARGV' a", 'shasum -a 256 f']),
     "kill-by-name": (['pkill -f SilverPalace', 'a || killall wineserver'], ['pgrep -f a', 'kill "$pid"']),
+    "endless-wait": (['wserver -w 2>/dev/null || true', 'WINEDEBUG=-all w wineboot -u'], ['wine_settle', 'wineboot_run -u', 'wserver -k']),
+    "name-in-arguments": (["p=$(pgrep -f 'SilverPalaceClient\\.exe')"], ['pgrep -f "$GAME_PAT"', "pgrep -f \"$EXE_AT\"'SilverPalaceClient\\.exe'"]),
+    "kill-by-number": (['kill "$(cat "$KEEPER_PID")" 2>/dev/null', 'kill -9 $(cat "$f")'], ['pid_file_kill "$KEEPER_PID" launcher-keeper', 'kill "$pid"']),
     "untranslated": (['  echo "안녕"', 'a && { echo "끝 $x"; }', 'x) printf \'안녕\\n\' ;;'],
                      ['note "안녕"', 'echo "runtime=없음"', 'echo "받기 끝" > "$f"', 'echo hi  # 안녕']),
     "no-such-function": (['b="$(old_kb "$d")"', 'if a; then old_stop; fi', 'old_note "x" || true'],
                          ['new_kb() { du "$1"; }\nb="$(new_kb "$d")"', 'x="$(sw_vers -productVersion)"', 'case "$k" in dx_a|dx_b) c ;; esac', 'my_x=1 b']),
+    "visible-app": (['APP="bui' + 'ld/$NAME.app"', "open 'bui" + "ld/Silver Palace Launcher.app'"],
+                    ['APP="build/app.noindex/$NAME.app"', 'ZIP="build/${NAME// /}.zip"', "./build-app.sh"]),
     "home-path": (["cd /Users/" + "somebody/x"], ["cd /Users/you/x", 'cd "$HOME"', "/Users/runner/work"]),
+    "same-name-twice": (['yes_no() { echo y; }\nother() { :; }\nyes_no() { echo 1; }'], ['yes_no() { echo y; }\nyes_no_2() { echo 1; }', 'yes_no() { echo y; }\nx="$(yes_no)"']),
 }
 
 
@@ -271,11 +316,14 @@ def main(argv):
             if line.strip() and not line.startswith("#"):
                 known[line.rstrip("\n")] = known.get(line.rstrip("\n"), 0) + 1
     old, errors = [], []
-    ctl = open(os.path.join(ROOT, "silverctl.sh"), encoding="utf-8").read()
+    parts = {p: open(p, encoding="utf-8").read() for p in [os.path.join(ROOT, "silverctl.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]}
+    ctl = "\n".join(parts.values())
+    defined = {p: functions(code_only(t)) for p, t in parts.items()}
     for path in files:
         text = open(path, encoding="utf-8").read()
         lines, rel = text.split("\n"), os.path.relpath(path, ROOT)
-        for no, rule in scan(path, text) + (app_reads(text, ctl) if path.endswith(".swift") else []):
+        others = set().union(*(d for p, d in defined.items() if p != os.path.abspath(path))) if is_ctl(path) else set()
+        for no, rule in scan(path, text, others) + (app_reads(text, ctl) if path.endswith(".swift") else []):
             line = lines[no - 1].strip()
             if re.search(r"# lint: ok " + re.escape(rule) + r" \S", line):
                 continue

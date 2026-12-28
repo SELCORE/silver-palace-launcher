@@ -311,6 +311,14 @@
 "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요." = "Cierra el juego y el lanzador oficial antes de reemplazar Wine.";
 "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요." = "Esta versión del lanzador aún no tiene la suma de comprobación del runtime de Wine, así que no puede descargarlo.";
 "Wine을 바꾸지 못했어요." = "No se pudo reemplazar Wine.";
+"다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." = "Hay otra instalación, reparación o inicio del juego en curso. Vuelve a intentarlo cuando termine.";
+"그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요." = "No se pudieron reemplazar los archivos gráficos. Comprueba el espacio libre.";
+"Wine을 다시 깔지 못해서 이전 Wine으로 되돌려요." = "No se pudo reinstalar Wine; se vuelve al anterior.";
+"새 Wine이 이 맥에서 켜지지 않아서 바꾸지 않았어요." = "El nuevo Wine no se inicia en este Mac, así que no se cambió nada.";
+"새 Wine(%@)이 제대로 돌지 않아서 쓰던 Wine(%@)으로 되돌렸어요." = "El nuevo Wine (%@) no funcionó bien, así que se volvió al que tenías (%@).";
+"새 Wine이 제대로 돌지 않아서 이전 Wine으로 되돌려요." = "El nuevo Wine no funciona bien; se vuelve al anterior.";
+"이전 Wine이 켜지지 않아서 바꾸지 않았어요." = "El Wine anterior no se inicia, así que no se cambió nada.";
+"새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요." = "El nuevo launcher no funciona en este Mac, así que no se instaló.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Iniciando: %@ %@ (motor: %@, Wine: %@)";
 "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Descarga el instalador del sitio oficial, instala el lanzador oficial y luego descarga el juego (unos 42 GB)";
 "다운로드" = "Descargar";
@@ -569,7 +577,7 @@
 "D3DMetal 받기…" = "Obtener D3DMetal…";
 "D3DMetal 판" = "Versión de D3DMetal";
 "4.0 베타 (기본)" = "4.0 beta (predeterminada)";
-"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요." = "Al cambiarla se descarga esa versión y se pone en uso al momento. Un cambio hecho durante la partida se aplica desde el siguiente inicio del juego. Si la imagen se congela o el juego no arranca con la 4.0 beta, prueba la 3.0.";
+"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요. 파란 줄이 깜빡이면 macOS부터 업데이트하고, 그래도 보이면 3.0으로 바꿔 보세요." = "Al cambiarla se descarga esa versión y se pone en uso al momento. Un cambio hecho durante la partida se aplica desde el siguiente inicio del juego. Si la imagen se congela o el juego no arranca con la 4.0 beta, prueba la 3.0. Si parpadean líneas azules, actualiza primero macOS y prueba la 3.0 si siguen ahí.";
 "D3DMetal 판은 4 또는 3" = "La versión de D3DMetal debe ser 4 o 3";
 "내 플레이" = "Mi juego";
 "%@판" = "%@ partidas";
@@ -1150,3 +1158,12 @@
 "게임 찾기" = "Buscar el juego";
 "게임이 튕기거나 멈출 때" = "Cuando el juego se cierra o se congela";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "Se está creando el entorno de Windows. Si se interrumpe puede dañarse, así que espera 1 o 2 minutos hasta que termine.";
+
+// MARK: Mac memory almost full while playing
+"그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요." = "En esa partida el Mac también se quedó casi sin memoria. Indicar al juego menos memoria gráfica puede liberar algo.";
+"그래픽 메모리 줄이기 켜기" = "Activar menos memoria gráfica";
+"그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요." = "La reducción de memoria gráfica está activada. Se aplica desde el próximo inicio del juego. Puedes desactivarla en Configuración > Gráficos.";
+"게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 %@). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요." = "Tu Mac casi se quedó sin memoria mientras jugabas (el juego usó %@). Cerrar otras apps, como el navegador, libera memoria. Con «Reducir la memoria gráfica en Mac de 16 GB» activado, el juego puede usar menos memoria. La imagen puede verse un poco más borrosa y se aplica desde el próximo inicio del juego.";
+"다시 알리지 않기" = "No volver a avisar";
+"맥 메모리가 거의 찼어요" = "Tu Mac casi no tiene memoria";
+"다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요." = "Prueba a cerrar otras apps. Abre el launcher para activar un ajuste que reduce la memoria gráfica.";

@@ -86,21 +86,24 @@ final class Runner: ObservableObject {
 
     // MARK: 시작과 주기적인 확인
     private var timer: Timer?
-    private var tick = 0
+    private var dlGate = PollGate(), statusGate = PollGate()   // one each for download-status and status (Poll.swift)
+    private var newsSeen = Date.distantPast
     private var statusLoaded = false
     private var autoPlayChecked = false
     private var runtimeUpdateTried = false
     private var runtimeUpdateRetried = false   // 자동 시도가 막 켜진 공식 실행기에 막히면 한 번만 조용히 다시 해요
 
-    /// 앱이 켜질 때 한 번: 상태를 읽고, 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    /// 앱이 켜질 때 한 번: 상태를 읽고, 그 뒤로 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    /// 아무 일도 없을 때는 덜 자주 봐요 (pollDue).
     func start() {
         guard timer == nil else { return }
         refresh(); readUpdateResult { self.checkUpdate() }; poll()   // 되돌린 결과를 읽은 뒤에 확인해요 (되돌린 버전을 다시 깔지 않게)
         run(["logs-prune"], quiet: true)   // 오래된 로그와 보고서 지우기 (설정 > 고급)
         checkRollback()   // 멈춤 알림의 ‘되돌리기’ 단추가 써요
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
-            MainActor.assumeIsolated { Runner.shared.poll() }
+        timer = Timer.scheduledTimer(withTimeInterval: PollPace.tick, repeats: true) { _ in
+            MainActor.assumeIsolated { Runner.shared.pollDue() }
         }
+        timer?.tolerance = PollGate.slack
         HotKeys.shared.apply()
         Power.watch()
     }
@@ -262,6 +265,7 @@ final class Runner: ObservableObject {
     /// 지난 업데이트나 되돌리기 결과 (새로 켜진 런처가 읽어요)
     func readUpdateResult(then: (() -> Void)? = nil) {
         run(["update-result"], quiet: true) { out, _ in
+            StartGuard().ready()
             defer { then?() }
             guard let r = Runner.parse(out)["update_result"] else { return }
             let f = r.split(separator: " ", maxSplits: 2).map(String.init)
@@ -439,6 +443,7 @@ final class Runner: ObservableObject {
     }
 
     func refresh(done: (() -> Void)? = nil) {
+        statusGate.ranElsewhere()
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
         run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out); self.syncGameLang() }
     }
@@ -562,11 +567,39 @@ final class Runner: ObservableObject {
         return String(localized: "\(state) · 오늘 \(Fmt.duration(playedToday)) 플레이")
     }
 
-    /// 3초마다: 받기 상태, 6초마다: 전체 상태. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
-    func poll() {
-        tick += 1
+    /// Nothing is going on that the background status commands could show a change in soon: no task, game, Game
+    /// Start, download or shader warm-up, and the official launcher is off or kept paused. Then they run less often.
+    private var atRest: Bool {
+        statusLoaded && !dl.isEmpty && !busy && !fixing && !gameRunning && !wineBusy && !downloading
+            && (!launcherRunning || launcherPaused) && !shaderWarming && playRetry == nil
+    }
+    /// The timer's turn, every 3 s: starts whichever of the two status commands is due. Active they run every 3 s
+    /// (download-status) and 6 s (status) as before, at rest less often (PollPace), and never a second one while
+    /// the first is still going (PollGate).
+    private func pollDue() {
+        let pace = PollPace(atRest: atRest, windowOpen: windowOpen)
+        if dlGate.begin(every: pace.download) { readDownload() }
+        if !busy, statusGate.begin(every: pace.status) {
+            run(["status"], quiet: true) { out, _ in
+                _ = self.statusGate.finished()
+                self.applyStatus(Runner.parse(out))
+            }
+        }
+        // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
+        if !windowOpen && GameAlerts.enabled && newsSeen.timeIntervalSinceNow < -Self.newsInterval {
+            newsSeen = Date()
+            Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+        }
+    }
+    static let newsInterval: TimeInterval = 30 * 60
+    /// Reads the download state now: called right after anything that changes it, such as starting or quitting the
+    /// official launcher. If a read is still going, one more follows it.
+    func poll() { if dlGate.beginNow() { readDownload() } }
+    /// 받기 상태를 읽어요. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
+    private func readDownload() {
         let before = dlState
         run(["download-status"], quiet: true) { out, _ in
+            let more = self.dlGate.finished()
             self.dl = Runner.parse(out)
             self.noteDownloadEnd(from: before)
             self.logDownload()
@@ -577,11 +610,7 @@ final class Runner: ObservableObject {
             self.tryPatchCheck()
             self.tryUpdateCheck()
             self.tryAutoUpdate()
-        }
-        if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
-        // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
-        if tick % 600 == 1 && !windowOpen && GameAlerts.enabled {
-            Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+            if more { self.poll() }
         }
     }
 
@@ -604,6 +633,7 @@ final class Runner: ObservableObject {
     }
     /// 공식 소식에서 새 점검·업데이트 공지(패치 노트 칸의 글)를 찾으면 한 번 알려요. 처음 볼 때는 지금까지의 글을 본 것으로만 적어요.
     func noteNews(_ items: [NewsItem]) {
+        newsSeen = Date()
         let d = UserDefaults.standard
         let patches = items.filter(OfficialNews.isPatch)
         guard let newest = patches.map(\.time).max(), newest > 0 else { return }
@@ -779,10 +809,15 @@ final class Runner: ObservableObject {
             if !mtl4 && !mfx {
                 text += " " + String(localized: "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요.")
             }
+            if let fix = memoryFix {
+                text += " " + String(localized: "그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요.")
+                actions.insert(fix, at: actions.count - 1)
+            }
             addRollbackOffer(&text, &actions)
             logLine(text)
             showNotice(text, actions: actions)
         }
+        noteMemLow(s)
         // 게임이 튕겼으면 (macOS 크래시 보고서나 UE 크래시 폴더) 한 번 알려요. 멈춘 순간의 보고서는 런처가 이미 떠 뒀어요
         if let t = Double(s["crash"] ?? ""), t > UserDefaults.standard.double(forKey: "crashSeen") {
             UserDefaults.standard.set(t, forKey: "crashSeen")
@@ -830,7 +865,10 @@ final class Runner: ObservableObject {
         warmTried = Date()
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
-    func windowOpened() { windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate() }
+    func windowOpened() {
+        windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate()
+        pollDue()   // closed, the state may be up to 30 s old
+    }
     // 창을 닫은 때 (메뉴 막대에만 있는 동안의 패치 확인, 업데이트에 써요). 업데이트 뒤 창 없이 열렸으면 켠 때부터.
     private var windowClosedAt: Date? = CommandLine.arguments.contains("--silver-background") ? Date() : nil
 
@@ -1847,11 +1885,40 @@ final class Runner: ObservableObject {
         return a
     }
     /// 설정 하나를 끄고, 되면 알려요 (GPU 멈춤 알림의 단추)
-    func turnOff(_ k: String, _ done: String) {
-        settings[k] = "0"
-        run(["set", k, "0"], quiet: true) { _, ok in
+    func turnOff(_ k: String, _ done: String) { change(k, to: "0", done) }
+    private func change(_ k: String, to v: String, _ done: String) {
+        settings[k] = v
+        run(["set", k, v], quiet: true) { _, ok in
             if !ok { self.refresh(); return }
             self.showNotice(done)
+        }
+    }
+    /// 마지막 판에서 맥 메모리가 거의 찼고 ‘그래픽 메모리 줄이기’가 꺼져 있으면 그걸 켜는 단추
+    var memoryFix: (title: String, run: () -> Void)? {
+        guard settings["vram_cap"] == "0", MemLow.parse(status["mem_low"]) != nil else { return nil }
+        return (title: String(localized: "그래픽 메모리 줄이기 켜기"), run: {
+            self.change("vram_cap", to: "1", String(localized: "그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요."))
+        })
+    }
+    /// 노는 동안 맥 메모리가 거의 찼으면 한 번 알려요. 켤지는 사용자가 골라요. 그래픽 멈춤 띠나 알림이 이미 같은 단추를
+    /// 보여 주는 판이면 따로 띄우지 않고, 다른 알림이 떠 있으면 그게 닫힌 뒤에 띄워요.
+    private func noteMemLow(_ s: [String: String]) {
+        let d = UserDefaults.standard, now = Date().timeIntervalSince1970
+        guard let fix = memoryFix,
+              let low = MemLow.due(s["mem_low"], cap: settings["vram_cap"], seen: d.double(forKey: "memLowSeen"),
+                                   shown: d.double(forKey: "memLowShown"), muted: d.bool(forKey: "memLowMuted"), now: now) else { return }
+        if gpuStalled || (Double((s["gpu_crash"] ?? "").split(separator: " ").first ?? "") ?? 0) >= low.at {
+            d.set(low.at, forKey: "memLowSeen")
+            return
+        }
+        guard notice == nil else { return }
+        d.set(low.at, forKey: "memLowSeen"); d.set(now, forKey: "memLowShown")
+        let text = String(localized: "게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 \(Fmt.memory(low.mb * 1_048_576))). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요.")
+        logLine(text)
+        showNotice(text, actions: [fix, (title: String(localized: "다시 알리지 않기"), run: { d.set(true, forKey: "memLowMuted") })])
+        if gameRunning, GameAlerts.enabled {   // 게임이 화면을 덮고 있어서 런처 창은 안 보여요
+            GameAlerts.post("mem-low", title: String(localized: "맥 메모리가 거의 찼어요"),
+                            body: String(localized: "다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요."))
         }
     }
     // MARK: 계정 전환 (실험)
@@ -2517,13 +2584,22 @@ struct ContentView: View {
     @ViewBuilder var heroBanners: some View {
             if r.gpuStalled {
                 banner {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
-                    Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
-                        .font(.system(size: 12, weight: .medium))
-                    Button("강제 종료") { r.stopWine() }
-                    // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
-                    ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
-                    Button("문제 보고…") { r.makeReport() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
+                            Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
+                                .font(.system(size: 12, weight: .medium))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        // 권하는 설정이 많으면 단추가 여섯 개도 넘어요: 글자를 자르지 않고 다음 줄로 넘겨요
+                        ButtonRows {
+                            Button("강제 종료") { r.stopWine() }
+                            // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
+                            ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
+                            if let f = r.memoryFix { Button(f.title) { f.run() } }
+                            Button("문제 보고…") { r.makeReport() }
+                        }
+                    }
                 }
             } else if r.hung {
                 banner {
@@ -3455,7 +3531,7 @@ struct SettingsPanel: View {
                 FoldNote(lines: [
                     isD3DMetal ? "D3DMetal은 DX11, DX12 둘 다 돼요." : "DXMT는 DX11만 돼요. DirectX를 DX11로 맞춰 주세요.",
                     "켜면 게임의 안티에일리어싱 목록에 DLSS가 생기고, DLSS가 Apple의 MetalFX 업스케일러로 돌아가요. ACE가 이를 어떻게 보는지는 아직 몰라요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요.",
-                    "바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요.",
+                    "바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요. 파란 줄이 깜빡이면 macOS부터 업데이트하고, 그래도 보이면 3.0으로 바꿔 보세요.",
                     "1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요)."])
             }
             Section {
@@ -4097,6 +4173,8 @@ enum AppChannel {
 
 @main
 struct SilverPalaceLauncherApp: App {
+    /// Has to stay the first property: everything below it is code that could be what crashes.
+    private let started: Void = { if StartGuard().begin() { exit(0) } }()
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @ObservedObject var r = Runner.shared
     @AppStorage("menuBarIcon") var menuBarIcon = true

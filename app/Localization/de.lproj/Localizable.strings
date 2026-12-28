@@ -311,6 +311,14 @@
 "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요." = "Schließe Spiel und offiziellen Launcher, bevor du Wine ersetzt.";
 "이 런처 판에는 Wine 런타임 체크섬이 아직 없어서 받을 수 없어요." = "Diese Launcher-Version hat noch keine Prüfsumme für die Wine-Laufzeit und kann sie daher nicht laden.";
 "Wine을 바꾸지 못했어요." = "Wine konnte nicht ersetzt werden.";
+"다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." = "Eine andere Installation, Reparatur oder ein Spielstart läuft noch. Versuche es danach noch einmal.";
+"그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요." = "Die Grafikdateien konnten nicht ersetzt werden. Prüfe den freien Speicherplatz.";
+"Wine을 다시 깔지 못해서 이전 Wine으로 되돌려요." = "Wine konnte nicht neu installiert werden, die vorherige Version wird wiederhergestellt.";
+"새 Wine이 이 맥에서 켜지지 않아서 바꾸지 않았어요." = "Das neue Wine startet auf diesem Mac nicht, daher wurde nichts geändert.";
+"새 Wine(%@)이 제대로 돌지 않아서 쓰던 Wine(%@)으로 되돌렸어요." = "Das neue Wine (%@) lief nicht richtig, daher wurde das bisherige (%@) wiederhergestellt.";
+"새 Wine이 제대로 돌지 않아서 이전 Wine으로 되돌려요." = "Das neue Wine läuft nicht richtig, die vorherige Version wird wiederhergestellt.";
+"이전 Wine이 켜지지 않아서 바꾸지 않았어요." = "Das vorherige Wine startet nicht, daher wurde nichts geändert.";
+"새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요." = "Der neue Launcher läuft auf diesem Mac nicht und wurde nicht installiert.";
 "실행: %@ %@ (엔진: %@, Wine: %@)" = "Start: %@ %@ (Engine: %@, Wine: %@)";
 "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요" = "Lädt den Installer von der offiziellen Website, installiert den offiziellen Launcher und lädt dann das Spiel (ca. 42 GB)";
 "다운로드" = "Herunterladen";
@@ -569,7 +577,7 @@
 "D3DMetal 받기…" = "D3DMetal laden …";
 "D3DMetal 판" = "D3DMetal-Version";
 "4.0 베타 (기본)" = "4.0 Beta (Standard)";
-"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요." = "Beim Wechsel wird diese Version geladen und sofort eingesetzt. Eine Änderung während des Spiels gilt ab dem nächsten Spielstart. Wenn das Bild mit der 4.0 Beta einfriert oder das Spiel nicht startet, probiere 3.0.";
+"바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요. 파란 줄이 깜빡이면 macOS부터 업데이트하고, 그래도 보이면 3.0으로 바꿔 보세요." = "Beim Wechsel wird diese Version geladen und sofort eingesetzt. Eine Änderung während des Spiels gilt ab dem nächsten Spielstart. Wenn das Bild mit der 4.0 Beta einfriert oder das Spiel nicht startet, probiere 3.0. Wenn blaue Linien flackern, aktualisiere zuerst macOS und probiere 3.0, falls sie bleiben.";
 "D3DMetal 판은 4 또는 3" = "Die D3DMetal-Version muss 4 oder 3 sein";
 "내 플레이" = "Meine Spielzeit";
 "%@판" = "%@ Spiele";
@@ -1150,3 +1158,12 @@
 "게임 찾기" = "Spiel suchen";
 "게임이 튕기거나 멈출 때" = "Wenn das Spiel abstürzt oder einfriert";
 "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요." = "Die Windows-Umgebung wird gerade erstellt. Ein Abbruch kann sie beschädigen, bitte 1–2 Minuten warten, bis sie fertig ist.";
+
+// MARK: Mac memory almost full while playing
+"그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요." = "In diesem Spiel war auch der Arbeitsspeicher des Mac fast voll. Wenn dem Spiel weniger Grafikspeicher gemeldet wird, kann etwas frei werden.";
+"그래픽 메모리 줄이기 켜기" = "Weniger Grafikspeicher einschalten";
+"그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요." = "Weniger Grafikspeicher ist eingeschaltet. Es gilt ab dem nächsten Spielstart. Unter Einstellungen > Grafik kannst du es wieder ausschalten.";
+"게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 %@). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요." = "Beim Spielen war der Speicher deines Mac fast voll (das Spiel belegte %@). Andere Apps wie den Browser zu schließen, schafft Platz. Mit „Grafikspeicher auf 16-GB-Macs verringern“ braucht das Spiel vielleicht weniger Speicher. Das Bild kann dafür etwas unschärfer werden, und es gilt ab dem nächsten Spielstart.";
+"다시 알리지 않기" = "Nicht mehr anzeigen";
+"맥 메모리가 거의 찼어요" = "Der Speicher deines Mac ist fast voll";
+"다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요." = "Schließe am besten andere Apps. Im Launcher kannst du eine Einstellung für weniger Grafikspeicher einschalten.";
