@@ -232,8 +232,9 @@ struct FirstRunSetup: ViewModifier {
     @AppStorage(needKey) private var need = false
     @AppStorage(AppLanguage.chosenKey) private var chosen: String?
     func body(content: Content) -> some View {
-        content.overlay {
-            if (need || chosen == nil) && !r.busy { SetupModePicker(r: r) { AppLanguage.choose(.current); need = false } }
+        let show = (need || chosen == nil) && !r.busy
+        content.disabled(show).overlay {   // 뒤의 큰 단추도 Return을 받아요: 이 화면이 떠 있는 동안에는 막아요
+            if show { SetupModePicker(r: r) { AppLanguage.choose(.current); need = false } }
         }
     }
 }
