@@ -79,7 +79,7 @@ launcher_in_use() { launcher_wanted || launcher_downloading; }
 cmd_launcher_warm() { # [<앱 pid>]
   local app="${1:-}" g
   [ "$(setting launcher_warm)" = 1 ] || { echo "warm=off"; return 0; }
-  need_prefix
+  need_start
   g="$(exe_of game)"
   { [ -f "$(exe_of launcher)" ] && [ -n "$g" ] && [ -f "$g" ]; } || { echo "warm=no_game"; return 0; }
   spwin_exe >/dev/null || { echo "warm=no_spwin"; return 0; }
@@ -120,6 +120,8 @@ wine_idle() {
   if launcher_releasable; then
     launcher_stop
     for i in $(seq 30); do wine_running || break; sleep 0.5; done
+  elif ! game_up && ! launcher_up; then   # 방금 끝난 일의 wineserver는 3초쯤 더 떠 있어요: 게임도 실행기도 없는데 끄라고 하지 않게 기다려요
+    for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
   fi
   ! wine_running
 }
@@ -186,7 +188,7 @@ keeper_ensure() { # 숨김 지기가 없으면 띄워요
 cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이)
   local a show=0 force=0
   for a in "$@"; do case "$a" in --show) show=1 ;; --force) force=1 ;; esac; done
-  need_prefix; need_launcher
+  need_start; need_launcher
   [ $force = 1 ] || space_check
   game_update_start $show
   # 공식 실행기는 깔렸는데 게임이 없으면 앱의 다운로드 단추가 이 명령을 불러요. 그때도 ‘게임 받기’를 대신 눌러요

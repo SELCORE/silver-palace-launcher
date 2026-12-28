@@ -76,7 +76,7 @@ Ja. Kopier den Spielordner mit einer externen Platte oder Ähnlichem auf den Mac
 
 ### 8. Ich habe schon CrossOver oder Whisky. Ist das ein Problem?
 
-Nein. Der Launcher nutzt sein eigenes Wine und seine eigene Windows-Umgebung, und auch **Sofort beenden** beendet nur seine eigenen Prozesse. Ein Spiel, das in einer anderen App installiert ist, findet er aber nicht von selbst. Dafür gibt es **Spiel > Spielordner importieren …**.
+Nein. Der Launcher nutzt sein eigenes Wine und seine eigene Windows-Umgebung, und auch **Sofort beenden** beendet nur seine eigenen Prozesse. Ein Spiel, das du dort schon geladen hast, holst du mit **Spiel > Heruntergeladenes Spiel suchen…** herüber. Externe Laufwerke werden auch durchsucht.
 
 ### 9. Wo werden die Dateien gespeichert?
 
@@ -92,8 +92,8 @@ Unter **Speicher > Datenordner** siehst du die Größe, mit **Im Finder zeigen**
 
 - Lade `SilverPalaceLauncher.dmg` von der [Release-Seite](https://github.com/SELCORE/silver-palace-launcher/releases/latest), öffne die Datei und zieh die App in den Ordner **Programme**.
 - Öffne sie aus „Programme“. Wenn macOS sie blockiert, siehe die nächste Frage.
-- Wähl deine Sprache und dann **Schnelleinrichtung (empfohlen)**.
-- Drück den großen Knopf unten rechts der Reihe nach: **Einrichten** → **Herunterladen** → **Spiel herunterladen** → **Spielen**. Sein Name sagt dir immer den nächsten Schritt.
+- Drück einmal **Installieren**. Der Launcher nimmt die empfohlenen Einstellungen für deinen Mac und lädt alles, auch das Spiel. Damit stimmst du auch Apples D3DMetal-Lizenz zu, die du direkt unter dem Knopf lesen kannst.
+- Den Bedingungen der Spielefirma stimmst du selbst zu, und auch das Einloggen machst du selbst, sobald das Fenster kommt. Wenn auf dem Knopf **Spielen** steht, kannst du spielen.
 
 Eine Anleitung mit Bildern gibt es unter [Hier anfangen](START.de.md).
 
@@ -107,9 +107,9 @@ Die App ist nicht notarisiert, deshalb blockiert macOS sie einmal. Das ist norma
 
 Heißt es, die App sei beschädigt, lösch sie und lade die DMG neu von der Release-Seite.
 
-### 12. Schnelleinrichtung oder eigene Einrichtung?
+### 12. Brauche ich die eigene Einrichtung?
 
-Nimm **Schnelleinrichtung (empfohlen)**. Damit startest du mit den empfohlenen Werten. **Eigene Einrichtung** ist für Leute, die Grafik-Engine, DirectX, Verhalten beim Spielen und Eingabe gleich selbst wählen wollen. Du kannst später alles in den Einstellungen ändern.
+Nein. **Installieren** nimmt schon die empfohlenen Einstellungen für deinen Mac. **Eigene Einrichtung** direkt darunter ist für Leute, die Grafik-Engine, DirectX, Verhalten beim Spielen und Eingabe gleich selbst wählen wollen. Du kannst später alles in den Einstellungen ändern.
 
 ### 13. Die Einrichtung (Windows-Umgebung) bleibt hängen oder zeigt einen kernel32.dll-Fehler
 

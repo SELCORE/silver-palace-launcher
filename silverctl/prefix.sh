@@ -42,16 +42,17 @@ prefix_restore() {
 }
 prefix_restored() { # 새 Wine이 도는 걸 본 다음: 비켜 둔 arm64 환경을 지워요
   local w="$DRIVE_C/windows"
-  [ -d "$w.arm64" ] || return 0
-  mv "$w.arm64" "$w.drop" && rm -rf "$w.drop"   # 이름부터 바꿔요: 지우다 끊긴 폴더를 온전한 것으로 알고 되돌리지 않게
-  rm -f "$PREFIX/system.reg.arm64"
+  # 이름부터 바꿔요: 지우다 끊긴 폴더를 온전한 것으로 알고 되돌리지 않게. 끊겨서 .drop만 남은 것도 여기서 지워요
+  if [ -d "$w.arm64" ]; then rm -rf "$w.drop"; mv "$w.arm64" "$w.drop" || return 0; fi
+  rm -rf "$w.drop"; rm -f "$PREFIX/system.reg.arm64"
 }
 prefix_unrestore() { # prefix_restore를 하기 전으로 되돌려요. 하다 끊겼어도 돼요 (비켜 둔 arm64 환경이 없으면 할 일이 없어요)
   local w="$DRIVE_C/windows"
   if [ -d "$w.arm64" ]; then
     rm -rf "$w.new"; [ ! -d "$w" ] || rm -rf "$w"
+    # 레지스트리가 먼저예요: windows 폴더부터 옮기고 끊기면 다음번에는 비켜 둔 게 없는 줄 알고 system.reg.arm64를 지웠어요
+    [ ! -f "$PREFIX/system.reg.arm64" ] || mv -f "$PREFIX/system.reg.arm64" "$PREFIX/system.reg" || return 1
     mv "$w.arm64" "$w" || return 1
-    [ ! -f "$PREFIX/system.reg.arm64" ] || mv -f "$PREFIX/system.reg.arm64" "$PREFIX/system.reg"
   fi
   rm -rf "$w.new" "$w.drop"; rm -f "$PREFIX/system.reg.arm64"
 }

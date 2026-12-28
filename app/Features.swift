@@ -1043,6 +1043,19 @@ enum MacNotice {
     static var ramText: String {
         String(localized: "이 맥은 메모리가 \(Fmt.memory(Int64(ProcessInfo.processInfo.physicalMemory)))예요. 게임은 16GB 이상을 권장해서 빠듯할 수 있어요. 게임할 때는 다른 앱을 닫아 주세요.")
     }
+    /// 아직 알려 주지 않은 것. 27 권장과 메모리는 한 번만, 게임이 안 켜질 수 있는 macOS(26.2 이하)는 버전마다 알려요
+    static var osUnseen: Bool {
+        guard belowRecommended else { return false }
+        let seen = UserDefaults.standard.string(forKey: "oldMacAck")
+        return tooOld ? seen != versionText : seen == nil
+    }
+    static var unseen: [String] {
+        (osUnseen ? [text] : []) + (lowRAM && !UserDefaults.standard.bool(forKey: "lowRamAck") ? [ramText] : [])
+    }
+    static func markSeen() {
+        if belowRecommended { UserDefaults.standard.set(versionText, forKey: "oldMacAck") }
+        if lowRAM { UserDefaults.standard.set(true, forKey: "lowRamAck") }
+    }
     @MainActor static func openSoftwareUpdate() {
         if let u = URL(string: "x-apple.systempreferences:com.apple.Software-Update-Settings.extension") { NSWorkspace.shared.open(u) }
     }

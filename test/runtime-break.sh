@@ -2,12 +2,16 @@
 # Breaks changing Wine on purpose: killed at every file command, a new Wine that doesn't run, two installs at once,
 # a wineserver that never ends. After each one there has to be a Wine that runs. Fake Wine, temp folders, no game.
 #   test/runtime-break.sh            CTL=<other silverctl.sh>   ONLY=<a section name>   STEP=<3: only every third kill>
+#   CORE_FAILS=1                     Swift is on and always crashes: the shell has to do all of it (needs no swiftc)
+#   CORE_FILE=<silvercore>           the parts that moved to Swift are done by it, and it may not leave one of them to the shell
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 CTL="${CTL:-$PWD/silverctl.sh}"
 if [ -z "${ONLY:-}" ]; then   # each section in its own process and temp folder, a few at a time
   out="$(mktemp -d)"; bad=0
   sed -n 's/^if section "\([^"]*\)"; then.*/\1/p' test/runtime-break.sh > "$out/list"
+  # that section breaks mv, which Swift doesn't call
+  [ -z "${CORE_FILE:-}" ] || { grep -v "before the check" "$out/list" > "$out/swift"; mv "$out/swift" "$out/list"; }
   tr '\n' '\0' < "$out/list" | xargs -0 -P 6 -I {} /bin/bash -c 'ONLY="$2" "$0" > "$1/$2.txt" 2>&1; echo "exit $?" >> "$1/$2.txt"' "$PWD/test/runtime-break.sh" "$out" {}
   while IFS= read -r s; do cat "$out/$s.txt"; [ "$(tail -n 1 "$out/$s.txt")" = "exit 0" ] || bad=1; done < "$out/list"
   rm -rf "$out"; [ $bad = 0 ] && echo "all sections passed" || echo "FAILED"; exit $bad
@@ -23,6 +27,15 @@ if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$1" = -r ] && { shift; exec tac "$@"; }; exec /usr/bin/tail "$@"\n' > "$T/bin/tail"
   printf '#!/bin/bash\nexec cp -R "$@"\n' > "$T/bin/ditto"
   printf '#!/bin/bash\nexit 0\n' > "$T/bin/xattr"; chmod +x "$T/bin/"*
+fi
+if [ -n "${CORE_FAILS:-}" ]; then
+  [ "$(uname)" != Darwin ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
+  export SILVER_CORE=swift; printf '#!/bin/bash\necho "$1" >> "%s"; kill -KILL $$\n' "$T/core-asked" > "$T/silvercore"; chmod +x "$T/silvercore"
+fi
+if [ -n "${CORE_FILE:-}" ]; then
+  [ "$(uname)" != Darwin ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
+  cp "$CORE_FILE" "$T/core"; export SILVER_CORE=swift
+  printf '#!/bin/bash\n"%s" "$@"; rc=$?; echo "$1 $rc" >> "%s"; exit $rc\n' "$T/core" "$T/core-did" > "$T/silvercore"; chmod +x "$T/silvercore"
 fi
 # pgrep -f sees the whole machine: the fake Wine of another section, run at the same time, looks like a running game here
 printf '#!/bin/bash\ncase " $* " in *" -P "*) exec %s "$@" ;; esac\nr=1; for p in $(%s "$@"); do case "$(ps -p "${p%%%% *}" -o command= 2>/dev/null)" in *"%s"*) echo "$p"; r=0 ;; esac; done; exit $r\n' "$(command -v pgrep)" "$(command -v pgrep)" "$T" > "$T/bin/pgrep"; chmod +x "$T/bin/pgrep"
@@ -121,7 +134,7 @@ cuts() { # <what> <from> <to: package, or - for runtime-rollback> <allowed names
     if [ "$3" = - ] && [ "$(name "$A/wine-previous")" = none ]; then bad=$((bad + 1)); echo "    $cmd $n: only $(name "$W") is left"; fi
   done; done 2>/dev/null
   ok "$1: killed at each of $kills file commands, always a Wine that runs" "$bad" 0
-  ok "  the kills really happened" "$([ $((kills * STEP)) -ge 10 ] && echo yes || echo "$kills")" yes
+  [ -n "${CORE_FILE:-}" ] || ok "  the kills really happened" "$([ $((kills * STEP)) -ge 10 ] && echo yes || echo "$kills")" yes
 }
 if section "killed while changing to a new Wine"; then cuts "a new Wine" a1 a2 "a1 a2"; fi
 if section "killed while going back to the previous one"; then cuts "back to the previous one" a1 - "a1 a2"; fi
@@ -152,6 +165,27 @@ if section "two at once"; then
   from a1; mkdir "$A.changing.fix"; echo "999999 ctl.sh play" > "$A.changing"; inst a2; ctl repair; ok "died while clearing a lock: the next command or the one after goes on" "$? $(runs)" "0 runs"
   from a1; for i in 1 2 3 4 5 6 7 8; do ( /bin/bash "$CTL" install-runtime --from "$T/slow.tar.xz" >/dev/null 2>&1; echo $? > "$T/many.$i" ) & done; wait
   ok "eight at once: at least one gets through, and it runs" "$(name "$W") $(runs) $(left) $(cat "$T"/many.* | grep -c '^0$' | sed 's/^[1-9]$/some/')" "slow runs  some"
+fi
+
+if section "what a killed install leaves running"; then
+  writer() { rm -f "$T/stop"; ( while [ ! -e "$T/stop" ]; do mkdir -p "$A/.runtime-new.dead/x/wine/lib"; for i in 1 2 3 4 5 6 7 8 9; do : > "$A/.runtime-new.dead/x/wine/lib/$RANDOM"; done; done ) 2>/dev/null & s=$!; sleep 0.3; }   # like the tar of a killed install, still unpacking
+  printf '#!/bin/bash\n%s "$@"; r=$?; case "$*" in *.runtime-new.dead*) exit 1 ;; esac; exit $r\n' "$(command -v rm)" > "$T/bin/rm"; chmod +x "$T/bin/rm"; hash -r   # the folder is never empty when its turn comes
+  from a1; writer; ctl repair; ok "a repair goes on to its end" "$? $(grep -c '^repair=done' "$T/out") $(name "$W") $(runs)" "0 1 a1 runs"
+  inst a2; ok "  and so does the next install" "$? $(name "$W") $(runs)" "0 a2 runs"
+  : > "$T/stop"; wait $s; /bin/rm -f "$T/bin/rm"; hash -r; ctl repair; ok "  nothing is left once it ended" "$? $(left)" "0 "
+  from a1; ( exec -a "$W/bin/wineserver" sleep 3 ) & sleep 0.3; inst a2; ok "Wine still closing after the last command: the next one waits for it" "$? $(name "$W")" "0 a2"; wait
+fi
+
+if section "Swift gets killed while its tar unpacks"; then
+  if [ -z "${CORE_FILE:-}" ]; then echo "  only with CORE_FILE"; else
+    from a1; tar="$(command -v tar)"
+    printf '#!/bin/bash\necho x >> "%s"; sleep 1.5; "%s" "$@"; r=$?; echo x >> "%s"; exit $r\n' "$T/tar.on" "$tar" "$T/tar.done" > "$T/bin/tar"
+    mv "$T/silvercore" "$T/silvercore.all"; printf '#!/bin/bash\n[ "$1" = unpack-wine ] || exec "%s" "$@"\n"%s" "$@" & p=$!; until [ -e "%s" ]; do sleep 0.1; done; sleep 0.3; kill -9 $p; wait $p\n' "$T/silvercore.all" "$T/core" "$T/tar.on" > "$T/silvercore"
+    chmod +x "$T/bin/tar" "$T/silvercore"; hash -r
+    inst a2; ok "the shell unpacks it instead" "$? $(name "$W") $(runs) $(left)" "0 a2 runs "
+    sleep 2.5; ok "  and the first tar was stopped, only the shell's went on to its end" "$(wc -l < "$T/tar.on" | tr -d ' ') $(wc -l < "$T/tar.done" | tr -d ' ') $(ls "$A"/.core-child.* 2>/dev/null)" "2 1 "
+    rm -f "$T/bin/tar"; mv "$T/silvercore.all" "$T/silvercore"; hash -r
+  fi
 fi
 
 if section "someone else's program under an old number"; then
@@ -244,5 +278,11 @@ if section "graphics files"; then
   ctl engine d3dmetal; ok "  and the next try works" "$(gfx)" " 4 gptk "
 fi
 
+if [ -n "${CORE_FILE:-}" ]; then
+  # 137: the cutter above killed it, because the cp it cuts was started by Swift
+  ok "Swift left nothing to the shell" "$(grep -v -e ' 0$' -e ' 137$' "$T/core-did" 2>/dev/null | sort | uniq -c | tr '\n' ' ')" ""
+  echo "  Swift was asked: $(cut -d ' ' -f 1 "$T/core-did" 2>/dev/null | sort | uniq -c | tr -s ' \n' ' ')"
+fi
+[ -z "${CORE_FAILS:-}" ] || echo "  crashed and taken over: $(sort "$T/core-asked" 2>/dev/null | uniq -c | tr -s ' \n' ' ')"
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" = 0 ]

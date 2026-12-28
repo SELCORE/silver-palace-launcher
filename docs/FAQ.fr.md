@@ -76,7 +76,7 @@ Oui. Copie le dossier du jeu sur le Mac, avec un disque externe par exemple, pui
 
 ### 8. J'ai déjà CrossOver ou Whisky. C'est un problème ?
 
-Non. Ce lanceur utilise son propre Wine et son propre environnement Windows, et **Forcer à quitter** ne ferme que ses propres processus. Par contre, il ne trouve pas tout seul un jeu installé dans une autre app. Pour l'importer, utilise **Jeu > Importer un dossier du jeu…**.
+Non. Ce lanceur utilise son propre Wine et son propre environnement Windows, et **Forcer à quitter** ne ferme que ses propres processus. Si tu y as déjà téléchargé le jeu, **Jeu > Chercher un jeu déjà téléchargé…** le trouve et l'importe. Les disques externes sont aussi parcourus.
 
 ### 9. Où sont rangés les fichiers ?
 
@@ -92,8 +92,8 @@ Wine, l'environnement Windows, le jeu, les réglages et les journaux sont tous d
 
 - Télécharge `SilverPalaceLauncher.dmg` depuis la [page des versions](https://github.com/SELCORE/silver-palace-launcher/releases/latest), ouvre-le et glisse l'app dans **Applications**.
 - Ouvre-la depuis Applications. Si macOS la bloque, regarde la question suivante.
-- Choisis ta langue, puis **Configuration rapide (recommandée)**.
-- Appuie sur le gros bouton en bas à droite, dans l'ordre : **Préparer** → **Télécharger** → **Télécharger le jeu** → **Jouer**. Son nom indique toujours l'étape suivante.
+- Appuie une fois sur **Installer**. Le lanceur prend les réglages conseillés pour ton Mac et télécharge tout, jeu compris. Appuyer vaut aussi acceptation de la licence D3DMetal d'Apple, que tu peux lire juste sous le bouton.
+- Accepte toi-même les conditions de l'éditeur du jeu et connecte-toi quand c'est demandé. Quand le bouton affiche **Jouer**, tu peux jouer.
 
 Il y a un guide avec des images dans [Commencer ici](START.fr.md).
 
@@ -107,9 +107,9 @@ L'app n'est pas notariée, donc macOS la bloque une fois. C'est normal.
 
 Si macOS dit que l'app est endommagée, supprime-la et retélécharge le dmg depuis la page des versions.
 
-### 12. Configuration rapide ou personnalisée ?
+### 12. Faut-il passer par la configuration personnalisée ?
 
-Choisis **Configuration rapide (recommandée)**. Ça démarre tout de suite avec les valeurs conseillées. **Configuration personnalisée** est pour ceux qui veulent choisir dès le départ le moteur graphique, DirectX, le comportement en jeu et les commandes. Dans les deux cas, tout se change plus tard dans les réglages.
+Non. **Installer** utilise déjà les réglages conseillés pour ton Mac. Juste en dessous, **Configuration personnalisée** est pour ceux qui veulent choisir dès le départ le moteur graphique, DirectX, le comportement en jeu et les commandes. Dans les deux cas, tout se change plus tard dans les réglages.
 
 ### 13. La préparation (environnement Windows) se bloque ou affiche une erreur kernel32.dll
 

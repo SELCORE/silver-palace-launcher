@@ -16,7 +16,7 @@ Você precisa de um Mac com chip M1 ou mais novo, macOS 27 se possível e cerca 
    - Abra o launcher em **Aplicativos**. Na primeira vez o macOS bloqueia, é normal. Clique em **OK**.
    - Abra **Ajustes do Sistema** > **Privacidade e Segurança**, role até o fim e clique em **Abrir Mesmo Assim**.
    - Clique em **Abrir Mesmo Assim** mais uma vez. O Mac pode pedir sua senha ou digital.
-4. Clique no botão grande. Escolha o idioma, depois **Configuração rápida (recomendada)** e **Continuar**. Clique em **Instalar** no canto inferior direito e espere. Se abrir uma janela de instalação, aceite os termos e instale.
+4. Clique no botão grande. Clique em **Instalar** uma vez e espere. O jogo também é baixado. Se abrir uma janela de instalação, aceite os termos e instale.
 
 ## O jogo não abre?
 

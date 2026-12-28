@@ -28,7 +28,7 @@ installer_find() {
   echo "$best"
 }
 cmd_install_launcher() { # [설치 프로그램 .exe]
-  need_prefix
+  need_start
   { prefix_ok && [ ! -f "$PREFIX_PENDING" ]; } || cmd_init_prefix   # 덜 만들어진 환경이면 먼저 다시 만들어요 (이슈 #17)
   local exe log; log="$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log"
   exe="${1:-$(installer_find)}"
@@ -134,7 +134,7 @@ cmd_get_installer() {
 cmd_get_game() { # [--force]  --force: 남은 공간이 모자라도 받아요
   local l exe a force=0
   for a in "$@"; do [ "$a" = --force ] && force=1; done
-  need_prefix
+  need_start
   [ $force = 1 ] || space_check
   l="$(exe_of launcher)"
   if [ -z "$l" ] || [ ! -f "$l" ]; then
@@ -193,31 +193,12 @@ cmd_set_exe() { # <game|launcher> <파일>
     || die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
   echo "$k=$f"
 }
-cmd_link_game() { # <게임 폴더>
-  need_prefix
-  local src="${1:?게임 폴더를 주세요}"; [ -d "$src" ] || die "폴더가 없어요: %s" "$src"
-  # 고른 폴더가 가져올 자리 자신이거나 그 안팎이면 아래의 지우기가 원본을 지워요: 진짜 경로로 비교해서 거절해요
-  local rs rg
-  rs="$(cd "$src" && pwd -P)"; rg="$(mkdir -p "$GAME_ROOT" && cd "$GAME_ROOT" && pwd -P)" || rg="$GAME_ROOT"
-  case "$rs/" in "$rg/"*) die "이 폴더는 이미 런처의 게임 자리예요. 다른 곳에 있는 게임 폴더를 골라 주세요: %s" "$src" ;; esac
-  case "$rg/" in "$rs/"*) die "이 폴더는 이미 런처의 게임 자리예요. 다른 곳에 있는 게임 폴더를 골라 주세요: %s" "$src" ;; esac
-  # 외장 디스크, 다운로드, 문서 폴더는 macOS가 앱마다 허락을 받아요: 못 읽으면 지우기 전에 멈추고 어디서 허락하는지 알려요
-  ls "$src" >/dev/null 2>&1 || die "맥이 이 폴더를 읽지 못하게 막았어요. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 Silver Palace Launcher를 허용해 주세요: %s" "$src"
-  say "게임 파일 가져오기"
-  rm -rf "$GAME_ROOT"; mkdir -p "$(dirname "$GAME_ROOT")"
-  # 같은 APFS 디스크면 복제(공간 거의 안 씀), 아니면 복사
-  if ! { cp -cR "$src" "$GAME_ROOT" 2>/dev/null || ditto "$src" "$GAME_ROOT"; }; then
-    rm -rf "$GAME_ROOT"
-    die "게임 폴더를 가져오지 못했어요. 남은 공간과 원본 폴더를 확인해 주세요: %s" "$src"
-  fi
-  note "가져왔어요: %s" 'C:\Games\SilverPalace'
-  EXES_WHY=link-game find_exes
-}
 # 실행기와 게임 exe를 찾아 기록해요. 게임은 공식 실행기가 켜는 맨 위 SilverPalaceClient.exe를 먼저 써요.
 # 이 파일이 <프로젝트>/Binaries/Win64/SilverPalaceClient-Win64-Shipping.exe를 띄우고, 안티치트(ACE)도 이 순서로 올라와요.
 # Shipping exe를 바로 켜면 그 과정을 건너뛰어서, 맨 위 파일이 없을 때만 써요.
 find_exes() {
   local game launcher
+  game_import_heal   # 바꿔 끼우다 꺼졌으면 있던 게임부터 제자리로
   game="$(find "$DRIVE_C" -type f -iname 'SilverPalaceClient[.]exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
   [ -n "$game" ] || game="$(find "$DRIVE_C" -type f -iname '*-Win64-Shipping.exe' -not -path '*/windows/*' 2>/dev/null | head -1 || true)"
   # 공식 실행기: 이름이 딱 Launcher.exe인 것을 먼저, 없으면 비슷한 이름. 감시/업데이트/크래시 도우미는 빼요.
@@ -254,6 +235,7 @@ exes_note() { # <까닭> <새 game> <새 launcher>
 EXES_RESCAN="$APP_HOME/.exes-rescan"
 exes_refresh() {
   local g l now last=0 REPLY
+  game_import_heal
   [ -d "$DRIVE_C" ] && [ -f "$APP_HOME/exes.conf" ] || return 0   # 없으면 exe_of가 처음 찾아요
   has_line "$APP_HOME/exes.conf" 'manual=1' && return 0
   exe_read game; g="$REPLY"; exe_read launcher; l="$REPLY"
@@ -338,29 +320,35 @@ setup_end() { # <끝 코드>  준비가 어디서 왜 끝났는지 남겨요
   if [ "$1" != 0 ]; then setup_note "setup stopped at '$SETUP_STEP' (exit $1), free=$(( ${f:-0} / 1048576 )) MB: ${SILVER_ERR:-no error text}"; fi
   return 0
 }
-cmd_setup() {
+cmd_setup() { # [--accept-d3dmetal]  --accept-d3dmetal: 사용자가 앱에서 Apple 사용권에 동의했어요. D3DMetal까지 받아요
   trap '_rc=$?; setup_end $_rc; silver_report $_rc' EXIT
   SETUP_STEP="mac check"; check_mac
+  SETUP_STEP="rosetta"; rosetta_ok || cmd_install_rosetta
   SETUP_STEP="wine download"; [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
   SETUP_STEP="windows environment"; cmd_init_prefix
   SETUP_STEP="graphics"
-  if [ ! -d "$ENGINE_DIR/d3dmetal" ] && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
-  [ -d "$ENGINE_DIR/d3dmetal" ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; engine_auto_dxmt; }
-  engine_apply "$(setting engine)"
+  if ! d3dmetal_have && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
+  [ "${1:-}" != --accept-d3dmetal ] || d3dmetal_fetch
+  engine_settle
   note "엔진: %s" "$(engine_current)"
   [ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 }
 # 처음 설치를 단추 한 번으로 (앱의 ‘설치 시작’): 공간 확인 → 게임 실행 도구 준비(setup) → 공식 실행기 설치 → 게임 받기.
 # 끝난 단계는 건너뛰어요. 단계마다 install_step=<n>/3 줄을 찍어서 앱 카드가 지금 몇 번째인지 보여 줘요.
 # 결과 줄은 get-game과 같아요 (space_short, launcher_missing, first_download). --force: 공간이 모자라도 받아요.
+# --accept-d3dmetal: setup과 같아요. 준비가 이미 끝났어도 D3DMetal이 빠져 있으면 받아요 (도중에 끊긴 설치를 다시 눌렀을 때).
 cmd_install_all() {
-  local a force=0
-  for a in "$@"; do [ "$a" = --force ] && force=1; done
+  local a force=0 accept=""
+  for a in "$@"; do case "$a" in --force) force=1 ;; --accept-d3dmetal) accept="$a" ;; esac; done
   [ $force = 1 ] || space_check
   if ! { [ -x "$WINE_DIR/bin/wine" ] && prefix_ok && [ ! -f "$PREFIX_PENDING" ]; }; then
     echo "install_step=1/3"
-    cmd_setup
+    cmd_setup ${accept:+"$accept"}
     trap 'silver_report $?' EXIT   # 준비는 끝났어요: 이 뒤의 실패는 준비 기록에 적지 않아요
+  elif [ -n "$accept" ]; then
+    d3dmetal_fetch
+    # 지금 넣어 둬요: 첫 게임시작 때 넣으면 그다음에 ‘업데이트가 있었어요’ 하고 셰이더를 물어요
+    launcher_up || game_up || engine_settle
   fi
   if [ -n "$(exe_of game)" ] && [ -f "$(exe_of game)" ]; then echo "game_ready=1"; return 0; fi
   local l; l="$(exe_of launcher)"

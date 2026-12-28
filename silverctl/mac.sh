@@ -32,14 +32,14 @@ rosetta_ok() { /usr/bin/pgrep -q oahd || /usr/bin/arch -x86_64 /usr/bin/true 2>/
 check_mac() {
   [ "$(uname -m)" = arm64 ] || die "Apple Silicon 맥(M1 이상)에서만 돼요."
   [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || die "macOS 14 Sonoma 이상이 필요해요."
-  if ! rosetta_ok; then
-    die "Rosetta가 설치되어 있지 않아요. ‘Rosetta 설치’를 누르면 설치해요 (맥 암호를 물어요)."
-  fi
 }
-# Rosetta 2: 인텔용 프로그램(Wine)을 돌리는 macOS 구성 요소. 터미널 대신 macOS 암호 창 하나로 설치해요.
+# Rosetta 2: 인텔용 프로그램(Wine)을 돌리는 macOS 구성 요소. 준비(setup)가 없으면 스스로 불러요.
+# 암호 없이 되는지 먼저 해 보고, 안 되면 터미널 대신 macOS 암호 창 하나로 설치해요.
 cmd_install_rosetta() {
   rosetta_ok && { echo "rosetta=ok"; return 0; }
   say "Rosetta 설치하기"
+  timed 600 softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 </dev/null || true
+  if rosetta_ok; then echo "rosetta=ok"; return 0; fi
   progress - "macOS가 암호를 물으면 맥 로그인 암호를 넣어 주세요."
   osascript -e 'do shell script "/usr/sbin/softwareupdate --install-rosetta --agree-to-license" with administrator privileges' >/dev/null 2>&1 \
     || die "Rosetta를 설치하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요."
@@ -68,6 +68,32 @@ mac_air() { # 이 맥이 Apple Silicon 맥북 에어인가요. 모르는 모델 
   [ "$v" = 1 ]
 }
 has_battery() { grep -q InternalBattery < <(pmset -g batt 2>/dev/null); }
+# 추천 설정은 초기화이기도 해요: 계정 정지 위험이 있거나 게임이 튕기기 쉬운 것과 직접 넣은 환경 변수를 꺼요. 지금 켜져 있는 것의
+# 이름을 rec_off로 알려서 앱이 넣기 전에 보여 줘요.
+RECOMMENDED_OFF="raytracing=0 fsr_metalfx=0 env_vars="
+recommended_off_now() { # 지금 켜져 있어서 꺼질 것의 이름
+  local kv out=""
+  for kv in $RECOMMENDED_OFF; do [ "$(setting "${kv%%=*}")" = "${kv#*=}" ] || out="$out ${kv%%=*}"; done
+  [ ! -f "$LOW_SPEC_SAVED" ] || out="$out low_spec"
+  echo "${out# }"
+}
+# 예전 값을 적어 둔 곳에서도 꺼요: 안 그러면 저사양 호환을 끄거나 arm64 Wine에서 돌아올 때 방금 끈 것이 다시 켜져요
+recommended_forget() {
+  local kv k v
+  if [ -f "$ARM64_SETTINGS" ]; then
+    for kv in $RECOMMENDED_OFF; do
+      ! grep -q "^${kv%%=*}=" "$ARM64_SETTINGS" || write_from "$ARM64_SETTINGS" sed "s/^${kv%%=*}=.*/$kv/" "$ARM64_SETTINGS" ||
+        die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
+    done
+  fi
+  # 저사양 호환이 바꿔 둔 값 중에 추천 설정이 정하지 않는 것(MetalFX 등)은 켜기 전으로 돌려요: 기록만 지우면 꺼진 채로 남아요
+  if [ -f "$LOW_SPEC_SAVED" ]; then
+    while IFS='=' read -r k v; do
+      case "$k=$v" in metalfx=[01]|metal_hud=[01]|launcher_close=[01]|wine_log=[012]) [ "$(setting "$k")" = "$v" ] || cmd_set "$k" "$v" >/dev/null </dev/null ;; esac
+    done < "$LOW_SPEC_SAVED"
+  fi
+  rm -f "$LOW_SPEC_SAVED" "$APP_HOME/low-spec.fsrmark"
+}
 cmd_mac_check() { # [--apply]
   local apply=0 chip mem gc pc air=0 bat=0 tier preset retina vcap flavor bgf k v kv free
   [ "${1:-}" = --apply ] && apply=1
@@ -95,10 +121,12 @@ cmd_mac_check() { # [--apply]
   echo "tier=$tier"
   echo "rec_preset=$preset"; echo "rec_retina=$retina"; echo "rec_vram_cap=$vcap"; echo "rec_runtime_flavor=$flavor"
   echo "rec_power_preset=$bat"; echo "rec_bg_fps=$bgf"; echo "rec_metal4=0"; echo "rec_display_auto=1"; echo "rec_mem_guard=1"
+  echo "rec_off=$(recommended_off_now)"
   [ $apply = 1 ] || return 0
-  for kv in "retina=$retina" "vram_cap=$vcap" "power_preset=$bat" "bg_fps=$bgf" "metal4=0" "display_auto=1" "mem_guard=1"; do
+  recommended_forget
+  for kv in $RECOMMENDED_OFF "retina=$retina" "vram_cap=$vcap" "power_preset=$bat" "bg_fps=$bgf" "metal4=0" "display_auto=1" "mem_guard=1"; do
     k="${kv%%=*}"; v="${kv#*=}"
-    [ "$(setting "$k")" = "$v" ] || cmd_set "$k" "$v" >/dev/null 2>&1 || true
+    [ "$(setting "$k")" = "$v" ] || cmd_set "$k" "$v" >/dev/null   # 못 쓰면 다 넣었다고 하지 않고 그 오류로 끝나요
   done
   # Wine 종류: 이미 깔린 Wine은 앱이 바꿔 끼워요 (내려받기가 있어서). 아직이면 설정만 바꿔서 처음 준비할 때 그 판을 받아요
   if [ "$flavor" != "$(setting runtime_flavor)" ] && ! runtime_custom; then

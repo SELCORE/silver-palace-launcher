@@ -16,6 +16,7 @@
 #   ./silverctl.sh install [설치파일.exe]  설치 프로그램을 Wine에서 돌려요 (없으면 다운로드 폴더에서 찾아요)
 #   ./silverctl.sh set-exe <game|launcher> <파일>   실행할 .exe를 직접 정해요
 #   ./silverctl.sh link-game <폴더>      다른 곳(윈도우 PC, 외장 SSD)에 받아 둔 게임 폴더를 가져와요 (APFS면 복제)
+#   ./silverctl.sh find-games [--all]    다른 Wine 앱(CrossOver 등)에 받아 둔 게임을 찾아요 (--all: Whisky와 외장 디스크까지)
 #   ./silverctl.sh probe [폴더]          게임 폴더를 검사해요: 엔진, DX11/DX12, 안티치트, 실행 파일
 #   ./silverctl.sh play --safe           안전 모드: 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 다리, 직접 넣은 환경 변수 없이 켜요
 #   ./silverctl.sh crash-fix <원인>      지난 판이 꺼진 원인(status의 crash_cause)을 한 번에 고쳐요 | safe-keep  안전 모드 값을 설정으로 굳혀요
@@ -81,9 +82,9 @@ unset WINEPREFIX WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEFSYNC CX_ROOT CX
 # 이 파일들과 여기는 앱이 몇 초마다 다시 돌려서, 맨 바깥에서는 파일을 read로 읽고 프로그램을 띄우지 않아요 (test/poll-cost.sh가 세요).
 SELF="${BASH_SOURCE[0]}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR=. ;; esac
-SILVER_PARTS="config base settings mac wine process change prefix runtime snapshots engine install play-state official-launcher
+SILVER_PARTS="config base core settings mac wine process change prefix runtime snapshots engine install play-state official-launcher
   download play game-config display game-mode play-watch memory perf crash shaders wine-log status report
-  storage accounts profile move-home update beta recovery"
+  storage accounts profile move-home find-game update beta recovery"
 for part in $SILVER_PARTS; do
   if [ ! -r "$SELF_DIR/silverctl/$part.sh" ]; then
     type die >/dev/null 2>&1 || { printf '오류: @런처 파일 일부가 없어요. 런처를 다시 설치해 주세요.\n' >&2; exit 1; }   # lint: ok untranslated the @ makes the app translate it, die() is in the part that is gone
@@ -110,12 +111,12 @@ main() {
   runtime_migrate
   settings_migrate
   case "$c" in
-    setup) cmd_setup ;; install-all) cmd_install_all "$@" ;; install-rosetta) cmd_install_rosetta ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
+    setup) cmd_setup "$@" ;; install-all) cmd_install_all "$@" ;; install-rosetta) cmd_install_rosetta ;; install-runtime) cmd_install_runtime "$@" ;; init-prefix) cmd_init_prefix ;;
     gptk-import) cmd_gptk_import "$@" ;; d3dmetal-license) cmd_d3dmetal_license "$@" ;; get-d3dmetal) cmd_get_d3dmetal "$@" ;; engine) cmd_engine "$@" ;;
     install|install-launcher) cmd_install_launcher "$@" ;; get-game) cmd_get_game "$@" ;; get-installer) cmd_get_installer ;; set-exe) cmd_set_exe "$@" ;;
     open-c) cmd_open_c ;; open-game) cmd_open_game ;;
     check-update) cmd_check_update "$@" ;; self-update) cmd_self_update "$@" ;; update-result) cmd_update_result ;; update-cancel) cmd_update_cancel ;;
-    self-rollback) cmd_self_rollback "$@" ;; runtime-rollback) cmd_runtime_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-exes) need_prefix; EXES_WHY=find-exes find_exes ;;
+    self-rollback) cmd_self_rollback "$@" ;; runtime-rollback) cmd_runtime_rollback "$@" ;; link-game) cmd_link_game "$@" ;; find-games) cmd_find_games "$@" ;; find-exes) need_prefix; EXES_WHY=find-exes find_exes ;;
     preset) cmd_preset "$@" ;; low-spec) cmd_low_spec "$@" ;; config-backup) cmd_config_backup "$@" ;; config-backups) cmd_config_backups ;; config-restore) cmd_config_restore "$@" ;;
     shader-cache) cmd_shader_cache "$@" ;; shader-warm) cmd_shader_warm "$@" ;; profile) cmd_profile "$@" ;; account) cmd_account "$@" ;; beta-code) cmd_beta_code "$@" ;;
     power-switch) cmd_power_switch ;; game-check) cmd_game_check ;; mac-check) cmd_mac_check "$@" ;;

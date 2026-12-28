@@ -35,26 +35,27 @@ space_check() {
   free="$(free_bytes "$(game_dir)")"; [[ "$free" =~ ^[0-9]+$ ]] || return 0
   [ "$free" -ge "$need" ] && return 0
   echo "space_short=$free|$need|$GAME_SPACE_GIB"
+  echo "space_snapshots=$(tm_snapshots "$APP_HOME")"
   warn "공간이 모자라요: %s GB가 필요한데 %s GB 남았어요." "$(( (need + 999999999) / 1000000000 ))" "$((free / 1000000000))"
   exit 3
 }
 # 받는 폴더를 한 번 재서 DLS_* 변수에 담아요 (download-status와 dl_state가 같이 써요). 지난번 잰 값과 견줘서 받는 중인지,
-# 푸는 중인지, 멈췄는지 정하고, 이번 값을 표본 파일에 적어요. DL_PEEK=1이면 견주기만 하고 적지 않아요: status가 3초마다
-# 도는 download-status 사이에 끼어 표본을 새로 쓰면, 바로 뒤의 download-status가 0초 사이를 재서 속도가 0으로 나와요.
+# 푸는 중인지, 멈췄는지 정하고, 이번 값을 표본 파일에 적어요. DL_PEEK=1이면 견주기만 하고 적지 않아요. 속도는 여기서 재지
+# 않아요: 공식 실행기가 몰아서 써서, 3초 사이만 보면 잘 받는 중에도 0이 나와요. 앱이 1분을 평균 내요 (app/Download.swift).
 dl_sample() {
   local now last=0 lastb=0 changed=0
   proc_fresh || proc_snap
-  DLS_bytes=0; DLS_parts=0; DLS_rate=0; DLS_state=""
-  game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="$(date +%s)"
+  DLS_bytes=0; DLS_parts=0; DLS_state=""
+  game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="${DL_AT:-$(date +%s)}"
   [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" 2>/dev/null || true
   [[ "$last" =~ ^[0-9]{1,12}$ && "$lastb" =~ ^[0-9]{1,18}$ ]] || { last=0; lastb=0; changed=0; }   # 없거나 깨진 표본은 첫 표본처럼 다뤄요
   [[ "$changed" =~ ^[0-9]{1,12}$ ]] || changed=0
+  last=$((10#$last)); lastb=$((10#$lastb)); changed=$((10#$changed))   # 앞에 0이 붙은 깨진 수(089)는 계산식이 8진수로 읽다가 멈춰요
   if [ -d "$DLS_dl" ]; then
     DLS_bytes=$(( $(kb_of "$DLS_dl") * 1024 ))
     DLS_parts="$(find "$DLS_dl" -type f -name '*.zip.[0-9]*' 2>/dev/null | wc -l | tr -d ' ' || true)"   # 실행기가 그사이 지운 파일이 있으면 find가 실패해요
     if [ "$last" -gt 0 ] && [ "$DLS_bytes" -gt "$lastb" ]; then
       DLS_state=downloading; changed=$now
-      [ "$now" -gt "$last" ] && DLS_rate=$(( (DLS_bytes - lastb) / (now - last) / 1048576 ))
     elif [ "$last" -gt 0 ] && [ "$DLS_bytes" -lt "$lastb" ]; then DLS_state=installing; changed=$now
     elif [ "$last" -eq 0 ]; then DLS_state=downloading   # 첫 표본: 아직 비교할 게 없어요
     # 그대로인 채로 실행기가 꺼져 있으면 30초, 떠 있으면 90초(푸는 중이나 잠깐 쉬는 틈일 수 있어요) 넘으면 멈춘 거예요
@@ -75,13 +76,24 @@ dl_sample() {
     changed=$now
   fi
   # 예약 시간 밖이라 런처가 멈춰 둔 받기
-  if [ -f "$DL_HELD" ] && [ -d "$DLS_dl" ] && pid_file_runs "$DL_GOV_PID" dl-govern; then DLS_state=scheduled; changed=$now; fi
+  if dl_held; then DLS_state=scheduled; changed=$now; fi
   [ "${DL_PEEK:-0}" != 1 ] || return 0
   [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
   # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
   write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true
 }
+dl_held() { [ -f "$DL_HELD" ] && [ -d "$DLS_dl" ] && pid_file_runs "$DL_GOV_PID" dl-govern; }
 cmd_download_status() {
+  local DL_AT DLS_dl; DL_AT="$(date +%s)"   # 견줄 때 셸 판과 Swift 판이 같은 때를 봐요
+  CORE_FACTS=""
+  if core_on; then
+    proc_snap; game_dir_read; DLS_dl="$REPLY/Downloading"
+    core_fact now "$DL_AT"; core_fact game_dir "$REPLY"; core_flag game_running game_up; core_flag launcher_running launcher_up
+    REPLY="${PROC_LAUNCHERS//$'\n'/,}"; core_fact launcher_pids "${REPLY%,}"; core_flag download_held dl_held
+  fi
+  core_answer download-status download_status_lines
+}
+download_status_lines() {
   local t="" d tenths
   dl_sample
   echo "state=$DLS_state"
@@ -90,7 +102,6 @@ cmd_download_status() {
   echo "bytes=$DLS_bytes"
   tenths=$(( (DLS_bytes * 10 + 536870912) / 1073741824 )); echo "gb=$((tenths / 10)).$((tenths % 10))"   # GB, 소수 한 자리로 반올림
   echo "parts=$DLS_parts"
-  echo "rate_mb=$DLS_rate"
   if launcher_up; then echo "launcher=running"; else echo "launcher=off"; fi
   if [ -f "$SHOW_FLAG" ]; then echo "window=shown"; else echo "window=hidden"; fi
   echo "game_dir=$DLS_dir"
@@ -147,7 +158,7 @@ launcher_has_open() { # <폴더>
 }
 cmd_download_resume() {
   local e dl b0 b1 i
-  need_prefix
+  need_start
   game_up && die "게임을 켜 둔 동안에는 이어 받을 수 없어요."
   dl="$(game_dir)/Downloading"
   [ -d "$dl" ] || die "이어 받을 게 없어요."
