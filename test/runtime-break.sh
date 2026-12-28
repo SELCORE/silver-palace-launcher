@@ -2,6 +2,7 @@
 # Breaks changing Wine on purpose: killed at every file command, a new Wine that doesn't run, two installs at once,
 # a wineserver that never ends. After each one there has to be a Wine that runs. Fake Wine, temp folders, no game.
 #   test/runtime-break.sh            CTL=<other silverctl.sh>   ONLY=<a section name>   STEP=<3: only every third kill>
+#   CORE_FAILS=1                     Swift is on and always crashes: the shell has to do all of it (needs no swiftc)
 #   CORE_FILE=<silvercore>           the parts that moved to Swift are done by it, and it may not leave one of them to the shell
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -26,6 +27,10 @@ if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$1" = -r ] && { shift; exec tac "$@"; }; exec /usr/bin/tail "$@"\n' > "$T/bin/tail"
   printf '#!/bin/bash\nexec cp -R "$@"\n' > "$T/bin/ditto"
   printf '#!/bin/bash\nexit 0\n' > "$T/bin/xattr"; chmod +x "$T/bin/"*
+fi
+if [ -n "${CORE_FAILS:-}" ]; then
+  [ "$(uname)" != Darwin ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
+  export SILVER_CORE=swift; printf '#!/bin/bash\necho "$1" >> "%s"; kill -SEGV $$\n' "$T/core-asked" > "$T/silvercore"; chmod +x "$T/silvercore"
 fi
 if [ -n "${CORE_FILE:-}" ]; then
   [ "$(uname)" != Darwin ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
@@ -266,5 +271,6 @@ if [ -n "${CORE_FILE:-}" ]; then
   ok "Swift left nothing to the shell" "$(grep -v -e ' 0$' -e ' 137$' "$T/core-did" 2>/dev/null | sort | uniq -c | tr '\n' ' ')" ""
   echo "  Swift was asked: $(cut -d ' ' -f 1 "$T/core-did" 2>/dev/null | sort | uniq -c | tr -s ' \n' ' ')"
 fi
+[ -z "${CORE_FAILS:-}" ] || echo "  crashed and taken over: $(sort "$T/core-asked" 2>/dev/null | uniq -c | tr -s ' \n' ' ')"
 echo "passed $PASS, failed $FAIL"
 [ "$FAIL" = 0 ]

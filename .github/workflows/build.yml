@@ -49,6 +49,9 @@ jobs:
       - name: runtime-break once more, with the Swift side changing Wine
         if: ${{ !cancelled() && matrix.test == 'wine-recovery' }}
         run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
+      - name: runtime-break with a Swift side that always crashes, the shell has to take over everywhere
+        if: ${{ !cancelled() && matrix.test == 'wine-recovery' }}
+        run: CORE_FAILS=1 STEP=3 ./test/runtime-break.sh
   # On its own: this is the only place where the Swift side meets a real mac, and the app job takes too long to wait for it.
   core-on-mac:
     runs-on: macos-15

@@ -3,8 +3,9 @@
 
 # 명령을 하나씩 Swift로 옮겨요. 옮긴 명령은 셸 판과 Swift 판이 함께 있고, 둘의 답이 같다고 확인될 때까지 셸 판이 답해요.
 # 어느 쪽이 답할지는 데이터 폴더의 .core 파일 첫 줄이나 SILVER_CORE로 정해요:
-#   shell    셸 판 (기본)
-#   swift    Swift 판. 파일이 없거나 0이 아닌 코드로 끝나면 셸 판이 대신 답해요 (Swift 판은 다 만든 다음에만 찍어서 반쪽 답이 없어요)
+#   shell    셸 판 (정식판의 기본)
+#   swift    Swift 판 (베타의 기본). 파일이 없거나 0이 아닌 코드로 끝나면 셸 판이 대신 답해요 (Swift 판은 다 만든 다음에만 찍어서 반쪽 답이 없어요).
+#            못 한 것은 logs/core-failed.log에 하루에 한 줄씩 적어요
 #   compare  셸 판이 답하고, Swift 판도 돌려서 다르면 logs/core-diff.log에 적어요. 파일을 고치는 명령이 있어서 Swift 판이 먼저,
 #            보기만 해요 (only_look). 받는 중에는 둘이 재는 사이에도 폴더가 커져서 bytes, gb, rate_mb가 조금 다를 수 있어요
 #   only     Swift 판만 (시험용: 대신 답하지 않고 실패해요)
@@ -12,12 +13,14 @@
 # .exe 이름을 보고 pgrep이 게임으로 알 수 있어요.
 CORE_CONTRACT=2   # 넘기는 값의 뜻이 바뀌면 core/Facts.swift의 contract와 같이 올려요
 CORE_LOG="$LOG_DIR/core-diff.log"
+CORE_FAILED="$LOG_DIR/core-failed.log"
+if [ "$CHANNEL" = beta ]; then CORE_DEFAULT=swift; else CORE_DEFAULT=shell; fi
 CORE_FACTS=""
 core_fact() { CORE_FACTS="$CORE_FACTS"$'\037'"$1=$2"; }   # <이름> <값>
 core_flag() { local k="$1"; shift; if "$@"; then core_fact "$k" 1; else core_fact "$k" 0; fi; }   # <이름> <명령…>
 core_mode_read() {
   REPLY="${SILVER_CORE:-}"
-  [ -n "$REPLY" ] || first_line "$APP_HOME/.core" shell
+  [ -n "$REPLY" ] || first_line "$APP_HOME/.core" "$CORE_DEFAULT"
   case "$REPLY" in swift|compare|only) ;; *) REPLY=shell ;; esac
 }
 core_on() { local REPLY; core_mode_read; [ "$REPLY" != shell ]; }   # Swift 판을 부를 건가요 (아니면 넘길 값을 모을 필요가 없어요)
@@ -27,12 +30,20 @@ core_run() { # <명령> [only_look]
   [ -x "$f" ] || return 1
   SILVER_FACTS="contract=$CORE_CONTRACT"$'\037'"only_look=${2:-0}"$'\037'"home=$APP_HOME$CORE_FACTS" "$f" "$1"
 }
+core_try() { # <명령>  Swift 판을 돌리고, 못 했으면 적어 두고 실패해요
+  local rc=0 l
+  core_run "$1" 2>/dev/null || rc=$?
+  [ $rc != 0 ] || return 0
+  l="$(date '+%Y-%m-%d') $1 rc=$rc"
+  if [ -d "$LOG_DIR" ] && ! grep -qxF -e "$l" "$CORE_FAILED" 2>/dev/null; then { echo "$l" >> "$CORE_FAILED"; } 2>/dev/null || true; trim_file "$CORE_FAILED" 200; fi
+  return 1
+}
 core_answer() { # <명령> <셸 판 함수>  CORE_FACTS를 채운 뒤에 불러요
   local REPLY a b
   core_mode_read
   case "$REPLY" in
     only) core_run "$1"; return ;;
-    swift) if core_run "$1" 2>/dev/null; then return 0; fi ;;
+    swift) if core_try "$1"; then return 0; fi ;;
     compare)
       b="$(core_run "$1" 1 2>&1)" || b="$b"$'\n'"(silvercore failed)"
       a="$("$2")"; printf '%s\n' "$a"
@@ -43,7 +54,7 @@ core_answer() { # <명령> <셸 판 함수>  CORE_FACTS를 채운 뒤에 불러�
 }
 core_do() { # <명령>  답 없이 일만 하는 명령. 0: Swift 판이 다 했어요, 1: 셸 판이 (처음부터, 또는 하다 만 데서부터) 해요
   local REPLY; core_mode_read
-  case "$REPLY" in swift) core_run "$1" 2>/dev/null ;; only) core_run "$1" || exit 1 ;; *) return 1 ;; esac
+  case "$REPLY" in swift) core_try "$1" ;; only) core_run "$1" || exit 1 ;; *) return 1 ;; esac
 }
 core_differs() { # <명령> <셸 판의 답> <Swift 판의 답>  다른 줄만 적어요
   [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null || return 0

@@ -314,11 +314,22 @@ answers "no silvercore"
 stand_in 'exit 1'; answers "damaged silvercore"
 stand_in '#!/bin/bash
 kill -SEGV $$'; answers "silvercore crashes"
+if [ "$(grep -c " settings rc=" "$H/logs/core-failed.log" 2>/dev/null)" = 2 ]; then good; else bad "each way it failed (1 and 139) belongs in the log once: $(cat "$H/logs/core-failed.log" 2>/dev/null)"; fi
+stand_in "#!/bin/bash
+exec '$T/core.good' hang"; t0=$SECONDS; answers "silvercore never answers"; if [ $((SECONDS - t0)) -ge 15 ] && [ $((SECONDS - t0)) -le 40 ]; then good; else bad "silvercore never answers: took $((SECONDS - t0)) s"; fi
 rm -f "$CORE"; cp "$T/core.good" "$CORE"
 perl -pi -e 's/^CORE_CONTRACT=\d+/CORE_CONTRACT=99/' "$T/app/silverctl/core.sh"; answers "an older script with a newer silvercore"
 if SILVER_CORE=only /bin/bash "$CTL" settings > "$T/out" 2>&1; then bad "silvercore took facts from another version"; else good; fi
 cp silverctl/core.sh "$T/app/silverctl/"
 echo swift > "$H/.core"; answers "turned on by the .core file"; rm "$H/.core"
+echo "== the beta asks Swift by itself, the normal app doesn't, and .core turns it off again"
+stand_in '#!/bin/bash
+echo "from swift"'
+who() { local r; if r="$(env -u SILVER_CORE /bin/bash "$CTL" settings 2>&1)" && [ "$r" = "from swift" ]; then r=swift; elif [ "$r" = "$(cat "$T/want")" ]; then r=shell; fi; if [ "$r" = "$2" ]; then good; else bad "$1: answered by '$(head -3 <<< "$r")', want $2"; fi; }
+who "the normal app" shell; echo beta > "$T/app/channel"; who "the beta" swift
+echo shell > "$H/.core"; who "the beta with it turned off" shell; rm "$H/.core"
+stand_in 'exit 1'; who "the beta with a damaged silvercore" shell
+rm -f "$CORE"; who "the beta without silvercore" shell; rm "$T/app/channel"
 echo "== the comparison itself notices a wrong answer"
 stand_in '#!/bin/bash
 echo engine=wrong'; SILVER_CORE=compare /bin/bash "$CTL" settings > "$T/out" 2>&1

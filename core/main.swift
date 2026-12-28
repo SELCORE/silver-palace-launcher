@@ -10,6 +10,13 @@ func environment(_ name: String) -> Text {
     guard let v = getenv(name) else { return "" }
     return Text(UnsafeRawBufferPointer(start: v, count: strlen(v)))
 }
+/// An answer that takes this long never comes (a disk that doesn't answer): end, so that the shell answers. Only for the
+/// commands that just look. The ones that change files may need long, and following a start does.
+func limitTime(_ command: String) {
+    guard ["status", "settings", "download-status", "processes", "hang"].contains(command) else { return }
+    signal(SIGALRM, SIG_DFL)
+    alarm(20)
+}
 func run(_ command: String, _ facts: Facts) throws -> Report {
     let home = Home(Path(try facts.text("home")))
     let settings = Settings(file: home.settings, overrides: environment("SILVER_OVERRIDE"))
@@ -26,6 +33,7 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "swap-wine": return try swapWine(facts, home: home)
     case "keep-old-wine": return try keepOldWine(facts, home: home)
     case "end-wine-swap": return try endWineSwap(facts, home: home)
+    case "hang": while true { pause() }   // test/core-parity.sh: does the time limit work
     default: throw Facts.Missing(name: "command")
     }
 }
@@ -33,7 +41,10 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
 do {
     let facts = try Facts(environment("SILVER_FACTS"))
     let onlyLook = try facts.flag("only_look")   // the shell answers this time, and changes the files itself
-    let report = try run(CommandLine.arguments.dropFirst().first ?? "", facts)
+    let command = CommandLine.arguments.dropFirst().first ?? ""
+    limitTime(command)
+    let report = try run(command, facts)
+    alarm(0)   // from here on it prints: no half answers
     exit(writeAll(onlyLook ? report.bytes : report.carryOut(), to: STDOUT_FILENO) ? 0 : 1)
 } catch {
     let what = (error as? Facts.Missing)?.name ?? (error is Process.Unreadable ? "process list" : error is Path.Failed ? "a file command failed" : "unknown")
