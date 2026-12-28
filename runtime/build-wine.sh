@@ -96,6 +96,7 @@
 #   window class (silver_first_class).
 # - gdi32: two threads that write text in the same new font at the same moment no longer freeze or crash
 #   (silver_text_cache).
+# - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
 #   up to 5 s (silver_boot_name).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
@@ -998,6 +999,33 @@ s = s.replace(old, """            ScriptCache *ours = *psc;
             free(ours->otm);
             free(ours);
 """)
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# WinHTTP and an answer that comes in pieces (Transfer-Encoding: chunked), when the first piece is a single
+# byte: "no length yet" is ~0 in 64 bits but was compared with ~0 in 32 bits, so the length of the answer came
+# out one too small, 0 for that byte. The program got an empty answer, and the connection went back to the pool
+# with the rest still in it, so the next request on it failed too (ERROR_WINHTTP_INVALID_SERVER_RESPONSE).
+# Newer Wine reads answers with new code that doesn't have the bug.
+silver_http_chunk() { # <dlls/winhttp>
+  python3 -I - "$1/request.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-http-chunk v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+for old, new in (
+        ('                if (request->content_length == ~0u) request->content_length = chunk_size;\n',
+         '                /* ' + tag + ': it has 64 bits */\n'
+         '                if (request->content_length == ~0ull) request->content_length = chunk_size;\n'),
+        ('    else if (request->content_length != ~0u)\n', '    else if (request->content_length != ~0ull)\n')):
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/winhttp/request.c: %r is not where silver_http_chunk expects it' % old.strip())
+    s = s.replace(old, new)
 open(path, 'w', encoding='utf-8').write(s)
 print('added ' + mark)
 PY
@@ -1927,6 +1955,7 @@ silver_boot_name programs/wineboot|wineboot: every start no longer asks the netw
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
+silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices

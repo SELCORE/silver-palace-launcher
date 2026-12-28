@@ -115,6 +115,13 @@ static DWORD WINAPI server( void *arg )
     return 0;
 }
 
+/* small ones matter: a piece of 1 byte is what WinHTTP in Wine 11.0 took for the end */
+static int body_size( void )
+{
+    static const int max[] = { 3, 200, 60000 };
+    return rnd( max[rnd( 3 )] );
+}
+
 static BOOL body_ok( const char *data, int size )
 {
     for (int i = 0; i < size; i++) if (data[i] != (char)(i * 7)) return FALSE;
@@ -125,7 +132,7 @@ static void op_http( void )
 {
     static const WCHAR *const kind[] = { L"/%d", L"/chunk/%d", L"/to/%d", L"/slow%d", L"/cut", L"/echo" };
     HINTERNET session = WinHttpOpen( L"storm", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0 ), con, req;
-    int what = rnd( ARRAYSIZE(kind) ), size = rnd( 2 ) ? rnd( 200 ) : rnd( 90000 ), got = 0;
+    int what = rnd( ARRAYSIZE(kind) ), size = body_size(), got = 0;
     char *data = malloc( 100000 );
     DWORD n = 1, status = 0, len = sizeof(status);
     WCHAR path[40];
@@ -154,7 +161,20 @@ static void op_http( void )
     free( data );
 }
 
-struct async { HANDLE event, closed; LONG got; DWORD error; char data[8192]; BOOL bad; };
+struct async { HANDLE event, closed; LONG got; DWORD error; char data[8192]; BOOL bad, dropped; CRITICAL_SECTION cs; };
+
+/* The handle may be another request's as soon as it is closed, so nobody uses it after that. */
+static void next_step( struct async *async, HINTERNET req, BOOL read )
+{
+    EnterCriticalSection( &async->cs );
+    if (async->dropped) ;
+    else if (read ? !WinHttpReadData( req, async->data, sizeof(async->data), NULL ) : !WinHttpReceiveResponse( req, NULL ))
+    {
+        async->error = GetLastError();
+        SetEvent( async->event );
+    }
+    LeaveCriticalSection( &async->cs );
+}
 
 static void CALLBACK http_callback( HINTERNET req, DWORD_PTR context, DWORD status, void *info, DWORD size )
 {
@@ -164,16 +184,14 @@ static void CALLBACK http_callback( HINTERNET req, DWORD_PTR context, DWORD stat
     switch (status)
     {
     case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-        if (!WinHttpReceiveResponse( req, NULL )) { async->error = GetLastError(); SetEvent( async->event ); }
-        break;
     case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
-        if (!WinHttpReadData( req, async->data, sizeof(async->data), NULL )) { async->error = GetLastError(); SetEvent( async->event ); }
+        next_step( async, req, status == WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE );
         break;
     case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
         for (DWORD i = 0; i < size; i++) if (async->data[i] != (char)((async->got + i) * 7)) async->bad = TRUE;
         async->got += size;
-        if (!size) SetEvent( async->event );
-        else if (!WinHttpReadData( req, async->data, sizeof(async->data), NULL )) { async->error = GetLastError(); SetEvent( async->event ); }
+        if (size) next_step( async, req, TRUE );
+        else SetEvent( async->event );
         break;
     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
         async->error = ((WINHTTP_ASYNC_RESULT *)info)->dwError;
@@ -190,16 +208,23 @@ static void op_ahttp( void )
 {
     HINTERNET session = WinHttpOpen( L"storm", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, WINHTTP_FLAG_ASYNC ), con, req;
     struct async async = { CreateEventW( NULL, FALSE, FALSE, NULL ), CreateEventW( NULL, FALSE, FALSE, NULL ) };
-    int size = rnd( 60000 ), drop = !rnd( 3 );
+    int size = body_size(), drop = !rnd( 3 );
     WCHAR path[40];
 
+    InitializeCriticalSection( &async.cs );
     WinHttpSetStatusCallback( session, http_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0 );
     con = WinHttpConnect( session, L"127.0.0.1", port, 0 );
     swprintf( path, 40, rnd( 2 ) ? L"/%d" : L"/chunk/%d", size );
     req = WinHttpOpenRequest( con, L"GET", path, NULL, NULL, NULL, 0 );
     CHECK( req, 0, 0 );
     CHECK( WinHttpSendRequest( req, NULL, 0, NULL, 0, 0, (DWORD_PTR)&async ), size, 0 );
-    if (drop) Sleep( rnd( 4 ) );
+    if (drop)
+    {
+        Sleep( rnd( 4 ) );
+        EnterCriticalSection( &async.cs );
+        async.dropped = TRUE;
+        LeaveCriticalSection( &async.cs );
+    }
     else
     {
         CHECK( WaitForSingleObject( async.event, 25000 ) == WAIT_OBJECT_0, async.got, size );
@@ -208,6 +233,7 @@ static void op_ahttp( void )
     CHECK( WinHttpCloseHandle( req ), 0, 0 );
     CHECK( WaitForSingleObject( async.closed, 25000 ) == WAIT_OBJECT_0, drop, async.got );
     CHECK( WinHttpCloseHandle( con ) && WinHttpCloseHandle( session ), 0, 0 );
+    DeleteCriticalSection( &async.cs );
     CloseHandle( async.event );
     CloseHandle( async.closed );
 }
@@ -221,7 +247,7 @@ BOOL WINAPI InternetCloseHandle( void * );
 static void op_inet( void )
 {
     void *session = InternetOpenA( "storm", 1 /* direct */, NULL, NULL, 0 ), *req;
-    int size = rnd( 60000 ), got = 0;
+    int size = body_size(), got = 0;
     char url[80], *data = malloc( 70000 );
     DWORD n;
 
