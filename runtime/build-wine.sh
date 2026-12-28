@@ -120,6 +120,7 @@
 # - ntdll: a Wine folder that was moved or renamed starts again. Links to its old place stayed in the temporary folder of
 #   macOS (silver_moved_wine).
 # - ntdll: every TransmitFile kept its 64 KB buffer (silver_transmit_leak).
+# - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
 # - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
 #   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
 # - ntdll, kernelbase: LockFileEx on a file opened for overlapped use said "pending" when somebody else had the lock and
@@ -881,6 +882,46 @@ edit('kernelbase/file.c', [("""    LARGE_INTEGER count, offset;
     }
     return set_ntstatus( status );
 """)])
+PY
+}
+silver_tls_key_leak() { # <dlls/secur32>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-tls-key-leak v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, old, new):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    if s.count(old) != 1:
+        sys.exit('ERROR: secur32/' + name + ' is not as silver_tls_key_leak expects it: ' + old.strip().split('\n')[0])
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s.replace(old, new))
+    print('applied ' + mark + ': ' + name)
+
+old = """        pgnutls_perror(ret);
+        pgnutls_privkey_deinit(key);
+        return NULL;
+    }
+
+    return x509key;
+"""
+edit('schannel_gnutls.c', old, old.replace("""    return x509key;
+""", """    pgnutls_privkey_deinit(key);  /* """ + where + """: x509key is a copy */
+    return x509key;
+"""))
+edit('schannel.c', """    if (creds->credential_use == SECPKG_CRED_OUTBOUND)
+    {
+        struct free_certificate_credentials_params params = { creds };
+""", """    /* """ + where + """: those of a server too, they
+     * hold its certificate and key */
+    {
+        struct free_certificate_credentials_params params = { creds };
+""")
 PY
 }
 silver_transmit_leak() { # <dlls/ntdll/unix/socket.c>
@@ -2491,6 +2532,7 @@ silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread po
 silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
 silver_moved_wine dlls/ntdll/unix/loader.c|ntdll: Wine still starts after its folder was moved or renamed (it kept links to the old place in the temporary folder until the next restart of the Mac)
 silver_transmit_leak dlls/ntdll/unix/socket.c|ntdll: every TransmitFile no longer keeps its 64 KB buffer
+silver_tls_key_leak dlls/secur32|secur32: the credentials of a secure connection with an own certificate are freed whole, key and all
 silver_file_lock dlls|ntdll, kernelbase: LockFileEx on a file opened for overlapped use waits for the lock of somebody else, it no longer lets the program go on without it
 silver_stack_guard dlls|ntdll, kernelbase: a program's handler for a full stack gets the room Windows promises (SetThreadStackGuarantee too), and a thread that has no room left ends the program instead of vanishing with its locks
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
