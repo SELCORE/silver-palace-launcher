@@ -115,6 +115,9 @@ jobs:
       - name: The mac runs out of memory while playing, the notice comes once (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/mem-low.sh
+      - name: The log's copy button never copies what it couldn't mask (app/LogCopy.swift with the real silverctl and broken ones)
+        if: ${{ !cancelled() }}
+        run: ./test/log-copy.sh
       - name: Banner buttons keep their text
         if: ${{ !cancelled() }}
         run: ./test/button-rows.sh

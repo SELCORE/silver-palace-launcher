@@ -28,10 +28,12 @@ cmd_gfx_probe() {
 }
 
 # GitHub 이슈에 붙일 보고서를 영어로 만들어요. 개인 정보(이메일, 사용자 이름, 홈 폴더, -Key 같은 실행 토큰, 긴 토큰)는 가려요.
+# 앱의 기록 화면에서 복사할 때도 이걸 거쳐요 (./silverctl.sh redact). 거기에는 사용자가 붙인 계정 이름이 든 명령 줄이 있어요.
 # macOS의 GPU 오류 이름은 40자가 넘어서 긴 토큰으로 가려졌어요 (이슈 #22). 앞부분이 그 이름이면 뒤에 표시(\001)를 넣어 끊고,
 # 가린 다음 표시를 지워요. 이름 뒤에 긴 토큰이 붙어 있으면 그건 그대로 가려져요.
 REDACT_MARK=$'\001'
-REDACT_SED='s/(-[Kk][Ee][Yy][=:])[^[:space:]"&;,]+/\1<hidden>/g
+REDACT_SED='s/^([$] silverctl account save ).*/\1<hidden>/
+s/(-[Kk][Ee][Yy][=:])[^[:space:]"&;,]+/\1<hidden>/g
 s/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)[^[:space:]"]+/\1<hidden>/g
 s/(([Tt][Oo][Kk][Ee][Nn]|[Tt][Ii][Cc][Kk][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ii][Gg][Nn][Aa][Tt][Uu][Rr][Ee]|[Ss][Ee][Ss][Ss][Ii][Oo][Nn][A-Za-z_]*)"?[[:space:]]*[=:][[:space:]]*"?)[^[:space:]"&;,]+/\1<hidden>/g
 s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z][A-Za-z]+/<email>/g
