@@ -1,7 +1,7 @@
 /* sp-netstorm: a few threads use sockets the way games, browsers and downloaders do: completion ports, AcceptEx and
  * ConnectEx, overlapped sends and receives on one socket, sockets that close or reset in the middle, datagrams, names,
  * notifications (sp-storm.h). Every byte is checked. Nothing here may hang, crash or give a wrong answer on Windows,
- * and nothing leaves the machine.
+ * and nothing leaves the machine. Only one at a time on a linux machine: two wineservers there get the same free port.
  *
  * sp-netstorm [seconds [threads [seed [op,op,...]]]]: all actions or the named ones. Files go to %TEMP%.
  * Build (i686 for the 32-bit one):
@@ -139,7 +139,7 @@ static void op_refused( void )
     closesocket( listener );
     CHECK( !WSAWaitForMultipleEvents( 1, &ov.hEvent, TRUE, 20000, FALSE ), 0, 0 );
     CHECK( !GetOverlappedResult( (HANDLE)a, &ov, &count, FALSE ) && GetLastError() == ERROR_OPERATION_ABORTED, GetLastError(), 0 );
-    if (bind( keeper, (void *)&addr, sizeof(addr) )) goto done;
+    if (bind( keeper, (void *)&addr, sizeof(addr) )) goto done;  /* somebody was faster */
 
     /* Windows tries for about two seconds before it says no */
     switch (rnd( 3 ))
