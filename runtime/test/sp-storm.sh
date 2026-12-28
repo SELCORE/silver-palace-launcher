@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-appstorm, sp-drvstorm, sp-soundstorm), in a throwaway prefix with
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-appstorm, sp-drvstorm, sp-soundstorm), in a throwaway prefix with
 # the null graphics driver, so nothing shows up on the screen, and with silence as the only sound. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,8 +19,11 @@ while read -r dir; do [ -d "$dir/ddk" ] && ddk+=("-I$dir/ddk"); done < <(x86_64-
 "$SERVER" -k; "$SERVER" -w  # explorer would keep the old driver
 
 run() { # <program> <args>...
-  local out="$TMP/out" rc
-  "$WINE" "$@" > "$out" 2>/dev/null; rc=$?
+  local out="$TMP/out" rc pid left=$((SECONDS_EACH + 120))
+  "$WINE" "$@" > "$out" 2>/dev/null & pid=$!
+  while kill -0 $pid 2>/dev/null && [ $left -gt 0 ]; do sleep 1; left=$((left - 1)); done
+  if [ $left = 0 ]; then echo "      no end in sight, killed"; "$SERVER" -k9; sleep 1; kill -9 $pid 2>/dev/null; fi   # the server itself can be the one that hangs
+  wait $pid 2>/dev/null; rc=$?
   if [ $rc = 0 ]; then echo "ok    ${1##*/} (${1%/*}) ${*:2}" | sed "s|$TMP/||"
   else failed=$((failed + 1)); echo "BAD   ${1##*/} ${*:2}: exit code $rc"; tr -d '\r' < "$out" | sed 's/^/      /' | head -40; fi
 }
@@ -29,6 +32,7 @@ for arch in "$@"; do
   cc() { "$arch-w64-mingw32-gcc" -O2 -Wall -static "$@" || { echo "can't build $2"; exit 2; }; }
   cc -o sp-exitwait.exe "$HERE/sp-exitwait.c"
   cc -shared -DSP_DLL -o sp-exitwait.dll "$HERE/sp-exitwait.c" -lsynchronization
+  cc -o sp-closewalk.exe "$HERE/sp-closewalk.c"
   cc -o sp-classrace.exe "$HERE/sp-classrace.c" -lgdi32 -lusp10
   cc -o sp-winstorm.exe "$HERE/sp-winstorm.c" -lgdi32
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
@@ -40,6 +44,7 @@ for arch in "$@"; do
   x86_64-w64-mingw32-gcc -O2 -Wall -DSP_SYS "${ddk[@]}" -nostdlib -Wl,--dynamicbase -Wl,--subsystem,native -Wl,-e,DriverEntry \
     -o sp-drvstorm.sys "$HERE/sp-drvstorm.c" -lntoskrnl || { echo "can't build the driver"; exit 2; }
   run "$TMP/$arch/sp-exitwait.exe" 1
+  run "$TMP/$arch/sp-closewalk.exe"
   run "$TMP/$arch/sp-classrace.exe" 300
   run "$TMP/$arch/sp-svcwait.exe" 6
   for seed in 1 2; do

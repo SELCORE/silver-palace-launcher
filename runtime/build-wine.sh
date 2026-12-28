@@ -94,6 +94,8 @@
 # - win32u: a program no longer freezes when one thread removes a window class while another one opens a window
 #   (silver_class_lock), or when one opens its first window while another one is loading a DLL that registers a
 #   window class (silver_first_class).
+# - wineserver: reading the window list at the moment the first window in it closes no longer sends the wineserver round in
+#   circles, which froze every program (silver_window_walk).
 # - gdi32: two threads that write text in the same new font at the same moment no longer freeze or crash
 #   (silver_text_cache).
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
@@ -909,6 +911,63 @@ PY
 # that loads a library, starts or ends. Now nobody has to wait for a thread that calls into the program: each
 # thread that gets there early does these calls itself (twice does no harm), only the registering is done once.
 # It also loads the two cursors once instead of the same one for each class. Newer Wine still has the bug.
+silver_window_walk() { # <server/window.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-window-walk v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    struct list *ptr = list_next( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+""", """    struct list *ptr;
+
+    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a window that is being created
+     * or destroyed is in the parent's other list, where this would never find the end */
+    if (!win->is_linked) return NULL;
+    ptr = list_next( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+"""),
+("""    struct list *ptr = list_prev( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+""", """    struct list *ptr;
+
+    if (!win->is_linked) return NULL;
+    ptr = list_prev( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+"""),
+("""    old_prev = win->is_linked ? win->entry.prev : NULL;
+    list_remove( &win->entry );  /* unlink it from the previous location */
+""", """    /* neither can another window go behind one that isn't in the list */
+    if (previous != WINPTR_TOP && previous != WINPTR_BOTTOM && previous != WINPTR_TOPMOST && !previous->is_linked)
+    {
+        if (win->is_linked) return 0;
+        previous = WINPTR_TOP;
+    }
+
+    old_prev = win->is_linked ? win->entry.prev : NULL;
+    list_remove( &win->entry );  /* unlink it from the previous location */
+    win->is_linked = 1;
+"""),
+("""    win->is_linked = 1;
+    return old_prev != win->entry.prev;
+""", """    return old_prev != win->entry.prev;
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/window.c: %r is not where silver_window_walk expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 silver_first_class() { # <dlls/win32u>
   python3 -I - "$1/class.c" <<'PY'
 import sys
@@ -1968,6 +2027,7 @@ silver_boot_name programs/wineboot|wineboot: every start no longer asks the netw
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
+silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
 silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty
 silver_dsound_release dlls/dsound|dsound: DirectSound opened by one thread while another one closes the last use of the same device no longer gets that dying device (crash later on)
