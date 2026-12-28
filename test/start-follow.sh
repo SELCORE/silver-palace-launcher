@@ -18,7 +18,7 @@ follow() { # <shell|only|swift> [ui]  lines in, what the app hears out, then wha
   rm -rf "$SILVER_HOME"; mkdir -p "$SILVER_HOME/playtime"
   CORE_DIR="$T" SILVER_CORE="$1" SILVER_UI="${2:-0}" /bin/bash -c '. "$1"; SELF_DIR="$CORE_DIR"
     go() { local tw tc tg tgw clicks dialogs res; start_follow "$APP_HOME/log" 1000000; echo "$tw,$tc,$tg,$tgw,$clicks,$dialogs,$res"; }
-    go; [ ! -e "$GAMEWIN_FLAG" ] || echo seen; [ -s "$APP_HOME/log" ] || rm -f "$APP_HOME/log"; ls -A "$APP_HOME" "$PLAY_DIR"; cat "$APP_HOME/log" 2>/dev/null' _ "$T/lib.sh" 2>/dev/null; }
+    go; [ ! -e "$GAMEWIN_FLAG" ] || echo seen; [ -s "$APP_HOME/log" ] || rm -f "$APP_HOME/log"; ls -A "$APP_HOME" "$PLAY_DIR" | grep -vx logs; cat "$APP_HOME/log" 2>/dev/null' _ "$T/lib.sh" 2>/dev/null; }
 good() { printf 'event=window ms=1001000\r\nevent=wnd ms=1001100 id=1 vis=1\r\nevent=click ms=1002000 n=1 id=5\r\nevent=dialog ms=1002500 id=7 n=1\r\nevent=dialog ms=1002600 id=7 n=2\r\nevent=click ms=1003000 n=2 id=5\r\nevent=game ms=1009000 n=1\r\nevent=gamewin ms=1025340 size=1920x1080\r\nresult=ok\r\n'; }
 
 for core in $both; do
