@@ -637,6 +637,101 @@ for n in names:
 print('applied ' + mark)
 PY
 }
+# A program that ends (ExitProcess) loses all its other threads first, then every DLL gets
+# DLL_PROCESS_DETACH. A DLL that then wants an SRW lock (std::mutex) or a one-time init one of those
+# threads had, or waits for a condition variable or a thread pool callback, waited for ever: the
+# window was gone, the process stayed. Windows ends the program when it would have to wait for such a
+# lock (since Windows 7), and waits for thread pool callbacks end. Newer Wine has the thread pool part
+# (bug 59178, Genshin Impact hangs when it is closed), the locks still hang in 11.21.
+# runtime/test/sp-exitwait.c shows it.
+silver_exit_waits() { # <dlls/ntdll>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-exit-waits v1'
+names = ('loader.c', 'sync.c', 'threadpool.c', 'ntdll_misc.h')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll has only part of ' + mark + ': run fetch for a new tree')
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/%s: %r is not where silver_exit_waits expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('ntdll_misc.h', '''extern void loader_init( CONTEXT *context, void **entry );
+''', '''extern void loader_init( CONTEXT *context, void **entry );
+extern const LARGE_INTEGER *exit_wait_timeout(void);  /* ''' + tag + ''' */
+extern void DECLSPEC_NORETURN exit_wait_failed(void);
+''')
+edit('loader.c', '''/******************************************************************
+ *		RtlExitUserProcess (NTDLL.@)
+ */
+void WINAPI RtlExitUserProcess( DWORD status )
+{
+    RtlEnterCriticalSection( &loader_section );
+    RtlAcquirePebLock();
+''', '''/* ''' + tag + ''':
+ * once the process is ending all its other threads are gone, so a wait without a timeout for
+ * something only they could do never ends. Such a wait gets exit_wait_timeout() (a thread on its
+ * way out may still let go of a lock in that time), then exit_wait_failed() ends the process. */
+static DWORD exit_code;
+
+const LARGE_INTEGER *exit_wait_timeout(void)
+{
+    static const LARGE_INTEGER timeout = { .QuadPart = -250 * 10000 };
+    return process_detaching ? &timeout : NULL;
+}
+
+void DECLSPEC_NORETURN exit_wait_failed(void)
+{
+    WARN( "a DLL waits for a thread that is gone, ending the process\\n" );
+    for (;;) NtTerminateProcess( GetCurrentProcess(), exit_code );
+}
+
+/******************************************************************
+ *		RtlExitUserProcess (NTDLL.@)
+ */
+void WINAPI RtlExitUserProcess( DWORD status )
+{
+    RtlEnterCriticalSection( &loader_section );
+    RtlAcquirePebLock();
+    exit_code = status;
+''')
+edit('sync.c', '''            if (InterlockedCompareExchangePointer( &once->Ptr, (void *)((ULONG_PTR)&next | 1),
+                                                   (void *)val ) == (void *)val)
+                NtWaitForKeyedEvent( 0, &next, FALSE, NULL );
+''', '''            if (InterlockedCompareExchangePointer( &once->Ptr, (void *)((ULONG_PTR)&next | 1),
+                                                   (void *)val ) == (void *)val &&
+                NtWaitForKeyedEvent( 0, &next, FALSE, exit_wait_timeout() ) == STATUS_TIMEOUT)
+                exit_wait_failed();  /* ''' + tag + ''' */
+''')
+edit('sync.c', '''    ret = NtWaitForAlertByThreadId( NULL, timeout );
+''', '''    if (timeout) ret = NtWaitForAlertByThreadId( NULL, timeout );
+    else if ((ret = NtWaitForAlertByThreadId( NULL, exit_wait_timeout() )) == STATUS_TIMEOUT)
+        exit_wait_failed();  /* ''' + tag + ''' */
+''')
+edit('threadpool.c', '''    while (!object_is_finished( object, group_wait ))
+''', '''    /* a callback is gone with its thread when the process ends (''' + tag + ''') */
+    while (!RtlDllShutdownInProgress() && !object_is_finished( object, group_wait ))
+''')
+edit('threadpool.c', '''        if (status == STATUS_PENDING)
+        {
+            NtWaitForSingleObject(event, FALSE, NULL);
+''', '''        if (status == STATUS_PENDING)
+        {
+            /* the callback is gone with its thread when the process ends (''' + tag + ''') */
+            if (!RtlDllShutdownInProgress()) NtWaitForSingleObject(event, FALSE, NULL);
+''')
+for name, text in files.items():
+    open(d + '/' + name, 'w', encoding='utf-8').write(text)
+print('added ' + mark)
+PY
+}
 # TerminateThread on a thread inside ntdll's Unix side could leave a lock taken for ever, after which
 # the process hung or, once macOS gave the dead thread's port name to a new thread, os_unfair_lock
 # trapped (illegal instruction) and CreateThread, ReadFile and other calls failed with 0xC000001D.
@@ -1463,6 +1558,7 @@ silver_alias_first dlls/ntdll/unix|ntdll: WaitForMultipleObjects with two handle
 silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms end within about 50 us of their time instead of up to 2 ms (Sleep 4 ms) late, and a relative timeout counts on the monotonic clock, so a wait never ends early
 silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
+silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
