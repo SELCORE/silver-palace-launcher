@@ -847,6 +847,70 @@ static void op_named( void )
 static void CALLBACK tpwait_cb( TP_CALLBACK_INSTANCE *instance, void *arg, TP_WAIT *wait, TP_WAIT_RESULT result ) { InterlockedIncrement( arg ); }
 static void CALLBACK tptimer_cb( TP_CALLBACK_INSTANCE *instance, void *arg, TP_TIMER *timer ) { InterlockedIncrement( arg ); }
 
+struct tpcancel { HANDLE gate, busy; DWORD tids[32]; LONG runs; };
+
+static void CALLBACK tpcancel_block( TP_CALLBACK_INSTANCE *inst, void *ctx, TP_WORK *work )
+{
+    struct tpcancel *c = ctx;
+    SetEvent( c->busy );
+    WaitForSingleObject( c->gate, 25000 );
+}
+
+static void CALLBACK tpcancel_note( TP_CALLBACK_INSTANCE *inst, void *ctx, TP_WORK *work )
+{
+    struct tpcancel *c = ctx;
+    c->tids[(InterlockedIncrement( &c->runs ) - 1) % 32] = GetCurrentThreadId();
+}
+
+/* work that is cancelled before it starts must not count as a thread at work: jobs that come one after the other
+   need one thread, not a new one each */
+static void op_tpcancel( void )
+{
+    struct tpcancel c = { CreateEventW( NULL, FALSE, FALSE, NULL ), CreateEventW( NULL, FALSE, FALSE, NULL ) };
+    TP_CALLBACK_ENVIRON env;
+    TP_POOL *pool = CreateThreadpool( NULL );
+    TP_WORK *block, *note;
+    int i, j, threads = 0, cancels = 1 + rnd( 12 );
+
+    SetThreadpoolThreadMaximum( pool, 1 );
+    InitializeThreadpoolEnvironment( &env );
+    SetThreadpoolCallbackPool( &env, pool );
+    block = CreateThreadpoolWork( tpcancel_block, &c, &env );
+    note = CreateThreadpoolWork( tpcancel_note, &c, &env );
+
+    SubmitThreadpoolWork( block );
+    WaitForSingleObject( c.busy, 25000 );
+    for (i = 0; i < cancels; i++)
+    {
+        SubmitThreadpoolWork( note );
+        WaitForThreadpoolWorkCallbacks( note, TRUE );
+    }
+    CHECK( !c.runs, c.runs, cancels );
+    SetEvent( c.gate );
+    WaitForThreadpoolWorkCallbacks( block, FALSE );
+
+    c.runs = 0;
+    SetThreadpoolThreadMaximum( pool, 16 );
+    for (i = 0; i < 32; i++)
+    {
+        SubmitThreadpoolWork( note );
+        WaitForThreadpoolWorkCallbacks( note, FALSE );
+    }
+    CHECK( c.runs == 32, c.runs, cancels );
+    for (i = 0; i < 32; i++)
+    {
+        for (j = 0; j < i && c.tids[j] != c.tids[i]; j++) ;
+        threads += j == i;
+    }
+    CHECK( threads <= 3, threads, cancels );
+
+    CloseThreadpoolWork( block );
+    CloseThreadpoolWork( note );
+    CloseThreadpool( pool );
+    CloseHandle( c.gate );
+    CloseHandle( c.busy );
+}
+
 static void op_tpwait( void )
 {
     HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
@@ -1015,7 +1079,7 @@ static const struct storm_op ops[] =
     { "clock", op_clock }, { "process", op_process }, { "snapshot", op_snapshot }, { "query", op_query },
     { "handles", op_handles }, { "job", op_job }, { "remote", op_remote }, { "cancel", op_cancel },
     { "dirwatch", op_dirwatch }, { "regnotify", op_regnotify }, { "tls", op_tls }, { "meet", op_meet },
-    { "named", op_named }, { "tpwait", op_tpwait }, { "pingpong", op_pingpong }, { "heaps", op_heaps },
+    { "named", op_named }, { "tpwait", op_tpwait }, { "tpcancel", op_tpcancel }, { "pingpong", op_pingpong }, { "heaps", op_heaps },
     { "mapfile", op_mapfile }, { "image", op_image }, { "env", op_env }, { "dup", op_dup },
 };
 

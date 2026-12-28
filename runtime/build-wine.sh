@@ -104,6 +104,8 @@
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - ntdll: throwing away a timer queue while two or more of its timers are at work no longer loops for ever
 #   (silver_timer_queue).
+# - ntdll: cancelling thread pool work before it starts no longer costs a thread for good. After many cancels every small
+#   job started a new thread, up to 500 of them (silver_pool_busy).
 # - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
 #   up to 5 s (silver_boot_name).
 # - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
@@ -673,6 +675,31 @@ PY
 # lock (since Windows 7), and waits for thread pool callbacks end. Newer Wine has the thread pool part
 # (bug 59178, Genshin Impact hangs when it is closed), the locks still hang in 11.21.
 # runtime/test/sp-exitwait.c shows it.
+silver_pool_busy() { # <dlls/ntdll/threadpool.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pool-busy v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """        object->num_pending_callbacks = 0;
+        list_remove( &object->pool_entry );
+"""
+new = """        object->num_pending_callbacks = 0;
+        list_remove( &object->pool_entry );
+        /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the other half of
+           tp_object_prio_queue. Without it the pool thinks one more thread is at work after every cancel. */
+        pool->num_busy_workers--;
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: threadpool.c: tp_object_cancel is not where silver_pool_busy expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
 silver_timer_queue() { # <dlls/ntdll/threadpool.c>
   python3 -I - "$1" <<'PY'
 import sys
@@ -2178,6 +2205,7 @@ silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms e
 silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
 silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
+silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread pool has not started yet no longer makes the pool start a new thread for every later job (up to 500 idle threads)
 silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
