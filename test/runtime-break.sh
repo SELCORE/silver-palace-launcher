@@ -30,7 +30,7 @@ if [ "$(uname)" != Darwin ]; then
 fi
 if [ -n "${CORE_FAILS:-}" ]; then
   [ "$(uname)" != Darwin ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
-  export SILVER_CORE=swift; printf '#!/bin/bash\necho "$1" >> "%s"; kill -SEGV $$\n' "$T/core-asked" > "$T/silvercore"; chmod +x "$T/silvercore"
+  export SILVER_CORE=swift; printf '#!/bin/bash\necho "$1" >> "%s"; kill -KILL $$\n' "$T/core-asked" > "$T/silvercore"; chmod +x "$T/silvercore"
 fi
 if [ -n "${CORE_FILE:-}" ]; then
   [ "$(uname)" != Darwin ] || { ./test/one-file.sh "$CTL" > "$T/ctl.sh"; CTL="$T/ctl.sh"; }
