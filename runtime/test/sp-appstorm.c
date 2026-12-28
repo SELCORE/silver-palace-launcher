@@ -905,6 +905,23 @@ static DWORD WINAPI rpc_client( void *binding )
     return status;
 }
 
+/* every thread copies the same connection description and frees its copy */
+static RPC_BINDING_HANDLE rpc_shared;
+
+static void op_rpccopy( void )
+{
+    RPC_BINDING_HANDLE copy;
+    RPC_CSTR string = NULL;
+
+    for (int i = 0; i < 200; i++)
+    {
+        CHECK( !RpcBindingCopy( rpc_shared, &copy ), i, 0 );
+        if (!i) CHECK( !RpcBindingToStringBindingA( copy, &string ) && !strcmp( (char *)string, "ncalrpc:[sp-rpc-shared]" ), 0, 0 );
+        CHECK( !RpcBindingFree( &copy ) && !copy, i, 0 );
+    }
+    RpcStringFreeA( &string );
+}
+
 /* a service that is not there yet, that two threads talk to at the same moment, and that dies and comes back */
 static void op_rpc( void )
 {
@@ -954,7 +971,7 @@ static const struct storm_op ops[] =
 {
     { "http", op_http }, { "ahttp", op_ahttp }, { "inet", op_inet }, { "wmi", op_wmi }, { "crypt", op_crypt }, { "cert", op_cert },
     { "dump", op_dump }, { "xml", op_xml }, { "marshal", op_marshal }, { "picture", op_picture }, { "shell", op_shell },
-    { "services", op_services }, { "rpc", op_rpc }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
+    { "services", op_services }, { "rpc", op_rpc }, { "rpccopy", op_rpccopy }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
     { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "locale", op_locale }, { "actctx", op_actctx },
     { "stack", op_stack }, { "counters", op_counters },
 };
@@ -971,6 +988,7 @@ int main( int argc, char **argv )
     SetErrorMode( SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS );
     WSAStartup( MAKEWORD( 2, 2 ), &wsa );
     InitializeCriticalSection( &dbghelp_cs );
+    if (RpcBindingFromStringBindingA( (RPC_CSTR)"ncalrpc:[sp-rpc-shared]", &rpc_shared )) return 4;
     listener = socket( AF_INET, SOCK_STREAM, 0 );
     if (bind( listener, (void *)&addr, len ) || listen( listener, 64 ) || getsockname( listener, (void *)&addr, &len )) return 4;
     port = ntohs( addr.sin_port );

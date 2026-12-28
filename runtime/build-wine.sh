@@ -110,6 +110,11 @@
 #   up to 5 s (silver_boot_name).
 # - rpcrt4: two threads that talk to the service manager (or another Windows service) for the first time at the same
 #   moment no longer get "invalid handle" for handles that are fine (silver_rpc_group).
+# - rpcrt4: every look at the service manager kept its connection description for good, and the count of who uses a
+#   connection went wrong when two threads copied one at the same moment (silver_rpc_binding).
+# - sechost: that leak also kept the connection itself, which was good for the speed. One is kept on purpose now
+#   (silver_service_link).
+# - wbemprox: every question for Win32_ComputerSystem kept two strings (silver_wmi_leak).
 # - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
 #   away (silver_dsound_release).
 # - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
@@ -2212,6 +2217,9 @@ silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer l
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
 silver_rpc_group dlls/rpcrt4/rpc_assoc.c|rpcrt4: when two threads ask a Windows service something at the same moment, a handle that one of them just opened is no longer called invalid now and then (error 6)
+silver_rpc_binding dlls/rpcrt4|rpcrt4: opening the service manager no longer keeps memory every time, and copying a connection description in two threads no longer miscounts its users (a crash much later)
+silver_service_link dlls/sechost/service.c|sechost: a program keeps one connection to the service manager instead of making a new one for every OpenSCManager
+silver_wmi_leak dlls/wbemprox/builtin.c|wbemprox: asking WMI for Win32_ComputerSystem no longer keeps the maker and the model every time
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
@@ -4395,6 +4403,128 @@ s = swap(s, """    if (InterlockedDecrement(&assoc->connection_cnt))
 """, 'RpcAssoc_ConnectionReleased')
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
     f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_rpc_binding() { # <dlls/rpcrt4>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-rpc-binding v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: rpcrt4/' + name + ' is not as silver_rpc_binding expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ndr_stubless.c', [("""            hbinding = client_get_handle(stub_msg, proc_header, handle_format);
+""", """        {
+            /* """ + where + """: the cleanup below gives back
+               what it finds here. It had a copy from before there was a handle. */
+            hbinding = client_get_handle(stub_msg, proc_header, handle_format);
+            finally_ctx.hbinding = hbinding;
+        }
+""")])
+edit('rpc_assoc.h', [("""ULONG RpcAssoc_Release(RpcAssoc *assoc);
+""", """void RpcAssoc_AddRef(RpcAssoc *assoc); /* """ + where + """ */
+ULONG RpcAssoc_Release(RpcAssoc *assoc);
+""")])
+edit('rpc_assoc.c', [("""ULONG RpcAssoc_Release(RpcAssoc *assoc)
+{
+""", """/* """ + where + """ */
+void RpcAssoc_AddRef(RpcAssoc *assoc)
+{
+    EnterCriticalSection(&assoc_list_cs);
+    assoc->refs++;
+    LeaveCriticalSection(&assoc_list_cs);
+}
+
+ULONG RpcAssoc_Release(RpcAssoc *assoc)
+{
+""")])
+edit('rpc_binding.c', [("""  if (SrcBinding->Assoc) SrcBinding->Assoc->refs++;
+""", """  /* """ + where + """: this counted without the lock */
+  if (SrcBinding->Assoc) RpcAssoc_AddRef(SrcBinding->Assoc);
+""")])
+PY
+}
+silver_service_link() { # <dlls/sechost/service.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-service-link v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(old, new, what):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: sechost/service.c: ' + what + ' is not where silver_service_link expects it')
+    s = s.replace(old, new)
+
+swap("""static handle_t rpc_wstr_bind( RPC_WSTR str )
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: hold on to the connection to this
+   machine's service manager, so that looking at the services every now and then does not make a new one each time */
+static handle_t keep_link( const void *machine, handle_t rpc_handle )
+{
+    static void *kept;
+    handle_t copy;
+
+    if (!machine && !kept && !RpcBindingCopy( rpc_handle, &copy ) && InterlockedCompareExchangePointer( &kept, copy, NULL ))
+        RpcBindingFree( &copy );
+    return rpc_handle;
+}
+
+static handle_t rpc_wstr_bind( RPC_WSTR str )
+""", 'rpc_wstr_bind')
+for call in ('W', 'A'):
+    head, tail = s.split('RpcBindingFromStringBinding' + call + '( binding_str, &rpc_handle );', 1)
+    if tail.count('    return rpc_handle;\n') < 1:
+        sys.exit('ERROR: sechost/service.c: the end of the ' + call + ' bind is not where silver_service_link expects it')
+    s = head + 'RpcBindingFromStringBinding' + call + '( binding_str, &rpc_handle );' + tail.replace(
+        '    return rpc_handle;\n', '    return keep_link( str, rpc_handle );\n', 1)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_wmi_leak() { # <dlls/wbemprox/builtin.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-wmi-leak v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """    { L"Manufacturer",              CIM_STRING },
+    { L"Model",                     CIM_STRING },
+    { L"Name",                      CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfLogicalProcessors", CIM_UINT32 },
+"""
+new = """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: these two are copies that
+       have to be freed with the row */
+    { L"Manufacturer",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Model",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                      CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfLogicalProcessors", CIM_UINT32 },
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: wbemprox/builtin.c: Win32_ComputerSystem is not where silver_wmi_leak expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
 print('applied ' + mark)
 PY
 }
