@@ -7,7 +7,7 @@
  * Build (i686 for the 32-bit one):
  *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-appstorm.exe sp-appstorm.c -lws2_32 -liphlpapi -lwinhttp -lwininet \
  *     -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion \
- *     -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4
+ *     -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4 -lsecur32
  */
 #define _WIN32_WINNT 0x0A00
 #define COBJMACROS
@@ -18,6 +18,9 @@
 #include <winhttp.h>
 #include <wincrypt.h>
 #include <bcrypt.h>
+#define SECURITY_WIN32
+#include <security.h>
+#include <schannel.h>
 #include <dbghelp.h>
 #include <initguid.h>
 #include <wbemidl.h>
@@ -342,6 +345,142 @@ static void op_crypt( void )
            CryptGetHashParam( old, HP_HASHVAL, out, &len, 0 ) && out[0] == 0x90 && out[1] == 0x01, out[0], out[1] );
     CryptDestroyHash( old );
     CryptReleaseContext( prov, 0 );
+}
+
+/* a certificate of our own, for op_tls */
+static const CERT_CONTEXT *make_certificate(void)
+{
+    CRYPT_KEY_PROV_INFO info = { (WCHAR *)L"sp-appstorm", NULL, PROV_RSA_SCHANNEL, 0, 0, NULL, AT_KEYEXCHANGE };
+    BYTE name[64];
+    CERT_NAME_BLOB subject = { sizeof(name), name };
+    const CERT_CONTEXT *cert;
+    HCRYPTPROV prov;
+    HCRYPTKEY key;
+
+    CryptAcquireContextW( &prov, info.pwszContainerName, NULL, PROV_RSA_SCHANNEL, CRYPT_DELETEKEYSET );
+    if (!CryptAcquireContextW( &prov, info.pwszContainerName, NULL, PROV_RSA_SCHANNEL, CRYPT_NEWKEYSET )) return NULL;
+    if (!CryptGenKey( prov, AT_KEYEXCHANGE, 2048 << 16 | CRYPT_EXPORTABLE, &key )) return NULL;
+    CryptDestroyKey( key );
+    if (!CertStrToNameW( X509_ASN_ENCODING, L"CN=storm", CERT_X500_NAME_STR, NULL, name, &subject.cbData, NULL )) return NULL;
+    cert = CertCreateSelfSignCertificate( prov, &subject, 0, &info, NULL, NULL, NULL, NULL );
+    CryptReleaseContext( prov, 0 );
+    return cert;
+}
+
+/* one side of a TLS connection takes what the other one said and answers */
+static SECURITY_STATUS tls_step( CredHandle *cred, CtxtHandle *ctx, BOOL *have, BOOL server, BYTE *in, DWORD *in_size, BYTE *out, DWORD *out_size )
+{
+    SecBuffer inb[2] = { { *in_size, SECBUFFER_TOKEN, in }, { 0, SECBUFFER_EMPTY, NULL } }, outb = { 0, SECBUFFER_TOKEN, NULL };
+    SecBufferDesc ind = { SECBUFFER_VERSION, 2, inb }, outd = { SECBUFFER_VERSION, 1, &outb };
+    SECURITY_STATUS status;
+    ULONG attr;
+
+    if (server) status = AcceptSecurityContext( cred, *have ? ctx : NULL, &ind, ASC_REQ_ALLOCATE_MEMORY | ASC_REQ_STREAM | ASC_REQ_CONFIDENTIALITY,
+                                                0, ctx, &outd, &attr, NULL );
+    else status = InitializeSecurityContextW( cred, *have ? ctx : NULL, (WCHAR *)L"storm", ISC_REQ_ALLOCATE_MEMORY | ISC_REQ_STREAM |
+                                              ISC_REQ_CONFIDENTIALITY | ISC_REQ_MANUAL_CRED_VALIDATION, 0, 0, *in_size ? &ind : NULL, 0, ctx, &outd, &attr, NULL );
+    if (status < 0) return status;
+    *have = TRUE;
+    if (inb[1].BufferType != SECBUFFER_EXTRA) inb[1].cbBuffer = 0;
+    memmove( in, in + *in_size - inb[1].cbBuffer, inb[1].cbBuffer );
+    *in_size = inb[1].cbBuffer;
+    if (outb.pvBuffer)
+    {
+        CHECK( *out_size + outb.cbBuffer <= 20000, *out_size, outb.cbBuffer );
+        memcpy( out + *out_size, outb.pvBuffer, outb.cbBuffer );
+        *out_size += outb.cbBuffer;
+        FreeContextBuffer( outb.pvBuffer );
+    }
+    return status;
+}
+
+static const CERT_CONTEXT *tls_cert;
+static CredHandle tls_shared[2];
+
+static SECURITY_STATUS tls_cred( CredHandle *cred, BOOL server )
+{
+    SCHANNEL_CRED data = { SCHANNEL_CRED_VERSION, server, server ? &tls_cert : NULL };
+
+    data.dwFlags = SCH_CRED_MANUAL_CRED_VALIDATION | SCH_CRED_NO_DEFAULT_CREDS;
+    return AcquireCredentialsHandleW( NULL, (WCHAR *)UNISP_NAME_W, server ? SECPKG_CRED_INBOUND : SECPKG_CRED_OUTBOUND, NULL, &data, NULL, NULL, cred, NULL );
+}
+
+/* both sides of a secure connection, as winhttp and the launchers of games make them, without a network between them */
+static void op_tls( void )
+{
+    BYTE *mem = malloc( 100000 ), *said[2] = { mem, mem + 20000 }, *text = mem + 40000, *copy = mem + 70000;
+    DWORD size[2] = { 0, 0 };
+    BOOL have[2] = { 0 }, done[2] = { 0 }, own = rnd( 2 );
+    CredHandle cred[2];
+    CtxtHandle ctx[2];
+    SECURITY_STATUS status = 0;
+    SecPkgContext_StreamSizes sizes;
+    const CERT_CONTEXT *cert = NULL;
+
+    for (int i = 0; i < 2; i++)
+    {
+        if (own) CHECK( !(status = tls_cred( &cred[i], i )), status, i );
+        else cred[i] = tls_shared[i];
+    }
+    for (int step = 0; step < 20 && !(done[0] && done[1] && !size[0] && !size[1]); step++)
+    {
+        int side = step & 1;
+
+        if (step && !size[side]) continue;
+        status = tls_step( &cred[side], &ctx[side], &have[side], side, said[side], &size[side], said[!side], &size[!side] );
+        CHECK( status >= 0, status, step );
+        if (status < 0) break;
+        if (status == SEC_E_OK) done[side] = TRUE;
+    }
+    CHECK( done[0] && done[1], done[0], done[1] );
+    if (done[0] && done[1])
+    {
+        CHECK( !(status = QueryContextAttributesW( &ctx[0], SECPKG_ATTR_REMOTE_CERT_CONTEXT, &cert )) && cert, status, 0 );
+        if (cert) CHECK( cert->cbCertEncoded == tls_cert->cbCertEncoded, cert->cbCertEncoded, tls_cert->cbCertEncoded );
+        CertFreeCertificateContext( cert );
+        for (int i = rnd( 6 ); i; i--)
+        {
+            int side = rnd( 2 );
+            DWORD len;
+
+            CHECK( !(status = QueryContextAttributesW( &ctx[side], SECPKG_ATTR_STREAM_SIZES, &sizes )), status, side );
+            len = 1 + rnd( min( sizes.cbMaximumMessage, 16000 ) );
+            for (int j = 0; j < len; j++) text[sizes.cbHeader + j] = copy[j] = rnd( 256 );
+            SecBuffer buf[4] = { { sizes.cbHeader, SECBUFFER_STREAM_HEADER, text }, { len, SECBUFFER_DATA, text + sizes.cbHeader },
+                                 { sizes.cbTrailer, SECBUFFER_STREAM_TRAILER, text + sizes.cbHeader + len }, { 0, SECBUFFER_EMPTY, NULL } };
+            SecBufferDesc desc = { SECBUFFER_VERSION, 4, buf };
+            CHECK( !(status = EncryptMessage( &ctx[side], 0, &desc, 0 )), status, len );
+            len = buf[0].cbBuffer + buf[1].cbBuffer + buf[2].cbBuffer;
+            memset( buf, 0, sizeof(buf) );
+            buf[0].BufferType = SECBUFFER_DATA;
+            buf[0].cbBuffer = len;
+            buf[0].pvBuffer = text;
+            CHECK( !(status = DecryptMessage( &ctx[!side], &desc, 0, NULL )), status, len );
+            CHECK( buf[1].BufferType == SECBUFFER_DATA && !memcmp( buf[1].pvBuffer, copy, buf[1].cbBuffer ), buf[1].BufferType, buf[1].cbBuffer );
+        }
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        if (have[i]) DeleteSecurityContext( &ctx[i] );
+        if (own) FreeCredentialsHandle( &cred[i] );
+    }
+    free( mem );
+}
+
+/* secrets that only this user can read back */
+static void op_protect( void )
+{
+    BYTE secret[300];
+    DATA_BLOB in = { 1 + rnd( 300 ), secret }, coded = {0}, back = {0};
+    WCHAR *about = NULL;
+
+    for (int i = 0; i < in.cbData; i++) secret[i] = rnd( 256 );
+    CHECK( CryptProtectData( &in, L"storm", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &coded ), in.cbData, 0 );
+    CHECK( CryptUnprotectData( &coded, &about, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &back ), coded.cbData, 0 );
+    CHECK( back.cbData == in.cbData && !memcmp( back.pbData, secret, in.cbData ) && about && !wcscmp( about, L"storm" ), back.cbData, in.cbData );
+    LocalFree( about );
+    LocalFree( coded.pbData );
+    LocalFree( back.pbData );
 }
 
 static void op_cert( void )
@@ -970,6 +1109,7 @@ static void op_rpc( void )
 static const struct storm_op ops[] =
 {
     { "http", op_http }, { "ahttp", op_ahttp }, { "inet", op_inet }, { "wmi", op_wmi }, { "crypt", op_crypt }, { "cert", op_cert },
+    { "tls", op_tls }, { "protect", op_protect },
     { "dump", op_dump }, { "xml", op_xml }, { "marshal", op_marshal }, { "picture", op_picture }, { "shell", op_shell },
     { "services", op_services }, { "rpc", op_rpc }, { "rpccopy", op_rpccopy }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
     { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "locale", op_locale }, { "actctx", op_actctx },
@@ -989,6 +1129,7 @@ int main( int argc, char **argv )
     WSAStartup( MAKEWORD( 2, 2 ), &wsa );
     InitializeCriticalSection( &dbghelp_cs );
     if (RpcBindingFromStringBindingA( (RPC_CSTR)"ncalrpc:[sp-rpc-shared]", &rpc_shared )) return 4;
+    if (!(tls_cert = make_certificate()) || tls_cred( &tls_shared[0], FALSE ) || tls_cred( &tls_shared[1], TRUE )) return 5;
     listener = socket( AF_INET, SOCK_STREAM, 0 );
     if (bind( listener, (void *)&addr, len ) || listen( listener, 64 ) || getsockname( listener, (void *)&addr, &len )) return 4;
     port = ntohs( addr.sin_port );

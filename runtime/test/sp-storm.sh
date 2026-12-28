@@ -17,7 +17,11 @@ kern=(); [ "$(uname)" != Darwin ] || { kern=(-dirwatch); echo "note: watching a 
 ddk=()   # the driver headers include each other without their folder
 while read -r dir; do [ -d "$dir/ddk" ] && ddk+=("-I$dir/ddk"); done < <(x86_64-w64-mingw32-gcc -E -Wp,-v -xc /dev/null 2>&1 >/dev/null)
 
-WINEDLLOVERRIDES="$WINEDLLOVERRIDES;winemac.drv,winex11.drv=" "$WINE" wineboot -i && "$SERVER" -w  # no window for a slow first start either
+# no window for a slow first start either
+WINEDLLOVERRIDES="$WINEDLLOVERRIDES;winemac.drv,winex11.drv=" "$WINE" wineboot -i
+managers="$("$WINE" tasklist | tr -d '\r' | grep -c '^services.exe')"   # two of them wait for each other
+[ "$managers" = 1 ] || { echo "BAD   wineboot -i left $managers service managers running, not one"; failed=1; }
+"$SERVER" -w
 "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null || { echo "the prefix does not work"; exit 2; }
 "$SERVER" -k; "$SERVER" -w  # explorer would keep the old driver
 
@@ -41,7 +45,7 @@ for arch in "$@"; do
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
   cc -o sp-memstorm.exe "$HERE/sp-memstorm.c"
   cc -o sp-appstorm.exe "$HERE/sp-appstorm.c" -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid \
-    -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4
+    -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lpdh -lwinmm -lrpcrt4 -lsecur32
   cc -o sp-netstorm.exe "$HERE/sp-netstorm.c" -lws2_32 -lmswsock
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
   cc -o sp-drvstorm.exe "$HERE/sp-drvstorm.c" -ladvapi32

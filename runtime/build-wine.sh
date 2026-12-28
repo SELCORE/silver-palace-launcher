@@ -130,6 +130,8 @@
 #   gets an error, as on Windows, and no crash (silver_sound_missing).
 # - services: a service that is slow to start (the first start of anything under Rosetta) no longer makes every other
 #   service fail to start in that time, RpcSs for COM among them (silver_service_wait).
+# - wineboot, services: "wineboot -i" (how a new prefix is made) started a second service manager beside the running one.
+#   It started every service again and waited for explorer, which waited for it (silver_one_services).
 # - ntoskrnl, wineserver: stopping a driver while it is still used no longer ends every driver of the program
 #   (silver_driver_unload), nor does a timer that a driver sets again while it fires stop them for good
 #   (silver_driver_timer), and two drivers that watch opened processes no longer keep each other busy without end
@@ -2492,6 +2494,7 @@ silver_transmit_leak dlls/ntdll/unix/socket.c|ntdll: every TransmitFile no longe
 silver_file_lock dlls|ntdll, kernelbase: LockFileEx on a file opened for overlapped use waits for the lock of somebody else, it no longer lets the program go on without it
 silver_stack_guard dlls|ntdll, kernelbase: a program's handler for a full stack gets the room Windows promises (SetThreadStackGuarantee too), and a thread that has no room left ends the program instead of vanishing with its locks
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
+silver_one_services programs|wineboot, services: "wineboot -i" no longer starts a second service manager beside the running one, a new prefix is ready sooner and COM works in its first explorer
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
 silver_rpc_group dlls/rpcrt4/rpc_assoc.c|rpcrt4: when two threads ask a Windows service something at the same moment, a handle that one of them just opened is no longer called invalid now and then (error 6)
 silver_rpc_binding dlls/rpcrt4|rpcrt4: opening the service manager no longer keeps memory every time, and copying a connection description in two threads no longer miscounts its users (a crash much later)
@@ -4942,6 +4945,61 @@ s = s.replace(old, new).replace(head, head.replace('    DWORD err;\n', '    BOOL
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
+PY
+}
+
+silver_one_services() { # <programs>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-one-services v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new, needed in pairs:
+        if s.count(old) != 1:
+            if not s.count(old) and not needed: continue
+            sys.exit('ERROR: ' + name + ' is not as silver_one_services expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('wineboot/wineboot.c', [("""static BOOL start_services_process(void)
+{
+""", """/* """ + where + """: the first program of a prefix
+ * starts "wineboot --init" by itself, so for "wine wineboot -i" services.exe runs already. A second one starts every
+ * service again and hangs until its timeouts. The event is there as long as services.exe is. */
+static BOOL services_running(void)
+{
+    static const WCHAR svcctl_started_event[] = SVCCTL_STARTED_EVENT;
+    HANDLE event = OpenEventW( SYNCHRONIZE, FALSE, svcctl_started_event );
+    DWORD ret;
+
+    if (!event) return FALSE;
+    ret = WaitForSingleObject( event, 30000 );
+    CloseHandle( event );
+    return !ret;
+}
+
+static BOOL start_services_process(void)
+{
+""", True), ("""    BOOL end_session, force, init, kill, restart, shutdown, update;
+""", """    BOOL end_session, force, init, kill, restart, shutdown, update, services;
+""", True), ("""        start_services_process();
+""", """        if (!(services = services_running())) start_services_process();
+""", True), ("""        start_lsass_process();
+""", """        if (!services) start_lsass_process();
+""", False)])
+edit('services/services.c', [("""        WaitForSingleObject(exit_event, INFINITE);
+""", """        WaitForSingleObject(exit_event, INFINITE);
+        CloseHandle(started_event);  /* """ + where + """: a wineboot that comes now needs a new services.exe */
+""", True)])
 PY
 }
 
