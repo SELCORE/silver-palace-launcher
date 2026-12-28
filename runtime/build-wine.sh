@@ -128,6 +128,8 @@
 #   (silver_message_wait) take as long as they should.
 # - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
 #   ones of the program (silver_dir_lock).
+# - ntdll, kernelbase: a program file with broken headers no longer freezes the program that asks for its version, stays in
+#   use until it ends or costs it 2 GB of memory (silver_broken_file).
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
 # - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
 #   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
@@ -1730,6 +1732,81 @@ print('applied ' + mark)
 PY
 }
 
+# A program file with broken headers (a download that stopped, a disk error), three things that LoadLibrary and every
+# GetFileVersionInfo ran into:
+# - a crash while ntdll puts the file into memory left its lock for all memory locked, and every thread of the program stood
+#   still at its next allocation. It is caught now and the file is refused.
+# - LoadLibraryEx as an image resource handed out a module whose headers a section had overwritten. FreeLibrary refuses such a
+#   module, so the file stayed in use until the program ended, nobody could delete or replace it. It is refused right away.
+# - reading the version filled as much memory with zeros as the section table asks for, up to 2 GB.
+silver_broken_file() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-broken-file v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_broken_file expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ntdll/unix/virtual.c', [("""    status = map_image_into_view( view, nt_name, unix_fd, image_info, machine, shared_fd, needs_close );
+""", """    /* """ + where + """:
+     * numbers in a broken file may lead anywhere, and virtual_mutex is locked */
+    __TRY
+    {
+        status = map_image_into_view( view, nt_name, unix_fd, image_info, machine, shared_fd, needs_close );
+    }
+    __EXCEPT
+    {
+        WARN_(module)( "crash in the headers of %s\\n", debugstr_us(nt_name) );
+        status = STATUS_INVALID_IMAGE_FORMAT;
+    }
+    __ENDTRY
+""")])
+edit('kernelbase/loader.c', [("""    if (!(flags & LOAD_LIBRARY_AS_IMAGE_RESOURCE))
+    {
+        /* make sure it's a valid PE file */
+        if (!RtlImageNtHeader( module ))
+        {
+            SetLastError( ERROR_BAD_EXE_FORMAT );
+            goto failed;
+        }
+""", """    /* make sure it's a valid PE file. """ + where + """:
+     * an image too, a section may lie over its headers, and FreeLibrary wants them */
+    if (!RtlImageNtHeader( module ))
+    {
+        SetLastError( ERROR_BAD_EXE_FORMAT );
+        goto failed;
+    }
+    if (!(flags & LOAD_LIBRARY_AS_IMAGE_RESOURCE))
+    {
+""")])
+edit('kernelbase/version.c', [("""    DWORD len, section_size, data_size, resDirSize;
+""", """    DWORD len, section_size, data_size, resDirSize;
+    LARGE_INTEGER file_size;
+"""), ("""    resSection = HeapAlloc( GetProcessHeap(), 0, section_size );
+""", """    /* """ + where + """:
+     * the sizes may be nonsense, and new memory is zero without being touched */
+    if (GetFileSizeEx( handle, &file_size ) && data_size <= file_size.QuadPart)
+        resSection = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, section_size );
+    else
+        resSection = NULL;
+"""), ("""    if (data_size < section_size) memset( (char *)resSection + data_size, 0, section_size - data_size );
+""", "")])
+PY
+}
+
 # A request to the wineserver carries the program's own memory (a registry value, a write to a pipe, a class name). When the size
 # reached into memory that isn't there, the first half was already on its way: the server waited for the rest, the thread for an
 # answer, for ever, and so did every thread that needed a lock it held. What is too long to be sent in one piece is now looked at
@@ -3110,6 +3187,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
 silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none

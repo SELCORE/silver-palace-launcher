@@ -5,7 +5,7 @@
  *
  * sp-memstorm [seconds [threads [seed [op,op,...]]]]: all actions or the named ones. Files go to %TEMP%.
  * Build (i686 for the 32-bit one):
- *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-memstorm.exe sp-memstorm.c
+ *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-memstorm.exe sp-memstorm.c -lversion
  */
 #define _WIN32_WINNT 0x0a00
 #include "sp-storm.h"
@@ -491,6 +491,91 @@ static void op_badsize( void )
 static HANDLE lock_file;
 static LONG lock_owner[4];
 
+/* A program file that is cut off or has wrong numbers in its headers, as after a download that broke: every call says
+ * something, right or wrong, and nothing else suffers. */
+static void op_badimage( void )
+{
+    static const DWORD odd[] = { 0, 1, 0x7f, 0xffff, 0x10000, 0x7fffffff, 0x80000000, 0xfffffff0, 0xffffffff };
+    static BYTE *good;
+    static DWORD good_size;
+    static LONG once, ready;
+    DWORD done, size, start, end, value;
+    char path[MAX_PATH], *view;
+    IMAGE_NT_HEADERS *nt;
+    HANDLE file, map;
+    HMODULE module;
+    BYTE *data;
+
+    if (!InterlockedExchange( &once, 1 ))
+    {
+        GetSystemDirectoryA( path, MAX_PATH );
+        strcat( path, "\\version.dll" );
+        file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
+        good_size = GetFileSize( file, NULL );
+        good = malloc( good_size );
+        CHECK( ReadFile( file, good, good_size, &done, NULL ) && done == good_size, done, good_size );
+        CloseHandle( file );
+        InterlockedExchange( &ready, 1 );
+    }
+    while (!ready) Sleep( 1 );
+
+    data = malloc( good_size );
+    memcpy( data, good, good_size );
+    nt = (IMAGE_NT_HEADERS *)(data + ((IMAGE_DOS_HEADER *)data)->e_lfanew);
+    start = (BYTE *)nt - data;
+    end = (BYTE *)(IMAGE_FIRST_SECTION( nt ) + nt->FileHeader.NumberOfSections) - data;
+    size = good_size;
+    switch (rnd( 4 ))
+    {
+    case 0:
+        size = rnd( 2 ) ? rnd( good_size ) : rnd( 0x600 );
+        break;
+    case 1:
+        value = rnd( 2 ) ? odd[rnd( ARRAYSIZE(odd) )] : rnd( 2 ) ? good_size - rnd( 200 ) : (DWORD)-1 - rnd( 0x1000 );
+        memcpy( data + 0x3c, &value, 4 );
+        break;
+    default:
+        for (int i = 0, n = 1 + rnd( 4 ); i < n; i++)
+        {
+            value = rnd( 2 ) ? odd[rnd( ARRAYSIZE(odd) )] : rnd( 2 ) ? rnd( good_size * 2 ) : rnd( 0x7fffffff ) * 2;
+            memcpy( data + start + rnd( (end - start) / 4 ) * 4, &value, 4 );
+        }
+        break;
+    }
+
+    sprintf( path, "%s\\bad.dll", self->dir );
+    file = CreateFileA( path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, 0 );
+    CHECK( file != INVALID_HANDLE_VALUE && WriteFile( file, data, size, &done, NULL ) && done == size, done, size );
+    CloseHandle( file );
+    free( data );
+
+    file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, 0 );
+    if ((map = CreateFileMappingA( file, NULL, PAGE_READONLY | SEC_IMAGE, 0, 0, NULL )))
+    {
+        if ((view = MapViewOfFile( map, FILE_MAP_READ, 0, 0, 0 )))
+        {
+            MEMORY_BASIC_INFORMATION info;
+            CHECK( VirtualQuery( view, &info, sizeof(info) ) && info.AllocationBase == view && info.Type == MEM_IMAGE, info.Type, 0 );
+            CHECK( UnmapViewOfFile( view ), 0, 0 );
+        }
+        CloseHandle( map );
+    }
+    CloseHandle( file );
+    if ((size = GetFileVersionInfoSizeA( path, &done )))
+    {
+        data = malloc( size );
+        GetFileVersionInfoA( path, 0, size, data );
+        free( data );
+    }
+    if ((module = LoadLibraryExA( path, NULL, rnd( 2 ) ? LOAD_LIBRARY_AS_DATAFILE : LOAD_LIBRARY_AS_IMAGE_RESOURCE )))
+    {
+        HRSRC res = FindResourceA( module, MAKEINTRESOURCEA( 1 ), RT_VERSION );
+        if (res) LockResource( LoadResource( module, res ) );
+        FreeLibrary( module );
+    }
+    CHECK( DeleteFileA( path ), 0, 0 );
+}
+
 /* one owner at a time for a locked piece of a file; a second handle waits, fails at once or is told by its event */
 static void op_lockfile( void )
 {
@@ -781,7 +866,7 @@ static const struct storm_op ops[] =
 #ifdef __x86_64__
     { "table", op_table },
 #endif
-    { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "badsize", op_badsize }, { "lockfile", op_lockfile },
+    { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "badsize", op_badsize }, { "badimage", op_badimage }, { "lockfile", op_lockfile },
     { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "gone", op_gone }, { "notempty", op_notempty }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
 };
 

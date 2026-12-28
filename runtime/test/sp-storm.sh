@@ -43,7 +43,7 @@ for arch in "$@"; do
   cc -o sp-classrace.exe "$HERE/sp-classrace.c" -lgdi32 -lusp10
   cc -o sp-winstorm.exe "$HERE/sp-winstorm.c" -lgdi32
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
-  cc -o sp-memstorm.exe "$HERE/sp-memstorm.c"
+  cc -o sp-memstorm.exe "$HERE/sp-memstorm.c" -lversion
   cc -o sp-appstorm.exe "$HERE/sp-appstorm.c" -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid \
     -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lgdi32 -lpdh -lwinmm -lrpcrt4 -lsecur32
   cc -o sp-netstorm.exe "$HERE/sp-netstorm.c" -lws2_32 -lmswsock
