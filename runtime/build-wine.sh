@@ -126,6 +126,8 @@
 #   (silver_server_timers). So do condition variables, WaitOnAddress, thread pool timers and timeSetEvent (silver_alert_waits).
 # - ntdll, win32u: when the system clock is changed, thread pool timers and waits (silver_pool_clock) and waits for messages
 #   (silver_message_wait) take as long as they should.
+# - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
+#   ones of the program (silver_dir_lock).
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
 # - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
 #   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
@@ -1693,6 +1695,41 @@ print('applied ' + mark)
 PY
 }
 
+# A folder that can be opened but not read (it was deleted a moment ago, which macOS says on the first read, or the program has no
+# file descriptor left) made NtQueryDirectoryFile crash with the lock for all folder listings in its hand: that call gave an access
+# violation, and the next one of any thread of the program never came back. Now it gives an error, and the right one.
+silver_dir_lock() { # <dlls/ntdll/unix/file.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-dir-lock v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'if (restart_scan && *data_ret)' in s:
+    print('not needed, this Wine has the check')
+    sys.exit(0)
+edits = (
+("""    if (!dir) return STATUS_NO_SUCH_FILE;
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    if (!dir) return errno == ENOENT ? STATUS_NO_SUCH_FILE : errno_to_status( errno );
+"""),
+("""    if (restart_scan) (*data_ret)->pos = 0;
+""", """    if (restart_scan && *data_ret) (*data_ret)->pos = 0;  /* there is none after an error */
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/file.c: %r is not where silver_dir_lock expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # Timers that the wineserver keeps wake on time, too: waitable timers, WM_TIMER, and Sleep and waits that an APC may end.
 # silver_timed_waits only covers the waits a program does by itself; the server's own wait for the next timer is a kevent(),
 # which macOS ends late in the same way. It now asks for a fifth less (2 ms less from 10 ms on), then waits for what is left.
@@ -3021,6 +3058,7 @@ silver_first_class dlls/win32u|win32u: a program no longer freezes at its first 
 silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, addresses, slim locks and thread pool timers end on time (up to 2 ms late on macOS), also when the clock is set back
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
+silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted

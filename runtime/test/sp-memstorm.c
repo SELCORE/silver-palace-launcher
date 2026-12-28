@@ -1,6 +1,6 @@
 /* Memory, exceptions and files as games, engines and protection code use them, by a few threads at the same time:
  * registers across a fault, single steps, stack overflows, code written at run time, write watches, placeholders,
- * file locks, scattered reads, renames, waits on many objects (sp-storm.h). Nothing here may hang, crash or give
+ * file locks, scattered reads, renames, listings, waits on many objects (sp-storm.h). Nothing here may hang, crash or give
  * a wrong answer on Windows. No window, no sound, no network.
  *
  * sp-memstorm [seconds [threads [seed [op,op,...]]]]: all actions or the named ones. Files go to %TEMP%.
@@ -579,6 +579,27 @@ static char list_dir[MAX_PATH];
 enum { KEPT = 150 };
 
 /* the files that stay in a folder are listed once each while others come and go */
+/* a folder that is gone by the time somebody wants to know what is in it */
+static void op_gone( void )
+{
+    char path[MAX_PATH], info[4096];
+    WIN32_FIND_DATAA data;
+    HANDLE dir, find;
+
+    sprintf( path, "%s\\gone", self->dir );
+    CHECK( CreateDirectoryA( path, NULL ), 0, 0 );
+    dir = CreateFileA( path, FILE_LIST_DIRECTORY, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0 );
+    CHECK( dir != INVALID_HANDLE_VALUE, 0, 0 );
+    CHECK( RemoveDirectoryA( path ), 0, 0 );
+    GetFileInformationByHandleEx( dir, FileIdBothDirectoryRestartInfo, info, sizeof(info) );  /* must only come back */
+    GetFileInformationByHandleEx( dir, FileIdBothDirectoryInfo, info, sizeof(info) );
+    CloseHandle( dir );
+    sprintf( path, "%s\\*", self->dir );
+    find = FindFirstFileA( path, &data );  /* and so must every other listing */
+    CHECK( find != INVALID_HANDLE_VALUE, 0, 0 );
+    FindClose( find );
+}
+
 static void op_list( void )
 {
     char path[MAX_PATH], seen[KEPT] = {0};
@@ -693,7 +714,7 @@ static const struct storm_op ops[] =
     { "table", op_table },
 #endif
     { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "lockfile", op_lockfile },
-    { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
+    { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "gone", op_gone }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
 };
 
 int main( int argc, char **argv )
