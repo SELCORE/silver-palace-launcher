@@ -74,7 +74,8 @@
 #   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
 #   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
 #   A controller that comes back at once gets new device names (silver_bus_name, silver_xinput_name,
-#   silver_hid_name).
+#   silver_hid_name). One that goes away while it is still being set up no longer leaves an entry behind that
+#   can stop the device thread (silver_pnp_stale).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1438,6 +1439,7 @@ silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off
 silver_bus_name dlls/winebus.sys|winebus: every controller device gets a new name, so a controller that comes back very quickly does not fail on the name of the old one
 silver_xinput_name dlls/winexinput.sys|winexinput: the same for the two devices made for a controller
 silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
+silver_pnp_stale dlls/ntoskrnl.exe/pnp.c|ntoskrnl: a device that was removed is also taken off the list of devices to look at again, so the thread that notices new devices does not work on freed memory
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
@@ -2013,6 +2015,93 @@ var = '    WCHAR dev_name[256];\n'
 if src.count(old) != 1 or src.count(var) != 1:
     sys.exit('ERROR: dlls/winebus.sys/main.c is not as expected (silver-bus-name)')
 src = src.replace(var, var + '    static LONG name_index;\n').replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# ntoskrnl keeps the devices whose children changed in a list of plain pointers, and its one device thread
+# takes the newest first. hidclass and winexinput put a controller's winebus device there when it starts. If
+# that controller goes away right then, winebus puts its bus on top, the thread removes and frees the
+# controller's device, and then takes the old entry and works on freed memory. When that thread hangs no
+# controller is noticed any more, although winebus still sees them. Keep a reference for every entry and drop
+# the entries of a device that was removed. send_pnp_irp also waited for an event that it never handed to the
+# request; it would wait for good if a driver answered "pending".
+silver_pnp_stale() { # <dlls/ntoskrnl.exe/pnp.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pnp-stale v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    ('the event of send_pnp_irp',
+     """IoBuildSynchronousFsdRequest( IRP_MJ_PNP, device, NULL, 0, NULL, NULL, &irp_status )))
+        return STATUS_NO_MEMORY;
+
+    irpsp = IoGetNextIrpStackLocation( irp );
+    irpsp->MinorFunction = minor;
+""",
+     """IoBuildSynchronousFsdRequest( IRP_MJ_PNP, device, NULL, 0, NULL, &event, &irp_status )))
+        return STATUS_NO_MEMORY;
+
+    irpsp = IoGetNextIrpStackLocation( irp );
+    irpsp->MinorFunction = minor;
+"""),
+    ('send_remove_device_irp',
+     """static void send_remove_device_irp( DEVICE_OBJECT *device, UCHAR code )
+{
+""",
+     """/* Silver Palace, """ + mark + """: forget the invalidated relations of a device that was removed */
+static void drop_invalidated_device( DEVICE_OBJECT *device )
+{
+    size_t i, count = 0, dropped;
+
+    EnterCriticalSection( &invalidated_devices_cs );
+    for (i = 0; i < invalidated_devices_count; ++i)
+        if (invalidated_devices[i] != device) invalidated_devices[count++] = invalidated_devices[i];
+    dropped = invalidated_devices_count - count;
+    invalidated_devices_count = count;
+    LeaveCriticalSection( &invalidated_devices_cs );
+
+    if (dropped) TRACE( "dropped %Iu entries of removed device %p.\\n", dropped, device );
+    while (dropped--) ObDereferenceObject( device );
+}
+
+static void send_remove_device_irp( DEVICE_OBJECT *device, UCHAR code )
+{
+"""),
+    ('the end of send_remove_device_irp',
+     """    send_pnp_irp( device, code );
+}
+""",
+     """    send_pnp_irp( device, code );
+    if (code == IRP_MN_REMOVE_DEVICE) drop_invalidated_device( device );
+}
+"""),
+    ('IoInvalidateDeviceRelations',
+     """            invalidated_devices[invalidated_devices_count++] = device_object;
+""",
+     """            ObReferenceObject( device_object );  /* """ + mark + """: until its relations were handled */
+            invalidated_devices[invalidated_devices_count++] = device_object;
+"""),
+    ('device_enum_thread_proc',
+     """        handle_bus_relations( device );
+    }
+""",
+     """        handle_bus_relations( device );
+        ObDereferenceObject( device );  /* """ + mark + """ */
+    }
+"""),
+]
+for name, old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/pnp.c is not as expected (silver-pnp-stale): ' + name)
+    src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
 print('applied ' + mark)
