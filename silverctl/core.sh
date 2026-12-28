@@ -36,6 +36,7 @@ core_try() { # <명령>  Swift 판을 돌리고, 못 했으면 적어 두고 실
   [ $rc != 0 ] || return 0
   core_child_stop "$child"
   l="$(date '+%Y-%m-%d') $1 rc=$rc"
+  if [ -d "$APP_HOME" ]; then mkdir -p "$LOG_DIR" 2>/dev/null || true; fi   # 데이터 폴더는 만들지 않아요: 없는 걸 보고 정식 앱의 것을 복제해요
   if [ -d "$LOG_DIR" ] && ! grep -qxF -e "$l" "$CORE_FAILED" 2>/dev/null; then { echo "$l" >> "$CORE_FAILED"; } 2>/dev/null || true; trim_file "$CORE_FAILED" 200; fi
   return 1
 }
