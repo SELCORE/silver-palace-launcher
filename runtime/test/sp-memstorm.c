@@ -600,6 +600,31 @@ static void op_gone( void )
     FindClose( find );
 }
 
+/* a folder that isn't empty doesn't become so by asking twice, and a lock that isn't there can't be taken off */
+static void op_notempty( void )
+{
+    FILE_DISPOSITION_INFO gone = { TRUE };
+    char path[MAX_PATH], inside[MAX_PATH + 10];
+    HANDLE dir, file;
+
+    sprintf( path, "%s\\full", self->dir );
+    CHECK( CreateDirectoryA( path, NULL ), 0, 0 );
+    sprintf( inside, "%s\\file", path );
+    put( inside, "x" );
+    dir = CreateFileA( path, DELETE | FILE_LIST_DIRECTORY, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0 );
+    CHECK( dir != INVALID_HANDLE_VALUE, 0, 0 );
+    for (int i = 0; i < 3; i++)
+        CHECK( !SetFileInformationByHandle( dir, FileDispositionInfo, &gone, sizeof(gone) ) && GetLastError() == ERROR_DIR_NOT_EMPTY, i, GetLastError() );
+    file = CreateFileA( inside, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, 0 );
+    CHECK( file != INVALID_HANDLE_VALUE, 0, 0 );
+    CHECK( !UnlockFile( file, rnd( 100 ), 0, 1 + rnd( 100 ), 0 ) && GetLastError() == ERROR_NOT_LOCKED, GetLastError(), 0 );
+    CloseHandle( file );
+    CHECK( DeleteFileA( inside ), 0, 0 );
+    CHECK( SetFileInformationByHandle( dir, FileDispositionInfo, &gone, sizeof(gone) ), 0, 0 );
+    CloseHandle( dir );
+    CHECK( GetFileAttributesA( path ) == INVALID_FILE_ATTRIBUTES, 0, 0 );
+}
+
 static void op_list( void )
 {
     char path[MAX_PATH], seen[KEPT] = {0};
@@ -714,7 +739,7 @@ static const struct storm_op ops[] =
     { "table", op_table },
 #endif
     { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "lockfile", op_lockfile },
-    { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "gone", op_gone }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
+    { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "gone", op_gone }, { "notempty", op_notempty }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
 };
 
 int main( int argc, char **argv )

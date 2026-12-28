@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: wine-linux-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false  # it takes an hour, let it finish; only the newest one waits
 jobs:
   linux:
     runs-on: ubuntu-24.04

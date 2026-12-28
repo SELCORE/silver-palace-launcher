@@ -172,6 +172,62 @@ done:
     CloseHandle( ov.hEvent );
 }
 
+/* the server isn't up yet: the same socket asks again */
+static void op_again( void )
+{
+    struct sockaddr_in addr, there;
+    SOCKET keeper = bound( SOCK_STREAM, &addr ), listener = listening( &there ), a = tcp(), b;
+    WSANETWORKEVENTS events;
+    WSAPOLLFD fd = { a, POLLOUT };
+    fd_set writes, errors;
+    struct timeval wait = { 20, 0 };
+    HANDLE event = WSACreateEvent();
+    int way = rnd( 4 ), error = -1, len = sizeof(error);
+
+    /* nobody listens at the keeper's port */
+    if (way == 1) CHECK( !WSAEventSelect( a, event, FD_CONNECT ), ERR, 0 );
+    else if (way) nonblocking( a, 1 );
+    for (int i = 0; i < 2; i++)
+    {
+        const struct sockaddr_in *to = i ? &there : &addr;
+        int wanted = i ? 0 : WSAECONNREFUSED;
+
+        if (!way)
+        {
+            CHECK( (connect( a, (const void *)to, sizeof(*to) ) ? ERR : 0) == wanted, ERR, i );
+            continue;
+        }
+        CHECK( connect( a, (const void *)to, sizeof(*to) ) == SOCKET_ERROR && ERR == WSAEWOULDBLOCK, ERR, i );
+        switch (way)
+        {
+        case 1:
+            CHECK( WSAWaitForMultipleEvents( 1, &event, TRUE, 20000, FALSE ) == WSA_WAIT_EVENT_0, i, 0 );
+            CHECK( !WSAEnumNetworkEvents( a, event, &events ) && events.lNetworkEvents == FD_CONNECT, events.lNetworkEvents, i );
+            CHECK( events.iErrorCode[FD_CONNECT_BIT] == wanted, events.iErrorCode[FD_CONNECT_BIT], i );
+            break;
+        case 2:
+            FD_ZERO( &writes );
+            FD_ZERO( &errors );
+            FD_SET( a, &writes );
+            FD_SET( a, &errors );
+            CHECK( select( 0, NULL, &writes, &errors, &wait ) == 1 && (FD_ISSET( a, &errors ) ? 1 : 0) == !i && (FD_ISSET( a, &writes ) ? 1 : 0) == i, FD_ISSET( a, &errors ), i );
+            break;
+        case 3:
+            CHECK( WSAPoll( &fd, 1, 20000 ) == 1 && (fd.revents & POLLERR ? 1 : 0) == !i, fd.revents, i );
+            break;
+        }
+        if (way != 1) CHECK( !getsockopt( a, SOL_SOCKET, SO_ERROR, (char *)&error, &len ) && error == wanted, error, i );
+    }
+    b = accept( listener, NULL, NULL );
+    CHECK( b != INVALID_SOCKET, ERR, way );
+    CHECK( send( a, "x", 1, 0 ) == 1, ERR, way );
+    closesocket( a );
+    closesocket( b );
+    closesocket( listener );
+    closesocket( keeper );
+    WSACloseEvent( event );
+}
+
 /* both ways at the same time on a completion port, many buffers, sends larger than the socket's own buffer */
 static void op_duplex( void )
 {
@@ -602,12 +658,12 @@ static void op_backlog( void )
 }
 
 #define SHARED( name ) static void do_##name( void ) { AcquireSRWLockShared( &alone ); op_##name(); ReleaseSRWLockShared( &alone ); }
-SHARED( acceptex ) SHARED( refused ) SHARED( duplex ) SHARED( skip ) SHARED( reset ) SHARED( fdwrite ) SHARED( udp )
+SHARED( acceptex ) SHARED( refused ) SHARED( again ) SHARED( duplex ) SHARED( skip ) SHARED( reset ) SHARED( fdwrite ) SHARED( udp )
 SHARED( tpio ) SHARED( transmit ) SHARED( names ) SHARED( backlog )
 
 static const struct storm_op ops[] =
 {
-    { "acceptex", do_acceptex }, { "refused", do_refused }, { "duplex", do_duplex }, { "skip", do_skip }, { "reset", do_reset },
+    { "acceptex", do_acceptex }, { "refused", do_refused }, { "again", do_again }, { "duplex", do_duplex }, { "skip", do_skip }, { "reset", do_reset },
     { "close", op_close }, { "closewait", op_closewait }, { "fdwrite", do_fdwrite }, { "udp", do_udp }, { "tpio", do_tpio },
     { "transmit", do_transmit }, { "names", do_names }, { "backlog", do_backlog },
 };
