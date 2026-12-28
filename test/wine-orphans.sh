@@ -25,7 +25,8 @@ int main(void) {
     if (mmap(0, 16, PROT_READ, MAP_PRIVATE, fd, 0) == MAP_FAILED) return 1;
     close(fd);
   }
-  sleep(120); return 0;
+  if ((fd = open(getenv("READY"), O_WRONLY | O_CREAT, 0600)) < 0) return 1;
+  close(fd); sleep(120); return 0;
 }
 C
 cc -o "$T/prog" "$T/p.c" || exit 1
@@ -33,7 +34,7 @@ wine_in() { mkdir -p "$1/bin" "$1/lib/wine/x86_64-unix" "$1/share/wine/nls"; cp 
 wine_in "$W"; wine_in "$T/CrossOver/wine"
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
-run() { ( export MAP="${3:-both}" SO="$1/lib/wine/x86_64-unix/ntdll.so" NLS="$1/share/wine/nls/locale.nls"; exec -a "$2" "$1/bin/prog" ) & R=$!; disown $R; ALL="$ALL $R"; for _ in 1 2 3 4 5 6 7 8 9 10; do case "$(ps -o command= -p $R)" in "$2"*) break ;; esac; sleep 0.1; done; }   # <wine folder> <command line> [one|read]
+run() { rm -f "$T/ready"; ( export READY="$T/ready" MAP="${3:-both}" SO="$1/lib/wine/x86_64-unix/ntdll.so" NLS="$1/share/wine/nls/locale.nls"; exec -a "$2" "$1/bin/prog" ) & R=$!; disown $R; ALL="$ALL $R"; for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -e "$T/ready" ] || return 0; sleep 0.3; done; echo "FAIL the fake program did not start: $2"; exit 1; }   # <wine folder> <command line> [one|read]
 gone() { kill -9 $ALL 2>/dev/null; ALL=""; }
 clear_old() { /bin/bash -c '. "$1"; WINE_ORPHAN_AGE="$2"; eval "$3"; wine_orphans_clear' _ "$T/lib.sh" "${1:-0}" "${2:-:}" 2>/dev/null; sleep 0.2; }
 alive() { local p r=""; for p in "$@"; do case "$(ps -o stat= -p "$p" 2>/dev/null)" in ""|Z*) r="$r gone" ;; *) r="$r alive" ;; esac; done; echo "${r# }"; }
