@@ -1,0 +1,66 @@
+#!/bin/bash
+# What a problem report shows and hides: macOS GPU error names stay readable, private data stays masked, and power numbers
+# that can't be true are left out (issue #22: "<blob> x14884" and a 592 W CPU). Made up values, temp folder, no Wine, no game.
+#   test/report-values.sh            CTL=<other silverctl.sh>
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
+export HOME="$T/user" SILVER_HOME="$T/home"; mkdir -p "$HOME" "$SILVER_HOME"
+./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
+PASS=0 FAIL=0
+ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
+fn() { /bin/bash -c '. "$1"; eval "$2"' _ "$T/lib.sh" "$1"; }
+hide() { printf '%s\n' "$1" | fn redact; }
+E40=abcdefghij0123456789ABCDEFGHIJ0123456789; K=kIOGPUCommandBufferCallbackError
+
+echo "== GPU error names stay"
+for n in Timeout SubmissionsIgnored InnocentVictim PageFault OutOfMemory; do ok "$n" "$(hide "x (00000002:$K$n) y")" "x (00000002:$K$n) y"; done
+ok "counts line, two names" "$(hide "- errors: ${K}SubmissionsIgnored x14884, ${K}Timeout x17")" "- errors: ${K}SubmissionsIgnored x14884, ${K}Timeout x17"
+ok "two names side by side, at both ends" "$(hide "${K}PageFault ${K}PageFault")" "${K}PageFault ${K}PageFault"
+
+echo "== private data stays hidden"
+ok "a long token" "$(hide "a $E40 b")" "a <blob> b"
+ok "a token next to a name" "$(hide "$E40 ${K}PageFault $E40")" "<blob> ${K}PageFault <blob>"
+ok "a token glued behind a name" "$(hide "${K}$E40")" "${K}<blob>"
+ok "a token glued in front of a name" "$(hide "${E40}${K}PageFault")" "<blob>"
+ok "a short token glued in front of a name" "$(hide "abc123${K}PageFault")" "<blob>"
+ok "another long name" "$(hide "kIOGPUSomethingElse$E40")" "<blob>"
+ok "launch key" "$(hide "game.exe -Key=abc123 -x")" "game.exe -Key=<hidden> -x"
+ok "bearer" "$(hide "Bearer abc.def")" "Bearer <hidden>"
+ok "token value" "$(hide '"token": "abc"')" '"token": "<hidden>"'
+ok "mail" "$(hide "me someone@example.com")" "me <email>"
+ok "home folder" "$(hide "$HOME/x" | tr "~" H)" "H/x"
+ok "no marker is left behind" "$(hide "${K}Timeout" | LC_ALL=C tr -d '[:print:]\n' | wc -c | tr -d ' ')" 0
+
+echo "== power in the report"
+row() { echo "0 0 2 n 100 300 - - - $1 $2 90 90"; }
+sum() { printf '%s\n' "$@" > "$T/series"; fn "perf_summary '$T/series' 5" | grep -oE 'power avg [^,]*' || echo none; }
+ok "both known" "$(sum "$(row 10.0 4.0)" "$(row 20.0 6.0)")" "power avg CPU 15.0 W GPU 5.0 W"
+ok "no CPU number: the GPU one still shows" "$(sum "$(row - 4.0)" "$(row - 6.0)")" "power avg CPU ? W GPU 5.0 W"
+ok "neither" "$(sum "$(row - -)")" none
+
+echo "== power meter (app/power-meter.h, 10 s steps, joules in, watts out)"
+cat > "$T/m.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include "power-meter.h"
+int main(int argc, char **argv)
+{
+    power_meter m = {0};
+    int i;
+    for (i = 1; i < argc; i++) printf("%s%.1f", i > 1 ? " " : "", power_meter_step(&m, atof(argv[i]), 10));
+    printf("\n");
+    return 0;
+}
+C
+if cc -Wall -Werror -I app -o "$T/m" "$T/m.c"; then
+  ok "steady: known from the second step" "$("$T/m" 200 200 210)" "-1.0 20.0 21.0"
+  ok "frozen all the time" "$("$T/m" 0 0 0)" "-1.0 -1.0 -1.0"
+  ok "frozen, then a jump with all the missed energy" "$("$T/m" 0 0 1170000 200 200)" "-1.0 -1.0 -1.0 20.0 20.0"
+  ok "a jump small enough to look real" "$("$T/m" 200 200 0 3000 200)" "-1.0 20.0 -1.0 -1.0 20.0"
+  ok "a jump out of nowhere" "$("$T/m" 200 200 1170000 200)" "-1.0 20.0 -1.0 20.0"
+  ok "a counter that goes backwards" "$("$T/m" 200 -50 200 200)" "-1.0 -1.0 -1.0 20.0"
+else ok "power-meter.h compiles" no yes; fi
+
+echo "$PASS ok, $FAIL failed"
+[ "$FAIL" = 0 ]

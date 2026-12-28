@@ -2,6 +2,8 @@
 
 **English** · [한국어](docs/README.ko.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-Hans.md) · [繁體中文](docs/README.zh-Hant.md) · [ไทย](docs/README.th.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Русский](docs/README.ru.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Bahasa Indonesia](docs/README.id.md)
 
+👉 **[Start here](docs/START.en.md)** · [Install in 4 steps](docs/START.en.md) · [Game won't start?](docs/START.en.md#game-wont-start) · [FAQ](docs/FAQ.en.md)
+
 questions / problems -> [discord](https://discord.gg/y9mxJv2ctT)
 
 runs the pc version of silver palace on apple silicon macs, with wine + D3DMetal (apple's GPTK).
@@ -65,22 +67,26 @@ no reports yet for: macOS 26.3-26.5, 8 GB macs, plain M1 and M2, and fps + memor
 
 the window copies the layout of my azur promilia launcher. on top is the official launcher's own background art (or the hero video from the official site, muted, if you turn that on in settings > general). the bar at the bottom has a status card, the title, one big button and **Settings**. art and video come from the official sources and only get saved on your mac, they're not in this repo or in releases.
 
-first launch asks for a language. you get the 12 the game ships (korean, english, japanese, simplified + traditional chinese, thai, french, german, spanish, russian, portuguese, indonesian), with your mac's language picked already (or english). change it later in settings > general.
+it opens in your mac's language. there are 12, the ones the game ships (korean, english, japanese, simplified + traditional chinese, thai, french, german, spanish, russian, portuguese, indonesian). switch at the top of the first screen or later in settings > general.
 
-the big button takes you through it:
+press **Install** once. it puts in the recommended settings for your mac, gets rosetta 2 if it's missing, wine and D3DMetal (pressing it accepts apple's license for that, the link is right below the button) and goes straight on to the game download. you only accept the game company's terms and log in yourself. want to pick things yourself first? **Custom setup** is under the button. already have the game somewhere? **Already have it…** is there too.
+
+if it gets cut off, the big button at the bottom right shows the next step:
 1. **Set Up** - downloads silver wine (~295 MB) and makes the windows environment
 2. **Download** - gets the pc installer from the [official site](https://silverpalace.elementagames.com), runs it in wine to install the official launcher, then goes straight to step 3. the installer is kept in the launcher's own data folder, not Downloads, so macOS never asks for folder access. click through the installer window and accept its terms yourself
 3. **Download Game** - the official launcher downloads the game (~42 GB) in the background with its window hidden. progress is on the left card
 4. **Play** - the hidden official launcher starts the game. the game only runs if the official launcher starts it: it checks a one-time launch value (`-Key`, shared memory and a pipe) and quits within seconds without it. the launcher just presses the official launcher's own start button, so that value never goes through this app. if the official launcher or the game doesn't come up it presses start again after 5, 10 and 20 sec (settings > advanced > retry when play fails, a banner shows the countdown with **Try Now** and **Stop**)
 
 **Settings** (⌘,) slides in from the right:
-- general: language, what happens after the game, launcher window + menu bar, updates, shortcuts
-- graphics: D3DMetal or DXMT, directx, metalfx, game graphics presets + backup, retina, metal hud, dx11 frame limit (dxmt only)
-- game: installed game, data folder (move to another disk), cleanup, input, controller
-- advanced (the troubleshooting stuff): low-spec mode, check-up, wine, finding the game, shader cache, env vars + proxy, game start + official launcher, 16 GB vram cap (16 GB macs only), log cleanup, uninstall
+- general: language, what happens after the game, launcher window + menu bar, alerts, shortcuts, updates, sharing settings
+- graphics: D3DMetal or DXMT, directx, metalfx, game graphics presets + backup, retina, metal hud, dx11 frame limit (dxmt only), 16 GB vram cap (16 GB macs only)
+- game: installed game, input, controller, recording mode, download speed and hours
+- storage: data folder (move to an external ssd and back), cleanup, automatic log cleanup, shader cache
+- troubleshooting: check-up + fix automatically, safe mode, low-spec mode, report a problem, windows environment snapshots, going back to an earlier launcher or wine, game file check
+- advanced: wine, finding the game, game start + official launcher, shader warm-up, env vars + proxy, uninstall
 - experimental: stuff that's barely tested or might get you banned (tpshell, metal 4, ray tracing, fsr frame gen -> metalfx, arm64 wine, account switching). all off by default except tpshell on older installs
 
-**Check Everything** (in advanced) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
+**Check Everything** (in troubleshooting) checks the data folder disk, wine, the windows environment, rosetta 2, the graphics engine, game files, the official launcher, the download, free space, leftover wine processes and your internet in one go, and gives you a fix button where there is one. it doesn't change anything on its own.
 
 ### stuff carried over from the azur launcher
 
@@ -90,13 +96,13 @@ the big button takes you through it:
 - **playtime** - today, last 7 days, total, number of sessions. only stored on your mac
 - **freeze watch** - if the game window is in front and the game hasn't responded for 30+ sec you get a warning. optionally it quits the frozen game after one more minute
 - **memory guard** - until the game window shows up, the launcher adds up the memory of every wine process it started (game, official launcher, wine's own services), counted the way activity monitor counts it. if that goes over 70% of your mac's memory (40% when macOS says memory pressure is critical) and there's still no game window, it pauses the game, saves a memory report for report a problem, and quits the game before macOS starts pausing apps. once the game has shown its window it's never quit for memory
-- **diagnostic log + graphics check-up** - if the game never shows a window, turn on settings > advanced > diagnostic log and press game start once. the launcher logs what wine and the graphics engine were doing (errors, missing features, loaded dlls, exceptions) into a size-capped log. every problem report also runs a quick graphics check-up without the game (does the gpu clock answer, what the engine reports) and starts with a short view of the most useful lines, so they survive when the report gets cut down for the github link. none of this touches game files
+- **diagnostic log + graphics check-up** - if the game never shows a window, turn on settings > troubleshooting > diagnostic log and press game start once. the launcher logs what wine and the graphics engine were doing (errors, missing features, loaded dlls, exceptions) into a size-capped log. every problem report also runs a quick graphics check-up without the game (does the gpu clock answer, what the engine reports) and starts with a short view of the most useful lines, so they survive when the report gets cut down for the github link. none of this touches game files
 - **report a problem** - builds an english report (environment, state, recent logs) with email addresses, your user name, home folder path and launch tokens hidden. you can read and edit it, then it opens a prefilled github issue. write the description in whatever language you want
 - **game mode** - can force macOS game mode on while you play (uses `gamepolicyctl`, which comes with xcode)
 - **controller button icons** (settings > game > controller) - the game only reads controllers as xinput (xbox) pads, so a dualsense shows Y A X prompts. pick playstation and the launcher sets the game's own `SP.KeyIcon.ForceDeviceSet` in the user config `Engine.ini` before play, so you get the ps5 icons. xbox forces xbox icons, game default removes the line. game files aren't touched
 - **in-game web pages** (user center, the login window) - the game draws these with a built-in chromium whose gpu process can't start under wine, and after six failed tries it closes the whole game. so before play the launcher sets the game's own `r.CEFGPUAcceleration=0` in `Engine.ini` and those pages draw without the gpu. to undo it from terminal: `./silverctl.sh set web_gpu 1` (only removes the line the launcher wrote)
 - **text input fix** - hands finished characters from the mac input method to the game so korean, japanese and chinese text doesn't break apart
-- **storage** - move the data folder (wine, windows environment, game) to an external APFS or mac os extended disk and back, clean up logs, downloaded archives and temp files, or uninstall with or without the game
+- **storage** - move the data folder (wine, windows environment, game) to an external APFS disk and back (checks the format and free space first, compares every byte, deletes the original only after wine starts from the new place), clean up logs, downloaded archives and temp files, or uninstall with or without the game
 
 a few more things happen by themselves while you play:
 
@@ -107,7 +113,7 @@ a few more things happen by themselves while you play:
 
 ### launcher updates
 
-on start and every 3 hours the launcher checks the latest github release. if there's a newer one you get a banner with **Update** and **What's New** (the release notes). with settings > general > update the launcher automatically (on by default) it updates itself when the window opens, unless the game is running, game start or a download is going, or the official launcher window is showing. it downloads `SilverPalaceLauncher.zip`, checks the SHA-256 (computed by github), bundle id, version and code signature, then quits and reopens as the new version. the old version is kept so you can roll back in settings > general. it only replaces the app in /Applications or ~/Applications. game updates are the official launcher's job.
+on start and every 30 minutes the launcher checks the latest github release. with settings > general > update the launcher automatically (on by default) it downloads `SilverPalaceLauncher.zip` in the background, checks the SHA-256 (computed by github), bundle id, version and code signature, and swaps itself once the window has been closed for a minute (it stays in the menu bar) or when you quit. it never swaps while the game is running, game start or a download is going, or the official launcher window is showing. small patches (last number, 0.4.5 -> 0.4.6) go in without telling you, what changed is on the releases page. bigger ones (0.5.0) also show a banner with **Update** and **What's New**. you also get the banner for a small patch if auto update is stuck (3 failed tries). the old version is kept so you can roll back in settings > general. it only replaces the app in /Applications or ~/Applications. game updates are the official launcher's job.
 
 ### publishing a release
 
@@ -132,7 +138,7 @@ on macs with 16 GB or less, D3DMetal would tell the game it can use about two th
 ## command line
 
 ```
-./build-app.sh                         # build/Silver Palace Launcher.app
+./build-app.sh                         # build/app.noindex/Silver Palace Launcher.app
 ./silverctl.sh setup                   # wine runtime + windows environment + D3DMetal (if found)
 ./silverctl.sh install-runtime         # swap wine in place for this launcher's silver wine
 ./silverctl.sh get-game [--force]      # download button: official installer (if needed), install, then game-update
@@ -166,7 +172,7 @@ settings:
 
 ## wine runtime
 
-the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.80-sp15`), built just for this game from crossover 26.3 sources with DXMT 0.80 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp15` release (and `wine-sp15-lite` for slower macs). the launcher checks its SHA-256 before installing.
+the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp17`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp17` release (and `wine-sp17-lite` for slower macs). the launcher checks its SHA-256 before installing.
 
 what changed over time:
 - sp3: a game window you can't see (behind other windows, or screen locked) draws at most 60 fps, same as a visible one on a 60 Hz display. on the title screen behind another window that saved ~0.8 cpu core
@@ -176,6 +182,8 @@ what changed over time:
 - sp13: dock and menu bar stay hidden while the game is full screen and in front, so touching the bottom edge doesn't bring up the dock and the mac cursor
 - sp14: in a fullscreen game the pointer stays 2 pt inside the screen edges, so hot corners don't fire. new processes start with posix_spawn instead of fork (fork froze the game + its sound for up to 0.25 s when it started a web helper), and the game's audio buffer is at least 60 ms with a fade instead of a click if it runs dry
 - sp15: dx11 (dxmt) burns way less cpu at the title: dxmt waits on an event instead of spinning on a not-ready query, and a thread that keeps yielding gets a tiny sleep. 325% -> 165% cpu on my mac, no change on d3dmetal
+- sp16: a thread that gets killed at a bad moment doesn't leave a lock behind anymore (the game could hang, crash or stay behind after quitting), short timed waits wake up on time so frame timing is steadier, and dxmt is 0.81 now
+- sp17: controllers connected after the game started are found, dx11 has more dxmt fixes, waits on events and timers come back on time (up to 2 ms late before), and ~60 rare hangs and crashes are gone
 
 how swapping works:
 - `install-runtime` replaces the wine in `wine/` in place. it refuses while the game, the official launcher or any other wine program is running, and puts the old wine back if the swap fails
@@ -193,4 +201,4 @@ bug reports, results from your mac, translation fixes and PRs are all welcome. [
 
 ## license
 
-the launcher's own code is [MIT](LICENSE). the silver wine runtime it downloads is built from wine (LGPL 2.1+), DXMT 0.80 (MIT) and the Endfield_FineWine patches (GPL 3.0), so each runtime archive is GPL 3.0. sources and details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). silver palace and its official launcher belong to happy elements, this project has nothing to do with them.
+the launcher's own code is [MIT](LICENSE). the silver wine runtime it downloads is built from wine (LGPL 2.1+), DXMT 0.81 (MIT) and the Endfield_FineWine patches (GPL 3.0), so each runtime archive is GPL 3.0. sources and details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). silver palace and its official launcher belong to happy elements, this project has nothing to do with them.

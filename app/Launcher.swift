@@ -46,19 +46,24 @@ final class Runner: ObservableObject {
     @Published var stage = ""              // 마지막 '==> ' 줄
     @Published var stageDetail = ""        // progress 줄의 설명
     @Published var progress: Double?       // 0...1, 모르면 nil
+    @Published var askExe = false          // 설치는 끝났는데 실행 파일을 못 찾았어요: 직접 고르게 물어요
     @Published var installStep: String?    // 단추 한 번 설치(install-all)의 지금 단계 "2/3", 아니면 nil
     @Published var fixing = false          // 자동으로 고치기(autoFix)가 점검과 고치기를 이어서 하는 중
     @Published var lastError: String?
     var lastErrorKey: String?              // 오류 문장의 틀(번역 전 한국어): 해결 단추를 고르는 데 써요
     private var lastRun: (args: [String], then: ((String, Bool) -> Void)?)?   // 마지막으로 보이게 돌린 명령과 그 뒤처리
     var lastCommand: String? { lastRun?.args.first }
+    private var runStarted = Date.distantPast
     /// ‘다시 시도’: 마지막 명령을 그 뒤처리(업데이트 뒤 다시 열기, 공간 부족 알림 같은)까지 그대로 다시 해요
     func retryLast() { if let l = lastRun { run(l.args, then: l.then) } }
     @Published var settingsTabRequest: Int?   // 이 칸으로 설정 창을 열어 달라는 요청 (알림·오류 단추에서)
     @Published var status: [String: String] = [:]
     @Published var settings: [String: String] = [:]
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
-    @Published var notice: String?         // 알림 창에 띄울 한 줄
+    @Published var notice: String? {       // 알림 창에 띄울 한 줄
+        didSet { if notice == nil, !waitingNotices.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated { Runner.shared.nextNotice() } } } }
+    }
+    private var waitingNotices: [(text: String, actions: [(title: String, run: () -> Void)])] = []
     @Published var noticeActions: [(title: String, run: () -> Void)] = []
     /// 공식 실행기가 뒤에서 받는 상태 (download-status)
     @Published var dl: [String: String] = [:]
@@ -67,6 +72,8 @@ final class Runner: ObservableObject {
     @Published var diagnosing = false
     @Published var configBackups: [String] = []   // 게임 설정 백업 id, 새것부터 ("20261212-095600-auto")
     @Published var cleanItems: [CleanItem] = []
+    @Published var snapshots: [SnapshotItem] = []   // Windows 환경 스냅샷, 새것부터 (silverctl snapshots)
+    @Published var moveCheck: MoveCheck?   // 데이터 폴더를 옮길 자리를 검사한 결과 (MoveSheet)
     @Published var rollbackVersion: String?
     @Published var report: ReportDraft?
     @Published var releaseNotes: String?
@@ -83,21 +90,24 @@ final class Runner: ObservableObject {
 
     // MARK: 시작과 주기적인 확인
     private var timer: Timer?
-    private var tick = 0
+    private var dlGate = PollGate(), statusGate = PollGate()   // one each for download-status and status (Poll.swift)
+    private var newsSeen = Date.distantPast
     private var statusLoaded = false
     private var autoPlayChecked = false
     private var runtimeUpdateTried = false
     private var runtimeUpdateRetried = false   // 자동 시도가 막 켜진 공식 실행기에 막히면 한 번만 조용히 다시 해요
 
-    /// 앱이 켜질 때 한 번: 상태를 읽고, 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    /// 앱이 켜질 때 한 번: 상태를 읽고, 그 뒤로 3초마다 받기 상태, 6초마다 전체 상태를 봐요 (창을 닫아도 메뉴 막대를 위해 계속).
+    /// 아무 일도 없을 때는 덜 자주 봐요 (pollDue).
     func start() {
         guard timer == nil else { return }
         refresh(); readUpdateResult { self.checkUpdate() }; poll()   // 되돌린 결과를 읽은 뒤에 확인해요 (되돌린 버전을 다시 깔지 않게)
         run(["logs-prune"], quiet: true)   // 오래된 로그와 보고서 지우기 (설정 > 고급)
         checkRollback()   // 멈춤 알림의 ‘되돌리기’ 단추가 써요
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
-            MainActor.assumeIsolated { Runner.shared.poll() }
+        timer = Timer.scheduledTimer(withTimeInterval: PollPace.tick, repeats: true) { _ in
+            MainActor.assumeIsolated { Runner.shared.pollDue() }
         }
+        timer?.tolerance = PollGate.slack
         HotKeys.shared.apply()
         Power.watch()
     }
@@ -107,15 +117,16 @@ final class Runner: ObservableObject {
         if !force && !autoUpdateOn { return }
         lastUpdateCheck = Date()
         run(["check-update", "--app", appPath], quiet: true) { out, _ in
-            let u = Runner.parse(out)["update"] ?? "unknown"
+            let info = Runner.parse(out)
+            let u = info["update"] ?? "unknown"
             // 확인하지 못했으면(네트워크, GitHub 제한) 보이던 배너를 그대로 둬요
             if u != "unknown" {
                 var v: String? = u == "none" ? nil : u
                 // 되돌린 버전은 저절로 다시 권하지 않아요 (설정에서 직접 확인하면 보여요)
                 if !force, let x = v, x == UserDefaults.standard.string(forKey: "skippedUpdate") { v = nil }
                 self.latestUpdate = v
-                // 이번에 ‘나중에’를 누른 버전은 배너만 숨겨요 (창을 닫아 두거나 끌 때는 그래도 바꿔요)
-                self.newVersion = !force && v != nil && v == self.dismissedUpdate ? nil : v
+                self.latestQuiet = v != nil && info["update_quiet"] == "1"
+                if force { self.newVersion = v } else { self.showUpdateBanner() }
                 if !force { self.prepareUpdate() }
             }
             if force {
@@ -132,10 +143,13 @@ final class Runner: ObservableObject {
     private var lastUpdateCheck = Date.distantPast
     private var dismissedUpdate: String?   // 배너에서 ‘나중에’를 누른 버전 (이번 실행 동안 배너를 다시 띄우지 않아요)
     private var latestUpdate: String?      // 찾은 새 버전 (배너를 숨겨도 남아요)
+    private var latestQuiet = false        // 그 버전이 끝자리만 오른 작은 패치 (silverctl version_quiet)
+    /// 지난번에 켰을 때 받아 둔 버전: 끌 때 바꾸지 못했다는 뜻이라(강제 종료, 맥 끄기) 이번에는 창을 열 때 바꿔요
+    private let preparedBefore = UserDefaults.standard.string(forKey: "autoUpdatePrepared")
     @Published var preparedUpdate: String? // 받아서 검사까지 해 둔 새 버전 (바꾸기만 하면 돼요)
     private var preparingUpdate = false
     private var updating = false           // 새 런처로 바꾸려고 앱을 끄는 중 (끌 때 또 바꾸지 않게)
-    private var poweringOff = false        // 로그아웃·재시동·시스템 종료로 꺼지는 중 (그때는 바꾸지 않아요)
+    private(set) var poweringOff = false        // 로그아웃·재시동·시스템 종료로 꺼지는 중 (그때는 바꾸지 않아요)
     /// Reopened without a window after a menu bar update (--silver-background): the first window is closed again
     /// until the user opens it.
     let startHidden = CommandLine.arguments.contains("--silver-background")
@@ -147,6 +161,29 @@ final class Runner: ObservableObject {
         let d = UserDefaults.standard
         return (d.object(forKey: "autoUpdateCheck") as? Bool ?? true) && (d.object(forKey: Self.autoInstallKey) as? Bool ?? true)
     }
+    private func autoTries(_ v: String) -> Int {
+        let d = UserDefaults.standard
+        return d.string(forKey: "autoUpdateTried") == v ? d.integer(forKey: "autoUpdateTries") : 0
+    }
+    /// Downloading it, or swapping it in, failed 3 times: it won't get in by itself any more.
+    func autoUpdateStuck(_ v: String) -> Bool {
+        let d = UserDefaults.standard
+        let fails = d.string(forKey: "autoUpdateFetchTried") == v ? d.integer(forKey: "autoUpdateFetchFails") : 0
+        return autoTries(v) >= Self.autoUpdateMaxTries || fails >= Self.autoUpdateMaxTries
+    }
+    /// Banner for the new version. Small patches (0.4.5 -> 0.4.6) go in without one, unless auto update is off or
+    /// stuck, because then nobody would get them. "Later" only hides the banner; the swap still happens.
+    private func showUpdateBanner() {
+        guard let v = latestUpdate, v != dismissedUpdate, !(latestQuiet && autoUpdateOn && !autoUpdateStuck(v)) else {
+            newVersion = nil; return
+        }
+        newVersion = v
+    }
+    /// Remembers that the swap about to happen is a small patch, so the relaunched app doesn't talk about it.
+    private func noteQuietSwap(_ v: String) {
+        if latestQuiet { UserDefaults.standard.set(v, forKey: "autoUpdateQuiet") }
+        else { UserDefaults.standard.removeObject(forKey: "autoUpdateQuiet") }
+    }
     /// As soon as a new launcher is found, download and check it in the background (a few MB, fine during play), so
     /// the swap later takes a second and needs no network.
     private func prepareUpdate() {
@@ -154,13 +191,22 @@ final class Runner: ObservableObject {
         preparingUpdate = true
         run(["self-update", "--app", appPath, "--prepare"], quiet: true) { out, _ in
             self.preparingUpdate = false
-            if let p = Runner.parse(out)["update-prepared"], p == self.latestUpdate { self.preparedUpdate = p }
+            let d = UserDefaults.standard
+            if let p = Runner.parse(out)["update-prepared"] {
+                d.removeObject(forKey: "autoUpdateFetchTried")
+                if p == self.latestUpdate { self.preparedUpdate = p; d.set(p, forKey: "autoUpdatePrepared") }
+            } else {
+                d.set((d.string(forKey: "autoUpdateFetchTried") == v ? d.integer(forKey: "autoUpdateFetchFails") : 0) + 1, forKey: "autoUpdateFetchFails")
+                d.set(v, forKey: "autoUpdateFetchTried")
+                if self.newVersion == nil { self.showUpdateBanner() }
+            }
             self.tryAutoUpdate()
         }
     }
     /// Swaps in a downloaded launcher by itself, only at moments it can't get in the way and only while nothing runs
     /// (no game, Game Start, download, launcher window, command):
-    /// - right after the window opens (app start, or opened from the menu bar): restart with the window
+    /// - right after the window opens (app start, or opened from the menu bar): restart with the window. Small patches
+    ///   only do this when the last run already had it downloaded and couldn't swap it when it quit
     /// - while the window has been closed for a minute and the app only sits in the menu bar: restart without a window
     /// - when the app quits (installOnQuit): swap after it's gone, no restart
     /// The window is never restarted under the user's hands; then the banner says it swaps when closed.
@@ -169,15 +215,15 @@ final class Runner: ObservableObject {
         let d = UserDefaults.standard
         guard autoUpdateOn, let v = latestUpdate, v == preparedUpdate, v != d.string(forKey: "skippedUpdate"), !updating,
               !busy, !gameRunning, !downloading, !launcherShown, playRetry == nil else { return }
-        let tries = d.string(forKey: "autoUpdateTried") == v ? d.integer(forKey: "autoUpdateTries") : 0
+        let tries = autoTries(v)
         guard tries < Self.autoUpdateMaxTries, Date().timeIntervalSince1970 - d.double(forKey: "autoUpdateLastTry") > 600 else { return }
-        let justOpened = windowOpen && windowOpenedAt.timeIntervalSinceNow > -60
+        let justOpened = windowOpen && windowOpenedAt.timeIntervalSinceNow > -60 && (!latestQuiet || preparedBefore == v)
         let menuBarOnly = !windowOpen && (windowClosedAt?.timeIntervalSinceNow ?? 0) < -60 && !launcherRunning && !wineBusy
             && (d.object(forKey: "menuBarIcon") as? Bool ?? true)
         guard justOpened || menuBarOnly else { return }
         d.set(v, forKey: "autoUpdateTried"); d.set(tries + 1, forKey: "autoUpdateTries")
         d.set(Date().timeIntervalSince1970, forKey: "autoUpdateLastTry")
-        startUpdate(background: menuBarOnly)
+        startUpdate(background: menuBarOnly, auto: true)
     }
     /// Every 30 minutes (poll): look for a new launcher again, so a fix released while the app stays open shows up.
     private func tryUpdateCheck() {
@@ -186,11 +232,20 @@ final class Runner: ObservableObject {
     }
 
     /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요. background면 창 없이 다시 열어요.
-    func startUpdate(background: Bool = false) {
+    func startUpdate(background: Bool = false, auto: Bool = false) {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
         UserDefaults.standard.removeObject(forKey: "skippedUpdate")
+        if auto, let v = latestUpdate { noteQuietSwap(v) } else { UserDefaults.standard.removeObject(forKey: "autoUpdateQuiet") }
         run(["self-update", "--app", appPath, "--wait-pid", pid] + (background ? ["--background"] : []), quiet: background) { out, _ in
-            if out.contains("update-ready=") { self.updating = true; NSApp.terminate(nil) }
+            guard out.contains("update-ready=") else { return }
+            // 준비하는 몇 초 사이에 사람이 창을 열었거나 게임을 켰으면 끄지 않고 다음으로 미뤄요
+            if background, self.windowOpen || self.busy || self.gameRunning || self.downloading || self.launcherShown || self.playRetry != nil {
+                self.run(["update-cancel"], quiet: true)
+                let d = UserDefaults.standard
+                d.set(max(0, d.integer(forKey: "autoUpdateTries") - 1), forKey: "autoUpdateTries")   // 실패가 아니니 세지 않아요
+                return
+            }
+            self.updating = true; NSApp.terminate(nil)
         }
     }
     /// App quitting (Quit in the menu, Cmd-Q, window closed without the menu bar icon) with a downloaded launcher
@@ -198,8 +253,11 @@ final class Runner: ObservableObject {
     /// at logout or shutdown, where macOS could stop the swap halfway.
     func installOnQuit() {
         guard autoUpdateOn, !updating, !poweringOff, let v = latestUpdate, v == preparedUpdate,
-              v != UserDefaults.standard.string(forKey: "skippedUpdate"), !gameRunning, !downloading else { return }
+              v != UserDefaults.standard.string(forKey: "skippedUpdate"), autoTries(v) < Self.autoUpdateMaxTries,
+              !gameRunning, !downloading else { return }
         updating = true
+        noteQuietSwap(v)
+        UserDefaults.standard.set(v, forKey: "autoUpdateOnQuit")
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [script, "self-update", "--app", appPath, "--wait-pid", String(ProcessInfo.processInfo.processIdentifier), "--on-quit"]
@@ -211,17 +269,26 @@ final class Runner: ObservableObject {
     /// 지난 업데이트나 되돌리기 결과 (새로 켜진 런처가 읽어요)
     func readUpdateResult(then: (() -> Void)? = nil) {
         run(["update-result"], quiet: true) { out, _ in
+            StartGuard().ready()
             defer { then?() }
             guard let r = Runner.parse(out)["update_result"] else { return }
             let f = r.split(separator: " ", maxSplits: 2).map(String.init)
+            let d = UserDefaults.standard
+            let quiet = d.string(forKey: "autoUpdateQuiet"), onQuit = d.string(forKey: "autoUpdateOnQuit")
+            d.removeObject(forKey: "autoUpdateQuiet"); d.removeObject(forKey: "autoUpdateOnQuit")
+            if f.first == "fail", let v = onQuit {   // 끌 때 바꾸다 실패한 것도 세요 (3번이면 배너로 알려요)
+                d.set(self.autoTries(v) + 1, forKey: "autoUpdateTries"); d.set(v, forKey: "autoUpdateTried")
+            }
             switch f.first {
+            // 알리지 않고 바꾼 작은 패치는 결과도 말하지 않아요
             case "ok":
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "launcherUpdatedAt")
-                self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요."))
+                if f.count < 2 || f[1] != quiet { self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요.")) }
             case "back":
                 if f.count > 2 { UserDefaults.standard.set(f[2], forKey: "skippedUpdate") }
                 self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?")로 되돌렸어요. 새 버전은 설정 > 일반에서 다시 받을 수 있어요."))
             case "fail":
+                if quiet != nil { return }
                 let why = r.dropFirst(5).trimmingCharacters(in: .whitespaces)
                 self.showNotice(String(localized: "업데이트하지 못했어요: \(L10n.lookup(why))"))
             default: break
@@ -279,7 +346,7 @@ final class Runner: ObservableObject {
 
     func run(_ args: [String], quiet: Bool = false, then: ((String, Bool) -> Void)? = nil) {
         if !quiet {
-            busy = true; stage = ""; stageDetail = ""; progress = nil; installStep = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then)
+            busy = true; stage = ""; stageDetail = ""; progress = nil; installStep = nil; lastError = nil; lastErrorKey = nil; lastRun = (args, then); runStarted = Date()
             log += "\n$ silverctl \(args.joined(separator: " "))\n"
         }
         let p = Process()
@@ -350,7 +417,7 @@ final class Runner: ObservableObject {
                 }
                 continue
             }
-            guard !quiet else { continue }
+            guard !quiet, !l.hasPrefix("runtime_name=") else { continue }
             if l.hasPrefix("game_kb=") { verifyTotal = (UInt64(l.dropFirst(8)) ?? 0) * 1024; continue }
             if l.hasPrefix("install_step=") { installStep = String(l.dropFirst(13)); continue }
             var shown = L10n.message(l)
@@ -380,6 +447,7 @@ final class Runner: ObservableObject {
     }
 
     func refresh(done: (() -> Void)? = nil) {
+        statusGate.ranElsewhere()
         run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)); done?() }
         run(["settings"], quiet: true) { out, _ in self.settings = Runner.parse(out); self.syncGameLang() }
     }
@@ -438,7 +506,7 @@ final class Runner: ObservableObject {
     /// decides: a hidden official launcher that only waits (pre-started, done with a patch check, left after the game)
     /// doesn't count, it quits that one first and the app pre-starts it again afterwards.
     var wineBusy: Bool { status["wine_busy"] == "1" }
-    var maintenanceBlocked: Bool { busy || wineBusy }
+    var maintenanceBlocked: Bool { busy || wineBusy || movingElsewhere }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled", "scheduled"].contains(dlState) }
     /// 정해 둔 시간(설정 dl_hours)이 아니라서 런처가 받기를 멈춰 뒀어요
@@ -449,8 +517,12 @@ final class Runner: ObservableObject {
     var dlResumable: Bool { dlState == "stalled" || dlState == "paused" }
     /// 새 버전 패치를 받는 중이면 그 버전 (Downloading/<지금>_<새 버전>)
     var dlTarget: String { dl["target"] ?? "" }
+    var dlSpeed = DownloadSpeed()   // Download.swift
+    private var dlBytes: Int64 { Int64(dl["bytes"] ?? "") ?? 0 }
+    /// 게임을 처음 받는 중이면 어디까지 왔는지 (0~1, 어림). 패치는 전체 크기를 몰라서 nil이에요
+    var dlFraction: Double? { game.isEmpty && dlTarget.isEmpty && dlState != "installing" ? FirstDownload.fraction(dlBytes) : nil }
     func resumeDownload() { warmBlocked = false; run(["download-resume"]) { _, _ in self.poll() } }
-    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy }
+    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy && !movingElsewhere }
     var playedToday: Int { Int(status["playtime_today"] ?? "") ?? 0 }
     var playedTotal: Int { Int(status["playtime_total"] ?? "") ?? 0 }
     var playedWeek: Int { Int(status["playtime_week"] ?? "") ?? 0 }
@@ -503,12 +575,42 @@ final class Runner: ObservableObject {
         return String(localized: "\(state) · 오늘 \(Fmt.duration(playedToday)) 플레이")
     }
 
-    /// 3초마다: 받기 상태, 6초마다: 전체 상태. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
-    func poll() {
-        tick += 1
+    /// Nothing is going on that the background status commands could show a change in soon: no task, game, Game
+    /// Start, download or shader warm-up, and the official launcher is off or kept paused. Then they run less often.
+    private var atRest: Bool {
+        statusLoaded && !dl.isEmpty && !busy && !fixing && !gameRunning && !wineBusy && !downloading
+            && (!launcherRunning || launcherPaused) && !shaderWarming && playRetry == nil
+    }
+    /// The timer's turn, every 3 s: starts whichever of the two status commands is due. Active they run every 3 s
+    /// (download-status) and 6 s (status) as before, at rest less often (PollPace), and never a second one while
+    /// the first is still going (PollGate).
+    private func pollDue() {
+        let pace = PollPace(atRest: atRest, windowOpen: windowOpen)
+        if dlGate.begin(every: pace.download) { readDownload() }
+        if !busy, statusGate.begin(every: pace.status) {
+            run(["status"], quiet: true) { out, _ in
+                _ = self.statusGate.finished()
+                self.applyStatus(Runner.parse(out))
+            }
+        }
+        // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
+        if !windowOpen && GameAlerts.enabled && newsSeen.timeIntervalSinceNow < -Self.newsInterval {
+            newsSeen = Date()
+            Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+        }
+    }
+    static let newsInterval: TimeInterval = 30 * 60
+    /// Reads the download state now: called right after anything that changes it, such as starting or quitting the
+    /// official launcher. If a read is still going, one more follows it.
+    func poll() { if dlGate.beginNow() { readDownload() } }
+    /// 받기 상태를 읽어요. 받기가 끝나면 게임 실행 파일을 다시 찾아요.
+    private func readDownload() {
         let before = dlState
         run(["download-status"], quiet: true) { out, _ in
-            self.dl = Runner.parse(out)
+            let more = self.dlGate.finished()
+            let now = Runner.parse(out)
+            self.dlSpeed.saw(now["state"] == "downloading" ? Int64(now["bytes"] ?? "") : nil)
+            self.dl = now
             self.noteDownloadEnd(from: before)
             self.logDownload()
             if self.dlState == "done" && (before != "done" || self.game.isEmpty) && !before.isEmpty {
@@ -518,11 +620,7 @@ final class Runner: ObservableObject {
             self.tryPatchCheck()
             self.tryUpdateCheck()
             self.tryAutoUpdate()
-        }
-        if tick % 2 == 0 && !busy { run(["status"], quiet: true) { out, _ in self.applyStatus(Runner.parse(out)) } }
-        // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
-        if tick % 600 == 1 && !windowOpen && GameAlerts.enabled {
-            Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+            if more { self.poll() }
         }
     }
 
@@ -533,7 +631,7 @@ final class Runner: ObservableObject {
     var maintWatching: Bool { UserDefaults.standard.double(forKey: Self.maintWatchKey) > Date().timeIntervalSince1970 }
     /// 공식 실행기가 받던 업데이트가 끝나면 (받는 중/설치 중 → 다 받음) 맥 알림을 띄워요. 처음 설치도 같아요.
     private func noteDownloadEnd(from before: String) {
-        if !dlTarget.isEmpty { dlTargetSeen = dlTarget }
+        if !dlTarget.isEmpty && !game.isEmpty { dlTargetSeen = dlTarget }   // 게임이 아직 없으면 업데이트가 아니에요
         guard ["downloading", "installing"].contains(before), dlState == "done" else { return }
         let v = dlTargetSeen; dlTargetSeen = ""
         let afterMaint = maintWatching
@@ -545,6 +643,7 @@ final class Runner: ObservableObject {
     }
     /// 공식 소식에서 새 점검·업데이트 공지(패치 노트 칸의 글)를 찾으면 한 번 알려요. 처음 볼 때는 지금까지의 글을 본 것으로만 적어요.
     func noteNews(_ items: [NewsItem]) {
+        newsSeen = Date()
         let d = UserDefaults.standard
         let patches = items.filter(OfficialNews.isPatch)
         guard let newest = patches.map(\.time).max(), newest > 0 else { return }
@@ -628,14 +727,16 @@ final class Runner: ObservableObject {
     func macCheck(then: (() -> Void)? = nil) {
         run(["mac-check"], quiet: true) { out, _ in self.macSpec = Runner.parse(out); then?() }
     }
-    func applyMacCheck(quietly: Bool = false) {
+    /// then은 넣기가 끝난 뒤에(실패해도) 불러요. Wine 종류를 바꿔 끼우게 되면 그것까지 끝난 뒤예요
+    func applyMacCheck(quietly: Bool = false, then: (() -> Void)? = nil) {
         run(["mac-check", "--apply"], quiet: quietly) { out, ok in
-            guard ok else { self.refresh(); return }
+            guard ok else { self.refresh(); then?(); return }
             let m = Runner.parse(out)
             if let f = m["runtime_suggest"], f != (self.status["runtime_flavor"] ?? "standard"), self.wineReady {
-                self.setRuntimeFlavor(f)
+                self.setRuntimeFlavor(f, then: then)
             } else {
                 self.refresh()
+                then?()
             }
             if !quietly { self.showNotice(String(localized: "이 맥에 맞춘 추천 설정을 넣었어요. 설정에서 하나씩 다시 바꿀 수 있어요.")) }
         }
@@ -648,8 +749,7 @@ final class Runner: ObservableObject {
         status = s
         // 데이터 폴더를 옮겨 둔 외장 디스크가 빠져 있으면 한 번 알려요 (다시 연결하면 상태 확인에서 저절로 이어져요)
         if homeMissing && !wasMissing {
-            notice = String(localized: "‘\(homeDisk)’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요.")
-            noticeActions = []
+            showNotice(String(localized: "‘\(homeDisk)’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요."), actions: [])
         }
         statusLoaded = true
         if !first {
@@ -665,7 +765,7 @@ final class Runner: ObservableObject {
             logLine(text)
             let fixes = gpuStallFixes()
             if !fixes.isEmpty { text += " " + String(localized: "또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요.") }
-            showNotice(text, actions: fixes)
+            tellOnce("gpu.restart", text, fixes)
             // 끈 뒤 감시꾼이 남기는 GPU 멈춤 기록(gpu_crash)으로 같은 알림을 또 띄우지 않게 해요
             UserDefaults.standard.set(Date().timeIntervalSince1970 + 120, forKey: "gpuCrashSeen")
             warmBlocked = true
@@ -674,8 +774,9 @@ final class Runner: ObservableObject {
         if let t = Double(s["auto_quit_at"] ?? ""), t > UserDefaults.standard.double(forKey: "autoQuitSeen") {
             UserDefaults.standard.set(t, forKey: "autoQuitSeen")
             if !first {
-                showNotice(String(localized: "게임이 멈춰서 자동으로 껐어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요."),
-                           action: String(localized: "문제 보고…")) { self.makeReport() }
+                let text = String(localized: "게임이 멈춰서 자동으로 껐어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요.")
+                logLine(text)
+                tellOnce("hang", text, [(title: String(localized: "문제 보고…"), run: { self.makeReport() })])
             }
         }
         // 창 없이 메모리가 너무 커진 게임을 감시꾼이 껐으면 한 번 알려요 (mem_quit="<때> <Wine 전체 MB>"). 런처가 닫혀 있던
@@ -694,6 +795,11 @@ final class Runner: ObservableObject {
             logLine(text)
             showNotice(text, actions: actions)
         }
+        // 원인이 잡힌 판은 그 원인을 먼저 알려요 (레이 트레이싱 같은): 아래 두 알림(GPU 멈춤, 갑자기 꺼짐)을 대신해요
+        noteCrashCause(s)
+        noteSafeResult(s)
+        noteShaderPrep()
+        RecordingMode.sync(on: gameRunning && recMode && !shaderWarming && !safeRunning)   // 런처를 나중에 열어도 맞춰요
         // 게임이 GPU 멈춤으로 꺼졌으면 한 번 알려요 (gpu_crash="<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"). 그때 켜져 있었고
         // 지금도 켜져 있는 것을 끄는 버튼을 같이 보여요: 멈춤 기록이 모두 Metal 4였어서 Metal 4가 먼저예요. 끌지는 사용자가 골라요.
         let gc = (s["gpu_crash"] ?? "").split(separator: " ")
@@ -715,10 +821,15 @@ final class Runner: ObservableObject {
             if !mtl4 && !mfx {
                 text += " " + String(localized: "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요.")
             }
+            if let fix = memoryFix {
+                text += " " + String(localized: "그 판에서 맥 메모리도 거의 찼어요. 게임에 알려 주는 그래픽 메모리를 줄이면 여유가 생길 수 있어요.")
+                actions.insert(fix, at: actions.count - 1)
+            }
             addRollbackOffer(&text, &actions)
             logLine(text)
-            showNotice(text, actions: actions)
+            tellOnce("gpu", text, actions)
         }
+        noteMemLow(s)
         // 게임이 튕겼으면 (macOS 크래시 보고서나 UE 크래시 폴더) 한 번 알려요. 멈춘 순간의 보고서는 런처가 이미 떠 뒀어요
         if let t = Double(s["crash"] ?? ""), t > UserDefaults.standard.double(forKey: "crashSeen") {
             UserDefaults.standard.set(t, forKey: "crashSeen")
@@ -729,7 +840,7 @@ final class Runner: ObservableObject {
                 var actions: [(title: String, run: () -> Void)] = [(title: String(localized: "진단 보내기…"), run: { self.makeReport() })]
                 addRollbackOffer(&text, &actions)
                 logLine(text)
-                showNotice(text, actions: actions)
+                tellOnce("crash", text, actions)
             }
         }
         tryShaderWarm()
@@ -752,8 +863,8 @@ final class Runner: ObservableObject {
     /// The user is looking at the official launcher (they may close it with its own button), quit it, or stopped
     /// Wine: no pre-start, so it doesn't come back behind their back. Hiding it again, Game Start or reopening the
     /// window lifts this.
-    private var warmBlocked = false
-    private var warmTried = Date.distantPast
+    var warmBlocked = false
+    var warmTried = Date.distantPast
     /// While the window is open, keeps the hidden official launcher pre-started so Game Start only has to press its
     /// Start button (setting launcher_warm). Checked on every poll: it starts one when none runs and the game could
     /// start right now, at most once a minute. silverctl pauses it once its update check is done, and quits it when
@@ -766,7 +877,10 @@ final class Runner: ObservableObject {
         warmTried = Date()
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }
     }
-    func windowOpened() { windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate() }
+    func windowOpened() {
+        windowOpen = true; windowOpenedAt = Date(); warmBlocked = false; tryWarm(); tryAutoUpdate()
+        pollDue()   // closed, the state may be up to 30 s old
+    }
     // 창을 닫은 때 (메뉴 막대에만 있는 동안의 패치 확인, 업데이트에 써요). 업데이트 뒤 창 없이 열렸으면 켠 때부터.
     private var windowClosedAt: Date? = CommandLine.arguments.contains("--silver-background") ? Date() : nil
 
@@ -792,7 +906,14 @@ final class Runner: ObservableObject {
         run(["launcher-quit", "--warm"], quiet: true) { _, _ in self.poll() }
     }
     /// Stops every Wine process, the game too. No pre-start until the window opens again.
-    func stopWine() { warmBlocked = true; run(["stop"]) }
+    /// 처음 준비가 도는 동안에는 끄지 않아요: Windows 환경을 만들다 끊기면 망가져요 (이슈 #17). 걸렸을 때는 끌 수 있게 15분까지만 막아요
+    func stopWine() {
+        if busy, lastCommand == "setup" || (lastCommand == "install-all" && installStep?.hasPrefix("1/") == true), Date().timeIntervalSince(runStarted) < 900 {
+            showNotice(String(localized: "Windows 환경을 만드는 중이에요. 중간에 끊으면 망가질 수 있어서, 끝날 때까지 1~2분 기다려 주세요."), actions: [])
+            return
+        }
+        warmBlocked = true; run(["stop"])
+    }
     /// 고치기: 남은 Wine 프로세스를 끄고 Wine, Windows 환경 설정, 그래픽 파일을 다시 맞춰요 (게임 파일은 그대로)
     func repair() {
         warmBlocked = true
@@ -822,13 +943,16 @@ final class Runner: ObservableObject {
                                : String(localized: "저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요."))
         }
     }
-    func setRuntimeFlavor(_ f: String) {
+    func setRuntimeFlavor(_ f: String, then: (() -> Void)? = nil) {
         let old = status["runtime_flavor"] ?? "standard"
-        guard f != old else { return }
+        guard f != old else { then?(); return }
         status["runtime_flavor"] = f
         run(["set", "runtime_flavor", f]) { _, ok in
-            guard ok else { self.refresh(); return }
-            self.updateRuntime { done in if !done { self.run(["set", "runtime_flavor", old], quiet: true) { _, _ in self.refresh() } } }
+            guard ok else { self.refresh(); then?(); return }
+            self.updateRuntime { done in
+                if !done { self.run(["set", "runtime_flavor", old], quiet: true) { _, _ in self.refresh() } }
+                then?()
+            }
         }
     }
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
@@ -840,14 +964,21 @@ final class Runner: ObservableObject {
                 self.runtimeUpdateRetried = true; self.runtimeUpdateTried = false; self.lastError = nil; self.lastErrorKey = nil
                 then?(false); return
             }
-            // 종류를 막 바꿨으면 상태의 이름이 아직 예전 것이라, 실제로 깔린 이름("Wine: <이름> (<버전>)")을 읽어요
-            let line = out.split(separator: "\n").last { $0.hasPrefix("Wine: ") }
-            let latest = line.flatMap { $0.dropFirst("Wine: ".count).split(separator: " ").first.map(String.init) } ?? expected
+            // 종류를 막 바꿨으면 상태의 이름이 아직 예전 것이라, 실제로 깔린 이름(runtime_name=)을 읽어요
+            let line = out.split(separator: "\n").last { $0.hasPrefix("runtime_name=") }
+            let latest = line.map { String($0.dropFirst("runtime_name=".count)) } ?? expected
             self.warmTried = .distantPast   // 바꾸려고 꺼 둔 공식 실행기를 바로 다시 미리 켜요
             // 실패하면 silverctl이 말한 진짜 이유를 같이 보여 줘요 (받기 말고도 실행기가 켜져 있거나 체크섬이 틀려도 실패해요)
             let why = self.lastError.map { String(localized: "Wine을 바꾸지 못했어요: \($0)") + " " + String(localized: "설정 > 고급에서 다시 해 볼 수 있어요.") }
-            self.showNotice(ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
-                               : why ?? String(localized: "새 Wine을 받지 못했어요. 설정 > 고급에서 다시 해 볼 수 있어요."))
+            let text = ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
+                          : why ?? String(localized: "새 Wine을 받지 못했어요. 설정 > 고급에서 다시 해 볼 수 있어요.")
+            // 저절로 바꾼 건 잘 됐으면 기록에만 남겨요. 안 됐으면 그 판에 한 번만 알려요 (켤 때마다 다시 해 보거든요)
+            if !auto { self.showNotice(text) } else {
+                self.logLine(text)
+                if !ok {
+                    if AskOnce.first("wineUpdate", expected) { self.showNotice(text) } else { self.lastError = nil; self.lastErrorKey = nil }
+                }
+            }
             then?(ok)
         }
     }
@@ -856,58 +987,59 @@ final class Runner: ObservableObject {
     /// 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서). silverctl이 게임 창이 뜰 때까지
     /// 단계를 보내서 카드에 진행이 보여요. 실행기가 게임 대신 업데이트를 받기 시작하면 알려요.
     func play() {
-        // macOS 27보다 낮으면 게임시작 전에 한 번 알려요 (26.2 이하는 안 켜졌다는 보고, 그 위는 27 권장).
-        // ‘그래도 게임시작’을 고르면 이 macOS 버전에서는 다시 묻지 않아요.
-        if MacNotice.belowRecommended, UserDefaults.standard.string(forKey: "oldMacAck") != MacNotice.versionText {
-            showNotice(MacNotice.text, actions: [
-                (title: String(localized: "소프트웨어 업데이트 열기"), run: { MacNotice.openSoftwareUpdate() }),
-                (title: String(localized: "그래도 게임시작"), run: {
-                    UserDefaults.standard.set(MacNotice.versionText, forKey: "oldMacAck")
-                    self.play()   // 방금 적은 값 덕분에 이번에는 안내 없이 바로 켜요
-                }),
-            ])
-            return
-        }
-        // 메모리가 16GB보다 적으면 처음 한 번만 알려요
-        if MacNotice.lowRAM, !UserDefaults.standard.bool(forKey: "lowRamAck") {
-            showNotice(MacNotice.ramText, actions: [
-                (title: String(localized: "그래도 게임시작"), run: {
-                    UserDefaults.standard.set(true, forKey: "lowRamAck")
-                    self.play()
-                }),
-            ])
-            return
-        }
-        // 기본 브라우저가 사파리면 처음 한 번 알려요 (게임 로그인이 사파리에서 실패했어요, 이슈 #7)
-        if BrowserNotice.isSafari, !UserDefaults.standard.bool(forKey: "safariAck") {
-            showNotice(BrowserNotice.text, actions: [
-                (title: String(localized: "기본 브라우저 설정 열기"), run: { BrowserNotice.openSettings() }),
-                (title: String(localized: "그래도 게임시작"), run: {
-                    UserDefaults.standard.set(true, forKey: "safariAck")
-                    self.play()
-                }),
+        // 처음에 알려 줄 것은 한 창에 모아서 한 번만 보여 줘요 (예전에는 최대 네 창이 차례로 떴어요)
+        if let first = firstPlayNotice() {
+            first.seen()   // 닫기를 누르거나 설정을 열어도 본 거예요 (예전에는 ‘그래도 게임시작’만 쳐서, 닫으면 누를 때마다 다시 떴어요)
+            showNotice(first.text, actions: first.fixes + [
+                (title: String(localized: "그래도 게임시작"), run: { self.play() }),
             ])
             return
         }
         // MetalFX나 Metal 4를 켠 판에서 GPU 멈춤이 두 번 쌓였으면 한 번 눌러 끄고 시작하게 해요 (지난번에 고른 뒤로 센 것만)
+        // 안전 모드 권유와 한 번에 하나만: 이걸 보여 준 판에는 안전 모드도 권한 걸로 쳐요
         if let offer = gpuHangOffer() {
+            let now = Date().timeIntervalSince1970
+            UserDefaults.standard.set(now, forKey: "gpuHangAck"); AskOnce.mark("gpuHangs", offer.about)
+            UserDefaults.standard.set(now, forKey: "safeOfferAck")
             showNotice(offer.text, actions: [
-                (title: String(localized: "끄고 게임시작"), run: {
-                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gpuHangAck")
-                    self.turnOffForHangs(offer.keys) { self.play() }
-                }),
-                (title: String(localized: "그대로 게임시작"), run: {
-                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "gpuHangAck")
-                    self.play()
-                }),
+                (title: String(localized: "끄고 게임시작"), run: { self.turnOffForHangs(offer.keys) { self.play() } }),
+                (title: String(localized: "그대로 게임시작"), run: { self.play() }),
+            ])
+            return
+        }
+        // 최근 하루 동안 두 번 넘게 잘못 꺼졌으면 안전 모드를 한 번 권해요
+        if let n = safeOfferCount {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "safeOfferAck"); AskOnce.mark("safeOffer", noticeAbout)
+            showNotice(String(localized: "최근 하루 동안 게임이 \(String(n))번 잘못 꺼졌어요. 안전 모드로 한 번 켜 볼까요? 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수 없이 켜요. 설정은 바뀌지 않아요."), actions: [
+                (title: String(localized: "안전 모드로 게임시작"), run: { self.playSafe() }),
+                (title: String(localized: "그대로 게임시작"), run: { self.play() }),
             ])
             return
         }
         cancelPlayRetry()
         playAttempt(0)
     }
+    /// 게임시작 전에 한 번만 알려 줄 것들 (macOS 27보다 낮음, 메모리 16GB보다 적음, 기본 브라우저가 사파리). 없으면 nil.
+    /// macOS와 메모리는 처음 설정 화면(Setup.swift)에서 이미 보여 줬으면 빠져요.
+    func firstPlayNotice() -> (text: String, fixes: [(title: String, run: () -> Void)], seen: () -> Void)? {
+        let d = UserDefaults.standard
+        var texts = MacNotice.unseen, fixes: [(title: String, run: () -> Void)] = []
+        if MacNotice.osUnseen { fixes.append((title: String(localized: "소프트웨어 업데이트 열기"), run: { MacNotice.openSoftwareUpdate() })) }
+        // 게임 로그인이 사파리에서 실패했어요 (이슈 #7)
+        let safari = BrowserNotice.isSafari && !d.bool(forKey: "safariAck")
+        if safari {
+            texts.append(BrowserNotice.text)
+            fixes.append((title: String(localized: "기본 브라우저 설정 열기"), run: { BrowserNotice.openSettings() }))
+        }
+        if texts.isEmpty { return nil }
+        return (texts.joined(separator: "\n\n"), fixes, {
+            MacNotice.markSeen()
+            if safari { d.set(true, forKey: "safariAck") }
+        })
+    }
     /// 최근 2주 GPU 멈춤 가운데 지난번에 고른 뒤의 것, MetalFX나 Metal 4를 켠 판만 (status gpu_hangs "<때>:<MetalFX>:<Metal 4>,…")
-    func gpuHangOffer() -> (text: String, keys: [String])? {
+    /// 같은 Wine과 같은 설정으로는 한 번만 물어요.
+    func gpuHangOffer() -> (text: String, keys: [String], about: String)? {
         let ack = UserDefaults.standard.double(forKey: "gpuHangAck")
         let hangs = (status["gpu_hangs"] ?? "").split(separator: ",").compactMap { e -> (Double, Bool, Bool)? in
             let f = e.split(separator: ":"); guard f.count == 3, let t = Double(f[0]) else { return nil }
@@ -917,9 +1049,10 @@ final class Runner: ObservableObject {
         var keys: [String] = []
         if settings["metalfx"] == "1" { keys.append("metalfx") }
         if settings["metal4"] == "1" { keys.append("metal4") }
-        guard !keys.isEmpty else { return nil }
+        let about = noticeAbout + "|" + keys.joined(separator: "+")
+        guard !keys.isEmpty, AskOnce.isNew("gpuHangs", about) else { return nil }
         let names = keys.map { $0 == "metalfx" ? "MetalFX" : "Metal 4" }.joined(separator: ", ")
-        return (String(localized: "최근 게임에서 그래픽 멈춤(GPU 응답 없음)이 \(String(hangs.count))번 있었어요. 멈춘 판은 모두 MetalFX나 Metal 4를 켠 상태였어요. 끄고 시작할까요? (\(names), 설정에서 언제든 다시 켤 수 있어요)"), keys)
+        return (String(localized: "최근 게임에서 그래픽 멈춤(GPU 응답 없음)이 \(String(hangs.count))번 있었어요. 멈춘 판은 모두 MetalFX나 Metal 4를 켠 상태였어요. 끄고 시작할까요? (\(names), 설정에서 언제든 다시 켤 수 있어요)"), keys, about)
     }
     private func turnOffForHangs(_ keys: [String], then: @escaping () -> Void) {
         guard let k = keys.first else { then(); return }
@@ -927,22 +1060,184 @@ final class Runner: ObservableObject {
         run(["set", k, "0"], quiet: true) { _, _ in self.turnOffForHangs(Array(keys.dropFirst()), then: then) }
     }
 
+    // MARK: 꺼진 원인, 안전 모드, 녹화 모드, 셰이더 준비, 판별 비교
+    /// 지난 판이 꺼진 원인 (silverctl crash_cause "<때> <원인>")을 한 번 알리고, 고칠 수 있으면 단추 하나로 고치게 해요.
+    /// 런처가 닫혀 있던 동안의 일도 다음에 열 때 알려요 (사흘 안의 것만).
+    private func noteCrashCause(_ s: [String: String]) {
+        let f = (s["crash_cause"] ?? "").split(separator: " ").map(String.init)
+        let d = UserDefaults.standard
+        guard f.count == 2, let t = Double(f[0]), t > d.double(forKey: "crashCauseSeen") else { return }
+        d.set(t, forKey: "crashCauseSeen")
+        // 같은 판을 두고 예전 알림(갑자기 꺼졌어요, GPU 멈춤)이 또 뜨지 않게 해요
+        d.set(max(t, d.double(forKey: "crashSeen")), forKey: "crashSeen")
+        d.set(max(t, d.double(forKey: "gpuCrashSeen")), forKey: "gpuCrashSeen")
+        guard Date().timeIntervalSince1970 - t < 3 * 86400 else { return }
+        cancelPlayRetry()
+        var text: String
+        var actions: [(title: String, run: () -> Void)] = []
+        let report: (title: String, run: () -> Void) = (title: String(localized: "진단 보내기…"), run: { self.makeReport() })
+        switch f[1] {
+        case "rt":
+            text = String(localized: "지난 게임은 레이 트레이싱 때문에 꺼졌어요. 그래픽 변환기(D3DMetal)가 레이 트레이싱 장면을 그리지 못하고 멈췄어요. 레이 트레이싱을 끌까요? 런처 설정과 게임 설정 파일에서 같이 꺼요.")
+            actions = [(title: String(localized: "레이 트레이싱 끄기"), run: { self.crashFix("rt") }), report]
+        case "oom":
+            text = String(localized: "지난 게임은 메모리가 모자라서 꺼진 것 같아요. 다른 앱을 닫고 켜거나, 게임 안 그래픽 설정에서 해상도와 텍스처 품질을 낮춰 보세요.")
+            actions = [(title: String(localized: "그래픽 설정 열기"), run: { self.settingsTabRequest = SettingsPanel.graphics }), report]
+        default:
+            text = String(localized: "지난 게임이 갑자기 꺼졌어요. 남은 기록만으로는 원인을 알 수 없었어요. 또 꺼지면 안전 모드로 한 번 켜 보세요. 그 순간의 보고서는 런처가 떠 뒀어요.")
+            actions = [(title: String(localized: "안전 모드로 게임시작"), run: { self.playSafe() }), report]
+            addRollbackOffer(&text, &actions)
+        }
+        logLine(text)
+        tellOnce(["rt", "oom"].contains(f[1]) ? "crash." + f[1] : "crash", text, actions)
+    }
+    /// 원인을 한 번에 고쳐요 (silverctl crash-fix)
+    func crashFix(_ cause: String) {
+        run(["crash-fix", cause], quiet: true) { out, ok in
+            self.refresh()
+            guard ok else { return }
+            AskOnce.forget("crash." + cause)
+            let later = (Runner.parse(out)["crash_fix"] ?? "").hasSuffix("later")   // 게임이 켜져 있어서 게임 설정 파일은 다음 게임시작 때 꺼요
+            self.showNotice(later ? String(localized: "레이 트레이싱을 껐어요. 다음 게임시작부터 적용돼요.")
+                                  : String(localized: "레이 트레이싱을 런처 설정과 게임 설정 파일에서 껐어요. 이제 게임시작을 눌러도 돼요."))
+        }
+    }
+    /// 안전 모드가 평소와 다르게 끄는 것 가운데 지금 켜져 있는 것의 이름 (없으면 빈 목록: 안전 모드로 켜도 달라질 게 거의 없어요)
+    var safeModeDiff: [String] {
+        var a: [String] = []
+        if settings["metal4"] == "1" && d3dmetalMajor >= 4 { a.append("Metal 4") }
+        if settings["raytracing"] == "1" { a.append(String(localized: "레이 트레이싱")) }
+        if (settings["metalfx"] ?? "1") != "0" { a.append("MetalFX") }
+        if settings["fsr_metalfx"] == "1" { a.append(String(localized: "FSR 프레임 생성")) }
+        if !(settings["env_vars"] ?? "").isEmpty { a.append(String(localized: "직접 넣은 환경 변수")) }
+        return a
+    }
+    var safeRunning: Bool { gameRunning && status["safe_run"] == "1" }
+    /// 안전 모드로 게임시작: 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수 없이 켜요 (설정은 그대로)
+    func playSafe() {
+        guard canPlay else { return }
+        cancelPlayRetry()
+        warmBlocked = false
+        run(["play", "--safe"]) { out, ok in
+            let res = Runner.parse(out)["play_result"] ?? ""
+            if ok && (res == "ok" || res == "nogamewin") { self.startGameWatch() }
+            self.refresh()
+        }
+    }
+    /// 최근 하루 동안 보통 판이 두 번 넘게 잘못 끝났으면 (지난번에 고른 뒤로 센 것만) 그 횟수. 게임시작 때 안전 모드를 한 번 권해요
+    var safeOfferCount: Int? {
+        guard AskOnce.isNew("safeOffer", noticeAbout) else { return nil }   // 같은 Wine으로는 한 번만 권해요
+        let ack = UserDefaults.standard.double(forKey: "safeOfferAck")
+        let n = (status["bad_ends"] ?? "").split(separator: ",").filter { e in
+            let f = e.split(separator: ":")
+            guard f.count == 3, let t = Double(f[0]) else { return false }
+            return t > ack && f[2] == "0"
+        }.count
+        return n >= 2 ? n : nil
+    }
+    /// 안전 모드 판이 끝났으면 한 번: 괜찮았으면 끈 채로 계속 쓸지 묻고, 그래도 꺼졌으면 그래픽 옵션 탓이 아닐 수 있다고 알려요
+    private func noteSafeResult(_ s: [String: String]) {
+        let f = (s["safe_result"] ?? "").split(separator: " ").map(String.init)
+        let d = UserDefaults.standard
+        guard f.count == 3, let t = Double(f[0]), let secs = Int(f[1]), t > d.double(forKey: "safeResultSeen") else { return }
+        d.set(t, forKey: "safeResultSeen")
+        guard Date().timeIntervalSince1970 - t < 86400 else { return }
+        if f[2] == "bad" {
+            // 같은 판의 꺼진 원인 알림이 이미 떴을 수 있어서 덮지 않고 기록에만 남겨요
+            let text = String(localized: "안전 모드에서도 게임이 잘못 꺼졌어요. 그래픽 옵션(Metal 4, 레이 트레이싱, MetalFX) 때문이 아닐 가능성이 커요. 진단을 보내 주면 원인을 찾는 데 도움이 돼요.")
+            logLine(text)
+            if notice == nil { tellOnce("safeBad", text, [(title: String(localized: "진단 보내기…"), run: { self.makeReport() })]) }
+            return
+        }
+        let diff = safeModeDiff
+        guard secs >= 180, !diff.isEmpty else { return }
+        let names = diff.joined(separator: ", ")
+        let text = String(localized: "안전 모드로는 \(Fmt.duration(secs)) 동안 문제없이 됐어요. 평소에 켜 둔 것(\(names)) 가운데 하나가 원인일 수 있어요. 이것들을 끈 채로 계속 쓸까요? 설정에서 언제든 다시 켤 수 있어요.")
+        logLine(text)
+        tellOnce("safeGood", about: noticeAbout + "|" + names, text, [
+            (title: String(localized: "끈 채로 쓰기"), run: {
+                self.run(["safe-keep"], quiet: true) { _, ok in
+                    self.refresh()
+                    if ok { self.showNotice(String(localized: "안전 모드의 그래픽 값을 설정에 넣었어요. 직접 넣은 환경 변수는 그대로 뒀어요.")) }
+                }
+            }),
+            (title: String(localized: "원래대로 쓰기"), run: {}),
+        ])
+    }
+
+    /// 셰이더를 새로 만드는 판 (처음, 업데이트 뒤 첫 판): silverctl이 10초마다 재는 저장분 크기 (status shader_prep)
+    var shaderPrep: (settled: Bool, totalMB: Int, grownMB: Int, lastMinMB: Int, long: Bool)? {
+        guard gameRunning else { return nil }
+        let f = (status["shader_prep"] ?? "").split(separator: " ").map(String.init)
+        guard f.count == 5, let kb = Int(f[1]), let g = Int(f[2]), let m = Int(f[3]) else { return nil }
+        return (f[0] == "settled", kb / 1024, max(0, g) / 1024, max(0, m) / 1024, f[4] == "1")
+    }
+    var shaderPrepLine: String? {
+        guard let p = shaderPrep else { return nil }
+        return p.settled ? String(localized: "셰이더 준비가 잦아들었어요 (이번 판에 \(String(p.grownMB)) MB)")
+                         : String(localized: "셰이더 만드는 중 · 이번 판에 \(String(p.grownMB)) MB, 지난 1분 \(String(p.lastMinMB)) MB")
+    }
+    private var shaderPrepNoted = 0   // 0 아직, 1 시작을 알림, 2 잦아든 것도 알림 (판마다 다시 0)
+    private func noteShaderPrep() {
+        guard let p = shaderPrep else { if !gameRunning { shaderPrepNoted = 0 }; return }
+        if shaderPrepNoted == 0 {
+            shaderPrepNoted = 1
+            let body = p.long ? String(localized: "ARM64 Wine은 첫 준비가 20분 넘게 걸릴 수 있고, 그동안 많이 끊겨요. 고장이 아니에요. 타이틀 화면에 켜 두면 돼요. 한 번 만들어 두면 다음부터는 덜 끊겨요.")
+                              : String(localized: "처음 몇 분은 화면이 끊길 수 있어요. 고장이 아니에요. 한 번 만들어 두면 다음부터는 덜 끊겨요.")
+            logLine(String(localized: "셰이더를 만드는 중이에요") + ": " + body)
+            if !RecordingMode.quietNow { GameAlerts.post("shader-prep", title: String(localized: "셰이더를 만드는 중이에요"), body: body) }
+        }
+        if p.settled && shaderPrepNoted == 1 {
+            shaderPrepNoted = 2
+            let body = String(localized: "지난 1분 동안 새로 만든 셰이더가 거의 없어요. 이제 덜 끊길 거예요. 새 지역에 가면 잠깐 다시 끊길 수 있어요.")
+            logLine(String(localized: "셰이더 준비가 잦아들었어요") + ": " + body)
+            if !RecordingMode.quietNow { GameAlerts.post("shader-prep", title: String(localized: "셰이더 준비가 잦아들었어요"), body: body) }
+        }
+    }
+
+    /// 녹화 모드 (설정 rec_mode): 게임을 켤 때 HUD와 프레임 고정은 silverctl이, 커서 숨기기와 알림은 앱이 해요
+    var recMode: Bool { settings["rec_mode"] == "1" }
+    var recSummary: String {
+        var a: [String] = []
+        if let f = Int(settings["rec_fps"] ?? "60") { a.append(String(localized: "\(String(f)) FPS 고정")) }
+        if (settings["rec_hud"] ?? "1") == "1" { a.append(String(localized: "HUD 보임")) }
+        if RecordingMode.hideCursor { a.append(String(localized: "커서 숨김")) }
+        if RecordingMode.quiet { a.append(String(localized: "알림 끔")) }
+        return a.joined(separator: " · ")
+    }
+
+    /// 판별 비교 (silverctl compare): Wine 판마다 묶은 줄과 최근 판들
+    @Published var compareGroups: [CompareRow] = []
+    @Published var compareGames: [CompareRow] = []
+    @Published var showCompare = false
+    func loadCompare() {
+        run(["compare"], quiet: true) { out, _ in
+            var g: [CompareRow] = [], s: [CompareRow] = []
+            for line in out.split(separator: "\n") {
+                if line.hasPrefix("cmp="), let r = CompareRow(group: String(line.dropFirst(4))) { g.append(r) }
+                if line.hasPrefix("game="), let r = CompareRow(game: String(line.dropFirst(5))) { s.append(r) }
+            }
+            self.compareGroups = g; self.compareGames = s
+        }
+    }
+
     // MARK: 셰이더 미리 데우기
     /// 셰이더를 데우는 동안 (게임이 잠깐 켜졌다 꺼져요): 창을 내리거나 다시 띄우지 않아요
     @Published var shaderWarming = false
     private var shaderWarmAsked = false
     /// After an update (game patch, Wine, D3DMetal, macOS) silverctl says shader_warm_due=1. Setting shader_warm: ask
-    /// (default) asks once per app launch, auto starts it by itself on AC power, off never. Only while the window is open
+    /// (default) asks once per update, auto starts it by itself on AC power, off never. Only while the window is open
     /// and nothing else runs, so it never starts the game behind the user's back unless they chose auto.
     private func tryShaderWarm() {
         let mode = settings["shader_warm"] ?? "ask"
-        guard status["shader_warm_due"] == "1", mode != "off", !shaderWarmAsked, windowOpen, canPlay, !wineBusy,
+        guard status["shader_warm_due"] == "1", playedGames > 0, mode != "off", !shaderWarmAsked, windowOpen, canPlay, !wineBusy,
               playRetry == nil, dlState == "done", notice == nil, newVersion == nil else { return }
         shaderWarmAsked = true
-        if mode == "auto" && Power.onAC { startShaderWarm(); return }
+        if mode == "auto" { if Power.onAC { startShaderWarm() }; return }   // 배터리면 묻지 않고, 다음에 런처를 켤 때 다시 봐요
+        run(["shader-warm", "--skip"], quiet: true)   // 업데이트마다 한 번만 물어요: 닫기를 눌러도 물어본 거예요
         showNotice(String(localized: "업데이트가 있었어요. 첫 게임이 끊기지 않게 게임을 타이틀까지만 한 번 켰다가 닫아서 셰이더를 미리 만들어 둘까요? 2분쯤 걸리고, 그동안 게임 창이 잠깐 떠요. 로그인은 하지 않아요."), actions: [
             (title: String(localized: "미리 데우기"), run: { self.startShaderWarm() }),
-            (title: String(localized: "이번엔 넘기기"), run: { self.run(["shader-warm", "--skip"], quiet: true) }),
+            (title: String(localized: "이번엔 넘기기"), run: {}),
         ])
     }
     func startShaderWarm() {
@@ -976,6 +1271,9 @@ final class Runner: ObservableObject {
         }
         if let v = rollbackVersion, now - UserDefaults.standard.double(forKey: "launcherUpdatedAt") < recent {
             actions.append((title: String(localized: "런처 v\(v)로 되돌리기"), run: { self.rollback() })); any = true
+        }
+        if let s = snapshotBefore, now - s.when.timeIntervalSince1970 < recent {
+            actions.append((title: String(localized: "업데이트 전 Windows 환경으로 되돌리기"), run: { self.askRestoreSnapshot(s.id, s.when) })); any = true
         }
         if any { text += " " + String(localized: "최근 업데이트 뒤에 생긴 일이면 이전 버전으로 되돌려 볼 수 있어요.") }
     }
@@ -1015,19 +1313,38 @@ final class Runner: ObservableObject {
     func logLine(_ text: String) {
         log += "[" + Date().formatted(date: .omitted, time: .standard) + "] " + text + "\n"
     }
-    /// 받기 카드와 로그에 쓰는 한 줄 (받은 크기, 속도, 조각)
+    /// 받기 카드의 제목
+    var downloadTitle: String {
+        switch dlState {
+        case "installing": return String(localized: "게임 파일을 푸는 중")
+        case "stalled", "paused": return String(localized: "받기가 멈췄어요")
+        case "scheduled": return String(localized: "받기 예약됨")
+        default: return dlTarget.isEmpty || game.isEmpty ? String(localized: "게임 받는 중") : String(localized: "새 버전 \(dlTarget) 받는 중")
+        }
+    }
+    /// 받기 카드의 설명 (받은 크기, 속도, 남은 시간)
     var downloadDetail: String {
-        let gb = dl["gb"] ?? "0", rate = dl["rate_mb"] ?? "0", parts = dl["parts"] ?? "0"
+        let gb = dl["gb"] ?? "0"
         switch dlState {
         case "stalled", "paused": return String(localized: "\(gb)GB에서 멈춰 있어요. 이어 받기를 누르면 공식 실행기에서 계속 받아요.")
         case "scheduled":
             let h = (dl["dl_hours"] ?? "").split(separator: "-").first.map(String.init) ?? "?"
             return String(localized: "정해 둔 시간에만 받아요. \(h)시가 되면 이어서 받아요 · \(gb)GB 받음")
-        case "installing": return String(localized: "받은 \(parts)개 조각을 게임 폴더로 옮기고 있어요 · 남은 조각 \(gb)GB")
+        case "installing" where dl["bytes"] == "0":   // 받은 조각은 다 없어졌고 마무리하는 중이에요
+            return String(localized: "공식 실행기가 받은 파일을 풀고 있어요. 끝날 때까지 기다려 주세요.")
+        case "installing": return String(localized: "받은 파일을 게임 폴더에 풀고 있어요 · \(gb)GB 남음")
         default:
-            // 전체 크기는 공식 실행기만 알아요 (암호화된 목록). 받은 양과 다 받은 1GB 조각 수를 보여요
-            if !dlTarget.isEmpty { return String(localized: "새 버전 \(dlTarget) · \(gb)GB 받음 (1GB 조각 \(parts)개 완료) · \(rate)MB/s") }
-            return String(localized: "\(gb)GB 받음 · \(rate)MB/s · 조각 \(parts)개 · 공식 실행기가 뒤에서 받아요")
+            var parts = [dlFraction == nil ? String(localized: "\(gb)GB 받음")
+                : String(localized: "약 \(String(FirstDownload.gigabytes))GB 중 \(gb)GB 받음")]
+            if dlSpeed.isQuiet { parts.append(String(localized: "새로 들어오는 게 없어서 기다리는 중")) }
+            if let speed = dlSpeed.bytesPerSecond {
+                let mb = max(0.1, speed / 1_048_576), mbText = String(format: mb < 9.95 ? "%.1f" : "%.0f", mb)
+                parts.append(String(localized: "초당 \(mbText)MB"))
+                if dlFraction != nil, let left = FirstDownload.left(dlBytes, bytesPerSecond: speed) {
+                    parts.append(String(localized: "약 \(Fmt.duration(left)) 남음"))
+                }
+            }
+            return parts.joined(separator: " · ")
         }
     }
     private var dlLogged = (state: "", at: Date.distantPast)
@@ -1039,7 +1356,7 @@ final class Runner: ObservableObject {
         }
         // 상태가 바뀔 때마다, 받는 중에는 30초마다 한 줄
         guard st != dlLogged.state || (st == "downloading" && dlLogged.at.timeIntervalSinceNow < -30) else { return }
-        logLine(st == "done" ? String(localized: "게임을 다 받았어요") : downloadDetail)
+        logLine(st == "done" ? String(localized: "게임을 다 받았어요") : st == "downloading" ? downloadTitle + " · " + downloadDetail : downloadDetail)
         dlLogged = (st, Date())
     }
 
@@ -1204,7 +1521,9 @@ final class Runner: ObservableObject {
         playRetry = nil
     }
 
-    private func gameStarted() { if !shaderWarming { bringGameForward(tries: 45) } }
+    private func gameStarted() {
+        if !shaderWarming { bringGameForward(tries: 45) }
+    }
     /// The hidden official launcher starts the game, so macOS may open the game window behind other windows, where
     /// the game stops drawing and looks black or frozen. While the launcher is the active app, it hands the focus
     /// to the game once the game window is on screen (checks every second, about 45 s), and only then moves its own
@@ -1259,9 +1578,25 @@ final class Runner: ObservableObject {
         if let action, let perform { actions = [(action, perform)] }
         showNotice(text, actions: actions)
     }
+    /// What crash and stall notices are about: with another Wine or D3DMetal they may be told once more.
+    var noticeAbout: String { (status["runtime"] ?? "") + "|" + (status["d3dmetal"] ?? "") }
+    /// 같은 일이 되풀이되면 첫 번째만 창으로 알려요. 나머지는 부르는 쪽이 기록에 남긴 줄로 충분해요 (AskOnce).
+    func tellOnce(_ id: String, about: String? = nil, _ text: String, _ actions: [(title: String, run: () -> Void)]) {
+        if AskOnce.first(id, about ?? noticeAbout) { showNotice(text, actions: actions) }
+    }
     func showNotice(_ text: String, actions: [(title: String, run: () -> Void)]) {
+        // 창은 하나뿐이에요: 떠 있는 것을 덮지 않고, 닫히면 이어서 띄워요 (한 번만 알리는 것이 못 본 채 사라지지 않게)
+        guard notice == nil else {
+            if notice != text && !waitingNotices.contains(where: { $0.text == text }) { waitingNotices.append((text, actions)) }
+            return
+        }
         noticeActions = actions
         notice = text
+    }
+    private func nextNotice() {
+        guard notice == nil, !waitingNotices.isEmpty else { return }
+        let n = waitingNotices.removeFirst()
+        showNotice(n.text, actions: n.actions)
     }
 
     // MARK: 문제 보고, 플레이 시간
@@ -1369,9 +1704,18 @@ final class Runner: ObservableObject {
             self.warmTried = .distantPast   // 그동안 꺼 둔 공식 실행기를 바로 다시 미리 켜요
         }
     }
+    /// 고른 자리의 포맷, 남은 공간, SSD인지를 먼저 봐요 (읽기만 해요). 결과는 MoveSheet가 보여 줘요
+    func checkMove(_ path: String) {
+        run(["move-check", path], quiet: true) { out, _ in self.moveCheck = MoveCheck(path: path, v: Runner.parse(out)) }
+    }
     func moveHome(_ target: String) {
+        warmBlocked = true
         run(["move-home", target]) { _, ok in
-            if ok { self.showNotice(String(localized: "데이터 폴더를 옮겼어요.")) }
+            self.warmBlocked = false
+            if ok {
+                self.showNotice(target == "--internal" ? String(localized: "데이터 폴더를 이 맥으로 되돌렸어요.")
+                    : String(localized: "데이터 폴더를 옮겼어요. 게임할 때는 이 디스크를 연결해 두고, 뺄 때는 게임과 런처를 끈 뒤에 추출해 주세요."))
+            }
             self.loadStorage()
             self.warmTried = .distantPast   // 그동안 꺼 둔 공식 실행기를 바로 다시 미리 켜요
         }
@@ -1394,8 +1738,8 @@ final class Runner: ObservableObject {
             then(out, ok)
             let n = (Runner.parse(out)["space_short"] ?? "").split(separator: "|").map(String.init)
             guard n.count == 3 else { return }
-            self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요."),
-                            actions: [(String(localized: "다른 디스크로 옮기기…"), { self.settingsTabRequest = SettingsPanel.game }),
+            self.showNotice(String(localized: "저장 공간이 모자라요. 남은 공간은 \(Fmt.bytes(n[0]))인데 게임을 받으려면 \(Fmt.bytes(n[1]))가 필요해요 (공식 PC 요구 사양 \(n[2])GiB). 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요.") + self.heldSpaceText(snapshots: Int(Runner.parse(out)["space_snapshots"] ?? "") ?? 0),
+                            actions: [(String(localized: "외장 SSD로 옮기기…"), { self.settingsTabRequest = SettingsPanel.storage }),
                                       (String(localized: "그래도 받기"), { self.runDownload(args + ["--force"], then: then) })])
         }
     }
@@ -1413,19 +1757,20 @@ final class Runner: ObservableObject {
                    action: String(localized: "실행기 보기")) { self.launcherWindow(true) }
     }
     /// 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 없으면 공식 사이트에서 받아요)로 설치하고, 이어서
-    /// 공식 실행기가 뒤에서 게임을 받아요. 설치는 끝났는데 실행 파일을 못 찾았으면 notFound를 불러요.
-    func getGame(notFound: @escaping () -> Void) {
+    /// 공식 실행기가 뒤에서 게임을 받아요. 설치는 끝났는데 실행 파일을 못 찾았으면 직접 고르게 물어요 (askExe).
+    func getGame() {
         runDownload(["get-game"]) { out, ok in
-            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { notFound() } }
+            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { self.askExe = true } }
             self.firstDownloadNotice(out, ok)
             self.poll()
         }
     }
     /// 단추 한 번 설치: 게임 실행 도구 준비 → 공식 실행기 설치 → 게임 받기를 이어서 해요 (silverctl install-all).
-    /// 끝난 단계는 건너뛰고, 결과는 getGame과 같이 다뤄요 (공간 부족 알림, 실행 파일을 못 찾으면 notFound, 첫 받기 안내).
-    func installAll(notFound: @escaping () -> Void) {
-        runDownload(["install-all"]) { out, ok in
-            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { notFound() } }
+    /// 끝난 단계는 건너뛰고, 결과는 getGame과 같이 다뤄요 (공간 부족 알림, 실행 파일을 못 찾으면 askExe, 첫 받기 안내).
+    /// 게임이 이미 있으면 준비만 하고 끝나요. Apple 사용권에 동의했으면 D3DMetal까지 받아요.
+    func installAll() {
+        runDownload(["install-all"] + licenseArgs) { out, ok in
+            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { self.askExe = true } }
             self.firstDownloadNotice(out, ok)
             self.poll()
         }
@@ -1457,21 +1802,21 @@ final class Runner: ObservableObject {
             if bad("rosetta") != nil { steps.append { done in self.installRosetta(then: done) } }
             let needSetup = bad("runtime")?.state == "fail" || bad("prefix") != nil
             if needSetup {
-                steps.append { done in self.run(["setup"]) { _, ok in done(ok) } }
+                steps.append { done in self.run(["setup"] + self.licenseArgs) { _, ok in done(ok) } }
             } else {
-                // 받는 중에는 고치기가 받기를 끊어서 건너뛰어요 (silverctl repair도 막아요). 고치기가 공식 실행기를 꺼 두어서
-                // 그다음 새 실버 와인으로 바꾸기가 막히지 않아요
-                if !["downloading", "installing"].contains(self.dlState) {
+                // 받는 중(멈췄거나 예약을 기다리는 중도)에는 silverctl이 고치기와 Wine 바꾸기를 막아요. 건너뛰고 이어 받기로 넘어가요.
+                // 고치기가 공식 실행기를 꺼 두어서 그다음 새 실버 와인으로 바꾸기가 막히지 않아요
+                if !self.downloading {
                     steps.append { done in self.run(["repair"]) { _, ok in done(ok) } }
-                }
-                if bad("runtime")?.state == "warn" && !self.runtimeCustom {
-                    steps.append { done in self.updateRuntime(then: done) }
+                    if bad("runtime")?.state == "warn" && !self.runtimeCustom {
+                        steps.append { done in self.updateRuntime(then: done) }
+                    }
                 }
             }
             if bad("download") != nil { steps.append { done in self.run(["download-resume"]) { _, ok in self.poll(); done(ok) } } }
             var manual: [String] = []
             if bad("network") != nil { manual.append(String(localized: "인터넷 연결을 확인해 주세요.")) }
-            if bad("space")?.state == "fail" { manual.append(String(localized: "저장 공간을 비우거나 설정 > 고급 > 데이터 폴더에서 외장 디스크로 옮겨 주세요.")) }
+            if bad("space")?.state == "fail" { manual.append(String(localized: "저장 공간을 비우거나 설정 > 저장 공간에서 외장 디스크로 옮겨 주세요.") + self.heldSpaceText()) }
             if bad("macos") != nil { manual.append(String(localized: "macOS를 최신으로 업데이트하면 더 잘 돌아요.")) }
             let noGame = bad("game") != nil && bad("launcher") != nil
             let finish = {
@@ -1482,7 +1827,7 @@ final class Runner: ObservableObject {
                 if !manual.isEmpty { text += " " + String(localized: "직접 해 주세요:") + " " + manual.joined(separator: " ") }
                 if noGame {
                     self.showNotice(text + " " + String(localized: "게임은 아직 설치되어 있지 않아요."),
-                                    action: String(localized: "설치 시작")) { self.installAll { } }
+                                    action: String(localized: "설치 시작")) { self.startInstall() }
                 } else {
                     self.showNotice(text + " " + String(localized: "그래도 안 되면 ‘문제 보고…’로 알려 주세요."))
                 }
@@ -1521,18 +1866,18 @@ final class Runner: ObservableObject {
     }
     static let exeType = UTType(filenameExtension: "exe") ?? .data
 
-    /// 설치 파일을 돌리고, 끝나고도 실행 파일을 못 찾았으면 notFound를 불러요.
-    func install(_ path: String?, notFound: @escaping () -> Void) {
+    /// 설치 파일을 돌리고, 끝나고도 실행 파일을 못 찾았으면 직접 고르게 물어요 (askExe).
+    func install(_ path: String?) {
         var exe = path
         if exe == nil || exe!.isEmpty {
             exe = pick(folder: false, types: [Runner.exeType], prompt: String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)"),
                        start: NSHomeDirectory() + "/Downloads")
         }
         guard let exe else { return }
-        run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { notFound() } } }
+        run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { self.askExe = true } } }
     }
     func linkGame() {
-        if let p = pick(folder: true, prompt: String(localized: "윈도우에서 받아 둔 실버 팰리스 폴더")) { run(["link-game", p]) }
+        if let p = pick(folder: true, prompt: String(localized: "윈도우에서 받아 둔 실버 팰리스 폴더")) { importGame(p) }
     }
     func pickExe(_ kind: String) {
         let prompt = kind == "game" ? String(localized: "게임 실행 파일(.exe)") : String(localized: "공식 실행기(.exe)")
@@ -1582,11 +1927,40 @@ final class Runner: ObservableObject {
         return a
     }
     /// 설정 하나를 끄고, 되면 알려요 (GPU 멈춤 알림의 단추)
-    func turnOff(_ k: String, _ done: String) {
-        settings[k] = "0"
-        run(["set", k, "0"], quiet: true) { _, ok in
+    func turnOff(_ k: String, _ done: String) { change(k, to: "0", done) }
+    private func change(_ k: String, to v: String, _ done: String) {
+        settings[k] = v
+        run(["set", k, v], quiet: true) { _, ok in
             if !ok { self.refresh(); return }
             self.showNotice(done)
+        }
+    }
+    /// 마지막 판에서 맥 메모리가 거의 찼고 ‘그래픽 메모리 줄이기’가 꺼져 있으면 그걸 켜는 단추
+    var memoryFix: (title: String, run: () -> Void)? {
+        guard settings["vram_cap"] == "0", MemLow.parse(status["mem_low"]) != nil else { return nil }
+        return (title: String(localized: "그래픽 메모리 줄이기 켜기"), run: {
+            self.change("vram_cap", to: "1", String(localized: "그래픽 메모리 줄이기를 켰어요. 다음 게임시작부터 적용돼요. 설정 > 그래픽에서 다시 끌 수 있어요."))
+        })
+    }
+    /// 노는 동안 맥 메모리가 거의 찼으면 한 번 알려요. 켤지는 사용자가 골라요. 그래픽 멈춤 띠나 알림이 이미 같은 단추를
+    /// 보여 주는 판이면 따로 띄우지 않고, 다른 알림이 떠 있으면 그게 닫힌 뒤에 띄워요.
+    private func noteMemLow(_ s: [String: String]) {
+        let d = UserDefaults.standard, now = Date().timeIntervalSince1970
+        guard let fix = memoryFix,
+              let low = MemLow.due(s["mem_low"], cap: settings["vram_cap"], seen: d.double(forKey: "memLowSeen"),
+                                   shown: d.double(forKey: "memLowShown"), muted: d.bool(forKey: "memLowMuted"), now: now) else { return }
+        if gpuStalled || (Double((s["gpu_crash"] ?? "").split(separator: " ").first ?? "") ?? 0) >= low.at {
+            d.set(low.at, forKey: "memLowSeen")
+            return
+        }
+        guard notice == nil else { return }
+        d.set(low.at, forKey: "memLowSeen"); d.set(now, forKey: "memLowShown")
+        let text = String(localized: "게임하는 동안 맥 메모리가 거의 찼어요 (게임이 쓴 메모리 \(Fmt.memory(low.mb * 1_048_576))). 브라우저 같은 다른 앱을 닫으면 여유가 생겨요. ‘16GB 맥 그래픽 메모리 줄이기’를 켜면 게임이 메모리를 덜 쓸 수 있어요. 대신 그림이 조금 흐려질 수 있고, 다음 게임시작부터 적용돼요.")
+        logLine(text)
+        showNotice(text, actions: [fix, (title: String(localized: "다시 알리지 않기"), run: { d.set(true, forKey: "memLowMuted") })])
+        if gameRunning, GameAlerts.enabled {   // 게임이 화면을 덮고 있어서 런처 창은 안 보여요
+            GameAlerts.post("mem-low", title: String(localized: "맥 메모리가 거의 찼어요"),
+                            body: String(localized: "다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요."))
         }
     }
     // MARK: 계정 전환 (실험)
@@ -1749,10 +2123,9 @@ struct Ornament: View {
 
 /// silverctl 오류 틀(번역 전 한국어 문장)의 한 조각으로 고르는 해결 방법
 enum ErrorFix {
-    case stop, showLauncher, log, moveDisk, graphics, retry, repair, setup, rosetta
+    case stop, showLauncher, log, moveDisk, graphics, retry, repair, setup
     init?(key k: String) {
         if k.hasPrefix("게임 실행 도구가 아직") { self = .setup }                       // l10n: ignore
-        else if k.hasPrefix("Rosetta가 설치되어") { self = .rosetta }                  // l10n: ignore
         else if k.contains("kernel32") || k.hasPrefix("Windows 환경을 만들지") { self = .repair }   // l10n: ignore (이슈 #17)
         else if k.contains("끈 뒤에") { self = .stop }                                        // l10n: ignore
         else if k.contains("‘실행기 보기’") { self = .showLauncher }                      // l10n: ignore
@@ -2026,7 +2399,6 @@ struct ContentView: View {
     @AppStorage(ServerOpen.alertKey) var serverAlert = false
     @AppStorage("liveLog") var liveLog = true   // 받기·게임시작·준비 중에 메인 화면에 실시간 로그
     @AppStorage("countdownExact") var countdownExact = false   // 남은 시간을 시·분·초로 (글자를 눌러 바꿔요)
-    @State var askExe = false
     @StateObject var official = OfficialArt()
     @StateObject var news = OfficialNews()
     @AppStorage("newsHidden") var newsHidden = false   // 오른쪽 공지 판을 닫아 뒀는지
@@ -2035,6 +2407,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State var askBetaCode = false
     @State var betaCodeState = ""
+    @State var showFindGame = false
     @State var startChecked = false   // 켤 때 한 번: 베타 코드, 앱 위치
 
     static let width: CGFloat = 960
@@ -2124,6 +2497,7 @@ struct ContentView: View {
         .onChange(of: r.loaded) { _, loaded in
             guard loaded, !startChecked else { return }
             startChecked = true
+            r.offerFoundGame()
             if AppChannel.isBeta {
                 BetaCode.check(r) { v in
                     if v == "missing" || v == "bad" { betaCodeState = v; askBetaCode = true }
@@ -2134,9 +2508,11 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showLog) { LogSheet(r: r) }
+        .sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
+        .sheet(isPresented: $r.showCompare) { CompareSheet(r: r) }
         .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r, art: official.background) }
         .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
-        .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $askExe) {
+        .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $r.askExe) {
             Button("게임 실행 파일 고르기…") { r.pickExe("game") }
             Button("나중에", role: .cancel) {}
         } message: {
@@ -2251,13 +2627,22 @@ struct ContentView: View {
     @ViewBuilder var heroBanners: some View {
             if r.gpuStalled {
                 banner {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
-                    Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
-                        .font(.system(size: 12, weight: .medium))
-                    Button("강제 종료") { r.stopWine() }
-                    // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
-                    ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
-                    Button("문제 보고…") { r.makeReport() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Ink.waiting)
+                            Text("게임 화면이 그래픽 멈춤(GPU 응답 없음)으로 멈췄어요. 소리는 나도 기다려서는 풀리지 않아요. 강제 종료한 뒤 다시 켜 주세요.")
+                                .font(.system(size: 12, weight: .medium))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        // 권하는 설정이 많으면 단추가 여섯 개도 넘어요: 글자를 자르지 않고 다음 줄로 넘겨요
+                        ButtonRows {
+                            Button("강제 종료") { r.stopWine() }
+                            // 또 멈추지 않게 권하는 설정 (다음 게임시작부터 적용)
+                            ForEach(Array(r.gpuStallFixes().enumerated()), id: \.offset) { _, f in Button(f.title) { f.run() } }
+                            if let f = r.memoryFix { Button(f.title) { f.run() } }
+                            Button("문제 보고…") { r.makeReport() }
+                        }
+                    }
                 }
             } else if r.hung {
                 banner {
@@ -2268,6 +2653,41 @@ struct ContentView: View {
                         .font(.system(size: 12, weight: .medium))
                     Button("강제 종료") { r.stopWine() }
                     Button("문제 보고…") { r.makeReport() }
+                }
+            }
+            if r.movingElsewhere {
+                banner {
+                    ProgressView().controlSize(.small)
+                    Text("데이터 폴더를 옮기는 중이에요. 끝나면 게임을 켤 수 있어요.").font(.system(size: 12, weight: .medium))
+                }
+            }
+            DXMTBanner(r: r) { openSettings(tab: SettingsPanel.graphics) }
+            if r.safeRunning {
+                banner {
+                    Image(systemName: "cross.case.fill")
+                    Text("안전 모드로 켠 게임이에요. 이번 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성 없이 돌아요.")
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+            if let line = r.shaderPrepLine {
+                banner {
+                    if r.shaderPrep?.settled == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Ink.ready) }
+                    else { ProgressView().controlSize(.small) }
+                    Text(verbatim: line).font(.system(size: 12, weight: .medium)).monospacedDigit()
+                    if r.shaderPrep?.settled != true {
+                        Text(verbatim: r.shaderPrep?.long == true ? String(localized: "20분 넘게 걸릴 수 있어요. 고장이 아니니 타이틀 화면에 켜 두세요.")
+                                                                  : String(localized: "처음엔 끊길 수 있어요. 고장이 아니에요."))
+                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+            }
+            if r.recMode && !r.safeRunning {
+                banner {
+                    Image(systemName: "record.circle").foregroundStyle(Ink.danger)
+                    Text(verbatim: String(localized: "녹화 모드") + (r.recSummary.isEmpty ? "" : " · " + r.recSummary))
+                        .font(.system(size: 12, weight: .medium))
+                    Button("녹화 모드 끄기") { r.toggle("rec_mode").wrappedValue = false }
+                    Button("설정") { openSettings(tab: SettingsPanel.game) }.buttonStyle(.link).tint(.white.opacity(0.8))
                 }
             }
             if !serverOpened {
@@ -2309,7 +2729,7 @@ struct ContentView: View {
             if let v = r.newVersion {
                 banner {
                     Image(systemName: "arrow.down.circle.fill")
-                    if r.preparedUpdate == v && r.autoUpdateOn {
+                    if r.preparedUpdate == v && r.autoUpdateOn && !r.autoUpdateStuck(v) {
                         Text("새 런처 v\(v)을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요.").font(.system(size: 12, weight: .medium))
                     } else {
                         Text("새 런처 v\(v)이 있어요 (지금 v\(r.appVersion))").font(.system(size: 12, weight: .medium))
@@ -2358,16 +2778,15 @@ struct ContentView: View {
         guard let fix = r.lastErrorKey.flatMap({ ErrorFix(key: $0) }) else {
             // 따로 고칠 길을 모르는 게임시작 오류는 고치기를 권해요
             // 따로 고칠 길을 모르는 오류는 점검하고 고칠 수 있는 걸 다 고치는 자동으로 고치기를 권해요
-            if r.lastCommand == "diagnose" { return nil }
+            if ["diagnose", "move-home", "snapshot"].contains(r.lastCommand ?? "") { return nil }
             return ("자동으로 고치기", { r.autoFix() })
         }
         switch fix {
-        case .setup: return r.hasGame ? ("준비 시작", { r.run(["setup"]) }) : ("설치 시작", { r.installAll { askExe = true } })
-        case .rosetta: return ("Rosetta 설치", { r.installRosetta() })
+        case .setup: return (r.hasGame ? "준비 시작" : "설치 시작", { r.startInstall() })
         case .stop: return ("종료", { r.stopWine() })
         case .showLauncher: return ("실행기 보기", { r.launcherWindow(true) })
         case .log: return ("기록", { showLog = true })
-        case .moveDisk: return ("다른 디스크로 옮기기…", { openSettings(tab: SettingsPanel.game) })
+        case .moveDisk: return ("외장 SSD로 옮기기…", { openSettings(tab: SettingsPanel.storage) })
         case .graphics: return ("그래픽 설정 열기", { openSettings(tab: SettingsPanel.graphics) })
         case .retry:
             if r.lastCommand == nil { return nil }
@@ -2387,32 +2806,26 @@ struct ContentView: View {
     var bottomBar: some View {
         HStack(spacing: 20) {
             statusCard
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("실버 팰리스").font(.system(size: 28, weight: .bold)).silverTitle()
                 Text(verbatim: subtitle)
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(1).truncationMode(.middle)
-                // 영어·독일어처럼 글자가 길면 한 줄에 다 안 들어가요: 그때는 두 줄로 나눠서 막대가 창보다 넓어지지 않게 해요
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { launcherLinks; otherLinks }.fixedSize()
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 12) { launcherLinks }.fixedSize()
-                        HStack(spacing: 12) { otherLinks }.fixedSize()
-                    }
-                }
-                .buttonStyle(.link).font(.system(size: 12.5, weight: .medium)).tint(.white.opacity(0.92))
-                .lineLimit(1)
+                    .lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true)
+                // 독일어·러시아어처럼 글자가 길면 한 줄에 다 안 들어가요: 남는 자리에서 줄을 바꿔서 막대가 창보다 넓어지지 않게 해요
+                WrapRow(spacing: 12, lineSpacing: 2) { launcherLinks; otherLinks }
+                    .buttonStyle(.link).font(.system(size: 12.5, weight: .medium)).tint(.white.opacity(0.92))
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .shadow(color: .black.opacity(0.5), radius: 3, y: 1)   // 아래 그러데이션이 옅어져서 글자에 그림자를 받쳐요
-            Spacer(minLength: 0)
             HStack(spacing: 8) {
                 BigButton(title: primaryTitle, enabled: primaryEnabled, width: 208, fontSize: 21, action: primaryAction)
                 Button { openSettings() } label: {
                     // 긴 말("Einstellungen" 등)은 한 줄 안에서 작아져요
                     Text("설정").font(.system(size: 16, weight: .bold))
                         .lineLimit(1).minimumScaleFactor(0.6)
-                        .padding(.horizontal, 6)
-                        .frame(width: 72, height: 58)
+                        .padding(.horizontal, 4)
+                        .frame(width: 84, height: 58)
                         .background(.white.opacity(showSettings ? 0.26 : 0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain).focusable(false)
@@ -2451,13 +2864,18 @@ struct ContentView: View {
         Button("기록") { showLog = true }
     }
 
+    /// 왼쪽 카드가 받기 진행을 보여 주나요
+    var showsDownload: Bool { !r.busy && (r.downloading || r.dlResumable) && r.status["shader_warm_running"] != "1" }
     /// 왼쪽 카드: 평소에는 준비 상태 네 줄, 작업 중에는 단계와 진행 막대
     var statusCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if !r.busy && (r.downloading || r.dlResumable) && r.status["shader_warm_running"] != "1" {
-                HStack { Text(verbatim: downloadTitle).font(.system(size: 13, weight: .bold)).lineLimit(1); Spacer(); showLogLink }
-                ProgressView().progressViewStyle(.linear).tint(.white)
-                Text(verbatim: downloadDetail)
+            if showsDownload {
+                HStack { Text(verbatim: r.downloadTitle).font(.system(size: 13, weight: .bold)).lineLimit(1); Spacer(); showLogLink }
+                Group {
+                    if let p = r.dlFraction { ProgressView(value: p) } else { ProgressView() }
+                }
+                .progressViewStyle(.linear).tint(.white)
+                Text(verbatim: r.downloadDetail)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                 Spacer(minLength: 0)
             } else if r.busy || r.fixing {
@@ -2578,7 +2996,10 @@ struct ContentView: View {
             }
         }
         .frame(width: 147, alignment: .leading)
-        .help("게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요. 기록 수준은 설정 > 고급에서 바꿔요.")
+        .contentShape(Rectangle())
+        .onTapGesture { r.showCompare = true }
+        .help("누르면 Wine 판마다 FPS와 메모리를 견줘 볼 수 있어요.")
+        .help("게임 창이 맨 앞에 있던 때만 재요. 타이틀과 로그인 화면(창이 뜨고 처음 몇 분)은 빼요.")
     }
     /// 실시간 로그를 숨겨 두었으면 다시 켜는 작은 단추
     /// 받기, 준비, 게임시작, 게임 창 지켜보기 가운데 하나가 돌고 있어요 (실시간 로그를 보여 줄 때)
@@ -2588,15 +3009,6 @@ struct ContentView: View {
             Button("로그 보기") { liveLog = true }.buttonStyle(.link).tint(.white.opacity(0.8)).font(.system(size: 11))
         }
     }
-    var downloadTitle: String {
-        switch r.dlState {
-        case "installing": String(localized: "게임 파일을 푸는 중")
-        case "stalled", "paused": String(localized: "받기가 멈췄어요")
-        case "scheduled": String(localized: "받기 예약됨")
-        default: r.dlTarget.isEmpty ? String(localized: "게임 받는 중") : String(localized: "새 버전 받는 중")
-        }
-    }
-    var downloadDetail: String { r.downloadDetail }
     /// 게임이 아직 없을 때: 준비 → 공식 실행기 설치 → 게임 받기 세 단계와 지금 할 차례
     @ViewBuilder var firstRunSteps: some View {
         let done = [r.wineReady, !r.launcher.isEmpty, false]
@@ -2606,6 +3018,10 @@ struct ContentView: View {
         HStack {
             Text("시작하기").font(.system(size: 14, weight: .bold))
             Spacer()
+            if !r.downloading {
+                Button("이미 받았어요…") { showFindGame = true }.buttonStyle(.plain).underline()
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).help("다른 앱이나 외장 디스크에 받아 둔 게임을 찾아 가져와요")
+            }
             Text(verbatim: "\(current + 1)/3").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
         }
         .padding(.bottom, 1)
@@ -2623,7 +3039,7 @@ struct ContentView: View {
             Circle().fill(s.color.opacity(s == .later ? 0.4 : 1)).frame(width: 7, height: 7)
             Text(t).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                 .foregroundStyle(Color.white.opacity(s == .later ? 0.55 : 1))
-            Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
+            Text(verbatim: d).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail).help(Text(verbatim: d))
         }
     }
     var subtitle: String {
@@ -2638,7 +3054,13 @@ struct ContentView: View {
             ? String(localized: "공식 사이트에서 설치 파일을 받아 공식 실행기를 설치하고, 이어서 게임(약 42GB)을 받아요")
             : String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer)
         case .download: return String(localized: "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요.")
-        case .downloading, .resume: return downloadDetail
+        // 얼마나 받았는지는 왼쪽 카드에 있어요. 같은 말을 되풀이하지 않고, 다음에 무엇을 하면 되는지 알려요
+        case .downloading, .resume:
+            if !showsDownload { return r.downloadDetail }
+            if r.dlScheduled { return String(localized: "기다리지 않으려면 ‘지금 받기’를 누르세요.") }
+            return r.dlResumable ? String(localized: "처음부터 다시 받지 않고, 받던 곳부터 이어서 받아요.")
+                : String(localized: "공식 실행기가 뒤에서 하고 있어요. 다 되면 ‘게임시작’을 누를 수 있어요.")
+        case .play where r.playedGames == 0: return String(localized: "처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요.")
         case .play, .running:
             return r.game.isEmpty
                 ? String(localized: "공식 실행기에서 게임을 받아요 · 런처 v\(r.appVersion)")
@@ -2655,7 +3077,8 @@ struct ContentView: View {
         case .setup: r.hasGame ? String(localized: "준비 시작") : String(localized: "설치 시작")
         case .install: r.installer.isEmpty ? String(localized: "다운로드") : String(localized: "게임 설치")
         case .download: String(localized: "게임 받기")
-        case .downloading: r.dlState == "installing" ? String(localized: "설치 중…") : String(localized: "받는 중 \(r.dl["gb"] ?? "0")GB")
+        case .downloading: r.dlState == "installing" ? String(localized: "설치 중…")
+            : r.dlFraction.map { String(localized: "받는 중 \(String(Int($0 * 100)))%") } ?? String(localized: "받는 중…")
         case .resume: r.dlScheduled ? String(localized: "지금 받기") : String(localized: "이어 받기")
         case .play: String(localized: "게임시작")
         case .running: String(localized: "게임 실행 중")
@@ -2664,8 +3087,8 @@ struct ContentView: View {
     var primaryEnabled: Bool { [.setup, .install, .download, .resume, .play].contains(primary) }
     func primaryAction() {
         switch primary {
-        case .setup: if r.hasGame { r.run(["setup"]) } else { r.installAll { askExe = true } }
-        case .install: r.getGame { askExe = true }
+        case .setup: r.startInstall()
+        case .install: r.getGame()
         case .download: r.gameUpdate()
         case .resume: if r.dlScheduled { r.downloadNow() } else { r.resumeDownload() }
         case .play: r.play()
@@ -2683,7 +3106,7 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { closeSettings() }
                     .transition(.opacity)
-                SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings, tab: $settingsTab)
+                SettingsPanel(r: r, motionBackground: $motionBackground, close: closeSettings, tab: $settingsTab)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(1)
             }
@@ -2800,6 +3223,7 @@ struct LogSheet: View {
 struct D3DMetalLicenseSheet: View {
     @ObservedObject var r: Runner
     let ver: String
+    var readOnly = false   // 처음 설정 화면: 읽기만 하고, 동의는 그 화면의 단추로 해요
     @Environment(\.dismiss) var dismiss
     @State var text = ""
     @State var failed = false
@@ -2815,12 +3239,14 @@ struct D3DMetalLicenseSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.well))
-            Toggle("Apple 사용권을 읽었고 동의해요", isOn: $agreed).disabled(text.isEmpty)
+            if !readOnly { Toggle("Apple 사용권을 읽었고 동의해요", isOn: $agreed).disabled(text.isEmpty) }
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("동의하고 받기") { r.run(["get-d3dmetal", "--accept", ver]); dismiss() }
-                    .keyboardShortcut(.defaultAction).disabled(!agreed || text.isEmpty || r.busy)
+                Button(readOnly ? "닫기" : "취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                if !readOnly {
+                    Button("동의하고 받기") { r.run(["get-d3dmetal", "--accept", ver]); dismiss() }
+                        .keyboardShortcut(.defaultAction).disabled(!agreed || text.isEmpty || r.busy)
+                }
             }
         }
         .padding(20)
@@ -2835,7 +3261,7 @@ struct D3DMetalLicenseSheet: View {
     }
 }
 
-// MARK: - 설정 패널 (일반 / 그래픽 / 게임, 문제 해결용: 고급 / 실험)
+// MARK: - 설정 패널 (일반 / 그래픽 / 게임 / 저장 공간, 문제가 있을 때: 문제 해결 / 고급 / 실험)
 
 /// 섹션 아래 긴 설명: 평소에는 '자세히'만 보이고, 누르면 펼쳐져요
 struct FoldNote: View {
@@ -2861,7 +3287,7 @@ struct FoldNote: View {
 
 struct SettingsPanel: View {
     @ObservedObject var r: Runner
-    @Binding var askExe: Bool
+    @State var showFindGame = false
     @Binding var motionBackground: Bool
     let close: () -> Void
     @Binding var tab: Int          // 메인 창이 열 칸을 정해요 (오류·알림의 해결 단추)
@@ -2870,6 +3296,7 @@ struct SettingsPanel: View {
     @State var askRollback = false
     @State var askWineRollback = false
     @State var showProfile = false
+    @State var showLicenses = false
     @State var askClearShaders = false
     @State var showD3DMetalLicense = false
     @State var askRaytracing = false
@@ -2899,17 +3326,21 @@ struct SettingsPanel: View {
                     sideItem(Self.general, "일반", "gearshape")
                     sideItem(Self.graphics, "그래픽", "sparkles")
                     sideItem(Self.game, "게임", "gamecontroller.fill")
+                    sideItem(Self.storage, "저장 공간", "externaldrive")
                     Spacer(minLength: 0)
-                    sideHeader("문제 해결용")
+                    sideHeader("문제가 있을 때")
+                    sideItem(Self.fix, "문제 해결", "wrench.and.screwdriver")
                     sideItem(Self.advanced, "고급", "slider.horizontal.3")
                     sideItem(Self.experimental, "실험", "testtube.2")
                 }
-                .frame(width: 150)
+                .frame(width: 164)
                 .padding(.leading, 12).padding(.bottom, 12)
                 Group {
                     switch tab {
                     case Self.graphics: graphicsTab.sheet(isPresented: $showD3DMetalLicense) { D3DMetalLicenseSheet(r: r, ver: d3dVer) }
                     case Self.game: gameTab
+                    case Self.storage: storageTab
+                    case Self.fix: fixTab
                     case Self.advanced: advancedTab
                     case Self.experimental: experimentalTab
                     default: generalTab
@@ -2928,10 +3359,11 @@ struct SettingsPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .shadow(color: .black.opacity(0.5), radius: 24, y: 8)
         .onAppear { envVars = r.settings["env_vars"] ?? ""; proxy = r.settings["proxy"] ?? "" }
+        .onChange(of: r.settings["env_vars"]) { _, v in envVars = v ?? "" }   // 추천 설정이 지웠는데 칸에 남은 글을 다시 넣지 않게
     }
 
     // 칸 번호 (오류·알림의 해결 단추가 이 번호로 열어요)
-    static let general = 0, graphics = 1, game = 2, advanced = 3, experimental = 4
+    static let general = 0, graphics = 1, game = 2, advanced = 3, experimental = 4, storage = 5, fix = 6
 
     /// 왼쪽 목록의 작은 묶음 이름
     func sideHeader(_ t: LocalizedStringKey) -> some View {
@@ -2945,8 +3377,8 @@ struct SettingsPanel: View {
         Button { tab = id } label: {
             HStack(spacing: 9) {
                 Image(systemName: icon).font(.system(size: 12)).frame(width: 16)
-                Text(title).font(.system(size: 13, weight: tab == id ? .semibold : .regular))
-                Spacer(minLength: 0)
+                Text(title).font(.system(size: 13, weight: tab == id ? .medium : .regular)).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(tab == id ? Color.white : Color.white.opacity(0.55))
             .padding(.horizontal, 10).frame(height: 34)
@@ -3024,62 +3456,12 @@ struct SettingsPanel: View {
                                  "배터리로 바뀌어 게임 그래픽을 바꿨을 때도 알려요. 처음 한 번 macOS가 알림 권한을 물어봐요."])
             }
             Section {
-                LabeledContent("지금 버전") { Text(verbatim: "v\(r.appVersion)").foregroundStyle(.secondary) }
-                Toggle("런처 자동 업데이트", isOn: autoUpdate)
-                HStack {
-                    Button("지금 확인") { r.checkUpdate(force: true) }.disabled(r.busy)
-                    if let v = r.newVersion {
-                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.maintenanceBlocked)
-                    }
-                }
-                if let pv = r.rollbackVersion {
-                    Button("v\(pv)로 되돌리기…") { askRollback = true }
-                        .disabled(r.maintenanceBlocked)
-                        .confirmationDialog("v\(pv)로 되돌릴까요?", isPresented: $askRollback) {
-                            Button("되돌리기") { r.rollback() }
-                            Button("취소", role: .cancel) {}
-                        } message: {
-                            Text("런처를 끄고 업데이트하기 전 버전으로 바꾼 뒤 다시 열어요. 새 버전은 나중에 다시 받을 수 있어요.")
-                        }
-                }
-                if let n = r.runtimeRollbackName {
-                    Button("Wine을 \(n)(으)로 되돌리기…") { askWineRollback = true }
-                        .disabled(r.maintenanceBlocked)
-                        .confirmationDialog("Wine을 \(n)(으)로 되돌릴까요?", isPresented: $askWineRollback) {
-                            Button("되돌리기") { r.rollbackRuntime() }
-                            Button("취소", role: .cancel) {}
-                        } message: {
-                            Text("게임과 공식 실행기를 끄고 바꾸기 전 Wine과 그 자리에서 맞바꿔요. 몇 초면 돼요. 한 번 더 누르면 새 판으로 돌아가요.")
-                        }
-                }
-                if r.status["runtime_held"] == "1" {
-                    Text("Wine을 되돌려 둔 상태예요. 이 런처 판의 새 Wine으로 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("런처 업데이트")
-            } footer: {
-                FoldNote(lines: ["GitHub 릴리스에서 새 런처를 받아 체크섬과 서명을 확인한 뒤 바꾸고 다시 열어요. 바꾸기 전 버전은 하나 남겨 둬서 문제가 생기면 되돌릴 수 있어요. 게임 업데이트는 공식 실행기가 해요.",
-                                 "켤 때와 3시간마다 확인해요. 알아서 설치하면 런처 창을 열 때 바로 바꿔요. 게임 중이거나 다른 일을 하는 중이면 기다려요.",
-                                 "Wine도 바꾸기 전 판을 하나 남겨 둬서 업데이트 뒤에 문제가 생기면 되돌릴 수 있어요 (Wine 하나만큼 자리를 더 써요. 정리에서 지울 수 있어요)."])
-            }
-            Section {
-                HStack {
-                    Button("내 설정 코드 복사") { r.exportProfile() }.disabled(r.busy)
-                    Button("코드 불러오기…") { showProfile = true }.disabled(r.busy || r.gameRunning)
-                }
-            } header: {
-                Text("설정 공유")
-            } footer: {
-                FoldNote(lines: ["맥에서 잘 되는 그래픽 설정(엔진, DirectX, MetalFX, Metal 4, 게임 그래픽 품질과 프레임 제한)을 코드 한 줄로 나눠요. 칩, 메모리, macOS 버전이 함께 들어가고 계정, 경로, 환경 변수는 들어가지 않아요.",
-                                 "불러오기 전에 무엇이 바뀌는지 보여 줘요. 계정 정지 위험이 있는 실험 설정과 Wine 종류는 코드로 바뀌지 않아요."])
-            }
-            .sheet(isPresented: $showProfile) { ProfileSheet(r: r) }
-            Section {
                 Toggle("단축키 쓰기", isOn: $hotkeys)
                     .onChange(of: hotkeys) { _, _ in HotKeys.shared.apply() }
                 LabeledContent("게임 스크린샷") { Text(verbatim: "⌘⇧9").foregroundStyle(.secondary) }
                 LabeledContent("스크린샷 폴더 열기") { Text(verbatim: "⌘⇧0").foregroundStyle(.secondary) }
                 LabeledContent("게임 강제 종료") { Text(verbatim: "⌃⌥⌘G").foregroundStyle(.secondary) }
+                LabeledContent("녹화 모드에서 커서 보이기·숨기기") { Text(verbatim: "⌃⌥⌘H").foregroundStyle(.secondary) }
                 LabeledContent("저장 폴더") {
                     HStack {
                         Text(verbatim: (Screenshot.folder.path as NSString).abbreviatingWithTildeInPath)
@@ -3096,6 +3478,37 @@ struct SettingsPanel: View {
                 FoldNote(lines: ["스크린샷은 게임 창만 찍어 사진 > Silver Palace 폴더에 저장해요. 처음 한 번 화면 녹화 권한을 물어봐요.",
                                  "저장 폴더를 바꾸면 다음 스크린샷부터 그 폴더에 저장해요. 찍으면 알림이 뜨고, 누르면 Finder에서 그 파일을 보여 줘요."])
             }
+            Section {
+                LabeledContent("지금 버전") { Text(verbatim: "v\(r.appVersion)").foregroundStyle(.secondary) }
+                Toggle("런처 자동 업데이트", isOn: autoUpdate)
+                HStack {
+                    Button("지금 확인") { r.checkUpdate(force: true) }.disabled(r.busy)
+                    if let v = r.newVersion {
+                        Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.maintenanceBlocked)
+                    }
+                }
+            } header: {
+                Text("런처 업데이트")
+            } footer: {
+                FoldNote(lines: ["GitHub 릴리스에서 새 런처를 받아 체크섬과 서명을 확인한 뒤 바꾸고 다시 열어요. 바꾸기 전 버전은 하나 남겨 둬서 문제가 생기면 되돌릴 수 있어요. 게임 업데이트는 공식 실행기가 해요.",
+                                 "30분마다 확인해서 미리 받아 두고, 창을 닫아 두거나 런처를 끄면 저절로 바꿔요. 작은 업데이트는 알리지 않아요. 바뀐 점은 GitHub 릴리스 페이지에 있어요."])
+            }
+            Section {
+                HStack {
+                    Button("내 설정 코드 복사") { r.exportProfile() }.disabled(r.busy)
+                    Button("코드 불러오기…") { showProfile = true }.disabled(r.busy || r.gameRunning)
+                }
+            } header: {
+                Text("설정 공유")
+            } footer: {
+                FoldNote(lines: ["맥에서 잘 되는 그래픽 설정(엔진, DirectX, MetalFX, Metal 4, 게임 그래픽 품질과 프레임 제한)을 코드 한 줄로 나눠요. 칩, 메모리, macOS 버전이 함께 들어가고 계정, 경로, 환경 변수는 들어가지 않아요.",
+                                 "불러오기 전에 무엇이 바뀌는지 보여 줘요. 계정 정지 위험이 있는 실험 설정과 Wine 종류는 코드로 바뀌지 않아요."])
+            }
+            .sheet(isPresented: $showProfile) { ProfileSheet(r: r) }
+            Section("정보") {
+                Button("오픈 소스 라이선스…") { showLicenses = true }
+            }
+            .sheet(isPresented: $showLicenses) { LicensesSheet(wine: (r.status["home"] ?? "") + "/wine/share/licenses") }
         }
         .formStyle(.grouped)
         .onAppear { r.checkRollback() }
@@ -3120,12 +3533,12 @@ struct SettingsPanel: View {
                 LabeledContent("엔진") {
                     Picker("엔진", selection: r.binding("engine")) {
                         Text(verbatim: "D3DMetal").tag("d3dmetal"); Text(verbatim: "DXMT").tag("dxmt")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 180).disabled(r.busy || !r.wineReady)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(r.busy || !r.wineReady)
                 }
                 LabeledContent("DirectX") {
                     Picker("DirectX", selection: r.binding("dx")) {
                         Text("자동").tag("auto"); Text(verbatim: "DX11").tag("11"); Text(verbatim: "DX12").tag("12")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 if !isD3DMetal {
                     Text("DXMT는 DX11만 돼요. DirectX를 DX11로 맞춰 주세요.").font(.caption).foregroundStyle(.secondary)
@@ -3170,7 +3583,7 @@ struct SettingsPanel: View {
                 FoldNote(lines: [
                     isD3DMetal ? "D3DMetal은 DX11, DX12 둘 다 돼요." : "DXMT는 DX11만 돼요. DirectX를 DX11로 맞춰 주세요.",
                     "켜면 게임의 안티에일리어싱 목록에 DLSS가 생기고, DLSS가 Apple의 MetalFX 업스케일러로 돌아가요. ACE가 이를 어떻게 보는지는 아직 몰라요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요.",
-                    "바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요.",
+                    "바꾸면 그 판을 받아서 바로 바꿔 끼워요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요. 4.0 베타에서 화면이 굳거나 게임이 안 켜지면 3.0으로 바꿔 보세요. 파란 줄이 깜빡이면 macOS부터 업데이트하고, 그래도 보이면 3.0으로 바꿔 보세요.",
                     "1. ‘Apple에서 받기’로 ‘Evaluation environment for Windows games’ 디스크 이미지를 받아요. 2. ‘가져오기…’를 누르고 받은 파일을 골라요 (디스크 이미지를 열어 두었으면 바로 가져와요)."])
             }
             Section {
@@ -3237,6 +3650,15 @@ struct SettingsPanel: View {
                                  "화면 맞추기: 외장 모니터를 꽂거나 빼서 메뉴 막대가 있는 화면이 바뀌면, 게임시작 때 게임 해상도를 그 화면에 꽉 차게 바꿔요. 화면마다 마지막에 쓴 해상도를 기억해서 다시 돌아오면 그 값을 써요. 프레임 제한이 전 화면의 Hz와 같았으면 새 화면의 Hz로 바꿔요.",
                                  "게임 창이 가려지거나 최소화되거나 다른 데스크톱에 있으면 이만큼만 그려서 맥이 덜 뜨거워요. 게임을 보고 있을 때는 그대로예요. 다음 게임시작부터 적용돼요."])
             }
+            if ProcessInfo.processInfo.physicalMemory <= 16 << 30 {   // 16GB 이하 맥에서만 걸려요
+                Section {
+                    Toggle("16GB 맥 그래픽 메모리 줄이기", isOn: r.toggle("vram_cap")).disabled(!isD3DMetal)
+                } header: {
+                    Text("그래픽")
+                } footer: {
+                    FoldNote(lines: ["메모리가 16GB 이하인 맥에서만 걸려요. D3DMetal이 게임에 알려 주는 그래픽 메모리를 맥 메모리의 절반으로 줄여서 (16GB 맥은 8GB) macOS와 Wine이 쓸 메모리를 남겨요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요."])
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear { r.loadBackups() }
@@ -3250,9 +3672,10 @@ struct SettingsPanel: View {
                 LabeledContent("게임") { pathText(r.game) }
                 LabeledContent("공식 실행기") { pathText(r.launcher) }
                 HStack {
-                    Button("설치 파일로 설치…") { close(); r.install(nil) { askExe = true } }
+                    Button("설치 파일로 설치…") { close(); r.install(nil) }
                     Button("게임 폴더 가져오기…") { r.linkGame() }
                 }
+                Button("받아 둔 게임 찾기…") { showFindGame = true }.sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
                 Button("게임 폴더 열기") { r.run(["open-game"], quiet: true) }
                 if !r.installer.isEmpty {
                     Text(verbatim: String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer))
@@ -3260,18 +3683,6 @@ struct SettingsPanel: View {
                 }
             }
             .disabled(r.busy || !r.wineReady)
-            Section {
-                HStack {
-                    Button("게임 파일 검사") { r.gameCheck() }
-                    Button("공식 실행기에서 복구") { r.openOfficialRepair() }
-                }
-                .disabled(r.busy || r.gameRunning || r.game.isEmpty || r.downloading)
-            } header: {
-                Text("게임 파일")
-            } footer: {
-                FoldNote(lines: ["검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요.",
-                                 "복구는 공식 실행기가 해요: 실행기 창을 열면 메뉴의 ‘복구’로 파일을 모두 검사하고 깨진 파일만 다시 받아요. 런처는 게임 파일을 직접 지우거나 받지 않아요 (안티치트·약관 때문이에요)."])
-            }
             Section {
                 Toggle("게임 안 글자 입력 보정 (한글·일본어·중국어)", isOn: r.toggle("game_hangul"))
                 Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
@@ -3284,7 +3695,7 @@ struct SettingsPanel: View {
                 LabeledContent("버튼 그림") {
                     Picker("버튼 그림", selection: r.binding("pad_icons", quiet: true)) {
                         Text("게임 기본").tag("game"); Text(verbatim: "PlayStation").tag("ps"); Text(verbatim: "Xbox").tag("xbox")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Toggle("컨트롤러 호환 (SDL로 읽기)", isOn: r.toggle("pad_sdl"))
             } header: {
@@ -3293,12 +3704,13 @@ struct SettingsPanel: View {
                 FoldNote(lines: ["컨트롤러 호환은 패드를 SDL로만 읽어요. 패드가 안 잡히거나 버튼이 엉뚱하게 눌릴 때 켜 보세요. 다음 게임시작부터 적용돼요.",
                                  "게임은 듀얼센스도 Xbox 컨트롤러로 알아봐서 Y A X 버튼을 보여 줘요. PlayStation을 고르면 게임에 든 PS5 버튼 그림(✕ ○ □ △)을 쓰게 해요. 게임이 꺼져 있을 때 바뀌어요."])
             }
+            RecordingSection(r: r)
             Section {
                 LabeledContent("속도 제한") {
                     Picker("속도 제한", selection: r.binding("dl_limit", quiet: true)) {
                         Text("제한 없음").tag("0")
                         ForEach(["1", "2", "5", "10", "20", "50"], id: \.self) { v in Text(verbatim: "\(v) MB/s").tag(v) }
-                    }.labelsHidden().frame(width: 140)
+                    }.labelsHidden().fixedSize()
                 }
                 Toggle("정해진 시간에만 받기", isOn: Binding(get: { !(r.settings["dl_hours"] ?? "").isEmpty },
                                                     set: { r.binding("dl_hours", quiet: true).wrappedValue = $0 ? "1-7" : "" }))
@@ -3319,10 +3731,8 @@ struct SettingsPanel: View {
                 FoldNote(lines: ["게임 받기와 패치는 공식 실행기가 해요. 속도 제한은 받는 동안 실행기를 아주 짧게 쉬게 하는 방식이라 정확히 그 속도는 아니고 평균이 그 근처예요.",
                                  "정해진 시간에만 받기를 켜면 그 밖의 시간에 시작된 받기는 멈춰 두었다가 시간이 되면 이어서 받아요. 런처나 맥이 꺼져 있으면 이어 받지 못해요. 바로 받고 싶으면 메인 화면에서 ‘지금 받기’를 눌러요."])
             }
-            StorageSections(r: r, part: .storage)
         }
         .formStyle(.grouped)
-        .onAppear { r.loadStorage() }
     }
 
     /// 받는 시간 고르기 (설정 dl_hours "시작-끝"): 0 시작, 1 끝. 같은 시각이 되면 끝을 한 시간 뒤로 밀어요
@@ -3339,36 +3749,125 @@ struct SettingsPanel: View {
         })
     }
 
-    // 고급 (문제 해결용): Wine, 게임 찾기, 점검, 공식 실행기, 그래픽 세부, 데이터 폴더
     /// 환경 변수 칸의 추천 값 (누르면 칸에 더해요, 같은 이름이 있으면 바꿔요)
     static let envSuggestions: [(title: LocalizedStringKey, value: String)] = [
         ("Metal 성능 표시 (HUD)", "MTL_HUD_ENABLED=1"),
         ("DX11(DXMT) 60fps 제한", "DXMT_CONFIG=d3d11.preferredMaxFrameRate=60"),
         ("DX11(DXMT) 30fps 제한", "DXMT_CONFIG=d3d11.preferredMaxFrameRate=30"),
     ]
-    var advancedTab: some View {
+    // 저장 공간: 데이터 폴더, 정리, 자동 삭제, 셰이더 캐시
+    var storageTab: some View {
         Form {
+            StorageSections(r: r, part: .storage)
             Section {
-                Text("평소에는 바꿀 필요 없어요. 게임이 켜지지 않거나 문제가 있을 때만 쓰세요.")
-                    .font(.caption).foregroundStyle(.secondary)
+                LabeledContent("지금 캐시") {
+                    Text(verbatim: r.shaderBytes > 0 ? Fmt.bytes(r.shaderBytes) : String(localized: "없음")).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("백업") { r.shaderCache(["backup"], done: String(localized: "셰이더 캐시를 백업했어요.")) }
+                        .disabled(r.shaderBackupBytes == 0)
+                    Button("백업으로 되돌리기") { r.shaderCache(["restore"], done: String(localized: "셰이더 캐시를 백업으로 되돌렸어요.")) }
+                        .disabled(r.shaderBackup == nil)
+                    Button("내보내기…") { r.exportShaders() }.disabled(r.shaderBackupBytes == 0)
+                    Button("가져오기…") { r.importShaders() }
+                    Button("지우기…") { askClearShaders = true }.disabled(r.shaderBytes == 0)
+                        .confirmationDialog("셰이더 캐시를 지울까요?", isPresented: $askClearShaders) {
+                            Button("지우기", role: .destructive) { r.shaderCache(["clear"], done: String(localized: "셰이더 캐시를 지웠어요.")) }
+                            Button("취소", role: .cancel) {}
+                        } message: {
+                            Text("지금 캐시를 모두 지워요. 백업은 그대로 둬요. 다음 몇 판은 캐시를 다시 만드느라 끊길 수 있어요.")
+                        }
+                }
+                .disabled(r.busy || r.gameRunning)
+            } header: {
+                Text("셰이더 캐시")
+            } footer: {
+                FoldNote(lines: ["그래픽 엔진이 게임 셰이더를 번역해 둔 캐시예요. 처음 몇 판의 끊김은 이 캐시를 만드는 중이라서 생겨요. 런처나 Wine을 다시 깔아도 지워지지 않지만, macOS나 D3DMetal이 바뀌면 엔진이 버리고 새로 만들 수 있어요.",
+                                 "백업은 런처 안에 최근 2개까지 둬요. 다른 맥의 캐시는 GPU 세대나 D3DMetal 판이 다르면 쓰이지 않고 새로 만들어져요. 이 런처가 내보낸 파일만 가져올 수 있어요."])
             }
+        }
+        .formStyle(.grouped)
+        .onAppear { r.loadStorage(); r.loadShaderInfo() }
+    }
+
+    // 문제 해결: 점검과 고치기, 안전 모드, 되돌리기, 게임 파일 검사
+    var fixTab: some View {
+        Form {
+            DiagnosisSection(r: r)
             Section {
                 Toggle("저사양 호환", isOn: Binding(get: { r.status["low_spec"] == "1" }, set: { r.setLowSpec($0) }))
                     .disabled(r.busy || r.gameRunning)
                 Toggle("멈춘 게임 자동 종료", isOn: r.toggle("auto_quit"))
                 Toggle("진단 기록 (게임이 느려져요)", isOn: r.toggle("wine_log"))
                 HStack {
-                    Button("자동으로 고치기") { r.autoFix() }.disabled(r.busy || r.fixing || r.gameRunning)
+                    Button("안전 모드로 게임시작") { close(); r.playSafe() }.disabled(!r.canPlay)
+                    Button("판별 비교…") { close(); r.showCompare = true }
                     Button("문제 보고…") { r.makeReport() }
                 }
             } header: {
-                Text("문제 해결")
+                Text("게임이 튕기거나 멈출 때")
             } footer: {
-                FoldNote(lines: ["저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요.",
+                FoldNote(lines: ["안전 모드는 게임이 계속 튕길 때 한 판만 켜 보는 방법이에요. 설정은 그대로 두고 그 판에서만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수, Metal HUD를 빼요. 그 판은 FPS가 기록되지 않아요. 안전 모드에서 괜찮으면 끈 채로 계속 쓸지 물어봐요.",
+                                 "저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요.",
                                  "진단 기록을 켜면 다음 게임시작부터 Wine과 그래픽 엔진이 하는 일을 로그에 적어요. 게임이 켜지지 않을 때만 켜고, 문제 보고를 보낸 뒤에는 꺼 주세요.",
                                  "게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 자동으로 고치기는 먼저 점검하고, 빠진 것은 설치하고, 꺼지지 않은 프로그램을 끄고, 설정과 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)."])
             }
-            DiagnosisSection(r: r)
+            SnapshotSection(r: r)
+            if r.rollbackVersion != nil || r.runtimeRollbackName != nil || r.status["runtime_held"] == "1" {
+                Section {
+                    if let pv = r.rollbackVersion {
+                        Button("v\(pv)로 되돌리기…") { askRollback = true }
+                            .disabled(r.maintenanceBlocked)
+                            .confirmationDialog("v\(pv)로 되돌릴까요?", isPresented: $askRollback) {
+                                Button("되돌리기") { r.rollback() }
+                                Button("취소", role: .cancel) {}
+                            } message: {
+                                Text("런처를 끄고 업데이트하기 전 버전으로 바꾼 뒤 다시 열어요. 새 버전은 나중에 다시 받을 수 있어요.")
+                            }
+                    }
+                    if let n = r.runtimeRollbackName {
+                        Button("Wine을 \(n)(으)로 되돌리기…") { askWineRollback = true }
+                            .disabled(r.maintenanceBlocked)
+                            .confirmationDialog("Wine을 \(n)(으)로 되돌릴까요?", isPresented: $askWineRollback) {
+                                Button("되돌리기") { r.rollbackRuntime() }
+                                Button("취소", role: .cancel) {}
+                            } message: {
+                                Text("게임과 공식 실행기를 끄고 바꾸기 전 Wine과 그 자리에서 맞바꿔요. 몇 초면 돼요. 한 번 더 누르면 새 판으로 돌아가요.")
+                            }
+                    }
+                    if r.status["runtime_held"] == "1" {
+                        Text("Wine을 되돌려 둔 상태예요. 이 런처 판의 새 Wine으로 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("이전 버전으로 되돌리기")
+                } footer: {
+                    FoldNote(lines: ["Wine도 바꾸기 전 판을 하나 남겨 둬서 업데이트 뒤에 문제가 생기면 되돌릴 수 있어요 (Wine 하나만큼 자리를 더 써요. 정리에서 지울 수 있어요)."])
+                }
+            }
+            Section {
+                HStack {
+                    Button("게임 파일 검사") { r.gameCheck() }
+                    Button("공식 실행기에서 복구") { r.openOfficialRepair() }
+                }
+                .disabled(r.busy || r.gameRunning || r.game.isEmpty || r.downloading)
+            } header: {
+                Text("게임 파일")
+            } footer: {
+                FoldNote(lines: ["검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요.",
+                                 "복구는 공식 실행기가 해요: 실행기 창을 열면 메뉴의 ‘복구’로 파일을 모두 검사하고 깨진 파일만 다시 받아요. 런처는 게임 파일을 직접 지우거나 받지 않아요 (안티치트·약관 때문이에요)."])
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { r.checkRollback() }
+    }
+
+    // 고급: 평소에는 바꿀 일이 없는 것 (Wine, 게임 찾기, 공식 실행기, 환경 변수, 제거)
+    var advancedTab: some View {
+        Form {
+            Section {
+                Text("평소에는 바꿀 필요 없어요. 게임이 켜지지 않거나 문제가 있을 때만 쓰세요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 LabeledContent("사용 중") {
                     Text(verbatim: r.runtimeOK ? (r.status["runtime"] ?? "") : String(localized: "없음"))
@@ -3394,7 +3893,7 @@ struct SettingsPanel: View {
                             Text("기본").tag("standard")
                             Text("저사양").tag("lite")
                         }
-                        .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
                         .disabled(r.maintenanceBlocked || r.status["runtime_lite"] != "1")
                     }
                 }
@@ -3428,41 +3927,33 @@ struct SettingsPanel: View {
                 }
                 .disabled(r.busy || !r.wineReady)
             } header: {
-                Text("게임 찾기와 검사")
+                Text("게임 찾기")
             } footer: {
                 FoldNote(lines: ["런처가 게임이나 공식 실행기를 못 찾을 때 직접 고르거나 다시 찾아요."])
             }
             Section {
-                LabeledContent("지금 캐시") {
-                    Text(verbatim: r.shaderBytes > 0 ? Fmt.bytes(r.shaderBytes) : String(localized: "없음")).foregroundStyle(.secondary)
+                Toggle("런처를 열면 공식 실행기 미리 켜 두기", isOn: r.toggle("launcher_warm"))
+                Toggle("게임 창이 뜨면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
+                Toggle("게임 패치 자동 확인", isOn: $autoPatchCheck)
+                Toggle("게임시작이 안 되면 다시 시도", isOn: $autoPlayRetry)
+                    .onChange(of: autoPlayRetry) { _, on in if !on { r.cancelPlayRetry() } }
+                if r.settings["game_mode_tool"] == "1" {   // Xcode의 gamepolicyctl이 있어야 해요
+                    Toggle("게임하는 동안 macOS 게임 모드 켜기", isOn: r.toggle("game_mode_force"))
                 }
-                HStack {
-                    Button("백업") { r.shaderCache(["backup"], done: String(localized: "셰이더 캐시를 백업했어요.")) }
-                        .disabled(r.shaderBackupBytes == 0)
-                    Button("백업으로 되돌리기") { r.shaderCache(["restore"], done: String(localized: "셰이더 캐시를 백업으로 되돌렸어요.")) }
-                        .disabled(r.shaderBackup == nil)
-                    Button("내보내기…") { r.exportShaders() }.disabled(r.shaderBackupBytes == 0)
-                    Button("가져오기…") { r.importShaders() }
-                    Button("지우기…") { askClearShaders = true }.disabled(r.shaderBytes == 0)
-                        .confirmationDialog("셰이더 캐시를 지울까요?", isPresented: $askClearShaders) {
-                            Button("지우기", role: .destructive) { r.shaderCache(["clear"], done: String(localized: "셰이더 캐시를 지웠어요.")) }
-                            Button("취소", role: .cancel) {}
-                        } message: {
-                            Text("지금 캐시를 모두 지워요. 백업은 그대로 둬요. 다음 몇 판은 캐시를 다시 만드느라 끊길 수 있어요.")
-                        }
-                }
-                .disabled(r.busy || r.gameRunning)
             } header: {
-                Text("셰이더 캐시")
+                Text("게임시작과 공식 실행기")
             } footer: {
-                FoldNote(lines: ["그래픽 엔진이 게임 셰이더를 번역해 둔 캐시예요. 처음 몇 판의 끊김은 이 캐시를 만드는 중이라서 생겨요. 런처나 Wine을 다시 깔아도 지워지지 않지만, macOS나 D3DMetal이 바뀌면 엔진이 버리고 새로 만들 수 있어요.",
-                                 "백업은 런처 안에 최근 2개까지 둬요. 다른 맥의 캐시는 GPU 세대나 D3DMetal 판이 다르면 쓰이지 않고 새로 만들어져요. 이 런처가 내보낸 파일만 가져올 수 있어요."])
+                FoldNote(lines: ["미리 켜 두면 게임시작이 빨라져요. 공식 실행기는 창 없이 켜져 업데이트를 확인한 뒤 멈춰 있어서 CPU를 쓰지 않고, 런처를 닫으면 같이 꺼져요.",
+                                 "공식 실행기를 끄지 않으면 게임하는 동안 CPU 코어 하나를 계속 써요.",
+                                 "패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요.",
+                                 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요.",
+                                 "게임 모드는 CPU와 GPU를 게임에 먼저 주고 컨트롤러와 에어팟의 지연을 줄여요. Wine 게임은 macOS가 알아보지 못할 때가 많아서 게임하는 동안만 강제로 켜고, 끝나면 원래대로 돌려놔요."])
             }
             Section {
                 LabeledContent("업데이트 뒤 미리 데우기") {
                     Picker("업데이트 뒤 미리 데우기", selection: r.binding("shader_warm", quiet: true)) {
                         Text("물어보기").tag("ask"); Text("알아서").tag("auto"); Text("끄기").tag("off")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Button("지금 미리 데우기") { r.startShaderWarm() }.disabled(!r.canPlay || r.wineBusy)
             } header: {
@@ -3471,7 +3962,6 @@ struct SettingsPanel: View {
                 FoldNote(lines: ["게임 패치, Wine, D3DMetal, macOS가 바뀐 뒤 첫 판은 셰이더를 다시 만드느라 끊기거나 멈추기 쉬워요. 미리 데우기는 게임을 타이틀까지만 켰다가 2분쯤 뒤 스스로 닫아서 캐시를 채워 둬요. 로그인은 하지 않고, 플레이 시간에도 넣지 않아요.",
                                  "알아서는 런처 창이 열려 있고 전원이 꽂혀 있을 때만 해요. 그동안 게임 창이 잠깐 떠요."])
             }
-            .onAppear { r.loadShaderInfo() }
             Section {
                 TextField("환경 변수", text: $envVars, prompt: Text(verbatim: "D3DM_MTL4=1 MTL_HUD_ENABLED=1"))
                     .font(.system(size: 12, design: .monospaced))
@@ -3498,37 +3988,9 @@ struct SettingsPanel: View {
                                  "DYLD_, WINEPREFIX처럼 Wine이 켜지는 데 필요한 이름은 넣을 수 없어요. 게임이 안 켜지면 칸을 비우세요.",
                                  "프록시는 주소:포트(socks5://도 돼요)를 넣고 Return을 누르세요. 공식 실행기, 게임, 로그인 페이지에 넘기지만 그중 실제로 어느 쪽이 쓰는지는 아직 확인 중이에요. 로그인이 안 되는 지역에서 써 보세요. 비우면 꺼져요."])
             }
-            Section {
-                Toggle("런처를 열면 공식 실행기 미리 켜 두기", isOn: r.toggle("launcher_warm"))
-                Toggle("게임 창이 뜨면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
-                Toggle("게임 패치 자동 확인", isOn: $autoPatchCheck)
-                Toggle("게임시작이 안 되면 다시 시도", isOn: $autoPlayRetry)
-                    .onChange(of: autoPlayRetry) { _, on in if !on { r.cancelPlayRetry() } }
-                if r.settings["game_mode_tool"] == "1" {   // Xcode의 gamepolicyctl이 있어야 해요
-                    Toggle("게임하는 동안 macOS 게임 모드 켜기", isOn: r.toggle("game_mode_force"))
-                }
-            } header: {
-                Text("게임시작과 공식 실행기")
-            } footer: {
-                FoldNote(lines: ["미리 켜 두면 게임시작이 빨라져요. 공식 실행기는 창 없이 켜져 업데이트를 확인한 뒤 멈춰 있어서 CPU를 쓰지 않고, 런처를 닫으면 같이 꺼져요.",
-                                 "공식 실행기를 끄지 않으면 게임하는 동안 CPU 코어 하나를 계속 써요.",
-                                 "패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요.",
-                                 "다시 시도: 공식 실행기나 게임이 뜨지 않으면 5초, 10초, 20초 뒤에 세 번까지 게임시작을 다시 눌러요. 서버 접속 대기는 게임 안에서 해요.",
-                                 "게임 모드는 CPU와 GPU를 게임에 먼저 주고 컨트롤러와 에어팟의 지연을 줄여요. Wine 게임은 macOS가 알아보지 못할 때가 많아서 게임하는 동안만 강제로 켜고, 끝나면 원래대로 돌려놔요."])
-            }
-            if ProcessInfo.processInfo.physicalMemory <= 16 << 30 {   // 16GB 이하 맥에서만 걸려요
-                Section {
-                    Toggle("16GB 맥 그래픽 메모리 줄이기", isOn: r.toggle("vram_cap")).disabled(!isD3DMetal)
-                } header: {
-                    Text("그래픽")
-                } footer: {
-                    FoldNote(lines: ["메모리가 16GB 이하인 맥에서만 걸려요. D3DMetal이 게임에 알려 주는 그래픽 메모리를 맥 메모리의 절반으로 줄여서 (16GB 맥은 8GB) macOS와 Wine이 쓸 메모리를 남겨요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요."])
-                }
-            }
-            StorageSections(r: r, part: .upkeep)
+            StorageSections(r: r, part: .uninstall)
         }
         .formStyle(.grouped)
-        .onAppear { r.loadStorage() }
     }
 
     // 실험: 계정 정지 위험이 있거나 아직 검증이 덜 된 것만 (다른 브랜치의 실험 스위치도 여기에 둬요)
@@ -3764,6 +4226,8 @@ enum AppChannel {
 
 @main
 struct SilverPalaceLauncherApp: App {
+    /// Has to stay the first property: everything below it is code that could be what crashes.
+    private let started: Void = { if StartGuard().begin() { exit(0) } }()
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @ObservedObject var r = Runner.shared
     @AppStorage("menuBarIcon") var menuBarIcon = true
@@ -3772,7 +4236,7 @@ struct SilverPalaceLauncherApp: App {
 
     var body: some Scene {
         Window(Text(verbatim: AppChannel.name), id: "main") {   // 앱 이름은 모든 언어에서 영어 (사용자 결정)
-            ContentView(r: r).firstRunLanguage().firstRunSetup(r)
+            ContentView(r: r).firstRunSetup(r)
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)

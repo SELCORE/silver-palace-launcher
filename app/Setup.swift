@@ -1,14 +1,20 @@
 import SwiftUI
 
-/// 처음 실행할 때 언어를 고른 다음 한 번 물어요: 추천 설정으로 바로 시작(빠른 설정)할지, 중요한 설정을 직접 고를지(커스텀 설정).
+/// 처음 실행할 때 뜨는 화면 하나: 설치 시작을 누르면 이 맥에 맞춘 추천 설정을 넣고 게임 받기까지 이어서 해요.
+/// 언어는 맥 언어를 따르고 여기서 바꿀 수 있어요. 설정을 직접 고르고 싶은 사람만 ‘커스텀 설정’을 눌러요.
 /// 커스텀 설정은 처음 고를 만한 것(그래픽, 게임할 때, 입력)만 펼쳐 두고, 나머지는 접힌 '고급' 칸에 둬요.
 /// 계정 정지 위험이 있는 실험 기능(tpshell 등)은 여기에 넣지 않아요: 설정 > 실험에서만 켜요.
-/// 언어를 처음 고를 때 needSetupMode를 켜 두고(FirstRunLanguage), 여기서 답하면 꺼요. 이미 쓰던 사람에게는 묻지 않아요.
+/// 언어를 바꾸면 앱이 다시 켜지니 needSetupMode를 켜 두고, 여기서 답하면 꺼요. 이미 쓰던 사람에게는 묻지 않아요.
 struct SetupModePicker: View {
     @ObservedObject var r: Runner
     let done: () -> Void
-    @State private var custom = false
-    @State private var pickCustom = false
+    static let cardWidth: CGFloat = 540
+    @State var custom = false
+    @State private var starting = false   // 두 번 눌러도 한 번만
+    @State private var showLicense = false
+    @State private var showFindGame = false
+    /// 이미 쓰던 사람이 D3DMetal 사용권 때문에 다시 본 화면이에요: 쓰던 설정은 바꾸지 않아요
+    @AppStorage(FirstRunSetup.keepKey) private var keepSettings = false
     @State private var showAdvanced = false   // 커스텀 설정의 고급 칸은 접힌 채로 시작해요
     @AppStorage("autoUpdateInstall") private var autoUpdateInstall = true   // Runner.autoInstallKey
     @AppStorage("menuBarIcon") private var menuBarIcon = true
@@ -26,15 +32,19 @@ struct SetupModePicker: View {
             VStack(alignment: .leading, spacing: 0) {
                 if custom { customPage } else { choicePage }
             }
-            .frame(width: custom ? 540 : 420)
+            .frame(width: Self.cardWidth)
             .foregroundStyle(.white)
             // 비치지 않는 단색 판, 테두리 없음
             .background(Ink.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $showLicense) { D3DMetalLicenseSheet(r: r, ver: r.d3dmetalDLVersions.first ?? "4", readOnly: true) }
+        .sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
         // 새로 설치하는 사람은 tpshell을 끈 채로 시작해요 (사용자 결정 2026-12-14: 꺼도 게임이 켜졌고, 켜면 계정 정지 위험 안내가 붙어요).
         // 이미 쓰던 사람의 값은 건드리지 않아요 (이 화면은 새로 설치할 때만 떠요). 커스텀 설정에서 다시 켤 수 있어요.
-        .onAppear { if !UserDefaults.standard.bool(forKey: "setupTpshellOff") {
+        .onAppear {
+        if keepSettings { return }
+        if !UserDefaults.standard.bool(forKey: "setupTpshellOff") {
             UserDefaults.standard.set(true, forKey: "setupTpshellOff")
             r.toggle("tpshell").wrappedValue = false
         }
@@ -47,56 +57,84 @@ struct SetupModePicker: View {
     }
 
     var choicePage: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("시작하기").font(.system(size: 15, weight: .bold)).padding(.bottom, 8)
-            // 이 맥의 사양과 빠른 설정이 넣을 추천값 (silverctl mac-check)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("시작하기").font(.system(size: 17, weight: .bold))
+                Spacer()
+                languageMenu
+            }
+            // 이 맥의 사양과 설치 시작이 넣을 추천값 (silverctl mac-check)
             MacCheckSummary(r: r)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .padding(.bottom, 8)
-            choice("빠른 설정 (추천)", "권장값으로 바로 시작", on: !pickCustom) { pickCustom = false }
-            choice("커스텀 설정", "그래픽·입력 직접 고르기", on: pickCustom) { pickCustom = true }
-            Text("어떤 걸 골라도 나중에 설정에서 바꿀 수 있어요.")
-                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
-                .padding(.top, 8).padding(.horizontal, 10)
-            HStack { Spacer(); flatButton("계속") {
-                if pickCustom { custom = true } else {
-                    // 빠른 설정: 이 맥에 맞춘 추천값을 한 번에 넣어요 (진단을 못 읽었으면 기본값 그대로)
-                    if !r.macSpec.isEmpty { r.applyMacCheck(quietly: true) }
-                    done()
-                }
-            } }
-            .padding(.top, 14)
+            // 큰 게임을 받기 전에 알려요. 여기서 보여 준 것은 게임시작 때 다시 묻지 않아요
+            ForEach(MacNotice.unseen, id: \.self) { t in
+                Text(verbatim: t).font(.system(size: 12)).foregroundStyle(Ink.waiting).fixedSize(horizontal: false, vertical: true)
+            }
+            if MacNotice.osUnseen {
+                Button("소프트웨어 업데이트 열기") { MacNotice.openSoftwareUpdate() }
+                    .buttonStyle(.plain).underline().focusable(false)
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
+            }
+            if r.needsInstall {
+                Text("한 번 누르면 게임 받기까지 이어서 해요. 게임사 약관 동의와 로그인만 직접 해 주세요.")
+                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+            }
+            startButton { start(recommended: !keepSettings) }
+            licenseLine
+            HStack(spacing: 16) {
+                Button("커스텀 설정") { custom = true }
+                // 다른 앱이나 외장 디스크에 받아 둔 사람이 42GB를 다시 받지 않게
+                if r.game.isEmpty { Button("이미 받았어요…") { showFindGame = true } }
+            }
+            .buttonStyle(.plain).underline().focusable(false).disabled(starting)
+            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
         }
         .padding(20)
     }
-
-    /// 그림자나 그라데이션 없는 보라 단추 (게임시작 단추 색)
-    func flatButton(_ t: LocalizedStringKey, run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Text(t).font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 180, height: 46)
-                .background(Color(red: 0.51, green: 0.48, blue: 0.88), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    /// 맥 언어로 이미 떠 있어요. 다른 언어를 고르면 앱이 그 언어로 다시 켜지고 이 화면으로 돌아와요
+    var languageMenu: some View {
+        Menu {
+            ForEach(AppLanguage.allCases) { l in Button { switchLanguage(l) } label: { Text(verbatim: l.nativeName) } }
+        } label: {
+            Label { Text(verbatim: AppLanguage.current.nativeName) } icon: { Image(systemName: "globe") }.font(.system(size: 12))
         }
-        .buttonStyle(.plain).focusable(false).keyboardShortcut(.defaultAction)
+        .menuStyle(.borderlessButton).fixedSize().disabled(starting)
+        .accessibilityLabel(Text("런처 언어"))
+    }
+    func switchLanguage(_ l: AppLanguage) {
+        guard l != .current else { return }
+        UserDefaults.standard.set(true, forKey: FirstRunSetup.needKey)
+        AppLanguage.choose(l)
+        AppLanguage.relaunch()
+    }
+    /// D3DMetal은 Apple 사용권에 동의해야 받을 수 있어요: 단추를 누르는 게 동의라는 것과 사용권을 단추 바로 아래에 보여 줘요
+    @ViewBuilder var licenseLine: some View {
+        if r.wantsLicense {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("누르면 D3DMetal의 Apple 사용권에 동의하는 거예요.").fixedSize(horizontal: false, vertical: true)
+                Button("사용권 보기") { showLicense = true }.buttonStyle(.plain).underline().focusable(false)
+            }
+            .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6))
+        }
+    }
+    func start(recommended: Bool) {
+        guard !starting else { return }
+        starting = true
+        r.finishFirstSetup(recommended: recommended, done: done)
     }
 
-    /// 메인 화면 준비 상태 줄처럼: 굵은 이름, 옅은 설명, 고른 줄은 옅은 판
-    func choice(_ title: LocalizedStringKey, _ detail: LocalizedStringKey, on: Bool, pick: @escaping () -> Void) -> some View {
-        Button(action: pick) {
-            HStack(spacing: 10) {
-                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(on ? 1 : 0.7))
-                Spacer(minLength: 12)
-                Text(detail).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6))
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(.white.opacity(on ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .contentShape(Rectangle())
+    /// 그림자나 그라데이션 없는 보라 단추 (게임시작 단추 색)
+    func startButton(run: @escaping () -> Void) -> some View {
+        let on = r.loaded && !starting
+        return Button(action: run) {
+            Text(r.needsInstall ? "설치 시작" : "계속").font(.system(size: 18, weight: .bold)).foregroundStyle(.white.opacity(on ? 1 : 0.6))
+                .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 10)
+                .frame(maxWidth: custom ? 220 : .infinity).frame(height: 46)
+                .background(Color(red: 0.51, green: 0.48, blue: 0.88).opacity(on ? 1 : 0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .focusable(false)
+        .buttonStyle(.plain).focusable(false).keyboardShortcut(.defaultAction).disabled(!on)
     }
 
     var customPage: some View {
@@ -129,8 +167,6 @@ struct SetupModePicker: View {
                     }
                     Toggle("MetalFX 업스케일러 (DLSS)", isOn: r.toggle("metalfx"))
                         .disabled((r.settings["engine"] ?? "d3dmetal") != "d3dmetal")
-                    Text("D3DMetal은 설정 > 그래픽에서 Apple 파일을 가져와야 써요. 없으면 DXMT로 켜요.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Picker("게임 그래픽", selection: r.binding("start_preset", quiet: true)) {
                         Text("게임 기본").tag(""); Text("조용히").tag("quiet"); Text("균형").tag("balanced"); Text("성능").tag("performance")
                     }
@@ -182,7 +218,7 @@ struct SetupModePicker: View {
             .formStyle(.grouped).toggleStyle(.switch).controlSize(.small)
             .scrollContentBackground(.hidden)
             .foregroundStyle(Color(nsColor: .labelColor))
-            .frame(height: 372)
+            .frame(height: 280)   // 창 안에 들어가게: 아래에 단추와 사용권 줄이 있어요 (test/first-setup.sh가 재요)
             .padding(.bottom, 12)
             HStack {
                 // 메인 화면의 설정 단추처럼 옅은 판
@@ -192,22 +228,55 @@ struct SetupModePicker: View {
                 }
                 .buttonStyle(.plain).focusable(false).foregroundStyle(.white.opacity(0.85))
                 Spacer()
-                flatButton("완료") { done() }
+                startButton { start(recommended: false) }
             }
-            .padding(.horizontal, 20).padding(.bottom, 16)
+            .padding(.horizontal, 20).padding(.bottom, 10)
+            licenseLine.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 16)
         }
     }
 }
 
-/// 언어를 고른 뒤(앱이 다시 켜졌어도) 빠른/커스텀 설정을 한 번 물어요
+/// 처음이거나 언어를 바꿔 다시 켜졌으면 처음 설정 화면을 띄워요. 게임을 가져오는 것처럼 다른 일을 하는 동안에는 비켜 있어요
 struct FirstRunSetup: ViewModifier {
+    static let needKey = "needSetupMode", keepKey = "setupKeepSettings"
     @ObservedObject var r: Runner
-    @AppStorage("needSetupMode") private var need = false
+    @AppStorage(needKey) private var need = false
     @AppStorage(AppLanguage.chosenKey) private var chosen: String?
     func body(content: Content) -> some View {
-        content.overlay {
-            if need && chosen != nil { SetupModePicker(r: r) { need = false } }
+        let open = need || chosen == nil, show = open && !r.busy
+        content.disabled(show).overlay {   // 뒤의 큰 단추도 Return을 받아요: 이 화면이 떠 있는 동안에는 막아요
+            // 일하는 동안에는 없애지 않고 숨겨요: 커스텀 설정에서 고르던 자리가 그대로 남게 (Wine 종류를 바꾸면 바로 받아요)
+            if open {
+                SetupModePicker(r: r) { AppLanguage.choose(.current); need = false; UserDefaults.standard.removeObject(forKey: Self.keepKey) }
+                    .opacity(show ? 1 : 0).allowsHitTesting(show).disabled(!show)
+            }
         }
+    }
+}
+
+extension Runner {
+    /// 설치 시작을 누른 것이 Apple 사용권 동의였어요 (licenseLine을 보여 준 화면에서만 적어요)
+    static let licenseKey = "d3dmetalAccepted"
+    var licenseArgs: [String] { UserDefaults.standard.bool(forKey: Self.licenseKey) ? ["--accept-d3dmetal"] : [] }
+    /// D3DMetal을 받을 수 있는데 아직 없어요 (DXMT를 직접 골랐으면 필요 없어요)
+    var wantsLicense: Bool { d3dmetalDL && !gptkOK && ((settings["engine"] ?? "d3dmetal") != "dxmt" || status["dxmt_why"] == "auto") }
+    var needsInstall: Bool { !wineReady || game.isEmpty || wantsLicense }
+
+    /// 설치 단추: 아직 사용권에 동의한 적이 없으면 처음 설정 화면을 다시 띄워 거기서 시작하게 해요
+    func startInstall() {
+        guard wantsLicense && licenseArgs.isEmpty else { installAll(); return }
+        if AppLanguage.chosen != nil { UserDefaults.standard.set(true, forKey: FirstRunSetup.keepKey) }
+        UserDefaults.standard.set(true, forKey: FirstRunSetup.needKey)
+    }
+    /// 처음 설정 화면의 단추. 추천 설정을 다 넣은 다음에 설치를 시작해요: Wine 종류(메모리 8GB면 저사양)를 설치가 읽어요.
+    /// 추천 설정을 못 넣어도 설치는 해요 (기본값 그대로). done은 화면을 닫아요.
+    func finishFirstSetup(recommended: Bool, done: @escaping () -> Void) {
+        if wantsLicense { UserDefaults.standard.set(true, forKey: Self.licenseKey) }
+        MacNotice.markSeen()
+        let install = needsInstall
+        let go = { done(); if install { self.installAll() } }
+        // 게임을 해 본 사람(다시 설치)의 설정은 바꾸지 않아요
+        if recommended && playedGames == 0 { applyMacCheck(quietly: true, then: go) } else { go() }
     }
 }
 
@@ -229,6 +298,10 @@ struct MacCheckSummary: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: Self.recLine(r.macSpec)).font(.system(size: 12)).opacity(0.7)
                     .fixedSize(horizontal: false, vertical: true)
+                if let off = Self.offLine(r.macSpec) {
+                    Text(verbatim: off).font(.system(size: 12)).foregroundStyle(Ink.waiting)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .task { if r.macSpec.isEmpty { r.macCheck() } }
@@ -240,6 +313,19 @@ struct MacCheckSummary: View {
         var line = String(localized: "\(chip) · 메모리 \(mem)GB · GPU 코어 \(gpu)개 · macOS \(os)")
         if m["spec_air"] == "1" { line += " · " + String(localized: "팬 없는 맥북 에어") }
         return line
+    }
+    /// 지금 켜져 있어서 추천 설정이 끌 것 (silverctl의 rec_off). 없으면 nil
+    static func offLine(_ m: [String: String]) -> String? {
+        let items = (m["rec_off"] ?? "").split(separator: " ").map { k -> String in
+            switch k {
+            case "raytracing": return String(localized: "레이 트레이싱")
+            case "fsr_metalfx": return String(localized: "FSR 프레임 생성을 MetalFX로 (실험)")
+            case "env_vars": return String(localized: "직접 넣은 환경 변수")
+            case "low_spec": return String(localized: "저사양 호환")
+            default: return String(k)
+            }
+        }
+        return items.isEmpty ? nil : String(localized: "꺼지는 것: \(items.joined(separator: ", "))")
     }
     static func recLine(_ m: [String: String]) -> String {
         var items: [String] = []
@@ -270,8 +356,13 @@ struct MacCheckSheet: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 계정 정지 위험이 있는 실험 설정과 MetalFX는 건드리지 않아요.")
+            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let env = r.settings["env_vars"], !env.isEmpty {   // 지우면 되돌릴 수 없어서 복사해 둘 수 있게 보여 줘요
+                Text("지워질 환경 변수 (필요하면 복사해 두세요)").font(.system(size: 12)).foregroundStyle(Ink.waiting)
+                Text(verbatim: env).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)

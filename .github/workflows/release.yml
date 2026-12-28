@@ -23,14 +23,14 @@ jobs:
       - name: Check the tag
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag must look like v1.2.3"; exit 1; }
-          if grep -q '^RUNTIME_SHA256="TODO' silverctl.sh; then echo "RUNTIME_SHA256 is still a placeholder"; exit 1; fi
+          if grep -q '^RUNTIME_SHA256="TODO' silverctl/config.sh; then echo "RUNTIME_SHA256 is still a placeholder"; exit 1; fi
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         run: brew install mingw-w64
       - name: Build the app
         run: |
           command -v x86_64-w64-mingw32-gcc
           VERSION="${TAG#v}" ./build-app.sh
-          codesign --verify --deep --strict "build/Silver Palace Launcher.app"
+          codesign --verify --deep --strict "build/app.noindex/Silver Palace Launcher.app"
       - name: Package DMG and zip
         run: ./make-dmg.sh
       - name: Publish the release

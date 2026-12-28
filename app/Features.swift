@@ -136,6 +136,7 @@ enum GameAlerts {
 
     /// id: same id replaces the earlier banner. reveal: a file to show in Finder when the banner is clicked.
     static func post(_ id: String, title: String, body: String, reveal: String? = nil) {
+        if RecordingMode.quietNow { return }   // 녹화 모드: 영상에 런처 알림이 찍히지 않게 해요
         Task {
             let center = UNUserNotificationCenter.current()
             var st = await center.notificationSettings()
@@ -178,6 +179,9 @@ final class HotKeys {
         installHandler()
         register(1, UInt32(kVK_ANSI_9), UInt32(cmdKey | shiftKey)) { Screenshot.take() }
         register(3, UInt32(kVK_ANSI_0), UInt32(cmdKey | shiftKey)) { Screenshot.openFolder() }
+        if RecordingMode.active && RecordingMode.hideCursor {   // 평소에는 이 키를 다른 앱에서 뺏지 않아요
+            register(4, UInt32(kVK_ANSI_H), UInt32(cmdKey | optionKey | controlKey)) { RecordingMode.toggleCursor() }
+        }
         register(2, UInt32(kVK_ANSI_G), UInt32(cmdKey | optionKey | controlKey)) {
             let r = Runner.shared
             if r.running { r.stopWine() } else { NSSound.beep() }
@@ -363,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
     /// A launcher update downloaded in the background is swapped in after the app is gone (not at logout/shutdown).
     func applicationWillTerminate(_ notification: Notification) {
+        StartGuard().ready()
         MainActor.assumeIsolated { Runner.shared.installOnQuit() }
     }
     /// A click on a banner: a screenshot shows its file in Finder, everything else opens the launcher window
@@ -385,6 +390,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
     }
+    /// 데이터 폴더를 옮기거나 스냅샷으로 되돌리는 중이면 한 번 더 물어요 (그래도 끄면 다음에 켤 때 silverctl이 정리해요)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let why = MainActor.assumeIsolated({ Runner.shared.quitWarning }) else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = String(localized: "아직 하는 일이 있어요")
+        a.informativeText = why
+        a.addButton(withTitle: String(localized: "계속하기"))
+        a.addButton(withTitle: String(localized: "그래도 끄기"))
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
     /// With the menu bar icon on, closing the window keeps the launcher running there.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !(UserDefaults.standard.object(forKey: "menuBarIcon") as? Bool ?? true)
@@ -404,6 +419,8 @@ struct MenuBarContent: View {
     var body: some View {
         Text(verbatim: r.menuStatusLine)
         if let l = r.liveLine { Text(verbatim: l) }
+        if r.safeRunning { Text("안전 모드") }
+        if let l = r.shaderPrepLine { Text(verbatim: l) }
         if r.hung { Text("게임이 멈춘 것 같아요") }
         Divider()
         Button("런처 열기") { open() }
@@ -885,17 +902,16 @@ struct CleanItem: Identifiable, Equatable {
 
 struct StorageSections: View {
     @ObservedObject var r: Runner
-    /// storage: 데이터 폴더와 정리 (게임 칸), upkeep: 로그 자동 삭제와 제거 (고급 칸)
-    enum Part { case storage, upkeep }
+    /// storage: 데이터 폴더, 정리, 로그 자동 삭제 (저장 공간 칸), uninstall: 런처 제거 (고급 칸)
+    enum Part { case storage, uninstall }
     var part: Part
     @State private var selected: Set<String> = []
     @State private var askUninstall = false
-    @State private var moveTarget: String?
 
     var moved: Bool { r.homeInfo["home_moved"] == "1" }
 
     var body: some View {
-        if part == .storage { storage } else { upkeep }
+        if part == .storage { storage; logs } else { uninstall }
     }
 
     @ViewBuilder var storage: some View {
@@ -914,7 +930,7 @@ struct StorageSections: View {
                 }
             }
             HStack {
-                Button("다른 디스크로 옮기기…") { pickTarget() }
+                Button("외장 SSD로 옮기기…") { pickTarget() }
                 if moved { Button("이 Mac으로 되돌리기") { r.moveHome("--internal") } }
                 Button("Finder에서 보기") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.homeInfo["home_real"] ?? r.status["home"] ?? "")])
@@ -924,15 +940,10 @@ struct StorageSections: View {
         } header: {
             Text("데이터 폴더")
         } footer: {
-            Text("Wine, Windows 환경, 게임(약 42GB)이 모두 이 폴더에 있어요. 외장 SSD로 옮기면 원래 자리에는 링크만 남아요. APFS나 Mac OS 확장으로 포맷한 디스크만 쓸 수 있고, 게임할 때는 그 디스크를 연결해 둬야 해요.")
+            Text("Wine, Windows 환경, 게임(약 42GB)이 모두 이 폴더에 있어요. 외장 SSD로 옮기면 원래 자리에는 링크만 남아요. APFS로 포맷한 디스크만 쓸 수 있고, 게임할 때는 그 디스크를 연결해 둬야 해요.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .alert("데이터 폴더를 옮길까요?", isPresented: Binding(get: { moveTarget != nil }, set: { if !$0 { moveTarget = nil } })) {
-            Button("옮기기") { if let t = moveTarget { r.moveHome(t) }; moveTarget = nil }
-            Button("취소", role: .cancel) { moveTarget = nil }
-        } message: {
-            Text("\(moveTarget ?? "") 안에 ‘Silver Palace Launcher’ 폴더를 만들어 옮겨요. 게임이 들어 있어서 몇 분 걸릴 수 있어요. 끝날 때까지 런처를 끄지 마세요.")
-        }
+        .sheet(item: $r.moveCheck) { c in MoveSheet(r: r, check: c) }
 
         Section {
             if r.cleanItems.isEmpty { Text("확인하는 중…").foregroundStyle(.secondary) }
@@ -959,7 +970,7 @@ struct StorageSections: View {
         }
     }
 
-    @ViewBuilder var upkeep: some View {
+    var logs: some View {
         Section {
             Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
                 Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
@@ -974,7 +985,9 @@ struct StorageSections: View {
             Text("런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
 
+    var uninstall: some View {
         Section {
             Button("런처 제거…", role: .destructive) { askUninstall = true }
                 .disabled(r.maintenanceBlocked)
@@ -997,7 +1010,7 @@ struct StorageSections: View {
         panel.canCreateDirectories = true
         panel.message = String(localized: "데이터 폴더를 옮길 곳 (외장 SSD 등)")
         panel.directoryURL = URL(fileURLWithPath: "/Volumes")
-        if panel.runModal() == .OK, let p = panel.url?.path { moveTarget = p }
+        if panel.runModal() == .OK, let p = panel.url?.path { r.checkMove(p) }
     }
 }
 
@@ -1029,6 +1042,19 @@ enum MacNotice {
     static var lowRAM: Bool { ProcessInfo.processInfo.physicalMemory < ramRecommendedGB << 30 }
     static var ramText: String {
         String(localized: "이 맥은 메모리가 \(Fmt.memory(Int64(ProcessInfo.processInfo.physicalMemory)))예요. 게임은 16GB 이상을 권장해서 빠듯할 수 있어요. 게임할 때는 다른 앱을 닫아 주세요.")
+    }
+    /// 아직 알려 주지 않은 것. 27 권장과 메모리는 한 번만, 게임이 안 켜질 수 있는 macOS(26.2 이하)는 버전마다 알려요
+    static var osUnseen: Bool {
+        guard belowRecommended else { return false }
+        let seen = UserDefaults.standard.string(forKey: "oldMacAck")
+        return tooOld ? seen != versionText : seen == nil
+    }
+    static var unseen: [String] {
+        (osUnseen ? [text] : []) + (lowRAM && !UserDefaults.standard.bool(forKey: "lowRamAck") ? [ramText] : [])
+    }
+    static func markSeen() {
+        if belowRecommended { UserDefaults.standard.set(versionText, forKey: "oldMacAck") }
+        if lowRAM { UserDefaults.standard.set(true, forKey: "lowRamAck") }
     }
     @MainActor static func openSoftwareUpdate() {
         if let u = URL(string: "x-apple.systempreferences:com.apple.Software-Update-Settings.extension") { NSWorkspace.shared.open(u) }

@@ -3,7 +3,7 @@
 # d3dmetal-<version> release of this repo. Apple's GPTK license (2A(iii), 2C) allows non-commercial distribution of
 # the whole D3DMetal.framework and the redist files; this script refuses a disk image whose license lacks that clause.
 #   runtime/release-d3dmetal-mac.sh "<Evaluation environment for Windows games ....dmg>" [--dry-run]
-# Prints the SHA-256 values to put into silverctl.sh (D3DMETAL_SHA256, D3DMETAL_LICENSE_SHA256, D3DMETAL_MB).
+# Prints the SHA-256 values to put into silverctl/config.sh (D3DMETAL_SHA256, D3DMETAL_LICENSE_SHA256, D3DMETAL_MB).
 set -euo pipefail
 fail() { echo "error: $*" >&2; exit 1; }
 DMG="${1:-}"; DRY="${2:-}"
@@ -15,17 +15,17 @@ FW="$MNT/redist/lib/external/D3DMetal.framework"
 [ -d "$FW" ] || fail "redist/lib/external/D3DMetal.framework not found"
 codesign -v -R="anchor apple" "$FW" || fail "D3DMetal.framework is not signed by Apple"
 VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$FW/Versions/A/Resources/Info.plist")"
-LIC="$(find "$MNT" -maxdepth 2 -name 'License.rtf' | head -n 1)"
+LIC="$(find "$MNT" -maxdepth 2 -name 'License.rtf' | head -n 1 || true)"
 [ -n "$LIC" ] || fail "License.rtf not found in the disk image"
-textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep -q "distribute the Apple Software solely for non-commercial purposes" ||
+[ -n "$(textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep "distribute the Apple Software solely for non-commercial purposes")" ] ||
   fail "this license has no non-commercial distribution clause: do not publish"
-textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep -q "the Framework in its entirety or any part of the Redistributables may be distributed separately" ||
+[ -n "$(textutil -convert txt -stdout "$LIC" | tr '\n' ' ' | grep "the Framework in its entirety or any part of the Redistributables may be distributed separately")" ] ||
   fail "this license does not allow distributing the framework separately: do not publish"
 TAG="d3dmetal-$VER"; NAME="gptk-$VER-redist.tar.xz"
 mkdir -p "$WORK/pkg"
 ditto "$MNT/redist" "$WORK/pkg/redist"          # keeps symlinks, signatures and every file as Apple ships them
 cp "$LIC" "$WORK/pkg/License.rtf"
-ACK="$(find "$MNT" -maxdepth 2 -name 'Acknowledgements.rtf' | head -n 1)"; [ -n "$ACK" ] && cp "$ACK" "$WORK/pkg/"
+ACK="$(find "$MNT" -maxdepth 2 -name 'Acknowledgements.rtf' | head -n 1 || true)"; [ -n "$ACK" ] && cp "$ACK" "$WORK/pkg/"
 codesign -v -R="anchor apple" "$WORK/pkg/redist/lib/external/D3DMetal.framework" || fail "copy changed the framework"
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$WORK/pkg" -cJf "$WORK/$NAME" .
 cp "$LIC" "$WORK/License.rtf"

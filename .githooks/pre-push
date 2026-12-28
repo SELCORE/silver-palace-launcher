@@ -1,0 +1,11 @@
+#!/bin/bash
+# Turn on once per clone:  git config core.hooksPath .githooks
+# Takes about a second. Skips commits that are already on some branch of the remote.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+python3 test/lint.py || exit 1
+while read -r _ sha _ _; do
+  [[ "$sha" =~ ^0+$ ]] && continue
+  new="$(git rev-list "$sha" --not --remotes="$1")"
+  while read -r c; do [ -z "$c" ] || test/commit-check.sh "$c^!" >/dev/null || { test/commit-check.sh "$c^!"; exit 1; }; done <<< "$new"
+done
