@@ -139,6 +139,8 @@
 #   away (silver_dsound_release).
 # - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
 #   gets an error, as on Windows, and no crash (silver_sound_missing).
+# - winmm: the first sound call from two threads at once found half a device list or crashed, and a program that let go of
+#   winmm crashed when the output device changed later (silver_sound_start).
 # - services: a service that is slow to start (the first start of anything under Rosetta) no longer makes every other
 #   service fail to start in that time, RpcSs for COM among them (silver_service_wait).
 # - wineboot, services: "wineboot -i" (how a new prefix is made) started a second service manager beside the running one.
@@ -1732,6 +1734,159 @@ print('applied ' + mark)
 PY
 }
 
+# The list of sound devices in winmm (waveOut, waveIn, mixer), two things:
+# - it is made at the first call, and nobody else waited for that. A second thread saw the number of devices before there was
+#   a list: a device without a name, "no driver" or a crash. The first call is alone now, and the numbers are set last.
+# - winmm asks mmdevapi to be told about a new output device and never took that back. mmdevapi stays when winmm goes, so
+#   the next headphones crashed the program. Wine 11.21 takes it back the same way.
+silver_sound_start() { # <dlls/winmm/waveform.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-sound-start v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+for old, new in [
+    ("""static IMMDeviceEnumerator *g_devenum;
+
+""", """static IMMDeviceEnumerator *g_devenum;
+
+/* """ + where + """ */
+static LONG g_mmdevices_done; /* the device lists are there */
+static IMMDeviceEnumerator *g_notif_devenum; /* g_notif is registered with it */
+static IMMNotificationClient g_notif;
+
+static CRITICAL_SECTION g_mmdevices_lock;
+static CRITICAL_SECTION_DEBUG g_mmdevices_lock_debug =
+{
+    0, 0, &g_mmdevices_lock,
+    { &g_mmdevices_lock_debug.ProcessLocksList, &g_mmdevices_lock_debug.ProcessLocksList },
+      0, 0, { (DWORD_PTR)(__FILE__ ": g_mmdevices_lock") }
+};
+static CRITICAL_SECTION g_mmdevices_lock = { &g_mmdevices_lock_debug, -1, 0, 0, 0, 0 };
+
+"""),
+    ("""    if(g_devices_thread)
+        CloseHandle(g_devices_thread);
+
+    for(i = 0; i < g_outmmdevices_count; ++i){
+""", """    if(g_notif_devenum){
+        IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(g_notif_devenum, &g_notif);
+        IMMDeviceEnumerator_Release(g_notif_devenum);
+    }
+
+    if(g_devices_thread)
+        CloseHandle(g_devices_thread);
+
+    for(i = 0; i < g_outmmdevices_count; ++i){
+"""),
+    ("""    DeleteCriticalSection(&g_devthread_lock);
+}
+""", """    DeleteCriticalSection(&g_devthread_lock);
+    DeleteCriticalSection(&g_mmdevices_lock);
+}
+"""),
+    ("""    IMMDeviceEnumerator *devenum = NULL;
+
+    if(g_outmmdevices_count || g_inmmdevices_count)
+        return S_FALSE;
+
+    init_hr = CoInitialize(NULL);
+""", """    IMMDeviceEnumerator *devenum = NULL;
+    WINMM_MMDevice *devices, **map;
+    UINT count;
+
+    if(g_mmdevices_done)
+        return S_FALSE;
+
+    EnterCriticalSection(&g_mmdevices_lock);
+
+    if(g_outmmdevices_count || g_inmmdevices_count){
+        LeaveCriticalSection(&g_mmdevices_lock);
+        return S_FALSE;
+    }
+
+    init_hr = CoInitialize(NULL);
+"""),
+    ("""    hr = IMMDeviceEnumerator_RegisterEndpointNotificationCallback(devenum, &g_notif);
+    if(FAILED(hr))
+        WARN("RegisterEndpointNotificationCallback failed: %08lx\\n", hr);
+
+    hr = WINMM_EnumDevices(&g_out_mmdevices, &g_out_map, &g_outmmdevices_count,
+            eRender, devenum);
+    if(FAILED(hr)){
+        g_outmmdevices_count = 0;
+        g_inmmdevices_count = 0;
+        goto exit;
+    }
+
+    hr = WINMM_EnumDevices(&g_in_mmdevices, &g_in_map, &g_inmmdevices_count,
+            eCapture, devenum);
+    if(FAILED(hr)){
+        g_inmmdevices_count = 0;
+        goto exit;
+    }
+
+exit:
+""", """    if(!g_notif_devenum){
+        hr = IMMDeviceEnumerator_RegisterEndpointNotificationCallback(devenum, &g_notif);
+        if(FAILED(hr))
+            WARN("RegisterEndpointNotificationCallback failed: %08lx\\n", hr);
+        else{
+            g_notif_devenum = devenum;
+            IMMDeviceEnumerator_AddRef(devenum);
+        }
+    }
+
+    /* a count is set after its list, notif_OnDefaultDeviceChanged may look any time */
+    devices = NULL;
+    map = NULL;
+    hr = WINMM_EnumDevices(&devices, &map, &count, eRender, devenum);
+    if(FAILED(hr))
+        goto exit;
+    g_out_mmdevices = devices;
+    g_out_map = map;
+    InterlockedExchange((LONG *)&g_outmmdevices_count, count);
+
+    devices = NULL;
+    map = NULL;
+    hr = WINMM_EnumDevices(&devices, &map, &count, eCapture, devenum);
+    if(FAILED(hr))
+        goto exit;
+    g_in_mmdevices = devices;
+    g_in_map = map;
+    InterlockedExchange((LONG *)&g_inmmdevices_count, count);
+
+exit:
+    if(g_outmmdevices_count || g_inmmdevices_count)
+        InterlockedExchange(&g_mmdevices_done, TRUE);
+"""),
+    ("""        IMMDeviceEnumerator_Release(devenum);
+    if(SUCCEEDED(init_hr))
+        CoUninitialize();
+
+    return hr;
+""", """        IMMDeviceEnumerator_Release(devenum);
+    if(SUCCEEDED(init_hr))
+        CoUninitialize();
+
+    LeaveCriticalSection(&g_mmdevices_lock);
+
+    return hr;
+""")]:
+    if s.count(old) != 1:
+        sys.exit('ERROR: waveform.c is not as silver_sound_start expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # A program file with broken headers (a download that stopped, a disk error), three things that LoadLibrary and every
 # GetFileVersionInfo ran into:
 # - a crash while ntdll puts the file into memory left its lock for all memory locked, and every thread of the program stood
@@ -3187,6 +3342,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
 silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
 silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
