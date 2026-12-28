@@ -1,0 +1,40 @@
+#!/bin/bash
+# sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
+# are wrong (sp-exitwait, sp-classrace, sp-winstorm, sp-kernstorm), in a throwaway prefix with the null graphics driver, so nothing
+# shows up on the screen. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+WINE="$1/bin/wine"; SERVER="$1/bin/wineserver"; SECONDS_EACH="${2:-30}"; shift; [ $# -gt 0 ] && shift
+[ $# -gt 0 ] || set -- x86_64
+[ -x "$WINE" ] || { echo "no Wine in ${WINE%/bin/wine}"; exit 2; }
+TMP="$(mktemp -d)"; export WINEPREFIX="$TMP/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
+[ "$(uname)" != Darwin ] || export DYLD_FALLBACK_LIBRARY_PATH="${WINE%/bin/wine}/lib"
+trap '"$SERVER" -k 2>/dev/null; "$SERVER" -w 2>/dev/null; rm -rf "$TMP"' EXIT
+failed=0
+
+"$WINE" wineboot -i && "$SERVER" -w
+"$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null || { echo "the prefix does not work"; exit 2; }
+"$SERVER" -k; "$SERVER" -w  # explorer would keep the old driver
+
+run() { # <program> <args>...
+  local out="$TMP/out" rc
+  "$WINE" "$@" > "$out" 2>/dev/null; rc=$?
+  if [ $rc = 0 ]; then echo "ok    ${1##*/} (${1%/*}) ${*:2}" | sed "s|$TMP/||"
+  else failed=$((failed + 1)); echo "BAD   ${1##*/} ${*:2}: exit code $rc"; tr -d '\r' < "$out" | sed 's/^/      /' | head -40; fi
+}
+for arch in "$@"; do
+  mkdir "$TMP/$arch"; cd "$TMP/$arch" || exit 2
+  cc() { "$arch-w64-mingw32-gcc" -O2 -Wall "$@" || { echo "can't build $2"; exit 2; }; }
+  cc -o sp-exitwait.exe "$HERE/sp-exitwait.c"
+  cc -shared -DSP_DLL -o sp-exitwait.dll "$HERE/sp-exitwait.c" -lsynchronization
+  cc -o sp-classrace.exe "$HERE/sp-classrace.c"
+  cc -o sp-winstorm.exe "$HERE/sp-winstorm.c" -lgdi32
+  cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
+  run "$TMP/$arch/sp-exitwait.exe" 1
+  run "$TMP/$arch/sp-classrace.exe" 300
+  for seed in 1 2; do
+    run "$TMP/$arch/sp-winstorm.exe" "$SECONDS_EACH" 6 $seed
+    run "$TMP/$arch/sp-kernstorm.exe" "$SECONDS_EACH" 6 $seed
+  done
+done
+[ $failed = 0 ] && echo "all fine" || { echo "$failed failed"; exit 1; }
