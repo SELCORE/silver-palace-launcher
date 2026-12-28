@@ -72,7 +72,7 @@
 #   damaged its device list (silver_bus_unlink).
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
 #   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
-#   program called XInputEnable just as a controller went away (silver_pad_wait).
+#   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1436,6 +1436,7 @@ silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
+silver_pad_nowait dlls/xinput1_3/main.c|xinput: the thread that watches the controllers no longer waits for a read that another thread has started again, so it does not stop for good when XInputEnable is called just as a controller goes away
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
@@ -1846,6 +1847,39 @@ new = ('        if (!already_removed) controller_disable(controller);\n'
        '        CloseHandle(controller->device);\n')
 if src.count(old) != 1:
     sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-wait)')
+src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# The update thread wakes when a pad's read_event is set and then reads the result with
+# GetOverlappedResult(wait = TRUE), without the pad's lock. XInputEnable on another thread can meanwhile
+# cancel that read and start a new one, which resets the event. If the pad has just gone away the new read
+# fails at once: the event stays reset, the result stays "pending", and controller_enable() destroys the
+# pad. The update thread then waited for that event for good, so no controller change was seen again until
+# the program was started again. It only gets here after the event was set, so a result that is still
+# pending belongs to a newer read, whose own event wakes the thread again: no need to wait.
+silver_pad_nowait() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-nowait v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = ('    if (!GetOverlappedResult(controller->device, &controller->hid.read_ovl, &read_len, TRUE))\n'
+       '    {\n'
+       '        if (GetLastError() == ERROR_OPERATION_ABORTED) return;\n')
+new = ('    if (!GetOverlappedResult(controller->device, &controller->hid.read_ovl, &read_len, FALSE))  /* Silver Palace, ' + mark + ' */\n'
+       '    {\n'
+       '        if (GetLastError() == ERROR_IO_INCOMPLETE) return;  /* ' + mark + ': a newer read, its event wakes us */\n'
+       '        if (GetLastError() == ERROR_OPERATION_ABORTED) return;\n')
+if src.count(old) != 1:
+    sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-nowait)')
 src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
