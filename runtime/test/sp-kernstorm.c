@@ -447,7 +447,7 @@ static void op_reg( void )
     HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
     HKEY key;
 
-    sprintf( path, "Software\\sp-kernstorm\\%d", self->id );
+    sprintf( path, "Software\\sp-kernstorm\\%lu-%d", GetCurrentProcessId(), self->id );
     CHECK( !RegCreateKeyExA( HKEY_CURRENT_USER, path, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL ), 0, 0 );
     CHECK( !RegNotifyChangeKeyValue( key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, event, TRUE ), 0, 0 );
     CHECK( !RegSetValueExA( key, "v", 0, REG_DWORD, (BYTE *)&value, 4 ), 0, 0 );

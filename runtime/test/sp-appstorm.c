@@ -702,9 +702,12 @@ static void op_select( void )
 static void CALLBACK count_up( void *arg, BOOLEAN fired ) { InterlockedIncrement( arg ); }
 static void CALLBACK mm_count( UINT id, UINT msg, DWORD_PTR user, DWORD_PTR a, DWORD_PTR b ) { InterlockedIncrement( (LONG *)user ); }
 
+static void CALLBACK count_slowly( void *arg, BOOLEAN fired ) { InterlockedIncrement( arg ); Sleep( 20 ); InterlockedIncrement( (LONG *)arg + 1 ); }
+
 static void op_timers( void )
 {
     HANDLE queue = CreateTimerQueue(), timer[10], wait;
+    LONG slow[2] = {0};
     static LONG ticks[MAX_THREADS];  /* a late multimedia timer may still write here */
     LONG count[10] = {0}, called = 0, after;
     HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
@@ -725,6 +728,12 @@ static void op_timers( void )
     after = count[1];
     CHECK( DeleteTimerQueueEx( queue, INVALID_HANDLE_VALUE ), 0, 0 );
     CHECK( after == count[1], after, count[1] );
+
+    queue = CreateTimerQueue();    /* and once more, sure to hit the moment when three of them are at work */
+    for (int i = 0; i < 3; i++) CHECK( CreateTimerQueueTimer( &timer[i], queue, count_slowly, slow, 1, 0, WT_EXECUTELONGFUNCTION ), i, 0 );
+    for (start = GetTickCount(); slow[0] < 3 && GetTickCount() - start < 20000;) Sleep( 1 );
+    CHECK( DeleteTimerQueueEx( queue, INVALID_HANDLE_VALUE ), 0, 0 );
+    CHECK( slow[0] == 3 && slow[1] == 3, slow[0], slow[1] );
     CloseHandle( event );
 }
 
