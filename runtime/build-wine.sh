@@ -92,7 +92,10 @@
 # - ntdll: a program that quits while a thread that is already gone held a lock ends instead of staying behind
 #   without a window (silver_exit_waits).
 # - win32u: a program no longer freezes when one thread removes a window class while another one opens a window
-#   (silver_class_lock).
+#   (silver_class_lock), or when one opens its first window while another one is loading a DLL that registers a
+#   window class (silver_first_class).
+# - gdi32: two threads that write text in the same new font at the same moment no longer freeze or crash
+#   (silver_text_cache).
 # - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
 #   up to 5 s (silver_boot_name).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
@@ -884,6 +887,117 @@ edit('''        atom = class_shm->atom;
         return 0;
     }
 ''')
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# The first window or window class of a program. win32u then registers the built-in classes (button, edit
+# and so on) and lets the program load their cursors and uxtheme.dll, all behind a pthread_once. That needs
+# the loader lock. When another thread was loading a DLL that registers a class as it starts (comctl32 does),
+# it had the loader lock and waited for the pthread_once: both waited for ever, and with them every thread
+# that loads a library, starts or ends. Now nobody has to wait for a thread that calls into the program: each
+# thread that gets there early does these calls itself (twice does no harm), only the registering is done once.
+# It also loads the two cursors once instead of the same one for each class. Newer Wine still has the bug.
+silver_first_class() { # <dlls/win32u>
+  python3 -I - "$1/class.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-first-class v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/win32u/class.c: %r is not where silver_first_class expects it' % old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit("""static void register_builtin( const struct builtin_class_descr *descr )
+{
+""", """static HCURSOR arrow_cursor, ibeam_cursor;  /* shared ones */
+
+static void register_builtin( const struct builtin_class_descr *descr )
+{
+""")
+edit("""    if (descr->cursor)
+        class.hCursor = LoadImageW( 0, (const WCHAR *)descr->cursor, IMAGE_CURSOR,
+                                    0, 0, LR_SHARED | LR_DEFAULTSIZE );
+""", """    if (descr->cursor) class.hCursor = descr->cursor == IDC_IBEAM ? ibeam_cursor : arrow_cursor;
+""")
+edit("""    if (!NtUserRegisterClassExWOW( &class, &name, &version, &menu_name, 1, 0, NULL ) && class.hCursor)
+        NtUserDestroyCursor( class.hCursor, 0 );
+""", """    NtUserRegisterClassExWOW( &class, &name, &version, &menu_name, 1, 0, NULL );
+""")
+edit("""    ULONG ret_len, i;
+    void *ret_ptr;
+
+    /* 64-bit Windows""", """    ULONG i;
+
+    /* 64-bit Windows""")
+edit("""    register_builtin( &edit_class );
+    KeUserModeCallback( NtUserInitBuiltinClasses, NULL, 0, &ret_ptr, &ret_len );
+}
+""", """    register_builtin( &edit_class );
+}
+""")
+edit("""    static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+    pthread_once( &init_once, register_builtins );
+""", """    static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+    static LONG done;
+    ULONG ret_len;
+    void *ret_ptr;
+
+    if (ReadAcquire( &done )) return;
+
+    /* """ + tag + """:
+     * the calls into the program need the loader lock, and a thread that has it may be on its way here,
+     * so no thread may wait for another one that makes them */
+    if (!arrow_cursor)
+        arrow_cursor = LoadImageW( 0, (const WCHAR *)IDC_ARROW, IMAGE_CURSOR, 0, 0, LR_SHARED | LR_DEFAULTSIZE );
+    if (!ibeam_cursor)
+        ibeam_cursor = LoadImageW( 0, (const WCHAR *)IDC_IBEAM, IMAGE_CURSOR, 0, 0, LR_SHARED | LR_DEFAULTSIZE );
+    pthread_once( &init_once, register_builtins );
+    KeUserModeCallback( NtUserInitBuiltinClasses, NULL, 0, &ret_ptr, &ret_len );
+    WriteRelease( &done, 1 );
+""")
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# Two threads that use the same font for the first time at the same moment (an edit box is enough). Both make
+# a cache for it, and the one that comes second should drop its own and share the other's. Wine took the
+# other's out of the list instead and freed its own, which stayed in the list: the next look through the list
+# read freed memory, and the thread that crashed there kept the lock, so every later text waited for ever.
+# Newer Wine still has the bug.
+silver_text_cache() { # <dlls/gdi32/uniscribe>
+  python3 -I - "$1/usp10.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-text-cache v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """            /* Another thread won the race. Use their cache instead of ours */
+            list_remove(&sc->entry);
+            sc->refcount++;
+            LeaveCriticalSection(&cs_script_cache);
+            free(*psc);
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: dlls/gdi32/uniscribe/usp10.c: the end of init_script_cache is not what silver_text_cache expects')
+s = s.replace(old, """            ScriptCache *ours = *psc;
+
+            /* Another thread won the race. Use their cache instead of ours (Silver Palace
+             * (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: Wine removed theirs) */
+            list_remove(&ours->entry);
+            sc->refcount++;
+            LeaveCriticalSection(&cs_script_cache);
+            free(ours->otm);
+            free(ours);
+""")
 open(path, 'w', encoding='utf-8').write(s)
 print('added ' + mark)
 PY
@@ -1811,6 +1925,8 @@ silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddr
 silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
+silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
+silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices

@@ -1,6 +1,5 @@
 /* sp-kernstorm: a few threads do random memory, thread, lock, file, pipe, socket and DLL things at the same
- * time and check every result. Nothing here may hang, crash or give a wrong answer on Windows. When a
- * thread makes no progress for 30 s the test prints what each of them is stuck in.
+ * time and check every result (sp-storm.h). Nothing here may hang, crash or give a wrong answer on Windows.
  *
  * sp-kernstorm [seconds [threads [seed [op,op,...]]]]: all actions or the named ones. Temporary files go to
  * %TEMP%, registry keys to HKCU\Software\sp-kernstorm. Exit code 0 = fine, 1 = hung, 2 = no such action,
@@ -13,52 +12,17 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <tlhelp32.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "sp-storm.h"
 
-#define MAX_THREADS 32
-#define LIMIT_MS 30000
-
-struct state
-{
-    unsigned int rnd;
-    int id, op;
-    LONG count, apcs, seq;
-    char *guard;           /* a page that the vectored handler may open up */
-    LONG faults;
-    void *main_fiber;
-    char dir[MAX_PATH];
-};
-static struct state states[MAX_THREADS];
-static __thread struct state *self;
-static volatile LONG stop;
-static LONG op_count[64];
-static LONG64 op_time[64], op_max[64];
-static CRITICAL_SECTION print_cs, shared_cs;
+static __thread LONG apcs, faults;
+static __thread char *guard;   /* a page that the vectored handler may open up */
+static CRITICAL_SECTION shared_cs;
 static SRWLOCK shared_srw = SRWLOCK_INIT;
 static CONDITION_VARIABLE shared_cv = CONDITION_VARIABLE_INIT;
 static HANDLE shared_mutex, shared_sem, spin_thread;
-static LONG cs_a, cs_b, srw_a, srw_b, mutex_a, mutex_b, sem_inside, cv_value, problems;
+static LONG cs_a, cs_b, srw_a, srw_b, mutex_a, mutex_b, sem_inside, cv_value;
 static volatile LONG spin_count;
 static LONG address_value;
-
-static const char *op_name( int op );
-
-static void bad( const char *what, unsigned long a, unsigned long b )
-{
-    if (InterlockedIncrement( &problems ) > 40) return;
-    EnterCriticalSection( &print_cs );
-    printf( "WRONG in %s: %s (%lu, %lu), error %lu\n", op_name( self->op ), what, a, b, GetLastError() );
-    LeaveCriticalSection( &print_cs );
-}
-#define CHECK( cond, a, b ) do { if (!(cond)) bad( #cond, (unsigned long)(ULONG_PTR)(a), (unsigned long)(ULONG_PTR)(b) ); } while (0)
-
-static unsigned int rnd( unsigned int max )
-{
-    self->rnd = self->rnd * 1103515245 + 12345;
-    return (self->rnd >> 12) % max;
-}
 
 static void op_valloc( void )
 {
@@ -327,24 +291,24 @@ static void op_suspend( void )
     CHECK( ResumeThread( spin_thread ) != ~0u, 0, 0 );
 }
 
-static void CALLBACK apc( ULONG_PTR arg ) { ((struct state *)arg)->apcs++; }
-static void CALLBACK timer_apc( void *arg, DWORD low, DWORD high ) { ((struct state *)arg)->apcs++; }
+static void CALLBACK apc( ULONG_PTR arg ) { ++*(LONG *)arg; }
+static void CALLBACK timer_apc( void *arg, DWORD low, DWORD high ) { ++*(LONG *)arg; }
 
 static void op_apc( void )
 {
     HANDLE timer = CreateWaitableTimerW( NULL, FALSE, NULL );
     LARGE_INTEGER due = { .QuadPart = -10000 };
 
-    self->apcs = 0;
-    for (int i = 0; i < 5; i++) QueueUserAPC( apc, GetCurrentThread(), (ULONG_PTR)self );
-    CHECK( SleepEx( 1000, TRUE ) == WAIT_IO_COMPLETION && self->apcs == 5, self->apcs, 0 );
-    CHECK( SetWaitableTimer( timer, &due, 0, timer_apc, self, FALSE ), 0, 0 );
-    CHECK( SleepEx( 5000, TRUE ) == WAIT_IO_COMPLETION && self->apcs == 6, self->apcs, 0 );
+    apcs = 0;
+    for (int i = 0; i < 5; i++) QueueUserAPC( apc, GetCurrentThread(), (ULONG_PTR)&apcs );
+    CHECK( SleepEx( 1000, TRUE ) == WAIT_IO_COMPLETION && apcs == 5, apcs, 0 );
+    CHECK( SetWaitableTimer( timer, &due, 0, timer_apc, &apcs, FALSE ), 0, 0 );
+    CHECK( SleepEx( 5000, TRUE ) == WAIT_IO_COMPLETION && apcs == 6, apcs, 0 );
     CHECK( SetWaitableTimer( timer, &due, 0, NULL, NULL, FALSE ), 0, 0 );
     CHECK( WaitForSingleObject( timer, 5000 ) == WAIT_OBJECT_0, 0, 0 );
     due.QuadPart = -100000000;
-    CHECK( SetWaitableTimer( timer, &due, 0, timer_apc, self, FALSE ) && CancelWaitableTimer( timer ), 0, 0 );
-    CHECK( !SleepEx( 0, TRUE ) && self->apcs == 6, self->apcs, 0 );
+    CHECK( SetWaitableTimer( timer, &due, 0, timer_apc, &apcs, FALSE ) && CancelWaitableTimer( timer ), 0, 0 );
+    CHECK( !SleepEx( 0, TRUE ) && apcs == 6, apcs, 0 );
     CloseHandle( timer );
 }
 
@@ -501,17 +465,17 @@ static LONG CALLBACK vectored( EXCEPTION_POINTERS *info )
     DWORD old;
 
     if (rec->ExceptionCode == 0xe0001234) return EXCEPTION_CONTINUE_EXECUTION;
-    if (!self || !self->guard) return EXCEPTION_CONTINUE_SEARCH;
-    if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && (char *)rec->ExceptionInformation[1] >= self->guard &&
-        (char *)rec->ExceptionInformation[1] < self->guard + 0x1000)
+    if (!guard) return EXCEPTION_CONTINUE_SEARCH;
+    if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && (char *)rec->ExceptionInformation[1] >= guard &&
+        (char *)rec->ExceptionInformation[1] < guard + 0x1000)
     {
-        self->faults++;
-        VirtualProtect( self->guard, 0x1000, PAGE_READWRITE, &old );
+        faults++;
+        VirtualProtect( guard, 0x1000, PAGE_READWRITE, &old );
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (rec->ExceptionCode == STATUS_GUARD_PAGE_VIOLATION)
     {
-        self->faults++;
+        faults++;
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     return EXCEPTION_CONTINUE_SEARCH;
@@ -521,40 +485,42 @@ static void op_fault( void )
 {
     DWORD old;
 
-    self->faults = 0;
-    self->guard = VirtualAlloc( NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS );
-    *(volatile char *)self->guard = 1;
-    CHECK( self->faults == 1 && *self->guard == 1, self->faults, *self->guard );
-    VirtualProtect( self->guard, 0x1000, PAGE_READWRITE | PAGE_GUARD, &old );
-    *(volatile char *)self->guard = 2;
-    CHECK( self->faults == 2 && *self->guard == 2, self->faults, *self->guard );
-    VirtualProtect( self->guard, 0x1000, PAGE_READONLY, &old );
-    *(volatile char *)self->guard = 3;
-    CHECK( self->faults == 3 && *self->guard == 3, self->faults, *self->guard );
+    faults = 0;
+    guard = VirtualAlloc( NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS );
+    *(volatile char *)guard = 1;
+    CHECK( faults == 1 && *guard == 1, faults, *guard );
+    VirtualProtect( guard, 0x1000, PAGE_READWRITE | PAGE_GUARD, &old );
+    *(volatile char *)guard = 2;
+    CHECK( faults == 2 && *guard == 2, faults, *guard );
+    VirtualProtect( guard, 0x1000, PAGE_READONLY, &old );
+    *(volatile char *)guard = 3;
+    CHECK( faults == 3 && *guard == 3, faults, *guard );
     RaiseException( 0xe0001234, 0, 0, NULL );
-    VirtualFree( self->guard, 0, MEM_RELEASE );
-    self->guard = NULL;
+    VirtualFree( guard, 0, MEM_RELEASE );
+    guard = NULL;
 }
+
+struct fiber_data { int count; void *main; };
 
 static void CALLBACK fiber( void *arg )
 {
+    struct fiber_data *data = arg;
+
     for (;;)
     {
-        ++*(int *)arg;
-        SwitchToFiber( states[((int *)arg)[1]].main_fiber );
+        data->count++;
+        SwitchToFiber( data->main );
     }
 }
 
 static void op_fiber( void )
 {
-    int data[2] = { 0, self->id };
-    void *f;
+    struct fiber_data data = { 0, ConvertThreadToFiber( NULL ) };
+    void *f = CreateFiber( 0, fiber, &data );
 
-    self->main_fiber = ConvertThreadToFiber( NULL );
-    f = CreateFiber( 0, fiber, data );
     CHECK( f, 0, 0 );
     for (int i = 0; i < 5; i++) SwitchToFiber( f );
-    CHECK( data[0] == 5, data[0], 0 );
+    CHECK( data.count == 5, data.count, 0 );
     DeleteFiber( f );
     ConvertFiberToThread();
 }
@@ -1040,7 +1006,7 @@ static void op_dup( void )
     for (int i = 0; i < 30; i++) if (i == 29 || (i + 1) % 3) CHECK( CloseHandle( dups[i] ), i, dups[i] );
 }
 
-static const struct { const char *name; void (*func)( void ); } ops[] =
+static const struct storm_op ops[] =
 {
     { "valloc", op_valloc }, { "map", op_map }, { "file", op_file }, { "iocp", op_iocp }, { "pipe", op_pipe },
     { "sock", op_sock }, { "thread", op_thread }, { "kill", op_kill }, { "suspend", op_suspend }, { "apc", op_apc },
@@ -1052,102 +1018,20 @@ static const struct { const char *name; void (*func)( void ); } ops[] =
     { "named", op_named }, { "tpwait", op_tpwait }, { "pingpong", op_pingpong }, { "heaps", op_heaps },
     { "mapfile", op_mapfile }, { "image", op_image }, { "env", op_env }, { "dup", op_dup },
 };
-static int used_ops[ARRAYSIZE(ops)], used_count;
-
-static const char *op_name( int op ) { return op >= 0 ? ops[op].name : "done"; }
-
-static DWORD WINAPI worker( void *arg )
-{
-    self = arg;
-    while (!stop)
-    {
-        LARGE_INTEGER begin, end;
-
-        self->op = used_ops[rnd( used_count )];
-        QueryPerformanceCounter( &begin );
-        ops[self->op].func();
-        QueryPerformanceCounter( &end );
-        InterlockedIncrement( &op_count[self->op] );
-        InterlockedExchangeAdd64( &op_time[self->op], end.QuadPart - begin.QuadPart );
-        if (end.QuadPart - begin.QuadPart > op_max[self->op]) op_max[self->op] = end.QuadPart - begin.QuadPart;
-        self->count++;
-    }
-    RemoveDirectoryA( self->dir );
-    self->op = -1;
-    return 0;
-}
 
 int main( int argc, char **argv )
 {
-    int seconds = argc > 1 ? atoi( argv[1] ) : 30, threads = argc > 2 ? atoi( argv[2] ) : 8;
-    unsigned int seed = argc > 3 ? atoi( argv[3] ) : GetTickCount();
-    LONG last[MAX_THREADS] = {0}, total = 0;
-    DWORD start = GetTickCount(), since[MAX_THREADS];
-    HANDLE handles[MAX_THREADS];
-    char temp[MAX_PATH - 40];
-    LARGE_INTEGER freq;
     WSADATA wsa;
 
     if (argc > 1 && !strcmp( argv[1], "child" )) return 55;
     if (argc > 1 && !strcmp( argv[1], "wait" )) Sleep( 60000 );
-    setvbuf( stdout, NULL, _IONBF, 0 );
     SetErrorMode( SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS );
-    for (int i = 0; i < ARRAYSIZE(ops); i++)
-    {
-        const char *pos = argc > 4 ? strstr( argv[4], ops[i].name ) : NULL;
-        if (argc <= 4 || (pos && (pos == argv[4] || pos[-1] == ',') && strchr( ",", pos[strlen( ops[i].name )] )))
-            used_ops[used_count++] = i;
-    }
-    if (!used_count) return 2;
-    if (threads > MAX_THREADS) threads = MAX_THREADS;
     WSAStartup( MAKEWORD( 2, 2 ), &wsa );
-    InitializeCriticalSection( &print_cs );
     InitializeCriticalSectionAndSpinCount( &shared_cs, 100 );
     shared_mutex = CreateMutexW( NULL, FALSE, NULL );
     shared_sem = CreateSemaphoreW( NULL, 2, 2, NULL );
     spin_thread = CreateThread( NULL, 0, spinner, (void *)&spin_count, 0, NULL );
     SetThreadPriority( spin_thread, THREAD_PRIORITY_IDLE );
     AddVectoredExceptionHandler( TRUE, vectored );
-    GetTempPathA( sizeof(temp), temp );
-    for (int i = 0; i < threads; i++)
-    {
-        states[i].id = i;
-        states[i].rnd = seed * 7919 + i * 104729;
-        sprintf( states[i].dir, "%sstorm-%lu-%d", temp, GetCurrentProcessId(), i );
-        CreateDirectoryA( states[i].dir, NULL );
-        since[i] = GetTickCount();
-        handles[i] = CreateThread( NULL, 0, worker, &states[i], 0, NULL );
-    }
-    for (;;)
-    {
-        int running = 0;
-
-        Sleep( 200 );
-        if (GetTickCount() - start > seconds * 1000) stop = 1;
-        for (int i = 0; i < threads; i++)
-        {
-            if (!WaitForSingleObject( handles[i], 0 )) continue;
-            running++;
-            if (states[i].count != last[i])
-            {
-                last[i] = states[i].count;
-                since[i] = GetTickCount();
-            }
-            else if (GetTickCount() - since[i] > LIMIT_MS)
-            {
-                printf( "HUNG after %lu ms, seed %u:\n", GetTickCount() - start, seed );
-                for (int j = 0; j < threads; j++)
-                    printf( "  thread %d: %s, %lu ms\n", j, op_name( states[j].op ), GetTickCount() - since[j] );
-                TerminateProcess( GetCurrentProcess(), 1 );
-            }
-        }
-        if (!running) break;
-    }
-    for (int i = 0; i < ARRAYSIZE(ops); i++) total += op_count[i];
-    printf( "%s, %ld calls, %ld wrong, seed %u; count, average us, longest ms:\n", problems ? "BAD" : "ok", total, problems, seed );
-    QueryPerformanceFrequency( &freq );
-    for (int i = 0; i < ARRAYSIZE(ops); i++)
-        if (op_count[i]) printf( "  %-14s %6ld %8.0f %8.1f\n", ops[i].name, op_count[i], op_time[i] * 1e6 / freq.QuadPart / op_count[i],
-                                 op_max[i] * 1e3 / freq.QuadPart );
-    TerminateProcess( GetCurrentProcess(), problems ? 3 : 0 );
+    storm( argc, argv, ops, ARRAYSIZE(ops) );
 }

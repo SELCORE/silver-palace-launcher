@@ -27,7 +27,7 @@ for arch in "$@"; do
   cc() { "$arch-w64-mingw32-gcc" -O2 -Wall -static "$@" || { echo "can't build $2"; exit 2; }; }
   cc -o sp-exitwait.exe "$HERE/sp-exitwait.c"
   cc -shared -DSP_DLL -o sp-exitwait.dll "$HERE/sp-exitwait.c" -lsynchronization
-  cc -o sp-classrace.exe "$HERE/sp-classrace.c"
+  cc -o sp-classrace.exe "$HERE/sp-classrace.c" -lgdi32 -lusp10
   cc -o sp-winstorm.exe "$HERE/sp-winstorm.c" -lgdi32
   cc -o sp-kernstorm.exe "$HERE/sp-kernstorm.c" -lws2_32 -lsynchronization
   run "$TMP/$arch/sp-exitwait.exe" 1

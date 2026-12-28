@@ -1,0 +1,836 @@
+/* sp-appstorm: a few threads do at the same time what launchers, game SDKs, crash reporters and anti cheats ask of
+ * the libraries above the kernel: WMI, HTTP (from a small server inside the test), crypto, certificates, crash
+ * dumps, COM, XML, pictures, services, accounts, devices, network lists, timers (sp-storm.h). Nothing here may
+ * hang, crash or give a wrong answer on Windows. No window, no sound, nothing leaves the machine.
+ *
+ * sp-appstorm [seconds [threads [seed [op,op,...]]]]: all actions or the named ones. Files go to %TEMP%.
+ * Build (i686 for the 32-bit one):
+ *   x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-appstorm.exe sp-appstorm.c -lws2_32 -liphlpapi -lwinhttp -lwininet \
+ *     -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion \
+ *     -ladvapi32 -luser32 -lpdh -lwinmm
+ */
+#define _WIN32_WINNT 0x0A00
+#define COBJMACROS
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <windows.h>
+#include <winhttp.h>
+#include <wincrypt.h>
+#include <bcrypt.h>
+#include <dbghelp.h>
+#include <initguid.h>
+#include <wbemidl.h>
+#include <msxml2.h>
+#include <wincodec.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <setupapi.h>
+#include <sddl.h>
+#include <knownfolders.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <mmsystem.h>
+#include "sp-storm.h"
+
+static int port;
+static CRITICAL_SECTION dbghelp_cs;  /* dbghelp is for one thread at a time */
+
+/* The server: /<n> = n bytes, /chunk/<n> the same in pieces, /to/<n> = redirect to /<n>, /echo = the body that came,
+ * /cut = promises more than it sends, /slow = answers after 50 ms. Byte i of a body is i * 7. */
+static BOOL send_all( SOCKET s, const char *data, int size )
+{
+    for (int done = 0, n; done < size; done += n) if ((n = send( s, data + done, size - done, 0 )) <= 0) return FALSE;
+    return TRUE;
+}
+
+static DWORD WINAPI serve( void *arg )
+{
+    SOCKET s = (SOCKET)(ULONG_PTR)arg;
+    char *buffer = malloc( 0x20000 ), *body = malloc( 0x40000 ), head[300], *end;
+    int have = 0, n, size, length;
+
+    for (int i = 0; i < 0x40000; i++) body[i] = i * 7;
+    for (;;)
+    {
+        const char *data = body, *pos;
+
+        buffer[have] = 0;
+        while (!(end = strstr( buffer, "\r\n\r\n" )))
+        {
+            if ((n = recv( s, buffer + have, 0x1ffff - have, 0 )) <= 0) goto done;
+            buffer[have += n] = 0;
+        }
+        end += 4;
+        pos = StrStrIA( buffer, "content-length:" );
+        length = pos && pos < end ? atoi( pos + 15 ) : 0;
+        while (have < end - buffer + length)
+        {
+            if ((n = recv( s, buffer + have, 0x1ffff - have, 0 )) <= 0) goto done;
+            have += n;
+        }
+        pos = strchr( buffer, '/' ) + 1;
+        size = atoi( pos );
+        if (!strncmp( pos, "to/", 3 ))
+        {
+            sprintf( head, "HTTP/1.1 302 Found\r\nLocation: /%d\r\nContent-Length: 0\r\n\r\n", atoi( pos + 3 ) );
+            size = 0;
+        }
+        else if (!strncmp( pos, "chunk/", 6 ))
+        {
+            if (!send_all( s, head, sprintf( head, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" ) )) goto done;
+            size = atoi( pos + 6 );
+            for (int i = 0, part; i < size; i += part)
+            {
+                part = min( size - i, 1 + size / 3 );
+                if (!send_all( s, head, sprintf( head, "%x\r\n", part ) ) || !send_all( s, body + i, part ) || !send_all( s, "\r\n", 2 )) goto done;
+            }
+            strcpy( head, "0\r\n\r\n" );
+            size = 0;
+        }
+        else
+        {
+            if (!strncmp( pos, "slow", 4 )) Sleep( 50 );
+            if (!strncmp( pos, "echo", 4 )) { size = length; data = end; }
+            sprintf( head, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", strncmp( pos, "cut", 3 ) ? size : 5000 );
+            if (!strncmp( pos, "cut", 3 )) { send_all( s, head, strlen( head ) ); send_all( s, body, 1000 ); break; }
+        }
+        if (!send_all( s, head, strlen( head ) ) || !send_all( s, data, size )) break;
+        have -= end - buffer + length;
+        memmove( buffer, end + length, have );
+    }
+done:
+    shutdown( s, SD_SEND );
+    closesocket( s );
+    free( buffer );
+    free( body );
+    return 0;
+}
+
+static DWORD WINAPI server( void *arg )
+{
+    SOCKET s;
+
+    while ((s = accept( (SOCKET)(ULONG_PTR)arg, NULL, NULL )) != INVALID_SOCKET) CloseHandle( CreateThread( NULL, 0x20000, serve, (void *)(ULONG_PTR)s, 0, NULL ) );
+    return 0;
+}
+
+static BOOL body_ok( const char *data, int size )
+{
+    for (int i = 0; i < size; i++) if (data[i] != (char)(i * 7)) return FALSE;
+    return TRUE;
+}
+
+static void op_http( void )
+{
+    static const WCHAR *const kind[] = { L"/%d", L"/chunk/%d", L"/to/%d", L"/slow%d", L"/cut", L"/echo" };
+    HINTERNET session = WinHttpOpen( L"storm", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0 ), con, req;
+    int what = rnd( ARRAYSIZE(kind) ), size = rnd( 2 ) ? rnd( 200 ) : rnd( 90000 ), got = 0;
+    char *data = malloc( 100000 );
+    DWORD n = 1, status = 0, len = sizeof(status);
+    WCHAR path[40];
+    BOOL ok;
+
+    CHECK( session && WinHttpSetTimeouts( session, 20000, 20000, 20000, 20000 ), 0, 0 );
+    con = WinHttpConnect( session, L"127.0.0.1", port, 0 );
+    for (int i = 0; i < 2; i++)  /* the second one uses the same connection */
+    {
+        swprintf( path, 40, kind[what], size );
+        req = WinHttpOpenRequest( con, what == 5 ? L"POST" : L"GET", path, NULL, NULL, NULL, 0 );
+        for (int j = 0; j < size; j++) data[j] = j * 7;
+        ok = WinHttpSendRequest( req, NULL, 0, what == 5 ? data : NULL, what == 5 ? size : 0, what == 5 ? size : 0, 0 );
+        CHECK( ok, what, size );
+        CHECK( WinHttpReceiveResponse( req, NULL ), what, size );
+        CHECK( WinHttpQueryHeaders( req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &len, NULL ) && status == 200, status, what );
+        memset( data, 0, size );
+        for (got = 0; n && (ok = WinHttpReadData( req, data + got, 100000 - got, &n )); got += n) ;
+        if (what == 3) size = 0;
+        if (what != 4) CHECK( ok && got == size && body_ok( data, size ), got, size );
+        else CHECK( got <= 1000 && body_ok( data, got ), got, ok );
+        CHECK( WinHttpCloseHandle( req ), 0, 0 );
+        n = 1;
+    }
+    CHECK( WinHttpCloseHandle( con ) && WinHttpCloseHandle( session ), 0, 0 );
+    free( data );
+}
+
+struct async { HANDLE event, closed; LONG got; DWORD error; char data[8192]; BOOL bad; };
+
+static void CALLBACK http_callback( HINTERNET req, DWORD_PTR context, DWORD status, void *info, DWORD size )
+{
+    struct async *async = (void *)context;
+
+    if (!async) return;
+    switch (status)
+    {
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        if (!WinHttpReceiveResponse( req, NULL )) { async->error = GetLastError(); SetEvent( async->event ); }
+        break;
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+        if (!WinHttpReadData( req, async->data, sizeof(async->data), NULL )) { async->error = GetLastError(); SetEvent( async->event ); }
+        break;
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+        for (DWORD i = 0; i < size; i++) if (async->data[i] != (char)((async->got + i) * 7)) async->bad = TRUE;
+        async->got += size;
+        if (!size) SetEvent( async->event );
+        else if (!WinHttpReadData( req, async->data, sizeof(async->data), NULL )) { async->error = GetLastError(); SetEvent( async->event ); }
+        break;
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+        async->error = ((WINHTTP_ASYNC_RESULT *)info)->dwError;
+        SetEvent( async->event );
+        break;
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+        SetEvent( async->closed );
+        break;
+    }
+}
+
+/* What the SDKs do: asynchronous, and now and then the request is dropped half way. */
+static void op_ahttp( void )
+{
+    HINTERNET session = WinHttpOpen( L"storm", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, WINHTTP_FLAG_ASYNC ), con, req;
+    struct async async = { CreateEventW( NULL, FALSE, FALSE, NULL ), CreateEventW( NULL, FALSE, FALSE, NULL ) };
+    int size = rnd( 60000 ), drop = !rnd( 3 );
+    WCHAR path[40];
+
+    WinHttpSetStatusCallback( session, http_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0 );
+    con = WinHttpConnect( session, L"127.0.0.1", port, 0 );
+    swprintf( path, 40, rnd( 2 ) ? L"/%d" : L"/chunk/%d", size );
+    req = WinHttpOpenRequest( con, L"GET", path, NULL, NULL, NULL, 0 );
+    CHECK( req, 0, 0 );
+    CHECK( WinHttpSendRequest( req, NULL, 0, NULL, 0, 0, (DWORD_PTR)&async ), size, 0 );
+    if (drop) Sleep( rnd( 4 ) );
+    else
+    {
+        CHECK( WaitForSingleObject( async.event, 25000 ) == WAIT_OBJECT_0, async.got, size );
+        CHECK( !async.error && !async.bad && async.got == size, async.got, async.error );
+    }
+    CHECK( WinHttpCloseHandle( req ), 0, 0 );
+    CHECK( WaitForSingleObject( async.closed, 25000 ) == WAIT_OBJECT_0, drop, async.got );
+    CHECK( WinHttpCloseHandle( con ) && WinHttpCloseHandle( session ), 0, 0 );
+    CloseHandle( async.event );
+    CloseHandle( async.closed );
+}
+
+/* wininet.h and winhttp.h don't fit in one file */
+void *WINAPI InternetOpenA( const char *, DWORD, const char *, const char *, DWORD );
+void *WINAPI InternetOpenUrlA( void *, const char *, const char *, DWORD, DWORD, DWORD_PTR );
+BOOL WINAPI InternetReadFile( void *, void *, DWORD, DWORD * );
+BOOL WINAPI InternetCloseHandle( void * );
+
+static void op_inet( void )
+{
+    void *session = InternetOpenA( "storm", 1 /* direct */, NULL, NULL, 0 ), *req;
+    int size = rnd( 60000 ), got = 0;
+    char url[80], *data = malloc( 70000 );
+    DWORD n;
+
+    sprintf( url, "http://127.0.0.1:%d/%s%d", port, rnd( 2 ) ? "chunk/" : rnd( 2 ) ? "to/" : "", size );
+    req = InternetOpenUrlA( session, url, NULL, 0, 0x84000000 /* reload, no cache */, 0 );
+    CHECK( req, size, 0 );
+    while (InternetReadFile( req, data + got, 70000 - got, &n ) && n) got += n;
+    CHECK( got == size && body_ok( data, size ), got, size );
+    CHECK( InternetCloseHandle( req ) && InternetCloseHandle( session ), 0, 0 );
+    free( data );
+}
+
+static void op_wmi( void )
+{
+    static const WCHAR *const classes[] = { L"Win32_OperatingSystem", L"Win32_Processor", L"Win32_BIOS", L"Win32_ComputerSystem",
+        L"Win32_DiskDrive", L"Win32_LogicalDisk", L"Win32_BaseBoard", L"Win32_Process", L"Win32_NetworkAdapter", L"Win32_PhysicalMemory" };
+    IWbemLocator *locator = NULL;
+    IWbemServices *services = NULL;
+    IEnumWbemClassObject *result = NULL;
+    IWbemClassObject *object;
+    int which = rnd( ARRAYSIZE(classes) ), rows = 0, props = 0;
+    BSTR path = SysAllocString( L"ROOT\\CIMV2" ), wql = SysAllocString( L"WQL" ), query, name;
+    WCHAR text[80];
+    VARIANT value;
+    ULONG n;
+    HRESULT hr;
+
+    CoInitializeEx( NULL, COINIT_MULTITHREADED );
+    hr = CoCreateInstance( &CLSID_WbemLocator, NULL, CLSCTX_INPROC_SERVER, &IID_IWbemLocator, (void **)&locator );
+    CHECK( hr == S_OK, hr, 0 );
+    hr = IWbemLocator_ConnectServer( locator, path, NULL, NULL, NULL, 0, NULL, NULL, &services );
+    CHECK( hr == S_OK, hr, 0 );
+    swprintf( text, 80, L"SELECT * FROM %ls", classes[which] );
+    query = SysAllocString( text );
+    hr = IWbemServices_ExecQuery( services, wql, query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL, &result );
+    CHECK( hr == S_OK, hr, which );
+    while (result && IEnumWbemClassObject_Next( result, 20000, 1, &object, &n ) == S_OK)
+    {
+        rows++;
+        IWbemClassObject_BeginEnumeration( object, 0 );
+        while (IWbemClassObject_Next( object, 0, &name, &value, NULL, NULL ) == S_OK)
+        {
+            props++;
+            SysFreeString( name );
+            VariantClear( &value );
+        }
+        IWbemClassObject_EndEnumeration( object );
+        IWbemClassObject_Release( object );
+    }
+    CHECK( rows && props, rows, which );
+    if (result) IEnumWbemClassObject_Release( result );
+    SysFreeString( path );
+    SysFreeString( wql );
+    SysFreeString( query );
+    IWbemServices_Release( services );
+    IWbemLocator_Release( locator );
+    CoUninitialize();
+}
+
+static void op_crypt( void )
+{
+    static const UCHAR want[] = { 0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea };  /* sha256 of "abc" */
+    BCRYPT_ALG_HANDLE sha, aes, rng;
+    BCRYPT_HASH_HANDLE hash;
+    BCRYPT_KEY_HANDLE key;
+    UCHAR out[32], secret[16], iv[16], iv2[16], plain[1000], coded[1100], back[1100];
+    HCRYPTPROV prov;
+    HCRYPTHASH old;
+    ULONG n, size = 1 + rnd( sizeof(plain) );
+    DWORD len = 16;
+
+    CHECK( !BCryptOpenAlgorithmProvider( &sha, BCRYPT_SHA256_ALGORITHM, NULL, 0 ), 0, 0 );
+    CHECK( !BCryptCreateHash( sha, &hash, NULL, 0, NULL, 0, 0 ) && !BCryptHashData( hash, (UCHAR *)"ab", 2, 0 ) &&
+           !BCryptHashData( hash, (UCHAR *)"c", 1, 0 ) && !BCryptFinishHash( hash, out, 32, 0 ), 0, 0 );
+    CHECK( !memcmp( out, want, sizeof(want) ), out[0], out[1] );
+    BCryptDestroyHash( hash );
+    BCryptCloseAlgorithmProvider( sha, 0 );
+    CHECK( !BCryptOpenAlgorithmProvider( &rng, BCRYPT_RNG_ALGORITHM, NULL, 0 ) && !BCryptGenRandom( rng, secret, 16, 0 ) &&
+           !BCryptGenRandom( rng, iv, 16, 0 ) && !BCryptGenRandom( rng, plain, sizeof(plain), 0 ), 0, 0 );
+    BCryptCloseAlgorithmProvider( rng, 0 );
+    memcpy( iv2, iv, 16 );
+    CHECK( !BCryptOpenAlgorithmProvider( &aes, BCRYPT_AES_ALGORITHM, NULL, 0 ), 0, 0 );
+    CHECK( !BCryptGenerateSymmetricKey( aes, &key, NULL, 0, secret, 16, 0 ), 0, 0 );
+    CHECK( !BCryptEncrypt( key, plain, size, NULL, iv, 16, coded, sizeof(coded), &n, BCRYPT_BLOCK_PADDING ) && n == (size & ~15) + 16, n, size );
+    CHECK( !BCryptDecrypt( key, coded, n, NULL, iv2, 16, back, sizeof(back), &n, BCRYPT_BLOCK_PADDING ) && n == size && !memcmp( plain, back, size ), n, size );
+    BCryptDestroyKey( key );
+    BCryptCloseAlgorithmProvider( aes, 0 );
+    CHECK( CryptAcquireContextW( &prov, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT ), 0, 0 );
+    CHECK( CryptCreateHash( prov, CALG_MD5, 0, 0, &old ) && CryptHashData( old, (BYTE *)"abc", 3, 0 ) &&
+           CryptGetHashParam( old, HP_HASHVAL, out, &len, 0 ) && out[0] == 0x90 && out[1] == 0x01, out[0], out[1] );
+    CryptDestroyHash( old );
+    CryptReleaseContext( prov, 0 );
+}
+
+static void op_cert( void )
+{
+    HCERTSTORE store = CertOpenSystemStoreW( 0, rnd( 2 ) ? L"ROOT" : L"CA" ), mem = CertOpenStore( CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL );
+    CERT_CHAIN_PARA para = { sizeof(para) };
+    const CERT_CHAIN_CONTEXT *chain;
+    const CERT_CONTEXT *cert = NULL, *copy;
+    int count = 0, stop_at = rnd( 40 );
+    char name[256];
+
+    CHECK( store && mem, 0, 0 );
+    while ((cert = CertEnumCertificatesInStore( store, cert )))
+    {
+        CertGetNameStringA( cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, name, sizeof(name) );
+        CHECK( CertAddCertificateContextToStore( mem, cert, CERT_STORE_ADD_ALWAYS, &copy ), count, 0 );
+        if (count++ == stop_at)
+        {
+            CHECK( CertGetCertificateChain( NULL, copy, NULL, mem, &para, CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL, NULL, &chain ), count, 0 );
+            CHECK( chain->cChain >= 1, chain->cChain, 0 );
+            CertFreeCertificateChain( chain );
+        }
+        CertFreeCertificateContext( copy );
+    }
+    CHECK( CertCloseStore( mem, 0 ) && CertCloseStore( store, 0 ), 0, 0 );
+}
+
+/* A crash reporter writes a dump of another process. */
+static void op_dump( void )
+{
+    static BOOL (WINAPI *write_dump)( HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, void *, void *, void * );
+    char path[MAX_PATH + 20], self_name[MAX_PATH], cmd[MAX_PATH + 20], magic[4] = "";
+    STARTUPINFOA si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    HANDLE file;
+    DWORD n;
+
+    if (!write_dump) write_dump = (void *)GetProcAddress( LoadLibraryA( "dbghelp" ), "MiniDumpWriteDump" );
+    GetModuleFileNameA( NULL, self_name, MAX_PATH );
+    sprintf( cmd, "\"%s\" wait", self_name );
+    sprintf( path, "%s\\d%ld.dmp", self->dir, ++self->seq );
+    CHECK( CreateProcessA( NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi ), 0, 0 );
+    Sleep( rnd( 200 ) );
+    file = CreateFileA( path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL );
+    EnterCriticalSection( &dbghelp_cs );
+    CHECK( write_dump( pi.hProcess, pi.dwProcessId, file, rnd( 2 ) ? MiniDumpNormal : MiniDumpWithDataSegs, NULL, NULL, NULL ), 0, 0 );
+    LeaveCriticalSection( &dbghelp_cs );
+    CHECK( GetFileSize( file, NULL ) > 1000, GetFileSize( file, NULL ), 0 );
+    SetFilePointer( file, 0, NULL, FILE_BEGIN );
+    CHECK( ReadFile( file, magic, 4, &n, NULL ) && !memcmp( magic, "MDMP", 4 ), n, magic[0] );
+    CloseHandle( file );
+    CHECK( DeleteFileA( path ), 0, 0 );
+    CHECK( TerminateProcess( pi.hProcess, 9 ), 0, 0 );
+    CHECK( WaitForSingleObject( pi.hProcess, 20000 ) == WAIT_OBJECT_0, 0, 0 );
+    CloseHandle( pi.hProcess );
+    CloseHandle( pi.hThread );
+}
+
+static void op_xml( void )
+{
+    IXMLDOMDocument *doc = NULL;
+    IXMLDOMNodeList *list = NULL;
+    BSTR text, find;
+    VARIANT_BOOL ok = 0;
+    char *xml = malloc( 0x10000 );
+    WCHAR *wide = malloc( 0x20000 );
+    LONG count = 1 + rnd( 100 ), got = 0;
+    HRESULT hr;
+    int pos;
+
+    CoInitializeEx( NULL, rnd( 2 ) ? COINIT_MULTITHREADED : COINIT_APARTMENTTHREADED );
+    pos = sprintf( xml, "<?xml version=\"1.0\"?><a>" );
+    for (int i = 0; i < count; i++) pos += sprintf( xml + pos, "<b id=\"%d\"><c>text &amp; %d</c></b>", i, i );
+    strcpy( xml + pos, "</a>" );
+    MultiByteToWideChar( CP_UTF8, 0, xml, -1, wide, 0x10000 );
+    text = SysAllocString( wide );
+    find = SysAllocString( L"/a/b[c]" );
+    hr = CoCreateInstance( &CLSID_DOMDocument30, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument, (void **)&doc );
+    CHECK( hr == S_OK, hr, 0 );
+    if (doc)
+    {
+        hr = IXMLDOMDocument_loadXML( doc, text, &ok );
+        CHECK( hr == S_OK && ok == VARIANT_TRUE, hr, ok );
+        hr = IXMLDOMDocument_selectNodes( doc, find, &list );
+        CHECK( hr == S_OK && IXMLDOMNodeList_get_length( list, &got ) == S_OK && got == count, got, count );
+        if (list) IXMLDOMNodeList_Release( list );
+        IXMLDOMDocument_Release( doc );
+    }
+    SysFreeString( text );
+    SysFreeString( find );
+    CoUninitialize();
+    free( xml );
+    free( wide );
+}
+
+/* An object of one apartment used from another one: calls go through the message loop of its owner. */
+static DWORD WINAPI other_apartment( void *arg )
+{
+    IStream *stream = arg;
+    IUnknown *unknown = NULL;
+    IStream *remote = NULL;
+    LARGE_INTEGER zero = {0};
+    char data[32] = "";
+    ULONG n = 0;
+    HRESULT hr;
+
+    CoInitializeEx( NULL, COINIT_MULTITHREADED );
+    hr = CoGetInterfaceAndReleaseStream( stream, &IID_IStream, (void **)&remote );
+    if (hr == S_OK) hr = IStream_Seek( remote, zero, STREAM_SEEK_SET, NULL );
+    if (hr == S_OK) hr = IStream_Read( remote, data, 10, &n );
+    if (hr == S_OK && (n != 10 || memcmp( data, "0123456789", 10 ))) hr = E_FAIL;
+    if (hr == S_OK) hr = IStream_QueryInterface( remote, &IID_IUnknown, (void **)&unknown );
+    if (unknown) IUnknown_Release( unknown );
+    if (remote) IStream_Release( remote );
+    CoUninitialize();
+    return hr;
+}
+
+static void op_marshal( void )
+{
+    IStream *object, *stream = NULL;
+    DWORD start = GetTickCount(), code = 0, wait;
+    HANDLE thread;
+    HRESULT hr;
+    MSG msg;
+
+    CoInitializeEx( NULL, COINIT_APARTMENTTHREADED );
+    hr = CreateStreamOnHGlobal( NULL, TRUE, &object );
+    IStream_Write( object, "0123456789", 10, NULL );
+    hr = CoMarshalInterThreadInterfaceInStream( &IID_IStream, (IUnknown *)object, &stream );
+    CHECK( hr == S_OK, hr, 0 );
+    if (hr == S_OK)
+    {
+        thread = CreateThread( NULL, 0, other_apartment, stream, 0, NULL );
+        while ((wait = MsgWaitForMultipleObjects( 1, &thread, FALSE, 20000, QS_ALLINPUT )) == WAIT_OBJECT_0 + 1)
+            while (PeekMessageW( &msg, NULL, 0, 0, PM_REMOVE )) DispatchMessageW( &msg );
+        CHECK( wait == WAIT_OBJECT_0, wait, GetTickCount() - start );
+        GetExitCodeThread( thread, &code );
+        CHECK( code == S_OK, code, 0 );
+        CloseHandle( thread );
+    }
+    IStream_Release( object );
+    CoUninitialize();
+}
+
+static void op_picture( void )
+{
+    IWICImagingFactory *factory = NULL;
+    IWICBitmapEncoder *encoder = NULL;
+    IWICBitmapDecoder *decoder = NULL;
+    IWICBitmapFrameEncode *out = NULL;
+    IWICBitmapFrameDecode *in = NULL;
+    UINT w = 1 + rnd( 200 ), h = 1 + rnd( 200 ), gw = 0, gh = 0;
+    BYTE *pixels = malloc( w * h * 4 ), *back = calloc( w * h, 4 );
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+    LARGE_INTEGER zero = {0};
+    IStream *stream;
+    HRESULT hr;
+
+    for (UINT i = 0; i < w * h * 4; i++) pixels[i] = i * 31 >> 3;
+    CoInitializeEx( NULL, COINIT_MULTITHREADED );
+    hr = CoCreateInstance( &CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&factory );
+    CHECK( hr == S_OK, hr, 0 );
+    CreateStreamOnHGlobal( NULL, TRUE, &stream );
+    hr = IWICImagingFactory_CreateEncoder( factory, &GUID_ContainerFormatPng, NULL, &encoder );
+    if (hr == S_OK) hr = IWICBitmapEncoder_Initialize( encoder, stream, WICBitmapEncoderNoCache );
+    if (hr == S_OK) hr = IWICBitmapEncoder_CreateNewFrame( encoder, &out, NULL );
+    if (hr == S_OK) hr = IWICBitmapFrameEncode_Initialize( out, NULL );
+    if (hr == S_OK) hr = IWICBitmapFrameEncode_SetSize( out, w, h );
+    if (hr == S_OK) hr = IWICBitmapFrameEncode_SetPixelFormat( out, &format );
+    if (hr == S_OK) hr = IWICBitmapFrameEncode_WritePixels( out, h, w * 4, w * h * 4, pixels );
+    if (hr == S_OK) hr = IWICBitmapFrameEncode_Commit( out );
+    if (hr == S_OK) hr = IWICBitmapEncoder_Commit( encoder );
+    CHECK( hr == S_OK, hr, w * h );
+    IStream_Seek( stream, zero, STREAM_SEEK_SET, NULL );
+    hr = IWICImagingFactory_CreateDecoderFromStream( factory, stream, NULL, WICDecodeMetadataCacheOnLoad, &decoder );
+    if (hr == S_OK) hr = IWICBitmapDecoder_GetFrame( decoder, 0, &in );
+    if (hr == S_OK) hr = IWICBitmapFrameDecode_GetSize( in, &gw, &gh );
+    if (hr == S_OK) hr = IWICBitmapFrameDecode_CopyPixels( in, NULL, w * 4, w * h * 4, back );
+    CHECK( hr == S_OK && gw == w && gh == h && !memcmp( pixels, back, w * h * 4 ), hr, gw );
+    if (in) IWICBitmapFrameDecode_Release( in );
+    if (decoder) IWICBitmapDecoder_Release( decoder );
+    if (out) IWICBitmapFrameEncode_Release( out );
+    if (encoder) IWICBitmapEncoder_Release( encoder );
+    IStream_Release( stream );
+    IWICImagingFactory_Release( factory );
+    CoUninitialize();
+    free( pixels );
+    free( back );
+}
+
+static void op_shell( void )
+{
+    WCHAR *path = NULL, from[MAX_PATH], to[MAX_PATH], dir[MAX_PATH];
+    SHFILEOPSTRUCTW op = { .fFlags = FOF_NO_UI };
+    HANDLE file;
+    HRESULT hr = SHGetKnownFolderPath( rnd( 2 ) ? &FOLDERID_LocalAppData : &FOLDERID_SavedGames, KF_FLAG_CREATE, NULL, &path );
+
+    CHECK( hr == S_OK && path && GetFileAttributesW( path ) != INVALID_FILE_ATTRIBUTES, hr, 0 );
+    CoTaskMemFree( path );
+    self->seq++;
+    memset( from, 0, sizeof(from) );
+    memset( to, 0, sizeof(to) );
+    memset( dir, 0, sizeof(dir) );
+    swprintf( dir, MAX_PATH - 1, L"%hs\\s%ld", self->dir, self->seq );
+    swprintf( from, MAX_PATH - 1, L"%ls\\in\\deep", dir );
+    CHECK( !SHCreateDirectoryExW( NULL, from, NULL ), 0, 0 );
+    wcscat( from, L"\\file.txt" );
+    file = CreateFileW( from, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL );
+    CHECK( file != INVALID_HANDLE_VALUE, 0, 0 );
+    CloseHandle( file );
+    swprintf( to, MAX_PATH - 1, L"%ls\\out", dir );
+    swprintf( from, MAX_PATH - 1, L"%ls\\in", dir );
+    from[wcslen( from ) + 1] = 0;
+    op.wFunc = FO_COPY;
+    op.pFrom = from;
+    op.pTo = to;
+    CHECK( !SHFileOperationW( &op ), 0, 0 );
+    wcscat( to, L"\\deep\\file.txt" );
+    CHECK( PathFileExistsW( to ), 0, 0 );
+    op.wFunc = FO_DELETE;
+    op.pFrom = dir;
+    op.pTo = NULL;
+    CHECK( !SHFileOperationW( &op ) && !PathFileExistsW( dir ), 0, 0 );
+}
+
+static void op_services( void )
+{
+    SC_HANDLE manager = OpenSCManagerW( NULL, NULL, SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE ), service;
+    static char buffers[MAX_THREADS][0x20000];
+    ENUM_SERVICE_STATUSW *list = (void *)buffers[self->id];
+    SERVICE_STATUS status;
+    DWORD need = 0, count = 0, resume = 0, one;
+
+    CHECK( manager, 0, 0 );
+    CHECK( EnumServicesStatusW( manager, SERVICE_WIN32 | SERVICE_DRIVER, SERVICE_STATE_ALL, list, sizeof(buffers[0]), &need, &count, &resume ) && count > 5, count, need );
+    if (count)
+    {
+        one = rnd( count );
+        service = OpenServiceW( manager, list[one].lpServiceName, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG );
+        CHECK( service, one, count );
+        CHECK( QueryServiceStatus( service, &status ) && status.dwServiceType == list[one].ServiceStatus.dwServiceType, status.dwServiceType, one );
+        CHECK( QueryServiceConfigW( service, (void *)buffers[self->id], 8192, &need ), need, 0 );
+        CloseServiceHandle( service );
+    }
+    CHECK( !OpenServiceW( manager, L"NoSuchService", SERVICE_QUERY_STATUS ) && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST, 0, 0 );
+    CloseServiceHandle( manager );
+}
+
+static void op_account( void )
+{
+    char buffer[512], *text = NULL;
+    WCHAR name[128], domain[128], user[128];
+    DWORD size = sizeof(buffer), nlen = 128, dlen = 128, ulen = 128;
+    SID_NAME_USE use;
+    HANDLE token;
+    PSID sid = NULL;
+
+    CHECK( OpenProcessToken( GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &token ), 0, 0 );
+    CHECK( GetTokenInformation( token, TokenUser, buffer, sizeof(buffer), &size ), size, 0 );
+    CHECK( ConvertSidToStringSidA( ((TOKEN_USER *)buffer)->User.Sid, &text ) && !strncmp( text, "S-1-5-21-", 9 ), 0, 0 );
+    CHECK( ConvertStringSidToSidA( text, &sid ) && EqualSid( sid, ((TOKEN_USER *)buffer)->User.Sid ), 0, 0 );
+    CHECK( LookupAccountSidW( NULL, sid, name, &nlen, domain, &dlen, &use ) && GetUserNameW( user, &ulen ) && !lstrcmpiW( name, user ), nlen, ulen );
+    LocalFree( sid );
+    LocalFree( text );
+    size = sizeof(buffer);
+    CHECK( GetTokenInformation( token, TokenIntegrityLevel, buffer, sizeof(buffer), &size ), size, 0 );
+    CloseHandle( token );
+}
+
+static void op_devices( void )
+{
+    HDEVINFO set = SetupDiGetClassDevsW( NULL, NULL, NULL, DIGCF_ALLCLASSES | DIGCF_PRESENT );
+    SP_DEVINFO_DATA data = { sizeof(data) };
+    DISPLAY_DEVICEW display = { sizeof(display) };
+    WCHAR text[512];
+    int count = 0;
+
+    CHECK( set != INVALID_HANDLE_VALUE, 0, 0 );
+    while (SetupDiEnumDeviceInfo( set, count, &data ))
+    {
+        CHECK( SetupDiGetDeviceInstanceIdW( set, &data, text, 512, NULL ) && text[0], count, 0 );
+        SetupDiGetDeviceRegistryPropertyW( set, &data, SPDRP_HARDWAREID, NULL, (BYTE *)text, sizeof(text), NULL );
+        count++;
+    }
+    CHECK( GetLastError() == ERROR_NO_MORE_ITEMS, count, 0 );
+    CHECK( SetupDiDestroyDeviceInfoList( set ), 0, 0 );
+    for (int i = 0; EnumDisplayDevicesW( NULL, i, &display, 0 ); i++) ;
+}
+
+static void op_network( void )
+{
+    ULONG size = 0x10000, tcp = 0x10000;
+    IP_ADAPTER_ADDRESSES *list = malloc( size );
+    MIB_TCPTABLE_OWNER_PID *table = malloc( tcp );
+    ADDRINFOW hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM }, *found = NULL;
+    WCHAR host[256];
+    ULONG error;
+    int ours = 0;
+
+    error = GetAdaptersAddresses( AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, NULL, list, &size );
+    CHECK( !error || error == ERROR_NO_DATA, error, size );
+    error = GetExtendedTcpTable( table, &tcp, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0 );
+    CHECK( !error || error == ERROR_INSUFFICIENT_BUFFER, error, tcp );
+    if (!error)
+    {
+        for (DWORD i = 0; i < table->dwNumEntries; i++) ours += table->table[i].dwState == MIB_TCP_STATE_LISTEN && ntohs( table->table[i].dwLocalPort ) == port;
+        CHECK( ours == 1, ours, table->dwNumEntries );
+    }
+    CHECK( !GetAddrInfoW( L"localhost", L"80", &hints, &found ) && found && ((struct sockaddr_in *)found->ai_addr)->sin_addr.s_addr == htonl( INADDR_LOOPBACK ), 0, 0 );
+    if (found) FreeAddrInfoW( found );
+    CHECK( !GetHostNameW( host, 256 ) && host[0], 0, 0 );
+    free( list );
+    free( table );
+}
+
+static void op_select( void )
+{
+    SOCKET a[16], b[16], listener = socket( AF_INET, SOCK_STREAM, 0 );
+    struct sockaddr_in addr = { .sin_family = AF_INET, .sin_addr.s_addr = htonl( INADDR_LOOPBACK ) };
+    int len = sizeof(addr), one = rnd( 16 );
+    WSANETWORKEVENTS events;
+    WSAEVENT event = WSACreateEvent();
+    struct timeval wait = { 20, 0 };
+    WSAPOLLFD fds[16];
+    fd_set set;
+    char c = 0;
+
+    CHECK( !bind( listener, (void *)&addr, len ) && !listen( listener, 16 ) && !getsockname( listener, (void *)&addr, &len ), WSAGetLastError(), 0 );
+    FD_ZERO( &set );
+    for (int i = 0; i < 16; i++)
+    {
+        a[i] = socket( AF_INET, SOCK_STREAM, 0 );
+        CHECK( !connect( a[i], (void *)&addr, len ), WSAGetLastError(), i );
+        b[i] = accept( listener, NULL, NULL );
+        fds[i].fd = b[i];
+        fds[i].events = POLLIN;
+        FD_SET( b[i], &set );
+    }
+    CHECK( !WSAPoll( fds, 16, 0 ), one, 0 );
+    CHECK( !WSAEventSelect( b[one], event, FD_READ | FD_CLOSE ), WSAGetLastError(), 0 );
+    CHECK( send( a[one], "x", 1, 0 ) == 1, WSAGetLastError(), 0 );
+    CHECK( WSAWaitForMultipleEvents( 1, &event, FALSE, 20000, FALSE ) == WSA_WAIT_EVENT_0, 0, 0 );
+    CHECK( !WSAEnumNetworkEvents( b[one], event, &events ) && events.lNetworkEvents == FD_READ, events.lNetworkEvents, 0 );
+    CHECK( select( 0, &set, NULL, NULL, &wait ) == 1 && FD_ISSET( b[one], &set ), one, 0 );
+    CHECK( WSAPoll( fds, 16, 20000 ) == 1 && fds[one].revents == POLLRDNORM, fds[one].revents, one );
+    CHECK( recv( b[one], &c, 1, 0 ) == 1 && c == 'x', c, one );
+    closesocket( a[one] );
+    CHECK( WSAWaitForMultipleEvents( 1, &event, FALSE, 20000, FALSE ) == WSA_WAIT_EVENT_0, 0, 0 );
+    CHECK( !WSAEnumNetworkEvents( b[one], event, &events ) && events.lNetworkEvents == FD_CLOSE, events.lNetworkEvents, 0 );
+    for (int i = 0; i < 16; i++)
+    {
+        if (i != one) closesocket( a[i] );
+        closesocket( b[i] );
+    }
+    closesocket( listener );
+    WSACloseEvent( event );
+}
+
+static void CALLBACK count_up( void *arg, BOOLEAN fired ) { InterlockedIncrement( arg ); }
+static void CALLBACK mm_count( UINT id, UINT msg, DWORD_PTR user, DWORD_PTR a, DWORD_PTR b ) { InterlockedIncrement( (LONG *)user ); }
+
+static void op_timers( void )
+{
+    HANDLE queue = CreateTimerQueue(), timer[10], wait;
+    static LONG ticks[MAX_THREADS];  /* a late multimedia timer may still write here */
+    LONG count[10] = {0}, called = 0, after;
+    HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
+    DWORD start = GetTickCount();
+    UINT id;
+
+    for (int i = 0; i < 10; i++) CHECK( CreateTimerQueueTimer( &timer[i], queue, count_up, &count[i], 1 + i, i % 2 ? 1 : 0, 0 ), i, 0 );
+    ticks[self->id] = 0;
+    id = timeSetEvent( 1, 0, mm_count, (DWORD_PTR)&ticks[self->id], TIME_PERIODIC | TIME_KILL_SYNCHRONOUS );
+    CHECK( id, 0, 0 );
+    CHECK( RegisterWaitForSingleObject( &wait, event, count_up, &called, INFINITE, WT_EXECUTEDEFAULT ), 0, 0 );
+    SetEvent( event );
+    while ((!called || !ticks[self->id] || !count[0] || count[1] < 2) && GetTickCount() - start < 20000) Sleep( 1 );
+    CHECK( called == 1 && ticks[self->id] && count[0] == 1 && count[1] >= 2, count[0], count[1] );
+    CHECK( UnregisterWaitEx( wait, INVALID_HANDLE_VALUE ), 0, 0 );
+    CHECK( !timeKillEvent( id ), 0, 0 );
+    for (int i = 0; i < 5; i++) CHECK( DeleteTimerQueueTimer( queue, timer[i], INVALID_HANDLE_VALUE ), i, 0 );
+    after = count[1];
+    CHECK( DeleteTimerQueueEx( queue, INVALID_HANDLE_VALUE ), 0, 0 );
+    CHECK( after == count[1], after, count[1] );
+    CloseHandle( event );
+}
+
+static void op_version( void )
+{
+    WCHAR path[MAX_PATH], text[200];
+    OSVERSIONINFOEXW info = { sizeof(info), 10 };
+    ULARGE_INTEGER avail, total;
+    VS_FIXEDFILEINFO *fixed;
+    SYSTEM_POWER_STATUS power;
+    DWORD size, handle, serial;
+    void *data;
+    UINT len;
+
+    GetSystemDirectoryW( path, MAX_PATH );
+    CHECK( GetDiskFreeSpaceExW( path, &avail, &total, NULL ) && total.QuadPart >= avail.QuadPart, 0, 0 );
+    CHECK( GetVolumeInformationW( L"C:\\", text, 200, &serial, NULL, NULL, NULL, 0 ), 0, 0 );
+    CHECK( GetDriveTypeW( L"C:\\" ) == DRIVE_FIXED, GetDriveTypeW( L"C:\\" ), 0 );
+    wcscat( path, rnd( 2 ) ? L"\\user32.dll" : L"\\dbghelp.dll" );
+    size = GetFileVersionInfoSizeW( path, &handle );
+    CHECK( size, 0, 0 );
+    data = malloc( size + 1 );
+    CHECK( GetFileVersionInfoW( path, 0, size, data ) && VerQueryValueW( data, L"\\", (void **)&fixed, &len ) && fixed->dwSignature == 0xfeef04bd, size, 0 );
+    free( data );
+    VerifyVersionInfoW( &info, VER_MAJORVERSION, VerSetConditionMask( 0, VER_MAJORVERSION, VER_GREATER_EQUAL ) );
+    CHECK( FormatMessageW( FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, ERROR_FILE_NOT_FOUND, 0x409, text, 200, NULL ) && !wcsncmp( text, L"File not found", 14 ), text[0], 0 );
+    GetSystemPowerStatus( &power );
+}
+
+/* Text and time for one language, which every thread changes for itself only. */
+static void op_locale( void )
+{
+    static const WCHAR word[] = { 0xc2e4, 0xbc84, ' ', 'P', 'a', 'l', 'a', 'c', 'e', ' ', 0xe9, 0x4e2d, 0 };
+    SYSTEMTIME st = { 2026, 12, 1, 28, 23, 59, 58, 0 }, local, back;
+    TIME_ZONE_INFORMATION tz;
+    WCHAR text[100], round[100];
+    char utf8[100];
+    int n;
+
+    CHECK( GetTimeZoneInformation( &tz ) != TIME_ZONE_ID_INVALID, 0, 0 );
+    CHECK( SystemTimeToTzSpecificLocalTime( &tz, &st, &local ) && TzSpecificLocalTimeToSystemTime( &tz, &local, &back ), 0, 0 );
+    CHECK( back.wDay == 28 && back.wHour == 23 && back.wMinute == 59, back.wHour, back.wMinute );
+    CHECK( GetDateFormatEx( L"en-US", 0, &st, L"yyyy-MM-dd dddd", text, 100, NULL ) && !wcscmp( text, L"2026-12-28 Monday" ), text[0], 0 );
+    CHECK( GetNumberFormatEx( L"en-US", 0, L"1234567.891", NULL, text, 100 ) && !wcscmp( text, L"1,234,567.89" ), text[0], 0 );
+    n = WideCharToMultiByte( CP_UTF8, 0, word, -1, utf8, 100, NULL, NULL );
+    CHECK( n == 20 && MultiByteToWideChar( CP_UTF8, 0, utf8, n, round, 100 ) == ARRAYSIZE(word) && !wcscmp( word, round ), n, 0 );
+    CHECK( LCMapStringEx( L"en-US", LCMAP_UPPERCASE, word, -1, text, 100, NULL, NULL, 0 ) && text[10] == 0xe9 - 0x20 && text[4] == 'A', text[10], text[4] );
+    CHECK( CompareStringEx( L"en-US", NORM_IGNORECASE, L"palace", -1, L"PALACE", -1, NULL, NULL, 0 ) == CSTR_EQUAL, 0, 0 );
+}
+
+/* Side by side manifests: which comctl32 a thread gets depends on what it has activated. */
+static void op_actctx( void )
+{
+    static const char manifest[] = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><dependency><dependentAssembly>"
+        "<assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\" processorArchitecture=\"*\" "
+        "publicKeyToken=\"6595b64144ccf1df\" language=\"*\"/></dependentAssembly></dependency></assembly>";
+    char path[MAX_PATH + 20];
+    WCHAR name[MAX_PATH] = {0};
+    ACTCTXA ctx = { sizeof(ctx), 0, path };
+    ULONG_PTR cookie;
+    HANDLE file, act;
+    HMODULE dll;
+    DWORD n;
+
+    sprintf( path, "%s\\m%ld.manifest", self->dir, ++self->seq );
+    file = CreateFileA( path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL );
+    CHECK( WriteFile( file, manifest, sizeof(manifest) - 1, &n, NULL ), 0, 0 );
+    CloseHandle( file );
+    act = CreateActCtxA( &ctx );
+    CHECK( act != INVALID_HANDLE_VALUE, 0, 0 );
+    if (act != INVALID_HANDLE_VALUE)
+    {
+        CHECK( ActivateActCtx( act, &cookie ), 0, 0 );
+        dll = LoadLibraryW( L"comctl32.dll" );
+        CHECK( dll && GetModuleFileNameW( dll, name, MAX_PATH ) && StrStrIW( name, L"common-controls_6595b64144ccf1df_6." ), 0, 0 );
+        FreeLibrary( dll );
+        CHECK( DeactivateActCtx( 0, cookie ), 0, 0 );
+        ReleaseActCtx( act );
+    }
+    CHECK( DeleteFileA( path ), 0, 0 );
+}
+
+static void op_stack( void )
+{
+    void *frames[32];
+    USHORT n = RtlCaptureStackBackTrace( 0, 32, frames, NULL );
+    HMODULE module = NULL;
+
+    CHECK( n >= 2 || sizeof(void *) == 4, n, 0 );  /* 32-bit code may have no frame pointers */
+    for (int i = 0; i < n; i++)
+        CHECK( GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, frames[i], &module ), i, frames[i] );
+}
+
+static void op_counters( void )
+{
+    PDH_FMT_COUNTERVALUE value;
+    HQUERY query = NULL;
+    HCOUNTER counter = NULL;
+    LONG error = PdhOpenQueryW( NULL, 0, &query );
+
+    CHECK( !error, error, 0 );
+    error = PdhAddEnglishCounterW( query, L"\\System\\System Up Time", 0, &counter );
+    CHECK( !error, error, 0 );
+    CHECK( !PdhCollectQueryData( query ), 0, 0 );
+    error = PdhGetFormattedCounterValue( counter, PDH_FMT_LARGE, NULL, &value );
+    CHECK( !error || error == PDH_INVALID_DATA, error, 0 );
+    CHECK( !PdhCloseQuery( query ), 0, 0 );
+}
+
+static const struct storm_op ops[] =
+{
+    { "http", op_http }, { "ahttp", op_ahttp }, { "inet", op_inet }, { "wmi", op_wmi }, { "crypt", op_crypt }, { "cert", op_cert },
+    { "dump", op_dump }, { "xml", op_xml }, { "marshal", op_marshal }, { "picture", op_picture }, { "shell", op_shell },
+    { "services", op_services }, { "account", op_account }, { "devices", op_devices }, { "network", op_network },
+    { "select", op_select }, { "timers", op_timers }, { "version", op_version }, { "locale", op_locale }, { "actctx", op_actctx },
+    { "stack", op_stack }, { "counters", op_counters },
+};
+
+int main( int argc, char **argv )
+{
+    struct sockaddr_in addr = { .sin_family = AF_INET, .sin_addr.s_addr = htonl( INADDR_LOOPBACK ) };
+    int len = sizeof(addr);
+    SOCKET listener;
+    WSADATA wsa;
+
+    if (argc > 1 && !strcmp( argv[1], "wait" )) Sleep( 60000 );
+    SetErrorMode( SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS );
+    WSAStartup( MAKEWORD( 2, 2 ), &wsa );
+    InitializeCriticalSection( &dbghelp_cs );
+    listener = socket( AF_INET, SOCK_STREAM, 0 );
+    if (bind( listener, (void *)&addr, len ) || listen( listener, 64 ) || getsockname( listener, (void *)&addr, &len )) return 4;
+    port = ntohs( addr.sin_port );
+    CloseHandle( CreateThread( NULL, 0, server, (void *)(ULONG_PTR)listener, 0, NULL ) );
+    storm( argc, argv, ops, ARRAYSIZE(ops) );
+}
