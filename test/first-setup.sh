@@ -1,0 +1,40 @@
+#!/bin/bash
+# The first screen of the app: one press has to be enough, and it has to fit in every language. The app's own code with a fake
+# silverctl.sh, own settings, nothing opens on the screen. Needs swiftc, so only a mac runs it.
+#   test/first-setup.sh [folder for the pictures]
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+if ! command -v swiftc >/dev/null 2>&1; then
+  if [ "$(uname)" = Darwin ]; then echo "FAIL no swiftc on this mac"; exit 1; fi
+  echo "skipped: no swiftc here, the mac job runs it"; exit 0
+fi
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+SHOTS="${1:-$T/shots}"; A="$T/FirstSetup.app/Contents"
+mkdir -p "$SHOTS" "$T/src" "$T/home" "$A/MacOS" "$A/Resources"
+cp app/*.swift test/first-setup.swift "$T/src/"; sed -i '' 's/^@main$//' "$T/src/Launcher.swift"
+swiftc -Onone -parse-as-library -target arm64-apple-macos14.0 -o "$A/MacOS/FirstSetup" "$T/src/"*.swift || exit 1
+cp -R app/Localization/*.lproj "$A/Resources/"
+cat > "$A/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>io.github.selcore.first-setup-test</string>
+  <key>CFBundleExecutable</key><string>FirstSetup</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+</dict></plist>
+P
+cat > "$A/Resources/silverctl.sh" <<'C'
+#!/bin/bash
+echo "$*" >> "$SILVER_HOME/did"
+case "$*" in
+  status|settings) cat "$SILVER_HOME/$1" ;;
+  mac-check) printf '%s\n' "spec_chip=Apple M4" spec_mem_gb=16 spec_gpu_cores=10 spec_macos=15.7 spec_air=1 rec_preset=quiet rec_retina=0 rec_vram_cap=1 rec_runtime_flavor=standard rec_power_preset=1 rec_bg_fps=20 ;;
+  "mac-check --apply") sleep 0.7; [ ! -f "$SILVER_HOME/fail" ] || exit 1; echo "$* done" >> "$SILVER_HOME/did" ;;
+esac
+C
+export SILVER_HOME="$T/home"
+bad=0
+"$A/MacOS/FirstSetup" flow || bad=1
+for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; done
+exit $bad

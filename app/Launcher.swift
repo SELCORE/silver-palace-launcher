@@ -46,6 +46,7 @@ final class Runner: ObservableObject {
     @Published var stage = ""              // 마지막 '==> ' 줄
     @Published var stageDetail = ""        // progress 줄의 설명
     @Published var progress: Double?       // 0...1, 모르면 nil
+    @Published var askExe = false          // 설치는 끝났는데 실행 파일을 못 찾았어요: 직접 고르게 물어요
     @Published var installStep: String?    // 단추 한 번 설치(install-all)의 지금 단계 "2/3", 아니면 nil
     @Published var fixing = false          // 자동으로 고치기(autoFix)가 점검과 고치기를 이어서 하는 중
     @Published var lastError: String?
@@ -717,14 +718,16 @@ final class Runner: ObservableObject {
     func macCheck(then: (() -> Void)? = nil) {
         run(["mac-check"], quiet: true) { out, _ in self.macSpec = Runner.parse(out); then?() }
     }
-    func applyMacCheck(quietly: Bool = false) {
+    /// then은 넣기가 끝난 뒤에(실패해도) 불러요. Wine 종류를 바꿔 끼우게 되면 그것까지 끝난 뒤예요
+    func applyMacCheck(quietly: Bool = false, then: (() -> Void)? = nil) {
         run(["mac-check", "--apply"], quiet: quietly) { out, ok in
-            guard ok else { self.refresh(); return }
+            guard ok else { self.refresh(); then?(); return }
             let m = Runner.parse(out)
             if let f = m["runtime_suggest"], f != (self.status["runtime_flavor"] ?? "standard"), self.wineReady {
-                self.setRuntimeFlavor(f)
+                self.setRuntimeFlavor(f, then: then)
             } else {
                 self.refresh()
+                then?()
             }
             if !quietly { self.showNotice(String(localized: "이 맥에 맞춘 추천 설정을 넣었어요. 설정에서 하나씩 다시 바꿀 수 있어요.")) }
         }
@@ -931,13 +934,16 @@ final class Runner: ObservableObject {
                                : String(localized: "저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요."))
         }
     }
-    func setRuntimeFlavor(_ f: String) {
+    func setRuntimeFlavor(_ f: String, then: (() -> Void)? = nil) {
         let old = status["runtime_flavor"] ?? "standard"
-        guard f != old else { return }
+        guard f != old else { then?(); return }
         status["runtime_flavor"] = f
         run(["set", "runtime_flavor", f]) { _, ok in
-            guard ok else { self.refresh(); return }
-            self.updateRuntime { done in if !done { self.run(["set", "runtime_flavor", old], quiet: true) { _, _ in self.refresh() } } }
+            guard ok else { self.refresh(); then?(); return }
+            self.updateRuntime { done in
+                if !done { self.run(["set", "runtime_flavor", old], quiet: true) { _, _ in self.refresh() } }
+                then?()
+            }
         }
     }
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
@@ -965,36 +971,10 @@ final class Runner: ObservableObject {
     /// 숨긴 공식 실행기가 게임을 켜요 (게임이 실행기의 일회용 실행 확인 값을 요구해서). silverctl이 게임 창이 뜰 때까지
     /// 단계를 보내서 카드에 진행이 보여요. 실행기가 게임 대신 업데이트를 받기 시작하면 알려요.
     func play() {
-        // macOS 27보다 낮으면 게임시작 전에 한 번 알려요 (26.2 이하는 안 켜졌다는 보고, 그 위는 27 권장).
-        // ‘그래도 게임시작’을 고르면 이 macOS 버전에서는 다시 묻지 않아요.
-        if MacNotice.belowRecommended, UserDefaults.standard.string(forKey: "oldMacAck") != MacNotice.versionText {
-            showNotice(MacNotice.text, actions: [
-                (title: String(localized: "소프트웨어 업데이트 열기"), run: { MacNotice.openSoftwareUpdate() }),
-                (title: String(localized: "그래도 게임시작"), run: {
-                    UserDefaults.standard.set(MacNotice.versionText, forKey: "oldMacAck")
-                    self.play()   // 방금 적은 값 덕분에 이번에는 안내 없이 바로 켜요
-                }),
-            ])
-            return
-        }
-        // 메모리가 16GB보다 적으면 처음 한 번만 알려요
-        if MacNotice.lowRAM, !UserDefaults.standard.bool(forKey: "lowRamAck") {
-            showNotice(MacNotice.ramText, actions: [
-                (title: String(localized: "그래도 게임시작"), run: {
-                    UserDefaults.standard.set(true, forKey: "lowRamAck")
-                    self.play()
-                }),
-            ])
-            return
-        }
-        // 기본 브라우저가 사파리면 처음 한 번 알려요 (게임 로그인이 사파리에서 실패했어요, 이슈 #7)
-        if BrowserNotice.isSafari, !UserDefaults.standard.bool(forKey: "safariAck") {
-            showNotice(BrowserNotice.text, actions: [
-                (title: String(localized: "기본 브라우저 설정 열기"), run: { BrowserNotice.openSettings() }),
-                (title: String(localized: "그래도 게임시작"), run: {
-                    UserDefaults.standard.set(true, forKey: "safariAck")
-                    self.play()
-                }),
+        // 처음에 알려 줄 것은 한 창에 모아서 한 번만 보여 줘요 (예전에는 최대 네 창이 차례로 떴어요)
+        if let first = firstPlayNotice() {
+            showNotice(first.text, actions: first.fixes + [
+                (title: String(localized: "그래도 게임시작"), run: { first.seen(); self.play() }),   // 방금 적은 값 덕분에 이번에는 안내 없이 바로 켜요
             ])
             return
         }
@@ -1021,18 +1001,26 @@ final class Runner: ObservableObject {
             ])
             return
         }
-        // 처음 켜는 사람에게 한 번: 첫 판은 셰이더를 만드느라 끊겨요
-        if playedGames == 0, !UserDefaults.standard.bool(forKey: "firstShaderAck") {
-            showNotice(String(localized: "처음 켜면 게임이 셰이더(그림 그리는 방법)를 만드느라 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요. 런처가 진행 상황을 알려 주고, 한 번 만들어 두면 다음부터는 덜 끊겨요."), actions: [
-                (title: String(localized: "게임시작"), run: {
-                    UserDefaults.standard.set(true, forKey: "firstShaderAck")
-                    self.play()
-                }),
-            ])
-            return
-        }
         cancelPlayRetry()
         playAttempt(0)
+    }
+    /// 게임시작 전에 한 번만 알려 줄 것들 (macOS 27보다 낮음, 메모리 16GB보다 적음, 기본 브라우저가 사파리). 없으면 nil.
+    /// macOS와 메모리는 처음 설정 화면(Setup.swift)에서 이미 보여 줬으면 빠져요. macOS는 버전이 바뀌면 다시 알려요.
+    func firstPlayNotice() -> (text: String, fixes: [(title: String, run: () -> Void)], seen: () -> Void)? {
+        let d = UserDefaults.standard
+        var texts = MacNotice.unseen, fixes: [(title: String, run: () -> Void)] = []
+        if MacNotice.osUnseen { fixes.append((title: String(localized: "소프트웨어 업데이트 열기"), run: { MacNotice.openSoftwareUpdate() })) }
+        // 게임 로그인이 사파리에서 실패했어요 (이슈 #7)
+        let safari = BrowserNotice.isSafari && !d.bool(forKey: "safariAck")
+        if safari {
+            texts.append(BrowserNotice.text)
+            fixes.append((title: String(localized: "기본 브라우저 설정 열기"), run: { BrowserNotice.openSettings() }))
+        }
+        if texts.isEmpty { return nil }
+        return (texts.joined(separator: "\n\n"), fixes, {
+            MacNotice.markSeen()
+            if safari { d.set(true, forKey: "safariAck") }
+        })
     }
     /// 최근 2주 GPU 멈춤 가운데 지난번에 고른 뒤의 것, MetalFX나 Metal 4를 켠 판만 (status gpu_hangs "<때>:<MetalFX>:<Metal 4>,…")
     func gpuHangOffer() -> (text: String, keys: [String])? {
@@ -1223,7 +1211,7 @@ final class Runner: ObservableObject {
     /// and nothing else runs, so it never starts the game behind the user's back unless they chose auto.
     private func tryShaderWarm() {
         let mode = settings["shader_warm"] ?? "ask"
-        guard status["shader_warm_due"] == "1", mode != "off", !shaderWarmAsked, windowOpen, canPlay, !wineBusy,
+        guard status["shader_warm_due"] == "1", playedGames > 0, mode != "off", !shaderWarmAsked, windowOpen, canPlay, !wineBusy,
               playRetry == nil, dlState == "done", notice == nil, newVersion == nil else { return }
         shaderWarmAsked = true
         if mode == "auto" && Power.onAC { startShaderWarm(); return }
@@ -1716,19 +1704,20 @@ final class Runner: ObservableObject {
                    action: String(localized: "실행기 보기")) { self.launcherWindow(true) }
     }
     /// 다운로드 단추: 공식 실행기가 없으면 설치 파일(다운로드 폴더에 없으면 공식 사이트에서 받아요)로 설치하고, 이어서
-    /// 공식 실행기가 뒤에서 게임을 받아요. 설치는 끝났는데 실행 파일을 못 찾았으면 notFound를 불러요.
-    func getGame(notFound: @escaping () -> Void) {
+    /// 공식 실행기가 뒤에서 게임을 받아요. 설치는 끝났는데 실행 파일을 못 찾았으면 직접 고르게 물어요 (askExe).
+    func getGame() {
         runDownload(["get-game"]) { out, ok in
-            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { notFound() } }
+            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { self.askExe = true } }
             self.firstDownloadNotice(out, ok)
             self.poll()
         }
     }
     /// 단추 한 번 설치: 게임 실행 도구 준비 → 공식 실행기 설치 → 게임 받기를 이어서 해요 (silverctl install-all).
-    /// 끝난 단계는 건너뛰고, 결과는 getGame과 같이 다뤄요 (공간 부족 알림, 실행 파일을 못 찾으면 notFound, 첫 받기 안내).
-    func installAll(notFound: @escaping () -> Void) {
-        runDownload(["install-all"]) { out, ok in
-            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { notFound() } }
+    /// 끝난 단계는 건너뛰고, 결과는 getGame과 같이 다뤄요 (공간 부족 알림, 실행 파일을 못 찾으면 askExe, 첫 받기 안내).
+    /// 게임이 이미 있으면 준비만 하고 끝나요. Apple 사용권에 동의했으면 D3DMetal까지 받아요.
+    func installAll() {
+        runDownload(["install-all"] + licenseArgs) { out, ok in
+            self.refresh { if ok && out.contains("launcher_missing=1") && !self.hasGame { self.askExe = true } }
             self.firstDownloadNotice(out, ok)
             self.poll()
         }
@@ -1760,7 +1749,7 @@ final class Runner: ObservableObject {
             if bad("rosetta") != nil { steps.append { done in self.installRosetta(then: done) } }
             let needSetup = bad("runtime")?.state == "fail" || bad("prefix") != nil
             if needSetup {
-                steps.append { done in self.run(["setup"]) { _, ok in done(ok) } }
+                steps.append { done in self.run(["setup"] + self.licenseArgs) { _, ok in done(ok) } }
             } else {
                 // 받는 중(멈췄거나 예약을 기다리는 중도)에는 silverctl이 고치기와 Wine 바꾸기를 막아요. 건너뛰고 이어 받기로 넘어가요.
                 // 고치기가 공식 실행기를 꺼 두어서 그다음 새 실버 와인으로 바꾸기가 막히지 않아요
@@ -1785,7 +1774,7 @@ final class Runner: ObservableObject {
                 if !manual.isEmpty { text += " " + String(localized: "직접 해 주세요:") + " " + manual.joined(separator: " ") }
                 if noGame {
                     self.showNotice(text + " " + String(localized: "게임은 아직 설치되어 있지 않아요."),
-                                    action: String(localized: "설치 시작")) { self.installAll { } }
+                                    action: String(localized: "설치 시작")) { self.startInstall() }
                 } else {
                     self.showNotice(text + " " + String(localized: "그래도 안 되면 ‘문제 보고…’로 알려 주세요."))
                 }
@@ -1824,15 +1813,15 @@ final class Runner: ObservableObject {
     }
     static let exeType = UTType(filenameExtension: "exe") ?? .data
 
-    /// 설치 파일을 돌리고, 끝나고도 실행 파일을 못 찾았으면 notFound를 불러요.
-    func install(_ path: String?, notFound: @escaping () -> Void) {
+    /// 설치 파일을 돌리고, 끝나고도 실행 파일을 못 찾았으면 직접 고르게 물어요 (askExe).
+    func install(_ path: String?) {
         var exe = path
         if exe == nil || exe!.isEmpty {
             exe = pick(folder: false, types: [Runner.exeType], prompt: String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)"),
                        start: NSHomeDirectory() + "/Downloads")
         }
         guard let exe else { return }
-        run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { notFound() } } }
+        run(["install", exe]) { _, _ in self.refresh { if !self.hasGame { self.askExe = true } } }
     }
     func linkGame() {
         if let p = pick(folder: true, prompt: String(localized: "윈도우에서 받아 둔 실버 팰리스 폴더")) { importGame(p) }
@@ -2081,10 +2070,9 @@ struct Ornament: View {
 
 /// silverctl 오류 틀(번역 전 한국어 문장)의 한 조각으로 고르는 해결 방법
 enum ErrorFix {
-    case stop, showLauncher, log, moveDisk, graphics, retry, repair, setup, rosetta
+    case stop, showLauncher, log, moveDisk, graphics, retry, repair, setup
     init?(key k: String) {
         if k.hasPrefix("게임 실행 도구가 아직") { self = .setup }                       // l10n: ignore
-        else if k.hasPrefix("Rosetta가 설치되어") { self = .rosetta }                  // l10n: ignore
         else if k.contains("kernel32") || k.hasPrefix("Windows 환경을 만들지") { self = .repair }   // l10n: ignore (이슈 #17)
         else if k.contains("끈 뒤에") { self = .stop }                                        // l10n: ignore
         else if k.contains("‘실행기 보기’") { self = .showLauncher }                      // l10n: ignore
@@ -2358,7 +2346,6 @@ struct ContentView: View {
     @AppStorage(ServerOpen.alertKey) var serverAlert = false
     @AppStorage("liveLog") var liveLog = true   // 받기·게임시작·준비 중에 메인 화면에 실시간 로그
     @AppStorage("countdownExact") var countdownExact = false   // 남은 시간을 시·분·초로 (글자를 눌러 바꿔요)
-    @State var askExe = false
     @StateObject var official = OfficialArt()
     @StateObject var news = OfficialNews()
     @AppStorage("newsHidden") var newsHidden = false   // 오른쪽 공지 판을 닫아 뒀는지
@@ -2472,7 +2459,7 @@ struct ContentView: View {
         .sheet(isPresented: $r.showCompare) { CompareSheet(r: r) }
         .sheet(isPresented: $r.showUpdate) { UpdateSheet(r: r, art: official.background) }
         .sheet(item: $r.report) { d in ReportSheet(r: r, draft: d) }
-        .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $askExe) {
+        .alert("설치된 실행 파일을 찾지 못했어요", isPresented: $r.askExe) {
             Button("게임 실행 파일 고르기…") { r.pickExe("game") }
             Button("나중에", role: .cancel) {}
         } message: {
@@ -2742,8 +2729,7 @@ struct ContentView: View {
             return ("자동으로 고치기", { r.autoFix() })
         }
         switch fix {
-        case .setup: return r.hasGame ? ("준비 시작", { r.run(["setup"]) }) : ("설치 시작", { r.installAll { askExe = true } })
-        case .rosetta: return ("Rosetta 설치", { r.installRosetta() })
+        case .setup: return (r.hasGame ? "준비 시작" : "설치 시작", { r.startInstall() })
         case .stop: return ("종료", { r.stopWine() })
         case .showLauncher: return ("실행기 보기", { r.launcherWindow(true) })
         case .log: return ("기록", { showLog = true })
@@ -3020,6 +3006,7 @@ struct ContentView: View {
             : String(localized: "받아 둔 실버 팰리스 설치 파일(.exe)") + ": " + short(r.installer)
         case .download: return String(localized: "공식 실행기가 창 없이 뒤에서 받아요 (약 42GB). 진행은 여기에 보여요.")
         case .downloading, .resume: return downloadDetail
+        case .play where r.playedGames == 0: return String(localized: "처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요.")
         case .play, .running:
             return r.game.isEmpty
                 ? String(localized: "공식 실행기에서 게임을 받아요 · 런처 v\(r.appVersion)")
@@ -3045,8 +3032,8 @@ struct ContentView: View {
     var primaryEnabled: Bool { [.setup, .install, .download, .resume, .play].contains(primary) }
     func primaryAction() {
         switch primary {
-        case .setup: if r.hasGame { r.run(["setup"]) } else { r.installAll { askExe = true } }
-        case .install: r.getGame { askExe = true }
+        case .setup: r.startInstall()
+        case .install: r.getGame()
         case .download: r.gameUpdate()
         case .resume: if r.dlScheduled { r.downloadNow() } else { r.resumeDownload() }
         case .play: r.play()
@@ -3064,7 +3051,7 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { closeSettings() }
                     .transition(.opacity)
-                SettingsPanel(r: r, askExe: $askExe, motionBackground: $motionBackground, close: closeSettings, tab: $settingsTab)
+                SettingsPanel(r: r, motionBackground: $motionBackground, close: closeSettings, tab: $settingsTab)
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(1)
             }
@@ -3181,6 +3168,7 @@ struct LogSheet: View {
 struct D3DMetalLicenseSheet: View {
     @ObservedObject var r: Runner
     let ver: String
+    var readOnly = false   // 처음 설정 화면: 읽기만 하고, 동의는 그 화면의 단추로 해요
     @Environment(\.dismiss) var dismiss
     @State var text = ""
     @State var failed = false
@@ -3196,12 +3184,14 @@ struct D3DMetalLicenseSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.well))
-            Toggle("Apple 사용권을 읽었고 동의해요", isOn: $agreed).disabled(text.isEmpty)
+            if !readOnly { Toggle("Apple 사용권을 읽었고 동의해요", isOn: $agreed).disabled(text.isEmpty) }
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("동의하고 받기") { r.run(["get-d3dmetal", "--accept", ver]); dismiss() }
-                    .keyboardShortcut(.defaultAction).disabled(!agreed || text.isEmpty || r.busy)
+                Button(readOnly ? "닫기" : "취소") { dismiss() }.keyboardShortcut(.cancelAction)
+                if !readOnly {
+                    Button("동의하고 받기") { r.run(["get-d3dmetal", "--accept", ver]); dismiss() }
+                        .keyboardShortcut(.defaultAction).disabled(!agreed || text.isEmpty || r.busy)
+                }
             }
         }
         .padding(20)
@@ -3242,7 +3232,6 @@ struct FoldNote: View {
 
 struct SettingsPanel: View {
     @ObservedObject var r: Runner
-    @Binding var askExe: Bool
     @State var showFindGame = false
     @Binding var motionBackground: Bool
     let close: () -> Void
@@ -3628,7 +3617,7 @@ struct SettingsPanel: View {
                 LabeledContent("게임") { pathText(r.game) }
                 LabeledContent("공식 실행기") { pathText(r.launcher) }
                 HStack {
-                    Button("설치 파일로 설치…") { close(); r.install(nil) { askExe = true } }
+                    Button("설치 파일로 설치…") { close(); r.install(nil) }
                     Button("게임 폴더 가져오기…") { r.linkGame() }
                 }
                 Button("받아 둔 게임 찾기…") { showFindGame = true }.sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
@@ -4192,7 +4181,7 @@ struct SilverPalaceLauncherApp: App {
 
     var body: some Scene {
         Window(Text(verbatim: AppChannel.name), id: "main") {   // 앱 이름은 모든 언어에서 영어 (사용자 결정)
-            ContentView(r: r).firstRunLanguage().firstRunSetup(r)
+            ContentView(r: r).firstRunSetup(r)
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)

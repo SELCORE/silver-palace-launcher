@@ -443,7 +443,6 @@
 "인터넷 연결" = "Internet connection";
 "연결되어 있어요" = "Connected";
 "데이터 폴더가 있는 디스크가 연결되어 있지 않아요. 디스크를 연결해 주세요." = "The disk with the data folder is not connected. Please connect it.";
-"설치되어 있지 않아요." = "Not installed.";
 "준비되어 있어요" = "Ready";
 "설치되어 있어요" = "Installed";
 "있어요" = "Present";
@@ -539,10 +538,8 @@
 "커스텀 설정" = "Custom setup";
 "Wine 종류" = "Wine type";
 "뒤로" = "Back";
-"완료" = "Done";
 "직접 고르기" = "Choose yourself";
 "계속" = "Continue";
-"D3DMetal은 설정 > 그래픽에서 Apple 파일을 가져와야 써요. 없으면 DXMT로 켜요." = "D3DMetal needs Apple's files, imported in Settings > Graphics. Without them the game uses DXMT.";
 "게임을 한 번 켠 뒤 그다음 게임시작부터 적용돼요." = "Applies from the second Game Start, after the game has run once.";
 "start_preset은 비우거나 quiet, balanced, performance" = "start_preset must be empty or quiet, balanced, performance";
 "설정 파일을 쓸 수 없어요: %@" = "Can't write the settings file: %@";
@@ -615,10 +612,6 @@
 "평소에는 바꿀 필요 없어요. 게임이 켜지지 않거나 문제가 있을 때만 쓰세요." = "You don't normally need to change these. Use them only when the game won't start or something goes wrong.";
 "게임시작과 공식 실행기" = "Game Start and Official Launcher";
 "여기 있는 기능은 검증이 덜 됐거나 계정이 정지될 위험이 있어요. 무엇을 하는지 알 때만 켜 주세요." = "These features are not well tested or may get your account banned. Turn them on only if you know what they do.";
-"빠른 설정 (추천)" = "Quick setup (recommended)";
-"권장값으로 바로 시작" = "Start right away with recommended settings";
-"그래픽·입력 직접 고르기" = "Choose graphics and input yourself";
-"어떤 걸 골라도 나중에 설정에서 바꿀 수 있어요." = "Whatever you pick, you can change it later in Settings.";
 "처음 하는 사람은 위쪽만 보면 돼요. 나머지는 문제가 있을 때만 바꿔요." = "New players only need the top part. Change the rest only if something goes wrong.";
 "고급 · 문제 해결용 (그대로 둬도 돼요)" = "Advanced · for troubleshooting (fine to leave as is)";
 "레이 트레이싱" = "Ray tracing";
@@ -936,7 +929,6 @@
 "화면이 바뀌어서 게임 해상도를 %@로 맞췄어요." = "The display changed, so the game resolution is now %@.";
 "Rosetta 설치" = "Install Rosetta";
 "Rosetta 설치하기" = "Installing Rosetta";
-"Rosetta가 설치되어 있지 않아요. ‘Rosetta 설치’를 누르면 설치해요 (맥 암호를 물어요)." = "Rosetta isn't installed. Press Install Rosetta to install it (your Mac password is asked).";
 "Rosetta를 설치하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요." = "Couldn't install Rosetta. Check your internet connection and try again.";
 "Windows 게임을 맥에서 켜는 도구 · 약 295MB" = "Runs Windows games on your Mac · about 295 MB";
 "macOS가 암호를 물으면 맥 로그인 암호를 넣어 주세요." = "When macOS asks for a password, enter your Mac login password.";
@@ -1019,7 +1011,6 @@
 "안전 모드" = "Safe mode";
 "최근 하루 동안 게임이 %@번 잘못 꺼졌어요. 안전 모드로 한 번 켜 볼까요? 이번 한 판만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수 없이 켜요. 설정은 바뀌지 않아요." = "The game ended badly %@ times in the last day. Try one run in safe mode? Just this run starts without Metal 4, ray tracing, MetalFX, FSR frame generation and your own environment variables. Your settings don't change.";
 "안전 모드로 게임시작" = "Play in safe mode";
-"처음 켜면 게임이 셰이더(그림 그리는 방법)를 만드느라 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요. 런처가 진행 상황을 알려 주고, 한 번 만들어 두면 다음부터는 덜 끊겨요." = "On the first start the game builds shaders (its drawing recipes), so the picture can stutter for a few minutes. Nothing is broken. The launcher shows the progress, and once they're built it stutters less next time.";
 "지난 게임은 레이 트레이싱 때문에 꺼졌어요. 그래픽 변환기(D3DMetal)가 레이 트레이싱 장면을 그리지 못하고 멈췄어요. 레이 트레이싱을 끌까요? 런처 설정과 게임 설정 파일에서 같이 꺼요." = "The last game ended because of ray tracing. The graphics translator (D3DMetal) couldn't draw a ray tracing scene and stopped. Turn off ray tracing? It's turned off in both the launcher settings and the game's settings file.";
 "지난 게임은 메모리가 모자라서 꺼진 것 같아요. 다른 앱을 닫고 켜거나, 게임 안 그래픽 설정에서 해상도와 텍스처 품질을 낮춰 보세요." = "The last game seems to have ended because memory ran out. Close other apps before playing, or lower the resolution and texture quality in the game's graphics settings.";
 "지난 게임이 갑자기 꺼졌어요. 남은 기록만으로는 원인을 알 수 없었어요. 또 꺼지면 안전 모드로 한 번 켜 보세요. 그 순간의 보고서는 런처가 떠 뒀어요." = "The last game ended suddenly. The records left behind weren't enough to tell why. If it happens again, try one run in safe mode. The launcher saved a report of that moment.";
@@ -1191,3 +1182,7 @@
 "찾는 곳: %@" = "Looking in: %@";
 "이 폴더에서 실버 팰리스를 찾지 못했어요. SilverPalaceClient.exe가 들어 있는 폴더를 골라 주세요: %@" = "Silver Palace wasn't found in this folder. Pick the folder that contains SilverPalaceClient.exe: %@";
 "게임과 공식 실행기를 끈 뒤에 가져와 주세요." = "Quit the game and the official launcher first, then import.";
+"한 번 누르면 게임 받기까지 이어서 해요. 게임사 약관 동의와 로그인만 직접 해 주세요." = "One press does everything up to downloading the game. You only accept the game company's terms and log in yourself.";
+"누르면 D3DMetal의 Apple 사용권에 동의하는 거예요." = "By pressing it you agree to Apple's license for D3DMetal.";
+"사용권 보기" = "Read the license";
+"처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요." = "The first start can stutter for a few minutes. Nothing is broken.";

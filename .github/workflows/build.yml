@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
@@ -145,6 +145,18 @@ jobs:
       - name: The links in the main window fit in every language (app/WrapRow.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/wrap-row.sh
+      - name: The Install button goes through everything, and on when a part breaks (temp folders, no wine, no network)
+        if: ${{ !cancelled() }}
+        run: ./test/first-install.sh
+      - name: The first screen, one press is enough and it fits in every language (the app's own code, fake silverctl)
+        if: ${{ !cancelled() }}
+        run: ./test/first-setup.sh "$RUNNER_TEMP/first-setup"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: first-setup-pictures
+          path: ${{ runner.temp }}/first-setup
+          retention-days: 14
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         if: ${{ !cancelled() }}
         run: brew install mingw-w64

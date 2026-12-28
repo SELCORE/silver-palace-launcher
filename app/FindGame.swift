@@ -54,7 +54,7 @@ extension Runner {
                 }
             }
         }
-        if wineReady { bring() } else { run(["setup"]) { _, ok in if ok { bring() } } }
+        if wineReady { bring() } else { run(["setup"] + licenseArgs) { _, ok in if ok { bring() } } }
     }
     /// 공식 실행기는 우리가 놓은 폴더를 스스로 알지 못할 수 있어요. 게임찾기에서 한 번 골라 주면 돼요.
     private func tellWhereGameIs() {

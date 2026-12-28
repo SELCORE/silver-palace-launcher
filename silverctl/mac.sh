@@ -32,14 +32,14 @@ rosetta_ok() { /usr/bin/pgrep -q oahd || /usr/bin/arch -x86_64 /usr/bin/true 2>/
 check_mac() {
   [ "$(uname -m)" = arm64 ] || die "Apple Silicon 맥(M1 이상)에서만 돼요."
   [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || die "macOS 14 Sonoma 이상이 필요해요."
-  if ! rosetta_ok; then
-    die "Rosetta가 설치되어 있지 않아요. ‘Rosetta 설치’를 누르면 설치해요 (맥 암호를 물어요)."
-  fi
 }
-# Rosetta 2: 인텔용 프로그램(Wine)을 돌리는 macOS 구성 요소. 터미널 대신 macOS 암호 창 하나로 설치해요.
+# Rosetta 2: 인텔용 프로그램(Wine)을 돌리는 macOS 구성 요소. 준비(setup)가 없으면 스스로 불러요.
+# 암호 없이 되는지 먼저 해 보고, 안 되면 터미널 대신 macOS 암호 창 하나로 설치해요.
 cmd_install_rosetta() {
   rosetta_ok && { echo "rosetta=ok"; return 0; }
   say "Rosetta 설치하기"
+  timed 600 softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 </dev/null || true
+  if rosetta_ok; then echo "rosetta=ok"; return 0; fi
   progress - "macOS가 암호를 물으면 맥 로그인 암호를 넣어 주세요."
   osascript -e 'do shell script "/usr/sbin/softwareupdate --install-rosetta --agree-to-license" with administrator privileges' >/dev/null 2>&1 \
     || die "Rosetta를 설치하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요."

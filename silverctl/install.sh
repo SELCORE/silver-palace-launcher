@@ -320,14 +320,17 @@ setup_end() { # <끝 코드>  준비가 어디서 왜 끝났는지 남겨요
   if [ "$1" != 0 ]; then setup_note "setup stopped at '$SETUP_STEP' (exit $1), free=$(( ${f:-0} / 1048576 )) MB: ${SILVER_ERR:-no error text}"; fi
   return 0
 }
-cmd_setup() {
+cmd_setup() { # [--accept-d3dmetal]  --accept-d3dmetal: 사용자가 앱에서 Apple 사용권에 동의했어요. D3DMetal까지 받아요
   trap '_rc=$?; setup_end $_rc; silver_report $_rc' EXIT
   SETUP_STEP="mac check"; check_mac
+  SETUP_STEP="rosetta"; rosetta_ok || cmd_install_rosetta
   SETUP_STEP="wine download"; [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
   SETUP_STEP="windows environment"; cmd_init_prefix
   SETUP_STEP="graphics"
   if [ ! -d "$ENGINE_DIR/d3dmetal" ] && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
-  [ -d "$ENGINE_DIR/d3dmetal" ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; engine_auto_dxmt; }
+  [ "${1:-}" != --accept-d3dmetal ] || d3dmetal_fetch
+  # DXMT를 직접 골라 둔 사람은 그대로 둬요 (런처가 바꿨다는 표시를 남기지 않아요)
+  [ -d "$ENGINE_DIR/d3dmetal" ] || [ "$(setting engine)" = dxmt ] || { warn "D3DMetal이 없어서 DXMT(DX11 전용)로 둬요. UE5 DX12 게임에는 GPTK가 필요해요."; engine_auto_dxmt; }
   engine_apply "$(setting engine)"
   note "엔진: %s" "$(engine_current)"
   [ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
@@ -335,14 +338,19 @@ cmd_setup() {
 # 처음 설치를 단추 한 번으로 (앱의 ‘설치 시작’): 공간 확인 → 게임 실행 도구 준비(setup) → 공식 실행기 설치 → 게임 받기.
 # 끝난 단계는 건너뛰어요. 단계마다 install_step=<n>/3 줄을 찍어서 앱 카드가 지금 몇 번째인지 보여 줘요.
 # 결과 줄은 get-game과 같아요 (space_short, launcher_missing, first_download). --force: 공간이 모자라도 받아요.
+# --accept-d3dmetal: setup과 같아요. 준비가 이미 끝났어도 D3DMetal이 빠져 있으면 받아요 (도중에 끊긴 설치를 다시 눌렀을 때).
 cmd_install_all() {
-  local a force=0
-  for a in "$@"; do [ "$a" = --force ] && force=1; done
+  local a force=0 accept=""
+  for a in "$@"; do case "$a" in --force) force=1 ;; --accept-d3dmetal) accept="$a" ;; esac; done
   [ $force = 1 ] || space_check
   if ! { [ -x "$WINE_DIR/bin/wine" ] && prefix_ok && [ ! -f "$PREFIX_PENDING" ]; }; then
     echo "install_step=1/3"
-    cmd_setup
+    cmd_setup ${accept:+"$accept"}
     trap 'silver_report $?' EXIT   # 준비는 끝났어요: 이 뒤의 실패는 준비 기록에 적지 않아요
+  elif [ -n "$accept" ]; then
+    d3dmetal_fetch
+    # 지금 넣어 둬요: 첫 게임시작 때 넣으면 그다음에 ‘업데이트가 있었어요’ 하고 셰이더를 물어요
+    launcher_up || game_up || engine_apply "$(setting engine)"
   fi
   if [ -n "$(exe_of game)" ] && [ -f "$(exe_of game)" ]; then echo "game_ready=1"; return 0; fi
   local l; l="$(exe_of launcher)"

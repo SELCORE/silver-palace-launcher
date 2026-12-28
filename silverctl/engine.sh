@@ -25,8 +25,11 @@ cmd_gptk_import() { # [dmg | 볼륨 | 폴더]
   fi
   ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$fw/Versions/A/Resources/Info.plist" 2>/dev/null || echo '?')"
   out="$ENGINE_DIR/d3dmetal"; rm -rf "$out"; mkdir -p "$out/external" "$out/x86_64-windows" "$out/x86_64-unix"
-  ditto "$fw" "$out/external/D3DMetal.framework"
-  cp "$lib/external/libd3dshared.dylib" "$out/external/"
+  # 디스크가 가득 차면 반쪽을 남기지 않아요: 폴더만 있어도 받아 둔 걸로 알아요
+  if ! { ditto "$fw" "$out/external/D3DMetal.framework" && cp "$lib/external/libd3dshared.dylib" "$out/external/"; }; then
+    rm -rf "$out"; [ -z "$mnt" ] || hdiutil detach "$mnt" >/dev/null || true
+    die "그래픽 파일을 바꾸지 못했어요. 저장 공간을 확인해 주세요."
+  fi
   for d in x86_64-windows x86_64-unix; do
     for f in "$lib/wine/$d"/*; do [ -e "$f" ] || [ -L "$f" ] || continue; n="$(basename "$f")"; cp -P "$f" "$out/$d/${n/nvngx-on-metalfx/nvngx}"; done
   done
@@ -110,6 +113,17 @@ cmd_get_d3dmetal() { # --accept [4|3]   그 판을 받아서 가져와요 (이�
   for f in "$tmp/x"/*.rtf; do [ -f "$f" ] && cp "$f" "$ENGINE_DIR/d3dmetal/"; done
   echo "$D3DMETAL_LICENSE_SHA256" > "$ENGINE_DIR/d3dmetal/.license-accepted"
   rm -rf "$tmp"
+}
+# 처음 준비할 때 D3DMetal까지 받아요 (앱에서 Apple 사용권에 동의했을 때만 불러요). 예전에는 설치가 끝난 뒤 설정 > 그래픽에서 따로
+# 받아야 했고, 안 받으면 화면이 깨지는 DXMT로 켜졌어요. 못 받아도 설치는 이어 가요: 첫 화면의 DXMT 배너에서 다시 받을 수 있어요.
+d3dmetal_fetch() {
+  local l REPLY
+  ! runtime_arm64 && [ ! -d "$ENGINE_DIR/d3dmetal/external/D3DMetal.framework" ] || return 0
+  [ "$(setting engine)" != dxmt ] || [ -f "$ENGINE_AUTO" ] || return 0   # DXMT를 직접 골랐어요
+  d3dmetal_dl_list_read; [ -n "$REPLY" ] || return 0                     # 이 macOS에서 받을 수 있는 판이 없어요
+  # 오류 줄은 주의로 바꿔요: 설치는 이어지는데 앱이 실패로 보여 주지 않게
+  ( cmd_get_d3dmetal --accept ) 2>&1 | while IFS= read -r l; do printf '%s\n' "${l/#오류: /주의: }"; done || warn "D3DMetal을 가져오지 못했어요."
+  rm -f "$SILVER_DIED" 2>/dev/null || true   # 여기서 끝난 게 아니에요: 뒤의 실패를 가리지 않게
 }
 d3dmetal_hint() { # <버전>
   [ -z "${D3DMETAL_NO_HINT:-}" ] || return 0
