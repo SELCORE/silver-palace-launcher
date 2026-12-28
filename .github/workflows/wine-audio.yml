@@ -1,0 +1,49 @@
+name: wine-audio
+
+# Sound that follows the Mac's output device, with virtual devices on a runner (nobody's real speakers).
+
+on:
+  push:
+    paths:
+      - .github/workflows/wine-audio.yml
+      - runtime/test/ci-audiodev.c
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wine-audio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audio:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Virtual sound devices
+        run: |
+          clang -O1 -Wall -Werror -o ci-audiodev runtime/test/ci-audiodev.c -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+          ./ci-audiodev list
+          brew install --cask blackhole-2ch blackhole-16ch
+          sudo killall coreaudiod; sleep 5
+          ./ci-audiodev list
+      - name: How plain output units behave
+        run: |
+          a=BlackHole16ch_UID b=BlackHole2ch_UID
+          for kind in hal def; do
+            echo "== $kind: default a, at 2 s a new device, at 4 s it goes away, at 6 s default b"
+            ./ci-audiodev default $a; ./ci-audiodev play $kind 8 & p=$!
+            sleep 2; ./ci-audiodev make pods $b; ./ci-audiodev default pods
+            sleep 2; ./ci-audiodev remove pods
+            sleep 2; ./ci-audiodev default $b
+            wait $p
+            echo "== $kind: starts on the new device, which goes away at 2 s"
+            ./ci-audiodev default $a; ./ci-audiodev make pods $b; ./ci-audiodev default pods; sleep 1
+            ./ci-audiodev play $kind 5 & p=$!
+            sleep 2; ./ci-audiodev remove pods; wait $p
+          done
+          ./ci-audiodev list
