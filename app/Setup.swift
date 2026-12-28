@@ -8,6 +8,7 @@ import SwiftUI
 struct SetupModePicker: View {
     @ObservedObject var r: Runner
     let done: () -> Void
+    static let cardWidth: CGFloat = 540
     @State var custom = false
     @State private var starting = false   // 두 번 눌러도 한 번만
     @State private var showLicense = false
@@ -28,7 +29,7 @@ struct SetupModePicker: View {
             VStack(alignment: .leading, spacing: 0) {
                 if custom { customPage } else { choicePage }
             }
-            .frame(width: custom ? 540 : 420)
+            .frame(width: Self.cardWidth)
             .foregroundStyle(.white)
             // 비치지 않는 단색 판, 테두리 없음
             .background(Ink.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -207,7 +208,7 @@ struct SetupModePicker: View {
             .formStyle(.grouped).toggleStyle(.switch).controlSize(.small)
             .scrollContentBackground(.hidden)
             .foregroundStyle(Color(nsColor: .labelColor))
-            .frame(height: 372)
+            .frame(height: 280)   // 창 안에 들어가게: 아래에 단추와 사용권 줄이 있어요 (test/first-setup.sh가 재요)
             .padding(.bottom, 12)
             HStack {
                 // 메인 화면의 설정 단추처럼 옅은 판

@@ -51,8 +51,8 @@ import SwiftUI
         if args[1] == "shot" {
             fresh(); r.macCheck(); wait(5) { !r.macSpec.isEmpty }
             let room = ContentView.heroHeight + ContentView.barHeight - 24
-            let card = NSHostingView(rootView: SetupModePicker(r: r) {}.choicePage.frame(width: 420)).fittingSize
-            let custom = NSHostingView(rootView: SetupModePicker(r: r) {}.customPage.frame(width: 540)).fittingSize
+            let card = NSHostingView(rootView: SetupModePicker(r: r) {}.choicePage.frame(width: SetupModePicker.cardWidth)).fittingSize
+            let custom = NSHostingView(rootView: SetupModePicker(r: r) {}.customPage.frame(width: SetupModePicker.cardWidth)).fittingSize
             ok("\(AppLanguage.current.rawValue): card \(Int(card.height)) and custom page \(Int(custom.height)) high, room for \(Int(room))", card.height <= room && custom.height <= room)
             let v = window().contentView!, pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
             v.cacheDisplay(in: v.bounds, to: pic)
