@@ -120,6 +120,10 @@
 # - ntdll: a Wine folder that was moved or renamed starts again. Links to its old place stayed in the temporary folder of
 #   macOS (silver_moved_wine).
 # - ntdll: every TransmitFile kept its 64 KB buffer (silver_transmit_leak).
+# - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
+#   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
+# - ntdll, kernelbase: LockFileEx on a file opened for overlapped use said "pending" when somebody else had the lock and
+#   then forgot it: the program went on as if it had the lock (silver_file_lock).
 # - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
 #   away (silver_dsound_release).
 # - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
@@ -722,6 +726,159 @@ swap("""    if (!asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu/", st.st_ino, st.st
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
+PY
+}
+silver_stack_guard() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-stack-guard v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_stack_guard expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ntdll/unix/virtual.c', [("""    if (guard_page)
+    {
+        set_page_vprot( view->base, host_page_size, 0 );
+        set_page_vprot( (char *)view->base + host_page_size, host_page_size,
+                        VPROT_READ | VPROT_WRITE | VPROT_COMMITTED | VPROT_GUARD );
+        mprotect_range( view->base, 2 * host_page_size , 0, 0 );
+    }
+""", """    if (guard_page)
+    {
+        /* """ + where + """: all of the space that
+         * is_inside_thread_stack() promises to the handler of a stack overflow, not only one page of it */
+        guard_size = max( page_size * (is_win64 ? 2 : 1), host_page_size );
+        set_page_vprot( view->base, host_page_size, 0 );
+        set_page_vprot( (char *)view->base + host_page_size, guard_size,
+                        VPROT_READ | VPROT_WRITE | VPROT_COMMITTED | VPROT_GUARD );
+        mprotect_range( view->base, host_page_size + guard_size, 0, 0 );
+    }
+"""), ("""                                     SIZE_T reserve_size, SIZE_T commit_size, BOOL guard_page )
+{
+    struct file_view *view;
+    NTSTATUS status;
+    sigset_t sigset;
+    SIZE_T size;
+""", """                                     SIZE_T reserve_size, SIZE_T commit_size, BOOL guard_page )
+{
+    struct file_view *view;
+    NTSTATUS status;
+    sigset_t sigset;
+    SIZE_T size, guard_size = 0;
+"""), ("""    stack->StackLimit = (char *)view->base + (guard_page ? 2 * host_page_size : 0);
+""", """    stack->StackLimit = (char *)view->base + (guard_page ? host_page_size + guard_size : 0);
+"""), ("""             diff, rec->ExceptionAddress, stack, stack_info.start, stack_info.limit, stack_info.end );
+        abort_thread(1);
+""", """             diff, rec->ExceptionAddress, stack, stack_info.start, stack_info.limit, stack_info.end );
+        NtTerminateProcess( GetCurrentProcess(), STATUS_STACK_OVERFLOW );  /* """ + mark + """: as Windows; the locks of a lost thread hang the others */
+        abort_thread(1);
+""")])
+edit('kernelbase/thread.c', [("""    if (new_size > prev_size) NtCurrentTeb()->GuaranteedStackBytes = (new_size + 4095) & ~4095;
+    return TRUE;
+""", """    if (new_size > prev_size)
+    {
+        /* """ + where + """: Wine commits the whole
+         * stack when the thread starts, so the guard pages at its end have to grow now */
+        char *base = NtCurrentTeb()->DeallocationStack, *limit = NtCurrentTeb()->Tib.StackLimit;
+        MEMORY_BASIC_INFORMATION info;
+        DWORD old_prot;
+
+        NtCurrentTeb()->GuaranteedStackBytes = new_size;
+        if (VirtualQuery( base, &info, sizeof(info) ) && info.State == MEM_RESERVE && info.RegionSize < 0x10000)
+        {
+            char *end = base + info.RegionSize + new_size;
+
+            if (limit < end && end + 0x1000 < (char *)&info &&
+                VirtualProtect( limit, end - limit, PAGE_READWRITE | PAGE_GUARD, &old_prot ))
+                NtCurrentTeb()->Tib.StackLimit = end;
+        }
+    }
+    return TRUE;
+""")])
+PY
+}
+silver_file_lock() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-file-lock v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_file_lock expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ntdll/unix/file.c', [("""        if (async)
+        {
+            FIXME( "Async I/O lock wait not implemented, might deadlock\\n" );
+            if (handle) NtClose( handle );
+            return STATUS_PENDING;
+        }
+        if (handle)
+""", """        /* """ + where + """: nothing would ever
+         * finish a pending lock, and the program took it for its own. Wait here, a lock may also come at once. */
+        if (async) WARN( "waiting for a lock on an overlapped file\\n" );
+        if (handle)
+""")])
+edit('kernelbase/file.c', [("""    LARGE_INTEGER count, offset;
+    LPVOID cvalue = NULL;
+
+    if (reserved)
+    {
+        SetLastError( ERROR_INVALID_PARAMETER );
+        return FALSE;
+    }
+
+    TRACE( "%p %lx%08lx %lx%08lx flags %lx\\n",
+""", """    LARGE_INTEGER count, offset;
+    LPVOID cvalue = NULL;
+    NTSTATUS status;
+
+    if (reserved)
+    {
+        SetLastError( ERROR_INVALID_PARAMETER );
+        return FALSE;
+    }
+
+    TRACE( "%p %lx%08lx %lx%08lx flags %lx\\n",
+"""), ("""    return set_ntstatus( NtLockFile( file, overlapped->hEvent, NULL, cvalue,
+                                     NULL, &offset, &count, NULL,
+                                     flags & LOCKFILE_FAIL_IMMEDIATELY,
+                                     flags & LOCKFILE_EXCLUSIVE_LOCK ));
+""", """    status = NtLockFile( file, overlapped->hEvent, NULL, cvalue,
+                         NULL, &offset, &count, NULL,
+                         flags & LOCKFILE_FAIL_IMMEDIATELY,
+                         flags & LOCKFILE_EXCLUSIVE_LOCK );
+    if (!status)  /* """ + mark + """: for GetOverlappedResult() */
+    {
+        overlapped->Internal = status;
+        overlapped->InternalHigh = 0;
+    }
+    return set_ntstatus( status );
+""")])
 PY
 }
 silver_transmit_leak() { # <dlls/ntdll/unix/socket.c>
@@ -2332,6 +2489,8 @@ silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread po
 silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
 silver_moved_wine dlls/ntdll/unix/loader.c|ntdll: Wine still starts after its folder was moved or renamed (it kept links to the old place in the temporary folder until the next restart of the Mac)
 silver_transmit_leak dlls/ntdll/unix/socket.c|ntdll: every TransmitFile no longer keeps its 64 KB buffer
+silver_file_lock dlls|ntdll, kernelbase: LockFileEx on a file opened for overlapped use waits for the lock of somebody else, it no longer lets the program go on without it
+silver_stack_guard dlls|ntdll, kernelbase: a program's handler for a full stack gets the room Windows promises (SetThreadStackGuarantee too), and a thread that has no room left ends the program instead of vanishing with its locks
 silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
 silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
 silver_rpc_group dlls/rpcrt4/rpc_assoc.c|rpcrt4: when two threads ask a Windows service something at the same moment, a handle that one of them just opened is no longer called invalid now and then (error 6)
