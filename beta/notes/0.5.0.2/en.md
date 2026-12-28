@@ -1,3 +1,0 @@
-- If a Wine change gets cut off (force quit, power, full disk) or the new Wine doesn't run on your Mac, the launcher goes back to the Wine you had by itself. A launcher update that can't start goes back to the old launcher too.
-- Only one install, repair or Wine change runs at a time now, and none of them waits forever anymore. Changing Wine takes about 3 seconds longer because the new one gets checked first. Another program that just has the game's name in it isn't taken for the game anymore.
-- Please press Play, log in and play a bit with this one. If something doesn't start, gets stuck or goes back to an old version for no reason, tell us.

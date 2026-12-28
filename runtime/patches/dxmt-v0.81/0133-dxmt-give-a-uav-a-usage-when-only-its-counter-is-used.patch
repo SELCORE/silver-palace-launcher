@@ -1,0 +1,28 @@
+dxmt: Give a UAV a usage when only its counter is used.
+from github.com/athei/dxmt 38d0922 by Alexander Theißen
+
+A shader that increments the counter of a UAV without touching its records
+neither reads nor writes the resource. DXMT passed such a resource to
+useResource with a usage of 0, and Metal fails the whole command buffer for it
+with "Invalid Resource".
+
+Make it resident for reading. The counter's own buffer already is resident for
+reading and writing.
+
+https://github.com/athei/mach9/issues/594
+
+diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
+index 8156e05..31dc02f 100644
+--- a/src/dxmt/dxmt_context.cpp
++++ b/src/dxmt/dxmt_context.cpp
+@@ -373,7 +373,9 @@ ArgumentEncodingContext::encodeShaderResources(
+     }
+     case SM50BindingType::UAV: {
+       auto &uav = UAVBindingSet[arg.SM50BindingSlot];
+-      bool read = (arg.Flags >> 10) & 1, write = (arg.Flags >> 10) & 2;
++      // A shader can use a UAV's counter alone. Metal fails the command buffer
++      // for a resource with neither usage.
++      bool write = (arg.Flags >> 10) & 2, read = !write || ((arg.Flags >> 10) & 1);
+       int access_flags =  ((arg.Flags >> 10) & 3) | ResourceAccess::UAV;
+ 
+       if (arg.Flags & MTL_SM50_SHADER_ARGUMENT_BUFFER) {

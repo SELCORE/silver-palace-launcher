@@ -1,3 +1,0 @@
-- Kalau penggantian Wine terputus (paksa keluar, listrik mati, disk penuh) atau Wine baru tidak jalan di Mac kamu, launcher kembali sendiri ke Wine yang lama. Launcher hasil pembaruan yang tidak bisa dibuka juga kembali ke launcher lama.
-- Pemasangan, perbaikan, dan penggantian Wine sekarang hanya jalan satu per satu, dan tidak ada lagi yang menunggu tanpa akhir. Ganti Wine butuh sekitar 3 detik lebih lama karena yang baru diperiksa dulu. Program lain yang cuma punya nama game di namanya tidak lagi dianggap sebagai game.
-- Coba mulai game dengan versi ini, login, lalu main sebentar. Kalau ada yang tidak mau jalan, macet, atau kembali ke versi lama tanpa alasan, kasih tahu kami.

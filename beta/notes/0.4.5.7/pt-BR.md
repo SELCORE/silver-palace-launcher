@@ -1,2 +1,0 @@
-- O log ao vivo e o histórico agora seguem o idioma do launcher. Algumas linhas como "O launcher oficial foi fechado" ou "Já está atualizado" apareciam em coreano em qualquer idioma, isso foi corrigido.
-- Tudo do 0.4.5.6 continua aqui.
