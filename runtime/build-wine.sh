@@ -66,6 +66,14 @@
 #   raw HID for the two Sony pads while SDL runs (silver_pad_sdl).
 #   The sticks get a small dead zone, so small stick moves do not make the game switch its prompts
 #   between controller and keyboard (silver_pad_deadzone, since sp11).
+#   A controller connected after the game started is found too: xinput tells the game's windows again once
+#   it has opened the pad (silver_pad_notify, issue #21; WINE_SILVER_PAD_NOTIFY=0 turns it off).
+#   After two or more controllers left at the same time, the next one to connect works again; winebus had
+#   damaged its device list (silver_bus_unlink).
+#   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
+#   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
+#   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
+#   A controller that comes back at once gets new device names (silver_xinput_name, silver_hid_name).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -1314,6 +1322,106 @@ PY
 }
 # This script's own source edits, "function path|line for SOURCES.txt": the patch step runs each
 # function on its path in the Wine source, and the package's SOURCES.txt lists the second column.
+# A view mapped without write access is a MAP_SHARED mapping of the file on macOS (map_file_into_view: a read-only
+# MAP_PRIVATE mapping need not show later changes of the file there). Setting such a view to PAGE_WRITECOPY or
+# PAGE_EXECUTE_WRITECOPY, as WriteProcessMemory does for an executable view, changed only the page protection, so the
+# write went into the file and every other view of the section (sp16, s4-r9 writecopy test: 12 of 52 checks failed
+# on both archs, 11 of them leaks), and on a file opened read-only VirtualProtect failed. From athei/wine df1277f66d3c (lgpl-2.1-or-later):
+# the pages get a private copy-on-write mapping first (mach_vm_protect with VM_PROT_COPY), only the pages asked for,
+# so the rest of the view still follows the file. WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off.
+silver_writecopy_private() { # <dlls/ntdll/unix>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/virtual.c'
+mark = 'silver-writecopy-private v1'
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+s = open(path).read()
+if mark in s:
+    print('silver_writecopy_private: already'); sys.exit(0)
+edits = [
+  ('''/***********************************************************************
+ *           set_protection
+ *
+ * Set page protections on a range of pages
+ */
+''',
+   '''/***********************************************************************
+ *           make_pages_private
+ *
+ * ''' + tag + ''', from athei/wine df1277f66d3c (lgpl-2.1-or-later).
+ * Replace the shared pages in a range of a view without write access with a private copy-on-write
+ * mapping of the same pages. virtual_mutex must be held by caller.
+ * WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off (the write then reaches the file, as before).
+ */
+static BOOL make_pages_private( void *base, size_t size )
+{
+#ifdef __APPLE__
+    static int enabled = -1;
+    char *start, *addr = ROUND_ADDR( base, host_page_mask );
+    char *end = addr + ROUND_SIZE( base, size, host_page_mask );
+    kern_return_t kr;
+
+    if (enabled < 0)
+    {
+        const char *env = getenv( "WINE_SILVER_WRITECOPY_PRIVATE" );
+        enabled = !(env && env[0] == '0' && !env[1]);
+    }
+    if (!enabled) return TRUE;
+
+    while (addr < end)
+    {
+        /* VM_PROT_COPY loses writes that other threads make to the page during the call. A page that is
+         * copy-on-write already is private and may be written, any other page of such a view is not
+         * writable. */
+        for (start = addr; addr < end; addr += host_page_size)
+            if (get_host_page_vprot( addr ) & VPROT_WRITECOPY) break;
+
+        if (start == addr)
+        {
+            addr += host_page_size;
+            continue;
+        }
+        if ((kr = mach_vm_protect( mach_task_self(), (mach_vm_address_t)start, addr - start, FALSE,
+                                   VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY )))
+        {
+            ERR( "failed to make %p-%p private, error %d\\n", start, addr, kr );
+            mprotect_range( base, size, 0, 0 );
+            return FALSE;
+        }
+    }
+#endif
+    return TRUE;
+}
+
+
+/***********************************************************************
+ *           set_protection
+ *
+ * Set page protections on a range of pages
+ */
+'''),
+  ('''    if (!set_vprot( view, base, size, vprot | VPROT_COMMITTED )) return STATUS_ACCESS_DENIED;
+    return STATUS_SUCCESS;
+}
+''',
+   '''    /* ''' + mark + ''': map_file_into_view() may have mapped a view without write access shared, and a
+     * write to its copy-on-write pages would then reach the file and the other views */
+    if ((vprot & VPROT_WRITECOPY) && !(view->protect & (VPROT_WRITE | VPROT_WRITECOPY)) &&
+        !make_pages_private( base, size ))
+        return STATUS_ACCESS_DENIED;
+    if (!set_vprot( view, base, size, vprot | VPROT_COMMITTED )) return STATUS_ACCESS_DENIED;
+    return STATUS_SUCCESS;
+}
+'''),
+]
+for old, new in edits:
+    if s.count(old) != 1: sys.exit('ERROR silver_writecopy_private: anchor not found once in dlls/ntdll/unix/virtual.c')
+    s = s.replace(old, new)
+open(path, 'w').write(s)
+print('silver_writecopy_private: done')
+PY
+}
+
 SILVER_EDITS="
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
@@ -1325,6 +1433,13 @@ silver_tzpoll dlls/ntdll/unix|ntdll: once the official launcher has started the 
 silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WINE_SILVER_YIELD_SPIN_US (default 500) sleeps WINE_SILVER_YIELD_SLEEP_US (default 50, 0 = off) per yield until it does other work
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
+silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
+silver_xinput_name dlls/winexinput.sys|winexinput: the devices made for a controller get a new name every time, so a controller that comes back very quickly does not fail on the name of the old one
+silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
+silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
+silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
+silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
+silver_pad_nowait dlls/xinput1_3/main.c|xinput: the thread that watches the controllers no longer waits for a read that another thread has started again, so it does not stop for good when XInputEnable is called just as a controller goes away
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
@@ -1347,11 +1462,12 @@ silver_wow64_redirect_env .|wow64: the 32-bit bottle check reads its variable on
 silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no longer leaves the loader lock taken (no thread could start or end after it); it ends right after the unlock
 silver_try_nomask .|include, ntdll: a fault caught by a unix-side __TRY no longer resets the signal mask of every thread (macOS longjmp uses sigprocmask); signals got into other threads' server calls (32-bit hangs, wrong server replies)
 silver_kill_in_winemac .|winemac: a thread killed while winemac held one of its locks (device_data_mutex for every new memory DC) or was in malloc no longer leaves it taken (every later CreateCompatibleDC hung)
+silver_writecopy_private dlls/ntdll/unix|ntdll: a write through PAGE_WRITECOPY (or WriteProcessMemory) on a view mapped without write access stays in that view, as on Windows, instead of reaching the file and the section's other views, and VirtualProtect to PAGE_WRITECOPY works on a file opened read-only (from athei/wine df1277f66d3c; WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off)
 "
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
 SILVER_DXMT_EDITS="
-silver_dxmt_patches|DXMT: fixes from Endfield_FineWine for this DXMT version (runtime/patches/dxmt-<version>, see its README.md; none for v0.80)
+silver_dxmt_patches|DXMT: fixes from Endfield_FineWine and athei/dxmt for this DXMT version (runtime/patches/dxmt-<version>, see its README.md; none for v0.80)
 silver_dxmt_timestamp|DXMT d3d11: a TIMESTAMP query's value is ready once an event issued after it is signalled (the game reads it once, right then)
 silver_dxmt_getdata|DXMT d3d11: a thread spinning on one not-ready query waits for the GPU's next signal on DXMT's shared event (at most 1 ms a time) instead of polling on (WINE_SILVER_DXMT_POLL_WAIT_MS=0 turns it off)
 silver_dxmt_vram|DXMT dxgi: on unified memory one value from the RAM size is the adapter's video memory and the local budget; the non-local budget is 0
@@ -1510,6 +1626,37 @@ print('applied ' + mark)
 PY
 }
 
+# winebus takes a device that went away off its list twice: when the bus reports it gone, and again when the
+# PnP manager removes it. list_remove() leaves the entry's own links alone, so the second time wrote them
+# back into the list. When two or more pads leave at once the PnP manager removes them in another order than
+# the bus reported them, the end of the list then points at a freed entry, and a pad that connects later is
+# added behind that one: it is never started, and no program sees it until Wine itself has restarted.
+silver_bus_unlink() { # <dlls/winebus.sys>
+  python3 -I - "$1/main.c" <<'PY'
+import sys
+mark = 'silver-bus-unlink v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = ('    RtlEnterCriticalSection(&device_list_cs);\n'
+       '    list_remove(&ext->entry);\n'
+       '    RtlLeaveCriticalSection(&device_list_cs);\n')
+new = ('    RtlEnterCriticalSection(&device_list_cs);\n'
+       '    list_remove(&ext->entry);\n'
+       '    list_init(&ext->entry);  /* Silver Palace, ' + mark + ': unlinked twice, see IRP_MN_REMOVE_DEVICE */\n'
+       '    RtlLeaveCriticalSection(&device_list_cs);\n')
+if src.count(old) != 1 or src.count('static void bus_unlink_hid_device(DEVICE_OBJECT *device)\n') != 1:
+    sys.exit('ERROR: dlls/winebus.sys/main.c is not as expected (silver-bus-unlink)')
+src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
 # SDL passes every tiny stick move on to XInput. With sp10 the game switched its button prompts between
 # controller and keyboard while a DualSense was on, so typing in chat was hard; small stick moves (a pad in the
 # hand, a bumped desk) are the suspected cause. This edit gives the SDL game controller's sticks a small dead zone at the centre (values
@@ -1570,6 +1717,269 @@ for old, new in edits:
     if src.count(old) != 1:
         sys.exit('ERROR: dlls/winebus.sys/bus_sdl.c is not as expected (silver-pad-deadzone): ' + old.splitlines()[0].strip())
     src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# A controller connected after the game has started was never found (issue #21). Wine tells every window about
+# a new device before xinput has opened it: plugplay broadcasts WM_DEVICECHANGE first and hands the event to
+# xinput's own listener after that. A game that looks for pads once per message (Unreal Engine) then finds
+# none and does not look again. This edit has xinput tell the windows of its own process once more
+# (DBT_DEVNODES_CHANGED) when a pad is ready to be read, however long opening it took. Pads that are there
+# when the game first asks for one send nothing. WINE_SILVER_PAD_NOTIFY=0 turns it off.
+silver_pad_notify() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-notify v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver_pad_notify' in src:
+    sys.exit('ERROR: dlls/xinput1_3/main.c has a partial silver-pad-notify: run fetch for a new tree')
+helper = ('/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ':\n'
+          ' * plugplay tells the windows about a new pad before this DLL has opened it, so a program that looks\n'
+          ' * once per WM_DEVICECHANGE misses it. Tell this process\'s windows again when the pad can be read. */\n'
+          'static BOOL silver_pad_notify;  /* set once the pads there at the start are open */\n\n'
+          'static BOOL CALLBACK silver_pad_notify_window(HWND hwnd, LPARAM lparam)\n'
+          '{\n'
+          '    DWORD pid = 0;\n\n'
+          '    GetWindowThreadProcessId(hwnd, &pid);\n'
+          '    if (pid == GetCurrentProcessId()) PostMessageW(hwnd, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);\n'
+          '    return TRUE;\n'
+          '}\n\n'
+          'static BOOL silver_pad_notify_wanted(void)\n'
+          '{\n'
+          '    WCHAR value[4];\n'
+          '    DWORD len = GetEnvironmentVariableW(L"WINE_SILVER_PAD_NOTIFY", value, ARRAY_SIZE(value));\n\n'
+          '    return !(len == 1 && value[0] == \'0\');\n'
+          '}\n\n')
+edits = [
+    ('static BOOL try_add_device(const WCHAR *device_path)\n',
+     helper + 'static BOOL try_add_device(const WCHAR *device_path)\n'),
+    ('        WARN("ignoring HID device, failed to initialize\\n");\n'
+     '    else\n'
+     '        return TRUE;\n',
+     '        WARN("ignoring HID device, failed to initialize\\n");\n'
+     '    else\n'
+     '    {\n'
+     '        if (silver_pad_notify) EnumWindows(silver_pad_notify_window, 0);\n'
+     '        return TRUE;\n'
+     '    }\n'),
+    ('    update_controller_list();\n'
+     '    SetEvent(start_event);\n',
+     '    update_controller_list();\n'
+     '    silver_pad_notify = silver_pad_notify_wanted();\n'
+     '    SetEvent(start_event);\n'),
+]
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-notify): ' + old.splitlines()[0].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# xinput's find_opened_device() said that it had found a pad but not in which slot, so a removed pad's own
+# slot was never closed there (its next failed read did that later). With every slot above it in use the
+# answer was slot 4, one past the list: try_remove_device() then locked and cleared other data (the debug
+# channel), and the thread that watches the pads ended, so later changes were not seen. Newer Wine stores the
+# slot; it also cancels the read that is still pending before it frees the buffers, and waits only if there
+# was something to cancel.
+silver_pad_slot() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-slot v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    ('        else if (!wcsicmp(device_path, controllers[i - 1].device_path)) return TRUE;\n',
+     '        else if (!wcsicmp(device_path, controllers[i - 1].device_path))\n'
+     '        {\n'
+     '            *free_slot = i - 1;  /* Silver Palace, ' + mark + ': try_remove_device() closes this slot */\n'
+     '            return TRUE;\n'
+     '        }\n'),
+    ('    if (find_opened_device(device_path, &i))\n'
+     '        controller_destroy(&controllers[i], TRUE);\n',
+     '    if (find_opened_device(device_path, &i))\n'
+     '        controller_destroy(&controllers[i], FALSE);\n'),
+    ('    CancelIoEx(controller->device, &controller->hid.read_ovl);\n'
+     '    WaitForSingleObject(controller->hid.read_ovl.hEvent, INFINITE);\n',
+     '    if (CancelIoEx(controller->device, &controller->hid.read_ovl))\n'
+     '        WaitForSingleObject(controller->hid.read_ovl.hEvent, INFINITE);\n'),
+]
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-slot): ' + old.splitlines()[0].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# A pad whose read fails is closed without controller_disable(), and its "enabled" stayed set. When the read
+# failed inside XInputEnable(TRUE), so on a thread of the program, the thread that watches the pads could take
+# the closed pad for a live one and wait on its cleared event: the wait failed ("wait failed in the update
+# thread, ret 4294967295, error 6"), the thread ended, and the program saw no controller change after that.
+# Newer Wine clears "enabled" there too.
+silver_pad_wait() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-wait v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = ('        if (!already_removed) controller_disable(controller);\n'
+       '        CloseHandle(controller->device);\n')
+new = ('        if (!already_removed) controller_disable(controller);\n'
+       '        controller->enabled = FALSE;  /* Silver Palace, ' + mark + ': the update thread must not wait for it */\n'
+       '        CloseHandle(controller->device);\n')
+if src.count(old) != 1:
+    sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-wait)')
+src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# The update thread wakes when a pad's read_event is set and then reads the result with
+# GetOverlappedResult(wait = TRUE), without the pad's lock. XInputEnable on another thread can meanwhile
+# cancel that read and start a new one, which resets the event. If the pad has just gone away the new read
+# fails at once: the event stays reset, the result stays "pending", and controller_enable() destroys the
+# pad. The update thread then waited for that event for good, so no controller change was seen again until
+# the program was started again. It only gets here after the event was set, so a result that is still
+# pending belongs to a newer read, whose own event wakes the thread again: no need to wait.
+silver_pad_nowait() { # <dlls/xinput1_3/main.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pad-nowait v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = ('    if (!GetOverlappedResult(controller->device, &controller->hid.read_ovl, &read_len, TRUE))\n'
+       '    {\n'
+       '        if (GetLastError() == ERROR_OPERATION_ABORTED) return;\n')
+new = ('    if (!GetOverlappedResult(controller->device, &controller->hid.read_ovl, &read_len, FALSE))  /* Silver Palace, ' + mark + ' */\n'
+       '    {\n'
+       '        if (GetLastError() == ERROR_IO_INCOMPLETE) return;  /* ' + mark + ': a newer read, its event wakes us */\n'
+       '        if (GetLastError() == ERROR_OPERATION_ABORTED) return;\n')
+if src.count(old) != 1:
+    sys.exit('ERROR: dlls/xinput1_3/main.c is not as expected (silver-pad-nowait)')
+src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# winexinput names the two devices it makes for a pad after the address of the pad's winebus device. When a pad
+# goes and another comes quickly, the new winebus device can get the address of the old one while the old
+# pair is still there: IoCreateDevice fails ("failed to create gamepad device, status 0xc0000035") and the
+# new pad is lost until it is connected again. A number that is new for every pair keeps the names apart;
+# nothing else in Wine reads them.
+silver_xinput_name() { # <dlls/winexinput.sys>
+  python3 -I - "$1/main.c" <<'PY'
+import sys
+mark = 'silver-xinput-name v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    (r'''    NTSTATUS status;
+
+    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&0",
+             device->DriverObject, fdo->bus_device);
+''',
+     r'''    NTSTATUS status;
+    static LONG name_index;  /* Silver Palace, ''' + mark + r''': a name is never used twice */
+    ULONG index = (ULONG)InterlockedIncrement(&name_index);
+
+    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&%lu&0",
+             device->DriverObject, fdo->bus_device, index);
+'''),
+    (r'''    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&1",
+             device->DriverObject, fdo->bus_device);
+''',
+     r'''    swprintf(name, ARRAY_SIZE(name), L"\\Device\\WINEXINPUT#%p&%p&%lu&1",
+             device->DriverObject, fdo->bus_device, index);
+'''),
+]
+if src.count('static NTSTATUS create_child_pdos(DEVICE_OBJECT *device)\n') != 1:
+    sys.exit('ERROR: dlls/winexinput.sys/main.c is not as expected (silver-xinput-name): create_child_pdos')
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/winexinput.sys/main.c is not as expected (silver-xinput-name): ' + old.strip().splitlines()[-2].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# hidclass names a controller's HID device the same way, after the address of its winebus device, and fails
+# the same way (STATUS_OBJECT_NAME_COLLISION, 177 and 2100 times in two runs that unplugged and replugged
+# a pad all the time): the new pad gets no HID device. The same number in the name helps here too. Nothing
+# reads the name back: the ids come from device_id and instance_id, the interface paths from the instance id.
+silver_hid_name() { # <dlls/hidclass.sys/pnp.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-hid-name v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = r"""    NTSTATUS status;
+    INT i;
+
+    for (i = 0; i < fdo->device_desc.CollectionDescLength; ++i)
+    {
+        if (fdo->device_desc.CollectionDescLength > 1)
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p&%d", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject, i );
+        else
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject );
+"""
+new = r"""    NTSTATUS status;
+    INT i;
+    static LONG name_index;  /* Silver Palace, """ + mark + r""": a name is never used twice */
+    ULONG index = (ULONG)InterlockedIncrement( &name_index );
+
+    for (i = 0; i < fdo->device_desc.CollectionDescLength; ++i)
+    {
+        if (fdo->device_desc.CollectionDescLength > 1)
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p&%lu&%d", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject, index, i );
+        else
+            swprintf( pdo_name, ARRAY_SIZE(pdo_name), L"\\Device\\HID#%p&%p&%lu", device->DriverObject,
+                      fdo->base.hid.PhysicalDeviceObject, index );
+"""
+if src.count('static NTSTATUS create_child_pdos( minidriver *minidriver, DEVICE_OBJECT *device )\n') != 1 or src.count(old) != 1:
+    sys.exit('ERROR: dlls/hidclass.sys/pnp.c is not as expected (silver-hid-name): create_child_pdos')
+src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
 print('applied ' + mark)

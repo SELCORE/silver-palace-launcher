@@ -1,0 +1,50 @@
+dxmt: Don't hand out a command list's part of a dynamic buffer twice.
+from github.com/athei/dxmt cdd5fc6 by Alexander Theißen
+
+After ExecuteCommandList a dynamic buffer has the allocation the list
+wrote, and the immediate context's next Map with DISCARD took the
+suballocation behind the list's last one. When the list ran again, the
+one after that got the same suballocation, which draws before it can
+still read.
+
+The immediate context now takes an allocation of its own while the list
+exists.
+
+https://github.com/athei/mach9/issues/574
+
+diff --git a/src/dxmt/dxmt_dynamic.cpp b/src/dxmt/dxmt_dynamic.cpp
+index ce7941e..5d3ecc0 100644
+--- a/src/dxmt/dxmt_dynamic.cpp
++++ b/src/dxmt/dxmt_dynamic.cpp
+@@ -64,7 +64,8 @@ DynamicBuffer::recycle(uint64_t current_seq_id, Rc<BufferAllocation> &&allocatio
+ 
+ uint32_t
+ DynamicBuffer::nextSuballocation() {
+-  if (name_->hasSuballocatoin(name_suballocation_ + 1)) {
++  /* Each run of the list goes back to its own last suballocation, and the GPU can still read those after it. */
++  if (!owned_by_command_list_ && name_->hasSuballocatoin(name_suballocation_ + 1)) {
+     return ++name_suballocation_;
+   }
+   return 0;
+diff --git a/src/dxmt/dxmt_dynamic.hpp b/src/dxmt/dxmt_dynamic.hpp
+index 9ee3b1d..25c8bbd 100644
+--- a/src/dxmt/dxmt_dynamic.hpp
++++ b/src/dxmt/dxmt_dynamic.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "dxmt_buffer.hpp"
+ #include "dxmt_texture.hpp"
++#include <atomic>
+ #include <queue>
+ 
+ namespace dxmt {
+@@ -49,7 +50,8 @@ private:
+   dxmt::mutex mutex_;
+   Rc<BufferAllocation> name_;
+   uint32_t name_suballocation_ = 0;
+-  bool owned_by_command_list_ = false;
++  /* Set while a command list can run again and use the suballocations of name_ from the first on. */
++  std::atomic<bool> owned_by_command_list_ = false;
+ };
+ 
+ class DynamicLinearTexture {

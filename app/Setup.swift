@@ -12,6 +12,9 @@ struct SetupModePicker: View {
     @State var custom = false
     @State private var starting = false   // 두 번 눌러도 한 번만
     @State private var showLicense = false
+    @State private var showFindGame = false
+    /// 이미 쓰던 사람이 D3DMetal 사용권 때문에 다시 본 화면이에요: 쓰던 설정은 바꾸지 않아요
+    @AppStorage(FirstRunSetup.keepKey) private var keepSettings = false
     @State private var showAdvanced = false   // 커스텀 설정의 고급 칸은 접힌 채로 시작해요
     @AppStorage("autoUpdateInstall") private var autoUpdateInstall = true   // Runner.autoInstallKey
     @AppStorage("menuBarIcon") private var menuBarIcon = true
@@ -36,9 +39,12 @@ struct SetupModePicker: View {
         }
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showLicense) { D3DMetalLicenseSheet(r: r, ver: r.d3dmetalDLVersions.first ?? "4", readOnly: true) }
+        .sheet(isPresented: $showFindGame) { FindGameSheet(r: r) }
         // 새로 설치하는 사람은 tpshell을 끈 채로 시작해요 (사용자 결정 2026-12-14: 꺼도 게임이 켜졌고, 켜면 계정 정지 위험 안내가 붙어요).
         // 이미 쓰던 사람의 값은 건드리지 않아요 (이 화면은 새로 설치할 때만 떠요). 커스텀 설정에서 다시 켤 수 있어요.
-        .onAppear { if !UserDefaults.standard.bool(forKey: "setupTpshellOff") {
+        .onAppear {
+        if keepSettings { return }
+        if !UserDefaults.standard.bool(forKey: "setupTpshellOff") {
             UserDefaults.standard.set(true, forKey: "setupTpshellOff")
             r.toggle("tpshell").wrappedValue = false
         }
@@ -75,11 +81,15 @@ struct SetupModePicker: View {
                 Text("한 번 누르면 게임 받기까지 이어서 해요. 게임사 약관 동의와 로그인만 직접 해 주세요.")
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
             }
-            startButton { start(recommended: true) }
+            startButton { start(recommended: !keepSettings) }
             licenseLine
-            Button("커스텀 설정") { custom = true }
-                .buttonStyle(.plain).underline().focusable(false).disabled(starting)
-                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+            HStack(spacing: 16) {
+                Button("커스텀 설정") { custom = true }
+                // 다른 앱이나 외장 디스크에 받아 둔 사람이 42GB를 다시 받지 않게
+                if r.game.isEmpty { Button("이미 받았어요…") { showFindGame = true } }
+            }
+            .buttonStyle(.plain).underline().focusable(false).disabled(starting)
+            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
         }
         .padding(20)
     }
@@ -228,14 +238,18 @@ struct SetupModePicker: View {
 
 /// 처음이거나 언어를 바꿔 다시 켜졌으면 처음 설정 화면을 띄워요. 게임을 가져오는 것처럼 다른 일을 하는 동안에는 비켜 있어요
 struct FirstRunSetup: ViewModifier {
-    static let needKey = "needSetupMode"
+    static let needKey = "needSetupMode", keepKey = "setupKeepSettings"
     @ObservedObject var r: Runner
     @AppStorage(needKey) private var need = false
     @AppStorage(AppLanguage.chosenKey) private var chosen: String?
     func body(content: Content) -> some View {
-        let show = (need || chosen == nil) && !r.busy
+        let open = need || chosen == nil, show = open && !r.busy
         content.disabled(show).overlay {   // 뒤의 큰 단추도 Return을 받아요: 이 화면이 떠 있는 동안에는 막아요
-            if show { SetupModePicker(r: r) { AppLanguage.choose(.current); need = false } }
+            // 일하는 동안에는 없애지 않고 숨겨요: 커스텀 설정에서 고르던 자리가 그대로 남게 (Wine 종류를 바꾸면 바로 받아요)
+            if open {
+                SetupModePicker(r: r) { AppLanguage.choose(.current); need = false; UserDefaults.standard.removeObject(forKey: Self.keepKey) }
+                    .opacity(show ? 1 : 0).allowsHitTesting(show).disabled(!show)
+            }
         }
     }
 }
@@ -250,7 +264,9 @@ extension Runner {
 
     /// 설치 단추: 아직 사용권에 동의한 적이 없으면 처음 설정 화면을 다시 띄워 거기서 시작하게 해요
     func startInstall() {
-        if wantsLicense && licenseArgs.isEmpty { UserDefaults.standard.set(true, forKey: FirstRunSetup.needKey) } else { installAll() }
+        guard wantsLicense && licenseArgs.isEmpty else { installAll(); return }
+        if AppLanguage.chosen != nil { UserDefaults.standard.set(true, forKey: FirstRunSetup.keepKey) }
+        UserDefaults.standard.set(true, forKey: FirstRunSetup.needKey)
     }
     /// 처음 설정 화면의 단추. 추천 설정을 다 넣은 다음에 설치를 시작해요: Wine 종류(메모리 8GB면 저사양)를 설치가 읽어요.
     /// 추천 설정을 못 넣어도 설치는 해요 (기본값 그대로). done은 화면을 닫아요.

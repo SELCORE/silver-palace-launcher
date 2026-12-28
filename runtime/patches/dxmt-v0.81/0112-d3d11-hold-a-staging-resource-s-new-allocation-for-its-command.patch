@@ -1,0 +1,29 @@
+d3d11: Hold a staging resource's new allocation for its command.
+from github.com/athei/dxmt 8ddcb8c by Alexander Theißen
+
+Map for writing gives a staging resource that the GPU still reads a new
+allocation, and queued a command that looked it up in the resource's
+pool by index. The encoding thread runs that command without the pool's
+lock while a later Map can add to the pool and move its storage, so it
+could read freed memory.
+
+The command now holds the allocation.
+
+
+diff --git a/src/d3d11/d3d11_context_imm.cpp b/src/d3d11/d3d11_context_imm.cpp
+index a7a70cc..5c9d4c8 100644
+--- a/src/d3d11/d3d11_context_imm.cpp
++++ b/src/d3d11/d3d11_context_imm.cpp
+@@ -263,8 +263,10 @@ public:
+           // can't guarantee a full overwrite
+           std::memcpy(staging->mappedMemory(next_name), staging->mappedImmediateMemory(), staging->length);
+           staging->updateImmediateName(current_seq_id, next_name);
+-          EmitST([staging, next_name](ArgumentEncodingContext &enc) mutable { 
+-            auto _ = staging->buffer()->rename(staging->allocation(next_name));
++          // the pool can grow while the encoding thread runs this
++          EmitST([buffer = staging->buffer(),
++                  next = staging->allocation(next_name)](ArgumentEncodingContext &enc) mutable {
++            auto _ = buffer->rename(std::move(next));
+           });
+           result = StagingMapResult::Mappable;
+         }

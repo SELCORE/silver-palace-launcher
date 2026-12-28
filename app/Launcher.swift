@@ -60,7 +60,10 @@ final class Runner: ObservableObject {
     @Published var status: [String: String] = [:]
     @Published var settings: [String: String] = [:]
     @Published var newVersion: String?     // GitHub 릴리스에 있는 새 런처 버전
-    @Published var notice: String?         // 알림 창에 띄울 한 줄
+    @Published var notice: String? {       // 알림 창에 띄울 한 줄
+        didSet { if notice == nil, !waitingNotices.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated { Runner.shared.nextNotice() } } } }
+    }
+    private var waitingNotices: [(text: String, actions: [(title: String, run: () -> Void)])] = []
     @Published var noticeActions: [(title: String, run: () -> Void)] = []
     /// 공식 실행기가 뒤에서 받는 상태 (download-status)
     @Published var dl: [String: String] = [:]
@@ -746,8 +749,7 @@ final class Runner: ObservableObject {
         status = s
         // 데이터 폴더를 옮겨 둔 외장 디스크가 빠져 있으면 한 번 알려요 (다시 연결하면 상태 확인에서 저절로 이어져요)
         if homeMissing && !wasMissing {
-            notice = String(localized: "‘\(homeDisk)’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요.")
-            noticeActions = []
+            showNotice(String(localized: "‘\(homeDisk)’ 디스크가 연결되어 있지 않아요. 게임과 Wine이 이 디스크에 있어서, 연결하기 전에는 게임을 켜거나 받을 수 없어요. 디스크를 연결하면 런처가 저절로 알아채고 이어서 쓸 수 있어요."), actions: [])
         }
         statusLoaded = true
         if !first {
@@ -763,7 +765,7 @@ final class Runner: ObservableObject {
             logLine(text)
             let fixes = gpuStallFixes()
             if !fixes.isEmpty { text += " " + String(localized: "또 멈추면 아래 설정을 꺼 보세요. 다음 게임시작부터 적용돼요.") }
-            tellOnce("gpu", text, fixes)
+            tellOnce("gpu.restart", text, fixes)
             // 끈 뒤 감시꾼이 남기는 GPU 멈춤 기록(gpu_crash)으로 같은 알림을 또 띄우지 않게 해요
             UserDefaults.standard.set(Date().timeIntervalSince1970 + 120, forKey: "gpuCrashSeen")
             warmBlocked = true
@@ -1018,7 +1020,7 @@ final class Runner: ObservableObject {
         playAttempt(0)
     }
     /// 게임시작 전에 한 번만 알려 줄 것들 (macOS 27보다 낮음, 메모리 16GB보다 적음, 기본 브라우저가 사파리). 없으면 nil.
-    /// macOS와 메모리는 처음 설정 화면(Setup.swift)에서 이미 보여 줬으면 빠져요. macOS는 버전이 바뀌면 다시 알려요.
+    /// macOS와 메모리는 처음 설정 화면(Setup.swift)에서 이미 보여 줬으면 빠져요.
     func firstPlayNotice() -> (text: String, fixes: [(title: String, run: () -> Void)], seen: () -> Void)? {
         let d = UserDefaults.standard
         var texts = MacNotice.unseen, fixes: [(title: String, run: () -> Void)] = []
@@ -1584,8 +1586,18 @@ final class Runner: ObservableObject {
         if AskOnce.first(id, about ?? noticeAbout) { showNotice(text, actions: actions) }
     }
     func showNotice(_ text: String, actions: [(title: String, run: () -> Void)]) {
+        // 창은 하나뿐이에요: 떠 있는 것을 덮지 않고, 닫히면 이어서 띄워요 (한 번만 알리는 것이 못 본 채 사라지지 않게)
+        guard notice == nil else {
+            if notice != text && !waitingNotices.contains(where: { $0.text == text }) { waitingNotices.append((text, actions)) }
+            return
+        }
         noticeActions = actions
         notice = text
+    }
+    private func nextNotice() {
+        guard notice == nil, !waitingNotices.isEmpty else { return }
+        let n = waitingNotices.removeFirst()
+        showNotice(n.text, actions: n.actions)
     }
 
     // MARK: 문제 보고, 플레이 시간

@@ -1,0 +1,55 @@
+d3d11: Stop the pipeline cache's compile workers before freeing their tasks.
+from github.com/athei/dxmt 6ab11df by Alexander Theißen
+
+PipelineCache declared its task scheduler before the shaders and
+pipelines, so it was destroyed after them: the compile tasks the
+workers run, and the shaders they compile, were freed while the
+workers could still run or pop them. A worker woken by the destructor
+also took a task from the queue before it checked the stop flag.
+
+Declare the scheduler after what it runs, so it joins its workers
+first, and let a worker leave without taking another task once the
+scheduler is destroyed. The queued tasks are dropped; nothing waits
+for them once the device has waited for its command queue.
+
+
+diff --git a/src/d3d11/d3d11_pipeline_cache.cpp b/src/d3d11/d3d11_pipeline_cache.cpp
+index ec17d04..c55dfe9 100644
+--- a/src/d3d11/d3d11_pipeline_cache.cpp
++++ b/src/d3d11/d3d11_pipeline_cache.cpp
+@@ -190,8 +190,6 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
+ 
+   ShaderCache& scache_;
+ 
+-  task_scheduler<ThreadpoolWork *> scheduler_;
+-
+   MTLD3D11Device *device;
+   StateObjectCache<D3D11_BLEND_DESC1, IMTLD3D11BlendState> blend_states;
+ 
+@@ -217,6 +215,10 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
+   std::unordered_map<ManagedShader, std::unique_ptr<MTLCompiledComputePipeline>> pipelines_cs_;
+   dxmt::mutex mutex_cs_;
+ 
++  // Declared after the shaders and pipelines it runs, so that it is destroyed
++  // first: its destructor joins the workers before they are freed
++  task_scheduler<ThreadpoolWork *> scheduler_;
++
+   CachedSM50Shader *CreateShader(const void *pBytecode,
+                                  uint32_t BytecodeLength) {
+     auto sha1 = Sha1HashState::compute(pBytecode, BytecodeLength);
+diff --git a/src/dxmt/dxmt_tasks.hpp b/src/dxmt/dxmt_tasks.hpp
+index ea889f9..3a289ec 100644
+--- a/src/dxmt/dxmt_tasks.hpp
++++ b/src/dxmt/dxmt_tasks.hpp
+@@ -91,6 +91,11 @@ task_scheduler<Task>::worker_func() {
+         });
+       }
+ 
++      // A destroyed scheduler drops the queued tasks; their owner frees them
++      // once the destructor has joined the workers
++      if (destroyed.load())
++        break;
++
+       if (!task_continuation_queue_.empty()) {
+         task = task_continuation_queue_.front();
+         task_continuation_queue_.pop();

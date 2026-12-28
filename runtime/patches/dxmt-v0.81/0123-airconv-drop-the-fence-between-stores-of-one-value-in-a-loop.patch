@@ -1,0 +1,94 @@
+airconv: Drop the fence between stores of one value in a loop.
+from github.com/athei/dxmt d6922f2 by Alexander Theißen
+
+A loop that stores one value to a list of texels, as a clear does, had a
+fence in each turn: the converter cannot tell that two entries of the
+list are not the same. It does not matter which of two equal stores
+Metal keeps, so the fence is dropped if each turn stores the same value:
+a constant, one from before the loop, or one of a constant buffer. A
+store or an atomic with another value that can follow still keeps it.
+
+Both stores have to go through the same UAV register, as the same value
+can be other bits in a view of another format.
+
+https://github.com/athei/mach9/issues/484
+
+diff --git a/src/airconv/transforms/drop_texture_fences.cpp b/src/airconv/transforms/drop_texture_fences.cpp
+index fa4f4d7..8746725 100644
+--- a/src/airconv/transforms/drop_texture_fences.cpp
++++ b/src/airconv/transforms/drop_texture_fences.cpp
+@@ -59,6 +59,42 @@ IsWrite(const CallInst &Call) {
+   return IsStore(Call) || Callee(Call).startswith("air.atomic_");
+ }
+ 
++/* What the call stores, or null if it is an atomic with a result. */
++static Value *
++StoredValue(const CallInst &Write) {
++  if (!IsStore(Write))
++    return nullptr;
++  if (Callee(Write).startswith("air.atomic_store_"))
++    return Write.getArgOperand(1);
++  return Write.getArgOperand(Callee(Write).contains("_array") ? 3 : 2);
++}
++
++/**
++ * Whether the value is the same in each turn of the loops it is computed in: made of values from outside of them and of
++ * constant memory, as the converter loads a constant buffer again at each use. Depth bounds the search.
++ */
++static bool
++Fixed(const Value *V, const LoopInfo &LI, unsigned Depth = 0) {
++  auto *Def = dyn_cast<Instruction>(V);
++  if (!Def || !LI.getLoopFor(Def->getParent()))
++    return true;
++  auto *Load = dyn_cast<LoadInst>(Def);
++  if (Depth == 16 || isa<PHINode>(Def) || isa<CallBase>(Def) ||
++      (Load ? Load->getPointerAddressSpace() != 2 : Def->mayReadOrWriteMemory()))
++    return false;
++  return all_of(Def->operands(), [&](const Use &Operand) { return Fixed(Operand, LI, Depth + 1); });
++}
++
++/**
++ * Whether the two store one value, as a loop that clears a list of texels does. Then it does not matter which of them
++ * Metal keeps.
++ */
++static bool
++SameValue(const CallInst &A, const CallInst &B, const LoopInfo &LI) {
++  auto *Value = StoredValue(A);
++  return Value && Value == StoredValue(B) && Fixed(Value, LI);
++}
++
+ /**
+  * Whether the later access cannot start before the read is done, as it uses the read's result. A value that only some
+  * ways to it take from the read does not count. Seen breaks cycles.
+@@ -519,8 +555,10 @@ NeedlessFences(Function &F, ArrayRef<CallInst *> Fences, unsigned StoreFence, Fu
+              any_of(Later.args(), [&](const Use &Operand) { return Uses(Operand, *Access, Seen); });
+     };
+     if (none_of(AccessesAfter(Access, StoreFence, DL), [&](CallInst *Later) {
+-          return !Other(*Later) && !Texture.Different(Slot(Later->getArgOperand(0), DL)) &&
+-                 !Texels.Apart(Access, Later);
++          /* Through a view of another format the same value can be other bits. */
++          Slot Target(Later->getArgOperand(0), DL);
++          return !Other(*Later) && !Texture.Different(Target) &&
++                 !(Texture.Same(Target) && SameValue(*Access, *Later, LI)) && !Texels.Apart(Access, Later);
+         }))
+       Found.push_back(Fence);
+   }
+diff --git a/src/airconv/transforms/drop_texture_fences.hpp b/src/airconv/transforms/drop_texture_fences.hpp
+index e729b9a..5a24358 100644
+--- a/src/airconv/transforms/drop_texture_fences.hpp
++++ b/src/airconv/transforms/drop_texture_fences.hpp
+@@ -18,10 +18,10 @@ void MarkStoreFence(CallInst *Fence, StoreFence Kind);
+ 
+ /**
+  * Drops the marked fences that no other access needs: one stays only if a later access of its kind by the same thread, or
+- * an earlier one if the fence is before the store, can name the same texel, or if the pass cannot tell. A read whose
+- * result the later access uses needs none. The converter has one after each store or read that such an access can
+- * follow (find_store_fences, find_atomic_stores), but most threads take texels of their own, as a downsampler does, and
+- * a fence makes the thread wait for the store.
++ * an earlier one if the fence is before the store, can name the same texel, or if the pass cannot tell. A later store of
++ * the same value through the same view needs none, nor does a read whose result the later access uses. The converter
++ * has one after each store or read that such an access can follow (find_store_fences, find_atomic_stores), but most
++ * threads take texels of their own, as a downsampler does, and a fence makes the thread wait for the store.
+  *
+  * The converter's other fences stay, and a marked one is not needed where one of those follows before the texture's
+  * next store or atomic. The marks are removed.

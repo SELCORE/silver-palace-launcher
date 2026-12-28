@@ -21,7 +21,8 @@ export HOME="$T/user" SILVER_HOME="$T/a home"; mkdir -p "$HOME"; unset SILVER_CO
 cp "$CORE_FILE" "$T/silvercore"
 ./test/one-file.sh --lib > "$T/lib.sh"
 H="$SILVER_HOME"; C="$H/prefix/drive_c"; PASS=0 FAIL=0
-tree() { perl -MFile::Find -e 'chdir $ARGV[0] or exit; my @o; find({no_chdir => 1, wanted => sub { my $f = $_; if (-d $f && !-l $f) { push @o, "$f/" } else { my $t = ""; if (open(my $h, "<", $f)) { local $/; $t = <$h> // "" } $t = "a time\n" if $f eq "./.runtime-updated" && $t =~ /^\d{10}\n$/; $t =~ s/\n/ | /g; push @o, "$f: $t" } }}, "."); print map { "$_\n" } sort @o' "$H"; }
+# not in the tree: the note that the shell took over (logs/core-failed.log), only the swift side writes one
+tree() { perl -MFile::Find -e 'chdir $ARGV[0] or exit; my @o; find({no_chdir => 1, wanted => sub { my $f = $_; if (-d $f && !-l $f) { push @o, "$f/" } else { my $t = ""; if (open(my $h, "<", $f)) { local $/; $t = <$h> // "" } $t = "a time\n" if $f eq "./.runtime-updated" && $t =~ /^\d{10}\n$/; $t =~ s/\n/ | /g; push @o, "$f: $t" } }}, "."); print map { "$_\n" } sort grep { !m{^\./logs/(core-failed\.log: .*)?$}s } @o' "$H"; }
 put() { mkdir -p "$1/deep/er"; echo "$2" > "$1/name"; echo "$2" > "$1/deep/er/file"; }   # <folder> <what it is>
 state() { # <record> <wine old previous, like 101> <environment> <shader folders>
   rm -rf "$H"; mkdir -p "$C" "$H/cache"

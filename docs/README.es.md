@@ -59,9 +59,9 @@ Aún sin informes: macOS 26.3 a 26.5, Mac con 8 GB, chips M1 y M2 básicos, y FP
 
 ## Primeros pasos
 
-La primera vez que lo abres, el launcher te pregunta el idioma. Puedes elegir entre los 12 idiomas del juego (el de tu Mac ya viene marcado) y cambiarlo después en **Configuración > General**, también junto con el idioma de los textos del juego.
+El launcher se abre en el idioma de tu Mac. Puedes elegir otro de los 12 idiomas del juego arriba en la primera pantalla o después en **Configuración > General**, también junto con el idioma de los textos del juego.
 
-El botón grande de abajo a la derecha muestra el siguiente paso. Solo tienes que pulsarlo en orden:
+Pulsa **Instalar** una vez. El launcher usa los ajustes recomendados para tu Mac y hace seguidos los pasos 1 a 3. Si algo se interrumpe, el botón grande de abajo a la derecha muestra el siguiente paso:
 
 1. **Preparar**: descarga el Wine compilado para Silver Palace (Silver Wine, unos 295 MB) y crea el entorno de Windows.
 2. **Descargar**: descarga el instalador de PC del [sitio oficial](https://silverpalace.elementagames.com), lo ejecuta en Wine para instalar el launcher oficial y pasa directamente al paso 3. Sigue tú la ventana del instalador y acepta los términos.

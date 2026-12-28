@@ -1,0 +1,74 @@
+airconv: Drop atomics past the end of a buffer view.
+from github.com/athei/dxmt 862689c by Alexander Theißen
+
+An atomic on a raw or structured buffer was not checked against the view's
+length and changed whatever lies behind the view. So did a
+compare-exchange on a typed buffer. D3D11 writes nothing there (D3D11.3
+22.17).
+
+They are bounded as loads and stores are now. The address of an atomic on a
+structured buffer is computed in words, as theirs is: in bytes it wrapped at
+index 2^32 / stride, back into the view.
+
+https://github.com/athei/mach9/issues/579
+
+diff --git a/src/airconv/nt/dxbc_converter_base.cpp b/src/airconv/nt/dxbc_converter_base.cpp
+index 2cd9824..01d2b0b 100644
+--- a/src/airconv/nt/dxbc_converter_base.cpp
++++ b/src/airconv/nt/dxbc_converter_base.cpp
+@@ -2462,12 +2462,9 @@ llvm::Value *
+ Converter::LoadAtomicOpAddress(const AtomicBufferResourceHandle &Handle, const SrcOperand &Address) {
+   if (Handle.StructureStride > 0) {
+     auto Address2D = LoadOperand(Address, kMaskVecXY);
+-    return ir.CreateLShr(
+-        ir.CreateAdd(
+-            ir.CreateMul(ir.getInt32(Handle.StructureStride), ExtractElement(Address2D, 0)),
+-            ExtractElement(Address2D, 1)
+-        ),
+-        2
++    return ir.CreateAdd(
++        ir.CreateMul(ir.getInt32(Handle.StructureStride >> 2), ExtractElement(Address2D, 0)),
++        ir.CreateLShr(ExtractElement(Address2D, 1), 2)
+     );
+   }
+   auto Address1D = LoadOperand(Address, kMaskComponentX);
+@@ -2515,7 +2512,7 @@ Converter::operator()(const InstAtomicBinOp &atomic) {
+ 
+   if (Buf) {
+     auto IntPtrOffset = LoadAtomicOpAddress(Buf.getValue(), atomic.dst_address);
+-    auto Ptr = ir.CreateGEP(ir.getInt32Ty(), Buf->Pointer, {IntPtrOffset});
++    auto Ptr = CreateGEPInt32WithBoundCheck(Buf.getValue(), IntPtrOffset);
+     auto Value = air.CreateAtomicRMW(Op, Ptr, LoadOperand(atomic.src, kMaskComponentX));
+     StoreOperand(atomic.dst_original, Value);
+     return;
+@@ -2574,7 +2571,7 @@ Converter::operator()(const InstAtomicImmCmpExchange &atomic) {
+ 
+   if (Buf) {
+     auto IntPtrOffset = LoadAtomicOpAddress(Buf.getValue(), atomic.dst_address);
+-    auto Ptr = ir.CreateGEP(ir.getInt32Ty(), Buf->Pointer, {IntPtrOffset});
++    auto Ptr = CreateGEPInt32WithBoundCheck(Buf.getValue(), IntPtrOffset);
+     auto Value = ir.CreateAtomicCmpXchg(
+         Ptr, LoadOperand(atomic.src0, kMaskComponentX), LoadOperand(atomic.src1, kMaskComponentX), {},
+         AtomicOrdering::Monotonic, AtomicOrdering::Monotonic
+@@ -2588,10 +2585,12 @@ Converter::operator()(const InstAtomicImmCmpExchange &atomic) {
+   if (Tex) {
+     llvm::Value *Address = nullptr;
+     llvm::Value *ArrayIndex = nullptr;
++    llvm::Value *OOB = nullptr;
+ 
+     switch (Tex->Logical) {
+     case Texture::texture_buffer:
+       Address = LoadOperand(atomic.dst_address, kMaskComponentX);
++      OOB = ir.CreateICmpUGE(Address, DecodeTextureBufferElement(Tex->Metadata));
+       Address = ir.CreateAdd(Address, DecodeTextureBufferOffset(Tex->Metadata));
+       break;
+     case Texture::texture1d:
+@@ -2616,6 +2615,8 @@ Converter::operator()(const InstAtomicImmCmpExchange &atomic) {
+     default:
+       return;
+     }
++    if (OOB)
++      Address = ir.CreateSelect(OOB, llvm::ConstantInt::getAllOnesValue(Address->getType()), Address);
+     auto [Value, Flag_DISCARDED] = air.CreateAtomicCmpXchg(
+         Tex->Texture, Tex->Handle, Address, LoadOperand(atomic.src0, kMaskAll), LoadOperand(atomic.src1, kMaskAll),
+         ArrayIndex

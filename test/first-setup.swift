@@ -90,6 +90,9 @@ import SwiftUI
         r.crashFix("rt"); wait(5) { r.notice != nil }; _ = close()
         ok("turned off, on again later, crashes: told", next(base + "crash_cause=\(now - 70) rt\n") != nil)
 
+        fresh(base); ok("two things at once: one window", next(base + "crash_cause=\(now - 90) rt\nmem_quit=\(now - 90) 20000\n") != nil && r.notice == nil)
+        wait(3) { r.notice != nil }; ok("the other one after it, not lost", close() != nil); wait(1); ok("and that was all", close() == nil)
+
         fresh(base); ok("gpu hang: told", next(base + "gpu_crash=\(now - 90) 0 0\n") != nil)
         ok("the next one: not", next(base + "gpu_crash=\(now - 60) 0 0\n") == nil)
         ok("game closed before it filled the memory: told", next(base + "mem_quit=\(now - 90) 20000\n") != nil)
@@ -189,6 +192,11 @@ import SwiftUI
         d.set(true, forKey: Runner.licenseKey); r.startInstall(); wait(4) { !did().isEmpty }
         ok("after it was accepted: installs right away", did() == [install], "\(did())")
 
+        fresh(none + "runtime=silver-wine\nprefix=있음\n"); d.set("ko", forKey: AppLanguage.chosenKey)
+        r.startInstall(); w = window(); press(w); wait(4) { did().contains(install) }; wait(0.5)
+        let all = (try? String(contentsOfFile: home + "/did", encoding: .utf8)) ?? ""
+        ok("used it before, only the license is new: no setting is touched", did() == [install] && !all.contains("set tpshell") && !all.contains("set metalfx") && !d.bool(forKey: FirstRunSetup.keepKey), all); w.close()
+
         fresh(); r.finishFirstSetup(recommended: false) {}; wait(4) { !did().isEmpty }
         ok("custom settings stay as picked", did() == [install], "\(did())")
         fresh(settings: "engine=dxmt\n"); r.finishFirstSetup(recommended: false) {}; wait(4) { !did().isEmpty }
@@ -201,10 +209,10 @@ import SwiftUI
         r.finishFirstSetup(recommended: true) { closed = true }; wait(4) { closed }; wait(0.5)
         ok("everything is there already: nothing to install", closed && did() == applied, "\(did())")
 
-        fresh(); let all = MacNotice.unseen.count + (BrowserNotice.isSafari ? 1 : 0), first = r.firstPlayNotice()
-        ok("all first notices are one window", (first == nil) == (all == 0) && (first?.text.components(separatedBy: "\n\n").count ?? 0) == all, "\(all)")
+        fresh(); let count = MacNotice.unseen.count + (BrowserNotice.isSafari ? 1 : 0), first = r.firstPlayNotice()
+        ok("all first notices are one window", (first == nil) == (count == 0) && (first?.text.components(separatedBy: "\n\n").count ?? 0) == count, "\(count)")
         first?.seen(); ok("and it comes once", r.firstPlayNotice() == nil)
-        notices(r, first: all)
+        notices(r, first: count)
         print(failed == 0 ? "all good" : "\(failed) failed")
         d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
     }

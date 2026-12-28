@@ -16,7 +16,7 @@ Necesitas un Mac con chip M1 o posterior, macOS 27 si puedes y unos 125 GB libre
    - Abre el launcher desde **Aplicaciones**. La primera vez macOS lo bloquea, es normal. Pulsa **Aceptar**.
    - Abre **Ajustes del Sistema** > **Privacidad y seguridad**, baja hasta el final y pulsa **Abrir igualmente**.
    - Pulsa **Abrir igualmente** otra vez. El Mac puede pedirte la contraseña o la huella.
-4. Pulsa el botón grande. Elige tu idioma y luego **Configuración rápida (recomendada)** y **Continuar**. Pulsa **Instalar** abajo a la derecha y espera. Si se abre una ventana de instalación, acepta las condiciones e instala.
+4. Pulsa el botón grande. Pulsa **Instalar** una vez y espera. También descarga el juego. Si se abre una ventana de instalación, acepta las condiciones e instala.
 
 ## ¿El juego no se abre?
 

@@ -1,0 +1,24 @@
+d3d11: Free textures opened from a shared handle.
+from github.com/athei/dxmt d505458 by Alexander Theißen
+
+ImportSharedTextureInternal() wrapped the new texture in ref() before
+storing it in a Com pointer, whose constructor adds a reference of its
+own. The texture reached the caller with two references and one owner,
+so the last Release() left one and the texture, its imported Metal
+allocation and its keyed mutex were never freed. Let the Com pointer
+take the only reference besides the caller's, as the create paths do.
+
+
+diff --git a/src/d3d11/d3d11_texture_device.cpp b/src/d3d11/d3d11_texture_device.cpp
+index 0647de1..bdef189 100644
+--- a/src/d3d11/d3d11_texture_device.cpp
++++ b/src/d3d11/d3d11_texture_device.cpp
+@@ -526,7 +526,7 @@ ImportSharedTextureInternal(
+   if (hSharedKeyedMutex & 0xc0000000)
+     keyed_mutex = KeyedMutex::import(pDevice->GetMTLDevice(), hSharedKeyedMutex);
+ 
+-  Com<DeviceTexture<tag>> device_texture = (ref(new DeviceTexture<tag>(&finalDesc, std::move(texture), std::move(keyed_mutex), pDevice)));
++  Com<DeviceTexture<tag>> device_texture = new DeviceTexture<tag>(&finalDesc, std::move(texture), std::move(keyed_mutex), pDevice);
+   return device_texture->QueryInterface(riid, ppTexture);
+ }
+ 

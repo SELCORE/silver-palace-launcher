@@ -92,8 +92,8 @@ Di **Ruang > Folder data** kamu bisa melihat ukurannya, dan dengan **Tampilkan d
 
 - Unduh `SilverPalaceLauncher.dmg` dari [halaman rilis](https://github.com/SELCORE/silver-palace-launcher/releases/latest), buka, lalu seret aplikasinya ke folder **Aplikasi**.
 - Buka dari folder Aplikasi. Kalau diblokir macOS, lihat pertanyaan berikutnya.
-- Pilih bahasa, lalu **Pengaturan cepat (disarankan)**.
-- Tekan tombol besar di kanan bawah secara berurutan: **Siapkan** → **Unduh** → **Unduh game** → **Main**. Nama tombolnya selalu langkah berikutnya.
+- Tekan **Instal** sekali. Pengaturan yang disarankan untuk Mac ini langsung dipakai dan semuanya diunduh, termasuk gimnya. Dengan menekannya, kamu juga menyetujui lisensi D3DMetal dari Apple, yang bisa dibaca tepat di bawah tombol.
+- Setujui sendiri ketentuan perusahaan gim dan login saat jendelanya muncul. Kalau tombolnya sudah jadi **Main**, kamu bisa main.
 
 Panduan bergambar ada di [Mulai di sini](START.id.md).
 
@@ -107,9 +107,9 @@ Aplikasi ini tidak dinotarisasi, jadi macOS memblokirnya sekali. Itu normal.
 
 Kalau tertulis aplikasinya rusak, hapus lalu unduh ulang dmg dari halaman rilis.
 
-### 12. Pengaturan cepat atau kustom?
+### 12. Perlu pengaturan kustom?
 
-Pilih **Pengaturan cepat (disarankan)**. Langsung mulai dengan nilai yang disarankan. **Pengaturan kustom** untuk yang ingin memilih sendiri mesin grafis, DirectX, perilaku saat main, dan input sejak awal. Yang mana pun, semuanya bisa diubah nanti di pengaturan.
+Tidak. **Instal** sudah memakai pengaturan yang disarankan untuk Mac ini. **Pengaturan kustom** tepat di bawahnya untuk yang ingin memilih sendiri mesin grafis, DirectX, perilaku saat main, dan input sejak awal. Yang mana pun, semuanya bisa diubah nanti di pengaturan.
 
 ### 13. Persiapan (lingkungan Windows) macet atau muncul kesalahan kernel32.dll
 

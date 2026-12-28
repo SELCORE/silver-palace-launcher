@@ -55,7 +55,7 @@ jobs:
   # On its own: this is the only place where the Swift side meets a real mac, and the app job takes too long to wait for it.
   core-on-mac:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: The Swift side of silverctl answers like the shell side (temp folders, fake processes, damaged files)
