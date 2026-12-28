@@ -45,7 +45,7 @@ check "files of another Wine: the newest value" "$(get HKLM last)$(get HKCU last
 rm -rf "$WINEPREFIX"; cp -Rp "$TMP/good" "$WINEPREFIX"; bad=0
 for i in $(seq 40); do
   old; put HKLM round "$i"; "$SERVER" -k 15 & sleep "0.0$((RANDOM % 10))"; "$SERVER" -k 9; wait; "$SERVER" -w
-  for f in system user; do tail -n 1 "$WINEPREFIX/$f.reg" | grep -q '^;; End' || bad=$((bad + 1)); done
+  for f in system user; do [ "$(tail -n 1 "$WINEPREFIX/$f.reg")" = ";; End" ] || bad=$((bad + 1)); done
 done
 check "killed 40 times while it saves: broken files" $bad 0
 check "after that: the value from the start" "$(get HKLM kept)$(get HKCU kept)" 11
