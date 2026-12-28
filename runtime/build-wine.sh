@@ -98,6 +98,9 @@
 #   circles, which froze every program (silver_window_walk).
 # - gdi32: two threads that write text in the same new font at the same moment no longer freeze or crash
 #   (silver_text_cache).
+# - win32u, user32: memory that was never given back: a full picture of an embedded browser window for every new size it
+#   got, two or four bitmaps for every window shown (silver_window_leaks), and the text for every look at the clipboard
+#   (silver_clipboard_leak).
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - ntdll: throwing away a timer queue while two or more of its timers are at work no longer loops for ever
 #   (silver_timer_queue).
@@ -1070,6 +1073,129 @@ PY
 # other's out of the list instead and freed its own, which stayed in the list: the next look through the list
 # read freed memory, and the thread that crashed there kept the lock, so every later text waited for ever.
 # Newer Wine still has the bug.
+silver_window_leaks() { # <dlls/win32u>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-window-leaks v1'
+note = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': '
+edits = {
+'driver.c': (
+("""static void nulldrv_SetWindowIcons( HWND hwnd, HICON icon, const ICONINFO *ii, HICON icon_small, const ICONINFO *ii_small )
+{
+}
+""", """static void nulldrv_SetWindowIcons( HWND hwnd, HICON icon, const ICONINFO *ii, HICON icon_small, const ICONINFO *ii_small )
+{
+    """ + note + """these bitmaps belong to the driver now,
+     * and winemac doesn't have this function */
+    if (icon)
+    {
+        NtGdiDeleteObjectApp( ii->hbmColor );
+        NtGdiDeleteObjectApp( ii->hbmMask );
+    }
+    if (icon_small)
+    {
+        NtGdiDeleteObjectApp( ii_small->hbmColor );
+        NtGdiDeleteObjectApp( ii_small->hbmMask );
+    }
+}
+"""),
+),
+'window.c': (
+("""    struct window_surface *old_surface;
+    HICON icon, icon_small;
+    ICONINFO ii, ii_small;
+""", """    struct window_surface *old_surface, *shm_surface = NULL;
+    HICON icon, icon_small;
+    ICONINFO ii, ii_small;
+"""),
+("""        new_surface = create_shm_surface( hwnd, parent, &new_rects->visible, old_surface );
+""", """        new_surface = create_shm_surface( hwnd, parent, &new_rects->visible, old_surface );
+        shm_surface = new_surface;
+"""),
+("""                                        get_driver_window_surface( new_surface, raw_dpi ) );
+        update_client_surfaces( toplevel );
+    }
+
+    return ret;
+""", """                                        get_driver_window_surface( new_surface, raw_dpi ) );
+        update_client_surfaces( toplevel );
+    }
+
+    """ + note + """the window has its own reference */
+    if (shm_surface) window_surface_release( shm_surface );
+    return ret;
+"""),
+),
+'dce.c': (
+("""    if (!bits)
+    {
+        ERR( "NtMapViewOfSection failed: %x\\n", status );
+        return;
+    }
+    height = abs( params->info.bmiHeader.biHeight );
+""", """    if (!bits)
+    {
+        ERR( "NtMapViewOfSection failed: %x\\n", status );
+        return;
+    }
+    if (view_size < params->info.bmiHeader.biSizeImage)
+    {
+        """ + note + """a late message about a surface
+         * that is gone, and something else has its handle now */
+        NtUnmapViewOfSection( GetCurrentProcess(), bits );
+        return;
+    }
+    height = abs( params->info.bmiHeader.biHeight );
+"""),
+),
+}
+out = {}
+for name in edits:
+    with open(sys.argv[1] + '/' + name, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ' ' + name)
+        continue
+    for old, new in edits[name]:
+        if s.count(old) != 1:
+            sys.exit('ERROR: win32u/%s: %r is not where silver_window_leaks expects it' % (name, old.strip().splitlines()[0]))
+        s = s.replace(old, new)
+    out[name] = s
+for name in out:
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(out[name])
+    print('applied ' + mark + ' ' + name)
+PY
+}
+
+silver_clipboard_leak() { # <dlls/user32/clipboard.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-clipboard-leak v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """        ret = NtUserGetClipboardData( format, &params );
+        if (ret) break;
+"""
+new = """        ret = NtUserGetClipboardData( format, &params );
+        if (ret)
+        {
+            /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: it was there already */
+            GlobalFree( params.data );
+            break;
+        }
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: user32/clipboard.c: GetClipboardData is not where silver_clipboard_leak expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
+
 silver_text_cache() { # <dlls/gdi32/uniscribe>
   python3 -I - "$1/usp10.c" <<'PY'
 import sys
@@ -2058,6 +2184,8 @@ silver_service_wait programs/services/rpc.c|services: starting a service waits u
 silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
+silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
+silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
 silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty
 silver_dsound_release dlls/dsound|dsound: DirectSound opened by one thread while another one closes the last use of the same device no longer gets that dying device (crash later on)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-appstorm, sp-drvstorm, sp-soundstorm), in a throwaway prefix with
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-winstorm, sp-kernstorm, sp-appstorm, sp-drvstorm, sp-soundstorm, sp-procstorm), in a throwaway prefix with
 # the null graphics driver, so nothing shows up on the screen, and with silence as the only sound. Needs mingw-w64. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +14,7 @@ failed=0
 ddk=()   # the driver headers include each other without their folder
 while read -r dir; do [ -d "$dir/ddk" ] && ddk+=("-I$dir/ddk"); done < <(x86_64-w64-mingw32-gcc -E -Wp,-v -xc /dev/null 2>&1 >/dev/null)
 
-"$WINE" wineboot -i && "$SERVER" -w
+WINEDLLOVERRIDES="$WINEDLLOVERRIDES;winemac.drv,winex11.drv=" "$WINE" wineboot -i && "$SERVER" -w  # no window for a slow first start either
 "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null || { echo "the prefix does not work"; exit 2; }
 "$SERVER" -k; "$SERVER" -w  # explorer would keep the old driver
 
@@ -41,6 +41,7 @@ for arch in "$@"; do
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
   cc -o sp-drvstorm.exe "$HERE/sp-drvstorm.c" -ladvapi32
   cc -o sp-soundstorm.exe "$HERE/sp-soundstorm.c" -lole32 -loleaut32 -luuid -ldsound -lwinmm -ldxguid
+  cc -o sp-procstorm.exe "$HERE/sp-procstorm.c" -ldbghelp -luser32
   x86_64-w64-mingw32-gcc -O2 -Wall -DSP_SYS "${ddk[@]}" -nostdlib -Wl,--dynamicbase -Wl,--subsystem,native -Wl,-e,DriverEntry \
     -o sp-drvstorm.sys "$HERE/sp-drvstorm.c" -lntoskrnl || { echo "can't build the driver"; exit 2; }
   run "$TMP/$arch/sp-exitwait.exe" 1
@@ -53,6 +54,7 @@ for arch in "$@"; do
     run "$TMP/$arch/sp-appstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-drvstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-soundstorm.exe" "$SECONDS_EACH" 6 $seed
+    run "$TMP/$arch/sp-procstorm.exe" "$SECONDS_EACH" 4 $seed
   done
 done
 [ $failed = 0 ] && echo "all fine" || { echo "$failed failed"; exit 1; }
