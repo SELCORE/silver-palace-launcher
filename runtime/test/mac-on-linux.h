@@ -1,5 +1,5 @@
 /* The mac calls in our Wine edits, so that the same source builds on linux: gcc -D_GNU_SOURCE -include mac-on-linux.h */
-#ifdef __linux__  /* mingw gets the same flags for a few files */
+#ifndef _WIN32  /* Wine builds a few files for windows programs with the same flags */
 #include <time.h>
 #include <unistd.h>
 #include <sys/syscall.h>
