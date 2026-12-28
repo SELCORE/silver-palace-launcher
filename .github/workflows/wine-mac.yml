@@ -45,7 +45,7 @@ jobs:
           out="$(/bin/bash -euo pipefail check.sh "$top" 2>&1)" || { echo "a good package fails: $out"; exit 1; }
           [ -z "$out" ] || { echo "it says: $out"; exit 1; }
           cp -R "$top" broken; tls="$(find broken/lib -name 'libgnutls*.dylib' -type f | head -1)"
-          install_name_tool -change @loader_path/libnettle.8.dylib /Users/x/lib/libnettle.8.dylib "$tls"
+          install_name_tool -change @loader_path/libnettle.8.dylib /Users/you/lib/libnettle.8.dylib "$tls"
           if out="$(/bin/bash -euo pipefail check.sh broken 2>&1)"; then echo "a library outside the package passes: $out"; exit 1; fi
           grep 'libnettle.8.dylib is outside the package' <<< "$out"
           rm -rf broken; cp -R "$top" broken; rm broken/lib/libnettle.8.dylib
