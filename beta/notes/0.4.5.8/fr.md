@@ -1,0 +1,4 @@
+- Quand le jeu télécharge un hotfix, il se ferme tout seul et le launcher officiel le relance. Si le launcher avait déjà fermé le launcher officiel caché, le jeu restait fermé. Maintenant il attend la fin de la vérification de mise à jour du jeu, et si le jeu reste quand même fermé après une mise à jour, le launcher le relance.
+- Le temps de jeu et la surveillance des blocages et du GPU continuent quand le jeu se relance tout seul après un hotfix.
+- Wine sp16-beta3 : avec DXMT, le jeu pouvait rester en processus après l'avoir quitté. Corrigé.
+- Tout ce qui était dans 0.4.5.7 est toujours là.

@@ -1,0 +1,25 @@
+// node beta/test/remind.mjs: the daily rules reminder against a fake discord + kv
+import fs from "node:fs"; import assert from "node:assert/strict";
+const src = fs.readFileSync(new URL("../worker.js", import.meta.url), "utf8").replace(/import RULES from .*/, "const RULES = {};");
+const w = (await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"))).default;
+const CH=["1582002077478035578","1582002140681863258","1582002157236785153","1582002173875589212","1582002190732623872","1582002208965402634","1582002227651027024"];
+let now=Date.UTC(2026,11,22,12,0), seq=0n; Date.now=()=>now;
+const sf=(t)=>String((BigInt(t-1420070400000)<<22n)+(seq++));
+let kv,chans,bad,calls,kvFail;
+const reset=()=>{kv=new Map();chans=new Map(CH.map(c=>[c,[]]));bad={};kvFail=false};
+const add=(c,o={})=>chans.get(c).unshift({id:sf(now),type:0,author:{},content:"hi",...o});
+const env={DISCORD_TOKEN:"x",BETA:{get:async()=>null},CODES:{get:async(k,j)=>{const v=kv.get(k);return v==null?null:j?JSON.parse(v):v},put:async(k,v)=>{if(kvFail)throw Error("kv");kv.set(k,v)},list:async()=>({keys:[],list_complete:true})}};
+globalThis.fetch=async(u,i={})=>{calls++;const m=/channels\/(\d+)\/messages/.exec(u);const c=m[1],me=i.method||"GET";const b=bad[c+me];if(b==="throw")throw Error("net");if(b)return new Response("{}",{status:b});
+ if(me==="GET")return Response.json(chans.get(c).slice(0,100));const o=JSON.parse(i.body);assert.deepEqual(o.allowed_mentions,{parse:[]});const x={id:sf(now),type:0,author:{bot:true},content:o.content};chans.get(c).unshift(x);return Response.json(x)};
+const run=async(cron="*/10 12 * * *")=>{calls=0;let p=[];await w.scheduled({cron},env,{waitUntil:x=>p.push(x)});await Promise.all(p);return calls};
+const hour=async()=>{let mx=0;for(let k=0;k<6;k++){mx=Math.max(mx,await run());now+=6e5}now-=36e5;return mx};
+const n=c=>chans.get(c).filter(m=>m.author.bot&&m.content.startsWith("📜")).length; const day=()=>{now+=864e5};
+const T=async(name,f)=>{reset();await f();console.log("ok",name)};
+await T("chat -> once a day each, right text",async()=>{CH.forEach(c=>add(c));const c=await hour();CH.forEach(c=>{assert.equal(n(c),1);assert.ok(chans.get(c)[0].content.includes("<#1581999633373077664>"))});assert.ok(c<=14);});
+await T("quiet days -> nothing, chat again -> one",async()=>{add(CH[0]);await hour();day();await hour();day();await hour();assert.equal(n(CH[0]),1);now+=36e5;add(CH[0]);now-=36e5;day();await hour();assert.equal(n(CH[0]),2);assert.equal(n(CH[1]),0)});
+await T("bots, webhooks, joins, pins are not chat",async()=>{add(CH[0],{author:{bot:true}});add(CH[0],{type:7});add(CH[0],{type:6});add(CH[0],{webhook_id:"1"});await hour();assert.equal(n(CH[0]),0)});
+await T("reply counts",async()=>{add(CH[0],{type:19});await hour();assert.equal(n(CH[0]),1)});
+await T("403/net error on one channel leaves others, retried",async()=>{CH.forEach(c=>add(c));bad[CH[0]+"GET"]=403;bad[CH[1]+"POST"]="throw";bad[CH[2]+"POST"]=429;await run();assert.deepEqual(CH.map(n),[0,0,0,1,1,1,1]);assert.equal(JSON.parse(kv.get("cfg:remind:"+CH[0])).st,"read 403");bad={};now+=6e5;await run();assert.deepEqual(CH.map(n),[1,1,1,1,1,1,1])});
+await T("kv write lost -> no double post",async()=>{add(CH[0]);kvFail=true;await run();now+=6e5;await run();kvFail=false;now+=6e5;await run();now+=6e5;add(CH[0]);await run();assert.equal(n(CH[0]),1)});
+await T("busy channel, reminder pushed out of last 100",async()=>{add(CH[0]);await run();now+=6e5;for(let i=0;i<150;i++)add(CH[0]);await run();assert.equal(n(CH[0]),1);day();await run();assert.equal(n(CH[0]),2)});
+await T("5 min cron never reminds",async()=>{add(CH[0]);await run("*/5 * * * *");assert.equal(n(CH[0]),0)});

@@ -1,0 +1,3 @@
+- Se uma troca de Wine for interrompida (encerramento forçado, queda de energia, disco cheio) ou o Wine novo não funcionar no seu Mac, o launcher volta sozinho para o Wine que você tinha. Se um launcher atualizado não abrir, o antigo também volta.
+- Instalar, reparar e trocar o Wine agora acontecem um de cada vez, e nada mais fica esperando para sempre. Trocar o Wine leva uns 3 segundos a mais porque o novo é verificado antes. Outro programa que só tem o nome do jogo no nome não é mais confundido com o jogo.
+- Com esta versão, inicie o jogo, entre na sua conta e jogue um pouco. Se algo não abrir, travar ou voltar para uma versão antiga sem motivo, avise a gente.

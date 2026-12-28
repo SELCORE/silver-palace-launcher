@@ -1,0 +1,3 @@
+- Launcher-Updates installieren sich jetzt selbst. Eine neue Version wird sofort im Hintergrund geladen, auch während du spielst, und ausgetauscht, wenn das Fenster seit einer Minute zu ist, wenn du den Launcher beendest oder direkt beim Öffnen. Nie während des Spielens oder eines Downloads. Geprüft wird alle 30 Minuten statt alle 3 Stunden, Hotfixes kommen also schnell an.
+- Abschalten unter Einstellungen > Allgemein > Launcher automatisch aktualisieren.
+- Alles aus 0.4.5.3 ist weiter drin.

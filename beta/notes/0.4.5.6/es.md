@@ -1,0 +1,10 @@
+- Los fallos ya no se quedan en silencio: si una tarea se corta sin mensaje de error, verás «Se detuvo por un problema inesperado» con el botón Arreglar automáticamente, y el punto del fallo queda en el registro. Si el disco está lleno, te lo dice.
+- Un disco lleno ya no puede dejar el archivo de ajustes a medio escribir o vacío, y la comprobación de estado sigue funcionando.
+- Arreglado: elegir la carpeta del juego del propio launcher en Traer carpeta del juego borraba el original. Ahora se rechaza antes de borrar nada. Si macOS bloquea la lectura de la carpeta, te dice dónde permitirlo.
+- Se detectan los archivos de registro rotos del entorno Windows, y el botón de preparar puede rehacerlo.
+- Los valores de entorno que dejan otros Wine como CrossOver o Whisky ya no se cuelan.
+- Te avisa al darle a Jugar si el modo de bajo consumo está activado.
+- El Mac no se duerme mientras descarga, y en partida el salvapantallas no salta aunque solo uses mando.
+- Solo se guardan los 10 volcados de fallo más recientes.
+- Arreglado: cambiar un ajuste tardaba unos 10 s cuando los launchers oficiales de la app normal y la beta estaban abiertos a la vez.
+- Todo lo de 0.4.5.5 sigue incluido.

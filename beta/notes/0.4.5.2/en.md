@@ -1,0 +1,4 @@
+- The launcher now notices when the game screen freezes from a graphics hang (GPU not responding). That's the one where the sound keeps going but the screen stays stuck, for example on the warning screen.
+- If it freezes in the first 5 minutes after starting, the launcher closes the game and starts it again by itself (at most once every 10 minutes). Later on you get a notice with a force quit button.
+- The notice also has buttons to turn off Metal 4, MetalFX or FSR→MetalFX if they were on. Problem reports include the freeze too.
+- Everything from 0.4.5.1 is still in.

@@ -1,0 +1,10 @@
+- If you get two graphics hangs (GPU not responding) in games with MetalFX or Metal 4 on, the next Game Start asks once if you want to turn them off. One press does it, and you can turn them back on in settings.
+- Shader warm up: after the game, Wine or macOS changes, the launcher can open the game to the title only, wait 100 seconds and close it, so your first real session stutters less. Pick it in Advanced settings. Default is "ask", so it never starts on its own.
+- When the game freezes or crashes, the launcher grabs the report, logs and macOS GPU errors from that moment right away. Press "Post to Discord" in the problem report window and it goes to the beta report channel. Only sent when you press it, login info is left out.
+- Update rollback: a Wine update now keeps the previous one, and Settings > General can go back in one press. If the game freezes or crashes within 3 days of an update, the notice also has Wine/launcher rollback buttons.
+- Settings sharing: Settings > General > Share settings copies your graphics settings as one SPP1- code and loads codes from others. Chip, memory and macOS version go along, no account or paths.
+- Download speed cap and schedule: Settings > Game lets you set a speed cap (MB/s) and download hours, like 1 to 7 at night. Outside those hours it waits, or you can press "Download now".
+- the official launcher's low spec warning popup now gets closed automatically (hidden launcher, install, first download)
+- Freezes from D3DMetal errors with ray tracing on are caught too, with an offer to turn ray tracing off.
+- Beta Wine is now sp16-beta2, and arm64 is a6-beta2. Both only passed checks outside the game and haven't been run in the game yet. Keep ray tracing off: the 12/20 freeze with ray tracing on isn't fixed by this build.
+- Everything from 0.4.5.2 is still in.

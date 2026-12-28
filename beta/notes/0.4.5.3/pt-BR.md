@@ -1,0 +1,10 @@
+- Se acontecerem dois travamentos gráficos (GPU sem resposta) em partidas com MetalFX ou Metal 4 ligado, o próximo início pergunta uma vez se você quer desligá-los. Um clique resolve, e dá para religar nas configurações.
+- Pré-aquecer shaders: depois que o jogo, o Wine ou o macOS mudam, o launcher pode abrir o jogo só até a tela de título, esperar 100 segundos e fechar, para a primeira partida de verdade engasgar menos. Escolha nas configurações avançadas. O padrão é "perguntar", então nunca começa sozinho.
+- Quando o jogo trava ou fecha, o launcher guarda na hora o relatório, os logs e os erros de GPU do macOS daquele momento. Clique em "Enviar ao Discord" na janela de relatório e vai para o canal de relatórios da beta. Só envia quando você clica, sem dados de login.
+- Desfazer atualização: ao atualizar o Wine, a versão anterior agora fica guardada, e em Configurações > Geral dá para voltar com um clique. Se o jogo travar ou fechar até 3 dias depois de uma atualização, o aviso também mostra botões para voltar o Wine ou o launcher.
+- Compartilhar configurações: Configurações > Geral > Compartilhar configurações copia suas configurações gráficas como um único código SPP1- e carrega códigos de outras pessoas. Chip, memória e versão do macOS vão junto, sem conta nem caminhos.
+- Limite de velocidade e horário de download: em Configurações > Jogo dá para definir velocidade máxima (MB/s) e horário de download, tipo da 1 às 7 da manhã. Fora do horário ele espera, ou você clica em "Baixar agora".
+- O aviso de PC fraco do launcher oficial agora é fechado automaticamente (launcher oculto, instalação, primeiro download).
+- Travamentos por erros do D3DMetal com ray tracing ligado também são detectados, com a opção de desligar o ray tracing.
+- O Wine beta agora é sp16-beta2, e o arm64 é a6-beta2. Os dois só passaram em testes fora do jogo e ainda não rodaram no jogo. Deixe o ray tracing desligado: o travamento de 12/20 com ray tracing ligado não foi corrigido nesta versão.
+- Tudo da 0.4.5.2 continua aqui.

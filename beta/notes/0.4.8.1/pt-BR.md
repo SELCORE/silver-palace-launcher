@@ -1,0 +1,2 @@
+- Corrigido o Modo Jogo do macOS que podia continuar ligado depois de sair do jogo. Só acontecia com o ajuste que liga o Modo Jogo do macOS enquanto você joga, e deixava lentos todos os apps que não estavam na frente. Agora o launcher confere se ele voltou mesmo ao normal e, se não voltou, tenta de novo a cada minuto enquanto estiver aberto.
+- Tudo o que havia na 0.4.7.2 continua aqui.

@@ -1,0 +1,4 @@
+- Lädt das Spiel einen Hotfix, beendet es sich selbst und der offizielle Launcher startet es neu. Hatte der Launcher den versteckten offiziellen Launcher schon geschlossen, blieb das Spiel einfach zu. Jetzt wartet er, bis die Update-Prüfung des Spiels fertig ist, und startet das Spiel selbst neu, falls es nach einem Update geschlossen bleibt.
+- Spielzeit, Hänger- und GPU-Überwachung laufen weiter, wenn sich das Spiel nach einem Hotfix selbst neu startet.
+- Wine sp16-beta3: Mit DXMT konnte das Spiel nach dem Beenden als Prozess hängen bleiben. Behoben.
+- Alles aus 0.4.5.7 ist weiterhin drin.
