@@ -2,7 +2,7 @@ name: build
 # Every push and pull request: lints and tests on linux, then on a mac the same tests again, build the app, and keep the DMG and zip as artifacts.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 permissions:
