@@ -26,7 +26,7 @@ Das sind Schätzungen, keine getesteten Grenzen. Sie richten sich nach den Beric
 | | Minimum (Schätzung) | Empfohlen (Schätzung) | Getestet |
 |---|---|---|---|
 | Chip | M1 Pro, M2 Pro, M3 oder M4 | M3 Max, M4 Pro, M5 Pro oder neuer | M5 Pro (16-Kern-GPU) |
-| Arbeitsspeicher | 16 GB (Macs mit 8 GB dürften es nicht flüssig schaffen) | 24 GB oder mehr | |
+| Arbeitsspeicher | 16 GB (mit 8 GB kaum spielbar, ein M2 kam laut einem Bericht auf etwa 1 bis 10 FPS) | 24 GB oder mehr | |
 | macOS | 26.6 | 27 oder neuer | 27 |
 | Freier Speicher | 115 GB für das Spiel + etwa 1 GB für Wine | Ebenso, plus Platz für Patches | |
 | Silver Wine | Low-Spec (etwa 56 MB Download, etwa 1 GB weniger auf der Festplatte; nicht schneller) | Standard | Beide |
@@ -49,7 +49,7 @@ Was Spieler und der Entwickler auf ihren eigenen Macs gesehen haben. Eine Zeile 
 | Mac17,2 | M5 | 16 GB | 26.2 | DXMT, D3DMetal | ❌ Kein Spielfenster | Der Speicher wächst um etwa 125 MB pro Sekunde und das Fenster öffnet sich nie, mit beiden Engines | [#5](https://github.com/SELCORE/silver-palace-launcher/issues/5), [#6](https://github.com/SELCORE/silver-palace-launcher/issues/6) |
 | Mac16,6 | M4 Max | 36 GB | 15.5 | D3DMetal 3.0 | ❌ Kein Spielfenster | Der Speicher wächst um etwa 100 MB pro Sekunde bis 27 GB und das Fenster öffnet sich nie | [#9](https://github.com/SELCORE/silver-palace-launcher/issues/9) |
 
-Noch keine Berichte: macOS 26.3 bis 26.5, Macs mit 8 GB, M1- und M2-Basischips sowie FPS und Speicher in Feld und Kampf. **Deinen Mac hinzufügen:** Schalte **Einstellungen > Grafik > Metal HUD** ein, spiele eine Weile mit dem Spiel im Vordergrund und wähle dann **Problem melden > Läuft: Ergebnisse meines Macs teilen**. Der Bericht enthält deinen Mac, macOS und die Einstellungen sowie Speicher, CPU und FPS jeder Minute der letzten Partie (die ersten 5 Minuten nach dem Öffnen des Fensters, meist Titel und Anmeldung, werden getrennt gezählt). Ohne Metal HUD stehen nur Speicher und CPU darin.
+Noch keine Berichte: macOS 26.3 bis 26.5, M1- und M2-Basischips mit 16 GB sowie FPS und Speicher in Feld und Kampf. **Deinen Mac hinzufügen:** Schalte **Einstellungen > Grafik > Metal HUD** ein, spiele eine Weile mit dem Spiel im Vordergrund und wähle dann **Problem melden > Läuft: Ergebnisse meines Macs teilen**. Der Bericht enthält deinen Mac, macOS und die Einstellungen sowie Speicher, CPU und FPS jeder Minute der letzten Partie (die ersten 5 Minuten nach dem Öffnen des Fensters, meist Titel und Anmeldung, werden getrennt gezählt). Ohne Metal HUD stehen nur Speicher und CPU darin.
 
 ## Installation
 
