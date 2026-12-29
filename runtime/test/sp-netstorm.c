@@ -277,9 +277,8 @@ static DWORD WINAPI late_wait( void *arg )
 
     FD_ZERO( &errors );
     FD_SET( late->s, &errors );
-    if (late->poll) CHECK( WSAPoll( &fd, 1, 20000 ) == 1 && fd.revents & (POLLERR | POLLHUP), fd.revents, 1 );
-    else CHECK( select( 0, NULL, NULL, &errors, &wait ) == 1 && FD_ISSET( late->s, &errors ), ERR, 0 );
-    return 0;
+    if (late->poll) return WSAPoll( &fd, 1, 20000 ) == 1 && fd.revents & (POLLERR | POLLHUP);
+    return select( 0, NULL, NULL, &errors, &wait ) == 1 && FD_ISSET( late->s, &errors );
 }
 
 static void op_late( void )
@@ -287,12 +286,14 @@ static void op_late( void )
     struct { SOCKET s; BOOL poll; } late = { tcp(), rnd( 2 ) };
     int error = 0, len = sizeof(error);
     HANDLE thread;
+    DWORD told;
 
     nonblocking( late.s, 1 );
     thread = CreateThread( NULL, 0, late_wait, &late, 0, NULL );
     Sleep( rnd( 20 ) );
     CHECK( connect( late.s, (const void *)nobody(), sizeof(struct sockaddr_in) ) == SOCKET_ERROR && ERR == WSAEWOULDBLOCK, ERR, late.poll );
     WaitForSingleObject( thread, INFINITE );
+    CHECK( GetExitCodeThread( thread, &told ) && told, told, late.poll );
     CHECK( !getsockopt( late.s, SOL_SOCKET, SO_ERROR, (char *)&error, &len ) && error == WSAECONNREFUSED, error, late.poll );
     CloseHandle( thread );
     closesocket( late.s );
