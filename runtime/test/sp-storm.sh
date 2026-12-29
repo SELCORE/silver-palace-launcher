@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-concvector, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
 # sp-netstorm, sp-drvstorm, sp-soundstorm, sp-procstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
 # silence as the only sound. Needs mingw-w64, and clang with lld for sp-cxxerror. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
@@ -50,6 +50,7 @@ for arch in "$@"; do
   cc -o sp-svcwait.exe "$HERE/sp-svcwait.c" -ladvapi32
   cc -o sp-late.exe "$HERE/sp-late.c" -lwinmm -lsynchronization
   cc -o sp-soundfirst.exe "$HERE/sp-soundfirst.c"
+  [ "$arch" = i686 ] || cc -o sp-concvector.exe "$HERE/sp-concvector.c"
   cxx=()   # the tables of a microsoft compiler, mingw makes others
   if command -v clang >/dev/null && command -v lld-link >/dev/null; then
     libs="$("$arch-w64-mingw32-gcc" -print-file-name=libkernel32.a)"; libs="${libs%/*}"
@@ -69,6 +70,7 @@ for arch in "$@"; do
   run "$TMP/$arch/sp-svcwait.exe" 6
   run "$TMP/$arch/sp-late.exe" 40; grep late "$TMP/out" | tr -d '\r' | sed 's/^/      /'   # numbers to look at, a busy machine is late too
   run "$TMP/$arch/sp-soundfirst.exe" 40
+  [ "$arch" = i686 ] || run "$TMP/$arch/sp-concvector.exe"
   for exe in ${cxx[@]+"${cxx[@]}"}; do run "$TMP/$arch/$exe"; done
   for seed in 1 2; do
     run "$TMP/$arch/sp-winstorm.exe" "$SECONDS_EACH" 6 $seed
