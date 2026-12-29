@@ -142,6 +142,9 @@ jobs:
       - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/poll-gate.sh
+      - name: The stand-in that lets Discord see the game, once per game and gone with it (fake games, no Discord)
+        if: ${{ !cancelled() }}
+        run: ./test/discord-presence.sh
       - name: Download speed and time left, no 0 MB/s between two bursts (app/Download.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/download-speed.sh

@@ -38,6 +38,9 @@ clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fno-objc-arc -dynamiclib -arch 
 # spsensors: CPU/GPU power (IOReport) and temperature (SMC) every 10 s while the game runs, no admin password (perf-series, main screen)
 clang -O2 -Wall -arch arm64 -mmacosx-version-min=14.0 -framework IOKit -framework CoreFoundation \
   -o "$APP/Contents/Resources/spsensors" app/spsensors.c
+# spdiscord: runs next to the game as silverpalace.exe so Discord notices the game
+clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fobjc-arc -arch arm64 -mmacosx-version-min=14.0 -framework AppKit \
+  -o "$APP/Contents/Resources/spdiscord" app/spdiscord.m
 # Translations: app/Localization/<code>.lproj (Localizable.strings for the UI; the app name stays English)
 for d in app/Localization/*.lproj; do [ -d "$d" ] && ditto "$d" "$APP/Contents/Resources/$(basename "$d")"; done
 # spwin.exe: Win32 helper run inside Wine that hides the official launcher window (needs mingw-w64: brew install mingw-w64)

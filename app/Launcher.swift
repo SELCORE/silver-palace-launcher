@@ -756,6 +756,7 @@ final class Runner: ObservableObject {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
         }
+        syncDiscord()
         // 타이틀·로그인 단계(판 시작 GPU_RESTART_WITHIN초 안)에서 그래픽이 멈추면 저절로 끄고 다시 켜요: 아직 잃을 진행이 없고,
         // 다시 켜면 풀려요 (12/20 제보: 경고 화면에서 소리만 나고 멈춤). 되풀이되지 않게 10분에 한 번만 해요.
         if gameRunning, s["gpu_stall"] == "1", s["shader_warm_running"] != "1", let after = Int(s["gpu_stall_after"] ?? ""), after >= 0, after <= Self.gpuRestartWithin,
@@ -1521,6 +1522,10 @@ final class Runner: ObservableObject {
         playRetry = nil
     }
 
+    /// The game on the player's Discord profile. Warming up shaders runs the game too, but nobody plays then.
+    func syncDiscord() {
+        DiscordPresence.shared.update(playing: gameRunning && !shaderWarming, enabled: DiscordPresence.enabled) { Screenshot.gamePIDs().first }
+    }
     private func gameStarted() {
         if !shaderWarming { bringGameForward(tries: 45) }
     }
@@ -3389,6 +3394,7 @@ struct SettingsPanel: View {
     }
 
     // 일반
+    @AppStorage(DiscordPresence.enabledKey) var discordPresence = true
     @AppStorage("afterGame") var afterGame = "restore"
     @AppStorage("autoPlay") var autoPlay = false
     @AppStorage("menuBarIcon") var menuBarIcon = true
@@ -3427,6 +3433,9 @@ struct SettingsPanel: View {
                     Text("그대로 두기").tag("none")
                 }
                 Toggle("런처를 열면 바로 게임시작", isOn: $autoPlay)
+                Toggle("디스코드에 ‘플레이 중’ 표시", isOn: $discordPresence)
+                    .onChange(of: discordPresence) { _, _ in r.syncDiscord() }
+                    .help("디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요")
             } header: {
                 Text("게임할 때")
             } footer: {
