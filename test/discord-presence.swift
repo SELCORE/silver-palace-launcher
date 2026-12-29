@@ -4,6 +4,7 @@ final class Count: @unchecked Sendable { var n = 0 }   // only touched on the on
 
 @main struct Test {
     static func main() {
+        setlinebuf(stdout); alarm(180)   // a hang ends here, with what was seen so far in the log
         let program = URL(fileURLWithPath: CommandLine.arguments[1]), top = URL(fileURLWithPath: CommandLine.arguments[2])
         var failed = 0, n = 0
         func ok(_ what: String, _ good: Bool, _ seen: @autoclosure () -> Any = "") {
@@ -29,7 +30,10 @@ final class Count: @unchecked Sendable { var n = 0 }   // only touched on the on
             tick(d, nil); ok("no game: nothing starts", copies(f).isEmpty)
             for _ in 0..<5 { tick(d, g) }
             ok("game on: one copy, however often the state is read", soon { copies(f).count == 1 }, copies(f))
-            let pid = copies(f).first ?? 0
+            guard let pid = copies(f).first else {
+                let p = Process(); p.executableURL = program; p.arguments = [String(g.processIdentifier)]; try! p.run(); usleep(2_000_000)
+                print("  started by hand it \(p.isRunning ? "runs" : "ended with \(p.terminationStatus), reason \(p.terminationReason.rawValue)")"); exit(1)
+            }
             var app: NSRunningApplication?
             ok("macOS lists it as an app", soon { app = NSRunningApplication(processIdentifier: pid); return app != nil })
             ok("  outside any .app, under the name from Discord's list", app?.bundleURL?.pathExtension != "app"
@@ -45,7 +49,7 @@ final class Count: @unchecked Sendable { var n = 0 }   // only touched on the on
             let next = game(); tick(d, next); ok("the next game gets one", soon { copies(f).count == 1 }, copies(f))
             tick(d, next, on: false); ok("switched off during the game: it goes, file and all", soon { copies(f).isEmpty } && !FileManager.default.fileExists(atPath: f.path + "/silverpalace.exe"))
             tick(d, next); ok("switched on again: it is back", soon { copies(f).count == 1 }, copies(f))
-            kill(copies(f).first ?? 0, SIGKILL); ok("  killed", soon { copies(f).isEmpty })
+            if let one = copies(f).first { kill(one, SIGKILL) }; ok("  killed", soon { copies(f).isEmpty })
             ok("  back while the game goes on", soon { tick(d, next); return copies(f).count == 1 }, copies(f))
             next.terminate(); ok("  and gone with it", soon { copies(f).isEmpty })
         }

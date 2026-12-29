@@ -81,6 +81,10 @@ jobs:
           git ls-files '*.sh' | while read -r f; do /bin/bash -n "$f" || exit 1; done   # macOS's own 3.2 stumbles over things that newer ones read fine
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
+      - name: The stand-in that lets Discord see the game, once per game and gone with it (fake games, no Discord)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/discord-presence.sh
       - name: silverctl's parts are all there, and a missing one is said out loud
         run: ./test/parts.sh
       - name: Mac tools that fail or stop early, two writers at once (temp folders)
@@ -142,9 +146,6 @@ jobs:
       - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/poll-gate.sh
-      - name: The stand-in that lets Discord see the game, once per game and gone with it (fake games, no Discord)
-        if: ${{ !cancelled() }}
-        run: ./test/discord-presence.sh
       - name: Download speed and time left, no 0 MB/s between two bursts (app/Download.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/download-speed.sh
