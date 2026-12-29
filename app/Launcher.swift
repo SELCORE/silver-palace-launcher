@@ -3636,7 +3636,7 @@ struct SettingsPanel: View {
                     // 맥이 알려 주는 주사율이 틀려 FPS가 60 아래(144Hz에서 48 등)에 묶일 때 직접 고르는 주사율 (YAAGL과 같은 설정)
                     LabeledContent("모니터 주사율") {
                         Picker("모니터 주사율", selection: r.binding("refresh_hz", quiet: true)) {
-                            Text("자동 (\(NSScreen.main?.maximumFramesPerSecond ?? 60)Hz)").tag("0")
+                            Text("자동 (\(String(NSScreen.main?.maximumFramesPerSecond ?? 60))Hz)").tag("0")
                             ForEach(["60", "75", "90", "100", "120", "144", "165", "240"], id: \.self) { Text(verbatim: "\($0)Hz").tag($0) }
                         }.labelsHidden().fixedSize()
                     }
