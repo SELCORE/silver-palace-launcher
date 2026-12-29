@@ -1189,3 +1189,5 @@
 "누르면 D3DMetal의 Apple 사용권에 동의하는 거예요." = "By pressing it you agree to Apple's license for D3DMetal.";
 "사용권 보기" = "Read the license";
 "처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요." = "The first start can stutter for a few minutes. Nothing is broken.";
+"복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Copied. Your user name, email and login keys are hidden.";
+"복사하지 못했어요. 다시 눌러 보세요." = "Couldn't copy the log. Try pressing it again.";

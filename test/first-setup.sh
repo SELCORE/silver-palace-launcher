@@ -1,6 +1,7 @@
 #!/bin/bash
 # The first screen of the app: one press has to be enough, and it has to fit in every language. Then the
 # windows of Game Start and crashes: each comes once. And the bar with the download card goes through its states.
+# And the log window with its copy button.
 # The app's own code with a fake silverctl.sh, own settings, nothing opens on the screen. Needs swiftc, so only a mac runs it.
 #   test/first-setup.sh [folder for the pictures]
 set -uo pipefail
@@ -36,6 +37,7 @@ case "$*" in
   mac-check) printf '%s\n' "spec_chip=Apple M4" spec_mem_gb=16 spec_gpu_cores=10 spec_macos=15.7 spec_air=1 rec_preset=quiet rec_retina=0 rec_vram_cap=1 rec_runtime_flavor=standard rec_power_preset=1 rec_bg_fps=20 ;;
   install-runtime) [ ! -f "$SILVER_HOME/fail" ] || { echo "오류: no network"; exit 1; } ;;
   "crash-fix rt") echo "crash_fix=rt" ;;
+  redact) [ ! -f "$SILVER_HOME/fail" ] || exit 1; sed 's/secret/<hidden>/' ;;
   "mac-check --apply") sleep 0.7; [ ! -f "$SILVER_HOME/fail" ] || exit 1; echo "$* done" >> "$SILVER_HOME/did" ;;
 esac
 C
@@ -43,5 +45,5 @@ export SILVER_HOME="$T/home"
 bad=0
 "$A/MacOS/FirstSetup" flow || bad=1
 "$A/MacOS/FirstSetup" download -AppleLanguages "(en)" || bad=1
-for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; done
+for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; done
 exit $bad

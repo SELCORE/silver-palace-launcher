@@ -40,7 +40,7 @@ final class Runner: ObservableObject {
     static let shared = Runner()
 
     @Published var log = "" {   // 오래 켜 두어도 커지지 않게 뒤쪽 200KB쯤만 남겨요
-        didSet { if log.utf8.count > 300_000 { log = String(log.suffix(200_000)) } }
+        didSet { if log.utf8.count > 300_000 { log = LogCopy.tail(log, 200_000) } }
     }
     @Published var busy = false
     @Published var stage = ""              // 마지막 '==> ' 줄
@@ -1312,6 +1312,16 @@ final class Runner: ObservableObject {
     /// 시각을 붙여 로그에 한 줄 더해요
     func logLine(_ text: String) {
         log += "[" + Date().formatted(date: .omitted, time: .standard) + "] " + text + "\n"
+    }
+    /// 기록을 개인 정보를 가리고 복사해요. 가리지 못하면 복사하지 않고, 클립보드에 있던 것도 그대로 둬요.
+    func copyLog(to board: NSPasteboard = .general, done: @escaping (Bool) -> Void) {
+        let text = log.trimmingCharacters(in: .newlines), script = script
+        Task {
+            let masked = await Task.detached { LogCopy.masked(text, script: script) }.value
+            guard let masked else { done(false); return }
+            board.clearContents()
+            done(board.setString(masked, forType: .string))
+        }
     }
     /// 받기 카드의 제목
     var downloadTitle: String {
@@ -3188,15 +3198,11 @@ struct LiveLogPanel: View {
 struct LogSheet: View {
     @ObservedObject var r: Runner
     @Environment(\.dismiss) var dismiss
+    @State var copying = false
+    @State var copied: Bool?   // 마지막 복사가 됐는지 (nil: 아직 안 눌렀어요)
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("기록").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Button("로그 폴더") { r.run(["logs"], quiet: true) }
-                Button("지우기") { r.log = "" }.disabled(r.log.isEmpty)
-                Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            header
             ScrollViewReader { proxy in
                 ScrollView {
                     Text(verbatim: r.log.isEmpty ? String(localized: "아직 한 일이 없어요.") : r.log.trimmingCharacters(in: .newlines))
@@ -3211,11 +3217,30 @@ struct LogSheet: View {
                 .onAppear { proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: r.log) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             }
+            if let copied {
+                Text(copied ? "복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." : "복사하지 못했어요. 다시 눌러 보세요.")
+                    .font(.system(size: 11)).foregroundStyle(copied ? Color.green : Ink.waiting)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(20)
         .frame(width: 720, height: 460)
         .foregroundStyle(Ink.silver)
         .background(Ink.ground)
+    }
+    var header: some View {
+        HStack {
+            Text("기록").font(.system(size: 15, weight: .semibold))
+            Spacer()
+            Button("복사") {
+                copying = true; copied = nil
+                r.copyLog { copying = false; copied = $0 }
+            }
+            .disabled(r.log.isEmpty || copying)
+            Button("로그 폴더") { r.run(["logs"], quiet: true) }
+            Button("지우기") { r.log = ""; copied = nil }.disabled(r.log.isEmpty)
+            Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
     }
 }
 

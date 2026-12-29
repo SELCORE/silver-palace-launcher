@@ -1189,3 +1189,5 @@
 "누르면 D3DMetal의 Apple 사용권에 동의하는 거예요." = "Mit dem Klick stimmst du der Apple-Lizenz für D3DMetal zu.";
 "사용권 보기" = "Lizenz lesen";
 "처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요." = "Beim ersten Start kann das Bild einige Minuten ruckeln. Das ist kein Defekt.";
+"복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Kopiert. Benutzername, E-Mail und Anmeldeschlüssel sind ausgeblendet.";
+"복사하지 못했어요. 다시 눌러 보세요." = "Das Protokoll konnte nicht kopiert werden. Drücke noch einmal.";

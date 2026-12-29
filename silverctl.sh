@@ -30,6 +30,7 @@
 #   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
 #   ./silverctl.sh report [--app <앱>]   문제 보고서(영어, 개인 정보 가림)를 logs/report-*.txt로 만들어요
+#   ./silverctl.sh redact < <글>        보고서처럼 개인 정보를 가려서 그대로 내보내요 (기록 화면의 복사 단추)
 #   ./silverctl.sh cleanup [--apply logs,runtime,temp,crashes,update]   지워도 되는 파일 보기 / 지우기
 #   ./silverctl.sh diagnose              한 번에 점검: Wine, 게임 파일, 남은 공간, 공식 실행기 상태 (check=항목|ok/warn/fail|값)
 #   ./silverctl.sh logs-prune            로그와 보고서 자동 삭제 (log_keep_days일, log_max_gb GB 넘으면 오래된 것부터)
@@ -96,6 +97,7 @@ done
 
 main() {
   local c="${1:-status}"; shift || true
+  if [ "$c" = redact ]; then LC_ALL=C redact; return; fi   # 글만 다뤄요: 데이터 폴더가 없거나 다른 명령이 도는 중이어도 돼요
   move_guard "$c"   # 맨 먼저: 옮기다 끊긴 데이터 폴더를 되살린 다음에 봐야, 베타 앱이 빈 줄 알고 새로 복제하지 않아요
   beta_home_seed
   runtime_select
