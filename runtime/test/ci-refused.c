@@ -1,8 +1,11 @@
-/* linux connects a refused socket again, macOS never does (EISCONN). LD_PRELOAD this to get the mac's way:
+/* linux connects a refused socket again, macOS never does (EISCONN), and linux says POLLERR and POLLHUP for a refused
+ * connection, macOS only POLLHUP. LD_PRELOAD this to get the mac's way:
  *   gcc -shared -fPIC -o ci-refused.so ci-refused.c -ldl */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <poll.h>
+#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -39,5 +42,28 @@ int getsockopt( int fd, int level, int name, void *value, socklen_t *len )
 {
     int ret = ((int (*)( int, int, int, void *, socklen_t * ))dlsym( RTLD_NEXT, "getsockopt" ))( fd, level, name, value, len );
     if (!ret && level == SOL_SOCKET && name == SO_ERROR && *(int *)value) dead[fd] = 1;
+    return ret;
+}
+
+static int no_err( int ret, struct epoll_event *events )
+{
+    for (int i = 0; i < ret; i++) if (events[i].events & EPOLLHUP) events[i].events &= ~EPOLLERR;
+    return ret;
+}
+
+int epoll_wait( int epfd, struct epoll_event *events, int max, int timeout )
+{
+    return no_err( ((int (*)( int, struct epoll_event *, int, int ))dlsym( RTLD_NEXT, "epoll_wait" ))( epfd, events, max, timeout ), events );
+}
+
+int epoll_pwait2( int epfd, struct epoll_event *events, int max, const struct timespec *timeout, const sigset_t *mask )
+{
+    return no_err( ((int (*)( int, struct epoll_event *, int, const struct timespec *, const sigset_t * ))dlsym( RTLD_NEXT, "epoll_pwait2" ))( epfd, events, max, timeout, mask ), events );
+}
+
+int poll( struct pollfd *fds, nfds_t count, int timeout )
+{
+    int ret = ((int (*)( struct pollfd *, nfds_t, int ))dlsym( RTLD_NEXT, "poll" ))( fds, count, timeout );
+    for (nfds_t i = 0; i < count; i++) if (fds[i].revents & POLLHUP) fds[i].revents &= ~POLLERR;
     return ret;
 }

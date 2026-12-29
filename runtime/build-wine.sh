@@ -125,7 +125,8 @@
 # - wineserver: waitable timers, WM_TIMER and sleeps that an APC may end wake on time on macOS, not up to 2 ms late
 #   (silver_server_timers). So do condition variables, WaitOnAddress, thread pool timers and timeSetEvent (silver_alert_waits).
 # - wineserver: a TCP socket whose connection was refused can try again. macOS says "already connected" to every later try
-#   (silver_connect_again).
+#   (silver_connect_again), and a program that already waits for the answer in select or WSAPoll gets the refusal
+#   (silver_late_refusal).
 # - ntdll, win32u: when the system clock is changed, thread pool timers and waits (silver_pool_clock) and waits for messages
 #   (silver_message_wait) take as long as they should.
 # - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
@@ -2290,6 +2291,33 @@ with open(sys.argv[1], 'w', encoding='utf-8') as f:
 print('applied ' + mark)
 PY
 }
+# macOS says only POLLHUP for a connection that was refused (kqueue EV_EOF, poll 0x10; Linux adds POLLERR), and the server
+# told that to WSAEventSelect and ConnectEx only. A select or WSAPoll that was already waiting never ended, which is every
+# refusal from a server that isn't this machine. One that asked after the refusal found the stored error.
+silver_late_refusal() { # <server/sock.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-late-refusal v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """            sock->state = SOCK_UNCONNECTED;
+            event &= ~POLLOUT;
+"""
+new = old + """            /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """:
+             * macOS says only POLLHUP here, the polls that wait want the error */
+            if (error) event |= POLLERR;
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: server/sock.c: the end of a failed connection is there %d times, not once as silver_late_refusal expects it'
+             % s.count(old))
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
 
 # A request to the wineserver carries the program's own memory (a registry value, a write to a pipe, a class name). When the size
 # reached into memory that isn't there, the first half was already on its way: the server waited for the rest, the thread for an
@@ -3677,6 +3705,7 @@ silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for t
 silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
 silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
 silver_connect_again server/sock.c|wineserver: a TCP socket whose connection was refused can try again (macOS said "already connected" from then on)
+silver_late_refusal server/sock.c|wineserver: a program that already waits in select or WSAPoll hears that its connection was refused, on macOS it waited for ever
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted

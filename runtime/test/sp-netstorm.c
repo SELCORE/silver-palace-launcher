@@ -264,6 +264,37 @@ static void op_again( void )
     WSACloseEvent( event );
 }
 
+/* the no comes while another thread already waits for it, as it does from any server that is not this machine */
+static DWORD WINAPI late_wait( void *arg )
+{
+    struct { SOCKET s; BOOL poll; } *late = arg;
+    WSAPOLLFD fd = { late->s, POLLOUT };
+    struct timeval wait = { 20, 0 };
+    fd_set errors;
+
+    FD_ZERO( &errors );
+    FD_SET( late->s, &errors );
+    if (late->poll) CHECK( WSAPoll( &fd, 1, 20000 ) == 1 && fd.revents & (POLLERR | POLLHUP), fd.revents, 1 );
+    else CHECK( select( 0, NULL, NULL, &errors, &wait ) == 1 && FD_ISSET( late->s, &errors ), ERR, 0 );
+    return 0;
+}
+
+static void op_late( void )
+{
+    struct { SOCKET s; BOOL poll; } late = { tcp(), rnd( 2 ) };
+    int error = 0, len = sizeof(error);
+    HANDLE thread;
+
+    nonblocking( late.s, 1 );
+    thread = CreateThread( NULL, 0, late_wait, &late, 0, NULL );
+    Sleep( rnd( 20 ) );
+    CHECK( connect( late.s, (const void *)nobody(), sizeof(struct sockaddr_in) ) == SOCKET_ERROR && ERR == WSAEWOULDBLOCK, ERR, late.poll );
+    WaitForSingleObject( thread, INFINITE );
+    CHECK( !getsockopt( late.s, SOL_SOCKET, SO_ERROR, (char *)&error, &len ) && error == WSAECONNREFUSED, error, late.poll );
+    CloseHandle( thread );
+    closesocket( late.s );
+}
+
 /* both ways at the same time on a completion port, many buffers, sends larger than the socket's own buffer */
 static void op_duplex( void )
 {
@@ -694,12 +725,12 @@ static void op_backlog( void )
 }
 
 #define SHARED( name ) static void do_##name( void ) { AcquireSRWLockShared( &alone ); op_##name(); ReleaseSRWLockShared( &alone ); }
-SHARED( acceptex ) SHARED( refused ) SHARED( again ) SHARED( duplex ) SHARED( skip ) SHARED( reset ) SHARED( fdwrite ) SHARED( udp )
+SHARED( acceptex ) SHARED( refused ) SHARED( again ) SHARED( late ) SHARED( duplex ) SHARED( skip ) SHARED( reset ) SHARED( fdwrite ) SHARED( udp )
 SHARED( tpio ) SHARED( transmit ) SHARED( names ) SHARED( backlog )
 
 static const struct storm_op ops[] =
 {
-    { "acceptex", do_acceptex }, { "refused", do_refused }, { "again", do_again }, { "duplex", do_duplex }, { "skip", do_skip }, { "reset", do_reset },
+    { "acceptex", do_acceptex }, { "refused", do_refused }, { "again", do_again }, { "late", do_late }, { "duplex", do_duplex }, { "skip", do_skip }, { "reset", do_reset },
     { "close", op_close }, { "closewait", op_closewait }, { "fdwrite", do_fdwrite }, { "udp", do_udp }, { "tpio", do_tpio },
     { "transmit", do_transmit }, { "names", do_names }, { "backlog", do_backlog },
 };
