@@ -26,7 +26,7 @@
 | | 最低（估計） | 建議（估計） | 已測試 |
 |---|---|---|---|
 | 晶片 | M1 Pro、M2 Pro、M3、M4 | M3 Max、M4 Pro、M5 Pro 或更新 | M5 Pro（16 核心 GPU） |
-| 記憶體 | 16 GB（8 GB 的 Mac 預計執行不順） | 24 GB 或以上 | |
+| 記憶體 | 16 GB（8 GB 很難正常玩，有人用 M2 只有 1~10 FPS 左右） | 24 GB 或以上 | |
 | macOS | 26.6 | 27 或更新 | 27 |
 | 剩餘空間 | 遊戲 115 GB + Wine 約 1 GB | 同左，並留出修補檔空間 | |
 | Silver Wine | 低規格版（下載約 56 MB，磁碟少佔約 1 GB；不會更快） | 標準版 | 兩者 |
@@ -49,7 +49,7 @@
 | Mac17,2 | M5 | 16 GB | 26.2 | DXMT, D3DMetal | ❌ 遊戲視窗不出現 | 兩種引擎下記憶體都以每秒約 125 MB 增加，視窗始終不出現 | [#5](https://github.com/SELCORE/silver-palace-launcher/issues/5), [#6](https://github.com/SELCORE/silver-palace-launcher/issues/6) |
 | Mac16,6 | M4 Max | 36 GB | 15.5 | D3DMetal 3.0 | ❌ 遊戲視窗不出現 | 記憶體以每秒約 100 MB 增加到 27 GB，視窗不出現 | [#9](https://github.com/SELCORE/silver-palace-launcher/issues/9) |
 
-尚無回報：macOS 26.3 到 26.5、8 GB 記憶體的 Mac、標準版 M1 和 M2 晶片，以及野外和戰鬥中的 FPS 與記憶體。**加入你的 Mac：** 開啟 **設定 > 圖形 > Metal HUD**，讓遊戲保持在最前面玩一陣子，然後選擇 **回報問題 > 運作正常：分享我的 Mac 的結果**。回報會包含你的 Mac、macOS 和設定，以及上一局每分鐘的記憶體、CPU 和 FPS（視窗出現後的前 5 分鐘，通常是標題和登入，會分開計算）。不開 Metal HUD 時只有記憶體和 CPU。
+尚無回報：macOS 26.3 到 26.5、16 GB 的標準版 M1 和 M2 晶片，以及野外和戰鬥中的 FPS 與記憶體。**加入你的 Mac：** 開啟 **設定 > 圖形 > Metal HUD**，讓遊戲保持在最前面玩一陣子，然後選擇 **回報問題 > 運作正常：分享我的 Mac 的結果**。回報會包含你的 Mac、macOS 和設定，以及上一局每分鐘的記憶體、CPU 和 FPS（視窗出現後的前 5 分鐘，通常是標題和登入，會分開計算）。不開 Metal HUD 時只有記憶體和 CPU。
 
 ## 安裝
 

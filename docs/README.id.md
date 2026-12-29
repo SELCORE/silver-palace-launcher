@@ -26,7 +26,7 @@ Ini perkiraan, bukan batas yang sudah diuji. Angkanya mengikuti laporan di tabel
 | | Minimum (estimasi) | Rekomendasi (estimasi) | Diuji |
 |---|---|---|---|
 | Chip | M1 Pro, M2 Pro, M3, atau M4 | M3 Max, M4 Pro, M5 Pro atau lebih baru | M5 Pro (GPU 16 inti) |
-| Memori | 16 GB (Mac 8 GB diperkirakan tidak lancar) | 24 GB atau lebih | |
+| Memori | 16 GB (dengan 8 GB sulit dimainkan, satu M2 hanya mendapat sekitar 1 sampai 10 FPS) | 24 GB atau lebih | |
 | macOS | 26.6 | 27 atau lebih baru | 27 |
 | Ruang kosong | 115 GB untuk game + sekitar 1 GB untuk Wine | Sama, plus ruang untuk patch | |
 | Silver Wine | Ringan (unduhan sekitar 56 MB, sekitar 1 GB lebih hemat disk; tidak lebih cepat) | Standar | Keduanya |
@@ -49,7 +49,7 @@ Hasil yang dilihat pemain dan pengembang di Mac mereka sendiri. Satu baris satu 
 | Mac17,2 | M5 | 16 GB | 26.2 | DXMT, D3DMetal | ❌ Jendela game tidak muncul | Memori naik sekitar 125 MB per detik dan jendela tidak pernah muncul, dengan kedua mesin | [#5](https://github.com/SELCORE/silver-palace-launcher/issues/5), [#6](https://github.com/SELCORE/silver-palace-launcher/issues/6) |
 | Mac16,6 | M4 Max | 36 GB | 15.5 | D3DMetal 3.0 | ❌ Jendela game tidak muncul | Memori naik sekitar 100 MB per detik sampai 27 GB dan jendela tidak muncul | [#9](https://github.com/SELCORE/silver-palace-launcher/issues/9) |
 
-Belum ada laporan: macOS 26.3 sampai 26.5, Mac dengan 8 GB, chip M1 dan M2 standar, serta FPS dan memori di lapangan dan saat bertarung. **Tambahkan Mac kamu:** nyalakan **Pengaturan > Grafis > Metal HUD**, main sebentar dengan game di depan, lalu pilih **Laporkan masalah > Berjalan: bagikan hasil Mac saya**. Laporan berisi Mac, macOS, dan pengaturanmu, serta memori, CPU, dan FPS tiap menit dari permainan terakhir (5 menit pertama setelah jendela muncul, biasanya layar judul dan login, dihitung terpisah). Tanpa Metal HUD hanya ada memori dan CPU.
+Belum ada laporan: macOS 26.3 sampai 26.5, chip M1 dan M2 standar dengan 16 GB, serta FPS dan memori di lapangan dan saat bertarung. **Tambahkan Mac kamu:** nyalakan **Pengaturan > Grafis > Metal HUD**, main sebentar dengan game di depan, lalu pilih **Laporkan masalah > Berjalan: bagikan hasil Mac saya**. Laporan berisi Mac, macOS, dan pengaturanmu, serta memori, CPU, dan FPS tiap menit dari permainan terakhir (5 menit pertama setelah jendela muncul, biasanya layar judul dan login, dihitung terpisah). Tanpa Metal HUD hanya ada memori dan CPU.
 
 ## Instalasi
 

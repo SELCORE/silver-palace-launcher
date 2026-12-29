@@ -22,7 +22,7 @@ these are guesses, not tested limits. they're based on the reports in the [mac c
 
 minimum (guess):
 - M1 Pro, M2 Pro, M3 or M4
-- 16 GB memory. 8 GB macs probably won't run it well
+- 16 GB memory. 8 GB is too little to really play, one 8 GB M2 got about 1-10 fps
 - macOS 26.6
 - 115 GB for the game + ~1 GB for wine
 - low-spec silver wine (~56 MB download, ~1 GB less on disk. not faster though)
@@ -55,7 +55,7 @@ what people (and me) saw on their own macs. one report per row. if your mac isn'
 | Mac17,2 | M5 | 16 GB | 26.2 | DXMT, D3DMetal | ❌ no game window | memory grows ~125 MB a second and the window never opens, on both engines | [#5](https://github.com/SELCORE/silver-palace-launcher/issues/5), [#6](https://github.com/SELCORE/silver-palace-launcher/issues/6) |
 | Mac16,6 | M4 Max | 36 GB | 15.5 | D3DMetal 3.0 | ❌ no game window | memory grows ~100 MB a second up to 27 GB and the window never opens | [#9](https://github.com/SELCORE/silver-palace-launcher/issues/9) |
 
-no reports yet for: macOS 26.3-26.5, 8 GB macs, plain M1 and M2, and fps + memory in the field and in combat. **add your mac:** turn on **Settings > Graphics > Metal HUD**, play a while with the game in front, then **Report a Problem > It works: share my Mac's results**. the report has your mac, macOS, settings, and the last game's memory/cpu/fps for every minute (the first 5 min after the window opens, usually title + login, are counted separately). without metal hud you only get memory and cpu.
+no reports yet for: macOS 26.3-26.5, plain M1 and M2 with 16 GB, and fps + memory in the field and in combat. **add your mac:** turn on **Settings > Graphics > Metal HUD**, play a while with the game in front, then **Report a Problem > It works: share my Mac's results**. the report has your mac, macOS, settings, and the last game's memory/cpu/fps for every minute (the first 5 min after the window opens, usually title + login, are counted separately). without metal hud you only get memory and cpu.
 
 ## install
 
