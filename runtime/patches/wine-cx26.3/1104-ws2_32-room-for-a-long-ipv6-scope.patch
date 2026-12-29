@@ -1,0 +1,24 @@
+ws2_32: WSAAddressToString wrote behind its buffer for a full IPv6 address with a scope of more than five digits.
+
+Taken from Wine 11.21.
+
+--- a/dlls/ws2_32/protocol.c
++++ b/dlls/ws2_32/protocol.c
+@@ -1745,7 +1745,7 @@
+ int WINAPI WSAAddressToStringA( struct sockaddr *addr, DWORD addr_len,
+                                 WSAPROTOCOL_INFOA *info, char *string, DWORD *string_len )
+ {
+-    char buffer[54]; /* 32 digits + 7':' + '[' + '%" + 5 digits + ']:' + 5 digits + '\0' */
++    char buffer[64];  /* the scope can have ten digits */
+     DWORD size;
+ 
+     TRACE( "addr %s\n", debugstr_sockaddr(addr) );
+@@ -1836,7 +1836,7 @@
+                                 WSAPROTOCOL_INFOW *info, WCHAR *string, DWORD *string_len )
+ {
+     INT ret;
+-    char buf[54]; /* 32 digits + 7':' + '[' + '%" + 5 digits + ']:' + 5 digits + '\0' */
++    char buf[64];
+ 
+     TRACE( "(%p, %lu, %p, %p, %p)\n", addr, addr_len, info, string, string_len );
+ 

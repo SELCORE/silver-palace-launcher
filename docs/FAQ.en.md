@@ -513,7 +513,7 @@ DualSense is confirmed in the game. The game sees every pad as an Xbox controlle
 
 - Check the connection in **System Settings > Bluetooth**, disconnect and connect again
 - Quit the game and start it with the pad already connected
-- Check in **Advanced** > Wine that Silver Wine is sp11 or newer
+- Check in **Advanced** > Wine that Silver Wine is sp17 or newer
 - Turn on **Game > Controller > Controller compatibility (read via SDL)** and restart the game
 - Quit pad mapping apps and Steam
 

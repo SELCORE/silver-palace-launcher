@@ -513,7 +513,7 @@ DualSense sudah dipastikan jalan di game. Game menganggap semua kontroler sebaga
 
 - Periksa sambungan di **Pengaturan Sistem > Bluetooth**, putuskan lalu sambungkan lagi
 - Tutup game dan buka lagi dengan kontroler tersambung
-- Periksa di **Lanjutan** > Wine apakah Silver Wine sp11 atau lebih baru
+- Periksa di **Lanjutan** > Wine apakah Silver Wine sp17 atau lebih baru
 - Nyalakan **Game > Kontroler > Kompatibilitas kontroler (baca lewat SDL)** lalu buka ulang game
 - Tutup aplikasi pemetaan tombol dan Steam
 

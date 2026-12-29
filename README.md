@@ -172,7 +172,7 @@ settings:
 
 ## wine runtime
 
-the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp16`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp16` release (and `wine-sp16-lite` for slower macs). the launcher checks its SHA-256 before installing.
+the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp17`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp17` release (and `wine-sp17-lite` for slower macs). the launcher checks its SHA-256 before installing.
 
 what changed over time:
 - sp3: a game window you can't see (behind other windows, or screen locked) draws at most 60 fps, same as a visible one on a 60 Hz display. on the title screen behind another window that saved ~0.8 cpu core
@@ -183,6 +183,7 @@ what changed over time:
 - sp14: in a fullscreen game the pointer stays 2 pt inside the screen edges, so hot corners don't fire. new processes start with posix_spawn instead of fork (fork froze the game + its sound for up to 0.25 s when it started a web helper), and the game's audio buffer is at least 60 ms with a fade instead of a click if it runs dry
 - sp15: dx11 (dxmt) burns way less cpu at the title: dxmt waits on an event instead of spinning on a not-ready query, and a thread that keeps yielding gets a tiny sleep. 325% -> 165% cpu on my mac, no change on d3dmetal
 - sp16: a thread that gets killed at a bad moment doesn't leave a lock behind anymore (the game could hang, crash or stay behind after quitting), short timed waits wake up on time so frame timing is steadier, and dxmt is 0.81 now
+- sp17: controllers connected after the game started are found, dx11 has more dxmt fixes, waits on events and timers come back on time (up to 2 ms late before), and ~60 rare hangs and crashes are gone
 
 how swapping works:
 - `install-runtime` replaces the wine in `wine/` in place. it refuses while the game, the official launcher or any other wine program is running, and puts the old wine back if the swap fails

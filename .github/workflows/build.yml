@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check shell scripts and translations
         run: |
-          for f in silverctl.sh silverctl/*.sh update-finish.sh make-dmg.sh release-mac.sh; do bash -n "$f"; done
+          git ls-files '*.sh' | while read -r f; do /bin/bash -n "$f" || exit 1; done   # macOS's own 3.2 stumbles over things that newer ones read fine
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
       - name: silverctl's parts are all there, and a missing one is said out loud
