@@ -1,0 +1,5 @@
+- Discord shows that you're playing Silver Palace while the game runs. There is nothing to set up, and the launcher sends nothing to Discord. To turn it off: Settings > General > “Show ‘Playing’ on Discord”.
+- The log window has a copy button. It hides your user name, email and login keys before copying.
+- The refresh rate setting showed “Auto” in Korean in every other language. Fixed.
+- If your Mac loses power at the moment the launcher updates itself, the launcher no longer disappears. This counts from the update after this one.
+- If Discord doesn't show Silver Palace while you play, tell us.

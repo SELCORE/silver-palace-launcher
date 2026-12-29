@@ -1,0 +1,5 @@
+- Discord menampilkan bahwa kamu sedang bermain Silver Palace selama game berjalan. Tidak ada yang perlu diatur, dan launcher tidak mengirim apa pun ke Discord. Untuk mematikannya: Pengaturan > Umum > “Tampilkan ‘Sedang bermain’ di Discord”.
+- Jendela log punya tombol salin. Nama pengguna, email, dan kunci login disembunyikan dulu sebelum disalin.
+- Di pengaturan refresh rate, kata “Otomatis” muncul dalam bahasa Korea di semua bahasa lain. Sudah diperbaiki.
+- Kalau Mac mati tepat saat launcher memperbarui diri, launcher tidak lagi hilang. Ini berlaku mulai pembaruan setelah yang ini.
+- Kalau Discord tidak menampilkan Silver Palace saat kamu bermain, beri tahu kami.
