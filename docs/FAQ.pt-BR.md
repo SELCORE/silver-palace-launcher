@@ -35,7 +35,7 @@ Para diminuir o risco, não mexa na aba **Experimental**. Ray tracing, MetalFX p
 
 - **Chip**: só Apple Silicon (M1 ou mais novo). Macs com Intel não funcionam.
 - **macOS**: o 27 é o recomendado. Também está confirmado que o jogo abre do 26.6 em diante. No 26.2 e no 15.5 a janela do jogo nunca apareceu. Do 26.3 ao 26.5 ainda não há relatos. O launcher em si abre a partir do macOS 14.
-- **Memória**: 16 GB ou mais é o recomendado. Não há relatos com 8 GB, deve ficar bem apertado.
+- **Memória**: o mínimo é 16 GB. Com 8 GB é muito difícil jogar: em um M2 com 8 GB, uma pessoa teve só cerca de 1 a 10 FPS, mesmo com **Modo para Macs mais fracos** ligado e os gráficos no mínimo.
 - **Espaço livre**: cerca de 124 GB para o primeiro download, mais alguns GB para o Wine e o ambiente Windows.
 - **Rosetta 2**: obrigatório.
 

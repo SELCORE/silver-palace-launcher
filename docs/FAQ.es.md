@@ -35,7 +35,7 @@ Para bajar el riesgo, no toques la pestaña **Experimental**. El trazado de rayo
 
 - **Chip**: solo Apple Silicon (M1 o posterior). Los Mac con Intel no sirven.
 - **macOS**: se recomienda la 27. También está confirmado que el juego arranca desde la 26.6. En 26.2 y 15.5 la ventana del juego nunca apareció. De la 26.3 a la 26.5 aún no hay informes. El lanzador en sí se abre desde macOS 14.
-- **Memoria**: se recomiendan 16 GB o más. No hay informes con 8 GB, seguramente irá muy justo.
+- **Memoria**: el mínimo son 16 GB. Con 8 GB es muy difícil jugar: en un M2 con 8 GB, alguien obtuvo solo entre 1 y 10 FPS, incluso con **Modo para equipos modestos** activado y los gráficos al mínimo.
 - **Espacio libre**: unos 124 GB para la primera descarga, más unos GB para Wine y el entorno de Windows.
 - **Rosetta 2**: imprescindible.
 

@@ -35,7 +35,7 @@ Um das Risiko klein zu halten, lass den Tab **Experimentell** in Ruhe. Raytracin
 
 - **Chip**: nur Apple Chip (M1 oder neuer). Intel-Macs gehen nicht.
 - **macOS**: 27 wird empfohlen. Auch ab 26.6 startet das Spiel nachweislich. Unter 26.2 und 15.5 erschien nie ein Spielfenster. Zu 26.3 bis 26.5 gibt es noch keine Berichte. Der Launcher selbst öffnet sich ab macOS 14.
-- **Arbeitsspeicher**: 16 GB oder mehr empfohlen. Zu 8 GB gibt es keine Berichte, das wird vermutlich sehr knapp.
+- **Arbeitsspeicher**: 16 GB sind das Minimum. Mit 8 GB ist das Spiel kaum spielbar: Auf einem M2 mit 8 GB waren es laut einem Bericht nur etwa 1 bis 10 FPS, trotz **Low-Spec-Modus** und niedrigster Grafik.
 - **Freier Speicher**: etwa 124 GB für den ersten Download, dazu ein paar GB für Wine und die Windows-Umgebung.
 - **Rosetta 2**: erforderlich.
 

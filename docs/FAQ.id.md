@@ -35,7 +35,7 @@ Untuk memperkecil risiko, jangan sentuh tab **Eksperimental**. Ray tracing, Meta
 
 - **Chip**: hanya Apple Silicon (M1 atau lebih baru). Mac Intel tidak bisa.
 - **macOS**: disarankan 27. Dari 26.6 ke atas game juga sudah terbukti bisa dibuka. Di 26.2 dan 15.5 jendela game tidak pernah muncul. Untuk 26.3 sampai 26.5 belum ada laporan. Launcher-nya sendiri bisa dibuka mulai macOS 14.
-- **Memori**: disarankan 16 GB atau lebih. Belum ada laporan untuk 8 GB, sepertinya akan sangat pas-pasan.
+- **Memori**: minimal 16 GB. Dengan 8 GB game ini sulit dimainkan: di M2 8 GB, ada yang hanya mendapat sekitar 1 sampai 10 FPS, padahal **Mode spesifikasi rendah** sudah aktif dan grafis paling rendah.
 - **Ruang kosong**: sekitar 124 GB untuk unduhan pertama, ditambah beberapa GB untuk Wine dan lingkungan Windows.
 - **Rosetta 2**: wajib.
 
