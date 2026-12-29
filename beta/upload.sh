@@ -1,7 +1,7 @@
 #!/bin/bash
 # put beta files on the beta server and update the list the beta app reads (manifest.json).
 #   beta/upload.sh app <BetaSilverPalaceLauncher.zip> <version> [notes.md]   the beta app's in-app update (zip from make-dmg.sh),
-#                                                                    notes = what the update window shows
+#                                                                    notes = what the update window shows, normally beta/notes/<version>/en.md
 #   beta/upload.sh wine <standard|lite|arm64> <silver-wine-....tar.xz>
 #   beta/upload.sh notes <folder>                                    en.md ko.md ja.md ... for the discord post (after app)
 #   beta/upload.sh show                                              print the manifest
@@ -30,11 +30,11 @@ PY
 }
 case "${1:-}" in
   app)
-    f="${2:-}"; v="${3:-}"; n="${4:-}"; [ -f "$f" ] && [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || die "usage: upload.sh app <zip> <version> [notes.md]"
-    [ -z "$n" ] || [ -f "$n" ] || die "no notes file $n"
+    f="${2:-}"; v="${3:-}"; n="${4:-$(dirname "$0")/notes/$v/en.md}"; [ -f "$f" ] && [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || die "usage: upload.sh app <zip> <version> [notes.md]"
+    [ -s "$n" ] || die "no notes in $n, the update window would be empty"
     unzip -l "$f" | grep -q "Beta Silver Palace Launcher.app/Contents/Info.plist" || die "that zip has no Beta Silver Palace Launcher.app at the top"
     put_file "$f" "BetaSilverPalaceLauncher-$v.zip"
-    edit app - version="$v" sha256="$(sha256 "$f")" ${n:+notes="$(cat "$n")"}; put_manifest ;;
+    edit app - version="$v" sha256="$(sha256 "$f")" notes="$(cat "$n")"; put_manifest ;;
   wine)
     k="${2:-}"; f="${3:-}"; case "$k" in standard|lite|arm64) ;; *) die "kind: standard, lite or arm64" ;; esac
     [ -f "$f" ] || die "usage: upload.sh wine <kind> <tar.xz>"
