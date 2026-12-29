@@ -16,7 +16,9 @@ final class Count: @unchecked Sendable { var n = 0 }   // only touched on the on
         /// Process ids that run the copy in this folder
         func copies(_ f: URL) -> [pid_t] {
             let p = Process(), out = Pipe()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); p.arguments = ["-f", "^" + f.path + "/"]; p.standardOutput = out
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); p.standardOutput = out
+            // Foundation starts /private/var/... as /var/...
+            p.arguments = ["-f", "^(/private)?" + (f.path.hasPrefix("/private") ? String(f.path.dropFirst(8)) : f.path) + "/"]
             try! p.run(); let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
             return String(decoding: d, as: UTF8.self).split(separator: "\n").compactMap { pid_t($0) }
         }
@@ -31,6 +33,8 @@ final class Count: @unchecked Sendable { var n = 0 }   // only touched on the on
             for _ in 0..<5 { tick(d, g) }
             ok("game on: one copy, however often the state is read", soon { copies(f).count == 1 }, copies(f))
             guard let pid = copies(f).first else {
+                let ps = Process(); ps.executableURL = URL(fileURLWithPath: "/bin/sh"); ps.arguments = ["-c", "ps -axo pid,command | grep silverpalace.ex[e]"]
+                try! ps.run(); ps.waitUntilExit()
                 let p = Process(); p.executableURL = program; p.arguments = [String(g.processIdentifier)]; try! p.run(); usleep(2_000_000)
                 print("  started by hand it \(p.isRunning ? "runs" : "ended with \(p.terminationStatus), reason \(p.terminationReason.rawValue)")"); exit(1)
             }
