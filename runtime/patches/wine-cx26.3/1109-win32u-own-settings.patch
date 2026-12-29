@@ -1,0 +1,58 @@
+win32u: SPI_GETDEFAULTINPUTLANG gives the language, and the DPI awareness of the own process is right through a real handle too.
+
+Taken from Wine 11.21.
+
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -4732,7 +4732,7 @@
+  */
+ ULONG WINAPI NtUserGetSystemDpiForProcess( HANDLE process )
+ {
+-    if (process && process != GetCurrentProcess())
++    if (process && process != GetCurrentProcess() && NtCompareObjects( GetCurrentProcess(), process ))
+     {
+         FIXME( "not supported on other process %p\n", process );
+         return 0;
+@@ -6556,7 +6556,12 @@
+     WINE_SPI_FIXME(SPI_SETICONS);
+ 
+     case SPI_GETDEFAULTINPUTLANG:
+-        ret = NtUserGetKeyboardLayout(0) != 0;
++        if (ptr)
++        {
++            HKL layout = NtUserGetKeyboardLayout(0);
++            *(HKL*)ptr = layout;
++            ret = layout != 0;
++        }
+         break;
+ 
+     WINE_SPI_FIXME(SPI_SETDEFAULTINPUTLANG);
+@@ -7378,7 +7383,7 @@
+ {
+     ULONG context;
+ 
+-    if (process && process != GetCurrentProcess())
++    if (process && process != GetCurrentProcess() && NtCompareObjects( GetCurrentProcess(), process ))
+     {
+         WARN( "not supported on other process %p\n", process );
+         return NTUSER_DPI_UNAWARE;
+--- a/dlls/wow64win/user.c
++++ b/dlls/wow64win/user.c
+@@ -4861,6 +4861,17 @@
+             return TRUE;
+         }
+         break;
++
++    case SPI_GETDEFAULTINPUTLANG:
++        if (ptr)
++        {
++            HKL hkl = 0;
++
++            if (!NtUserSystemParametersInfo( action, val, &hkl, winini )) return FALSE;
++            *(ULONG *)ptr = PtrToUlong( hkl );
++            return TRUE;
++        }
++        break;
+     }
+ 
+     return NtUserSystemParametersInfo( action, val, ptr, winini );

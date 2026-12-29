@@ -513,7 +513,7 @@ La DualSense marche dans le jeu, c'est confirmé. Le jeu voit toutes les manette
 
 - Vérifie la connexion dans **Réglages Système > Bluetooth**, déconnecte-la puis reconnecte-la
 - Quitte le jeu et relance-le avec la manette connectée
-- Vérifie dans **Avancé** > Wine que Silver Wine est en sp11 ou plus
+- Vérifie dans **Avancé** > Wine que Silver Wine est en sp17 ou plus
 - Active **Jeu > Manette > Compatibilité manette (lecture via SDL)** et relance le jeu
 - Quitte les logiciels de remappage et Steam
 

@@ -1,0 +1,31 @@
+winemac: HTML, RTF, PNG and other formats with a name can be copied between Mac and Windows programs, they had the number of some other format. Things dragged onto a window are freed again, and one that can't be had is left out.
+
+Taken from Wine 11.21, except for the two checks for nothing.
+
+--- a/dlls/winemac.drv/clipboard.c
++++ b/dlls/winemac.drv/clipboard.c
+@@ -338,9 +338,9 @@
+ 
+ static ATOM register_clipboard_format(const WCHAR *name)
+ {
+-    ATOM atom;
+-    if (NtAddAtom(name, lstrlenW(name) * sizeof(WCHAR), &atom)) return 0;
+-    return atom;
++    UNICODE_STRING name_str;
++    RtlInitUnicodeString(&name_str, name);
++    return NtUserRegisterWindowMessage(&name_str);
+ }
+ 
+ 
+@@ -1053,8 +1053,10 @@
+         type = CFArrayGetValueAtIndex(types, i);
+         if (!(format = format_for_type(type))) continue;
+ 
+-        data = macdrv_copy_pasteboard_data(pasteboard, type);
++        if (!(data = macdrv_copy_pasteboard_data(pasteboard, type))) continue;
+         import = format->import_func(data, &import_size);
++        CFRelease(data);
++        if (!import) continue;
+ 
+         if ((tmp = realloc(entries, size + sizeof(*entries) + import_size)))
+         {

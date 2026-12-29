@@ -123,6 +123,12 @@ wine runtime for silver palace launcher (macOS, apple silicon), built on my mac 
 crossover $cx source + the azur runtime patches, DXMT $dxmt, ACE kernel support built in (no separate ACE module), silver palace engine defaults.
 
 what's in it (newest first):
+- sp17: a controller you connect after the game started is found, and one that drops out comes back. the game could get stuck for good when a pad came and went
+- sp17: files the game changes in memory only stay in memory, wine wrote some of those changes back into the file
+- sp17: DXMT (dx11) has other people's public fixes for wrong textures and crashes when the game closes. dx11 shaders are built again once, so the first minutes can stutter
+- sp17: some waits still came back up to 2 ms late (events, waitable timers), now under 0.1 ms on my mac
+- sp17: a new windows folder is set up a bit faster (11.6 -> 8.7 s) and nothing hangs around for 30 s after it. moving the wine folder doesn't break it anymore
+- sp17: about 60 more fixes for things that hung or crashed now and then: programs starting and quitting at the same time, network, sound, timers, broken files, c++ errors
 - sp16: threads that get killed or suspended at a bad moment don't leave locks behind anymore (ntdll, win32u, msync, malloc). that hung or crashed the game or left it behind as a process after quitting. killed threads also give their stacks back
 - sp16: timed waits up to 40 ms wake up on time instead of up to 2 ms late, so frame timing is steadier. faster small allocations
 - sp16: DXMT 0.81 with fixes from Endfield_FineWine, it holds metal encoders until they end and skips its c++ clean-up when the whole process ends

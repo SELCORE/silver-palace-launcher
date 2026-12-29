@@ -513,7 +513,7 @@ Der DualSense funktioniert im Spiel nachweislich. Das Spiel sieht jeden Controll
 
 - Prüf die Verbindung unter **Systemeinstellungen > Bluetooth**, trenn sie und verbinde neu
 - Beende das Spiel und starte es mit verbundenem Controller neu
-- Prüf unter **Erweitert** > Wine, ob Silver Wine sp11 oder neuer ist
+- Prüf unter **Erweitert** > Wine, ob Silver Wine sp17 oder neuer ist
 - Schalte **Spiel > Controller > Controller-Kompatibilität (über SDL lesen)** ein und starte das Spiel neu
 - Beende Programme zur Tastenbelegung und Steam
 

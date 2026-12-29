@@ -1,0 +1,35 @@
+server: a folder that isn't empty can't be deleted by asking twice, UnlockFile of a range that isn't locked says so, and a file that others may only read isn't shown as one its owner may not write.
+The second look at a folder went on where the first one had ended and found nothing.
+
+Taken from Wine 11.21.
+
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -1580,7 +1580,7 @@
+             return;
+         }
+     }
+-    set_error( STATUS_FILE_LOCK_CONFLICT );
++    set_error( STATUS_RANGE_NOT_LOCKED );
+ }
+ 
+ 
+@@ -2372,6 +2372,7 @@
+         return -1;
+     }
+ 
++    rewinddir( dir );  /* the position is shared with the last time somebody asked */
+     empty = 1;
+     while (empty && (de = readdir( dir )))
+     {
+--- a/server/file.c
++++ b/server/file.c
+@@ -370,7 +370,7 @@
+         ace = set_ace( ace_next( ace ), user, ACCESS_DENIED_ACE_TYPE, flags, 0 );
+         if (!(mode & S_IRUSR) && (mode & (S_IRGRP|S_IROTH)))
+             ace->mask |= FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+-        if (!(mode & S_IWUSR) && (mode & (S_IWGRP|S_IROTH)))
++        if (!(mode & S_IWUSR) && (mode & (S_IWGRP|S_IWOTH)))
+             ace->mask |= FILE_GENERIC_WRITE | DELETE | FILE_DELETE_CHILD;
+         ace->mask &= ~STANDARD_RIGHTS_ALL; /* never deny standard rights */
+     }
