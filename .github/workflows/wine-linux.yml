@@ -3,7 +3,7 @@ name: wine-linux
 # The real Wine is built on the maintainer's Mac, this only says early that something doesn't fit.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: ["**"]
     paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/ci-refused*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
   workflow_dispatch:
 permissions:

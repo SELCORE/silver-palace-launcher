@@ -4,7 +4,7 @@ name: dxmt
 # The runner's GPU is a virtual one that hangs on every shader, so most tests are skipped here. Run dxmt-fixes.sh on a Mac.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: ["**"]
     paths: ["runtime/patches/dxmt-*/**", "runtime/test/dxmt-fixes*", ".github/workflows/dxmt.yml"]
   workflow_dispatch:
 permissions:
