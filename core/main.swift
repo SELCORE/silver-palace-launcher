@@ -38,6 +38,9 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     }
 }
 
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "exchange" {   // update-finish.sh, with the launcher app itself
+    exit(Path(Text(CommandLine.arguments[2].utf8)).exchange(with: Path(Text(CommandLine.arguments[3].utf8))))
+}
 do {
     let facts = try Facts(environment("SILVER_FACTS"))
     let onlyLook = try facts.flag("only_look")   // the shell answers this time, and changes the files itself

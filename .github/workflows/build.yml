@@ -72,6 +72,9 @@ jobs:
       - name: Break changing Wine with the Swift side doing it (temp folders, fake wine)
         if: ${{ !cancelled() }}
         run: ./build-core.sh build/silvercore && STEP=6 CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
+      - name: A launcher update cut at every rename never leaves the mac without a launcher (silvercore exchange, fake apps)
+        if: ${{ !cancelled() }}
+        run: CORE_FILE="$PWD/build/silvercore" ./test/update-back.sh
   app:
     runs-on: macos-15
     steps:
