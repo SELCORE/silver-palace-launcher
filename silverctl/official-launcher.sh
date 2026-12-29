@@ -127,7 +127,7 @@ wine_idle() {
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
-  local start seen=0 done_n=0 i st
+  local start seen=0 done_n=0 i st dlh_on=0 dlh_name="" dlh_max=0
   start="$(date +%s)"; echo $$ > "$KEEPER_PID"
   for i in $(seq 20); do launcher_up && break; sleep 1; done   # 막 켠 실행기가 프로세스 목록에 뜰 때까지
   # 실행기가 스스로 다시 켜지는 짧은 틈(자체 업데이트 같은)은 5초 더 기다려 봐요
@@ -151,7 +151,7 @@ cmd_launcher_keeper() {
     # 게임 중에는 실행기를 그대로 두니 15초에 한 번만 봐요. spwin은 부를 때마다 Wine 프로세스를 하나 띄워요
     # (맥 2026-12-12: 3초마다 부르면 게임을 켜는 2분 동안 35번)
     if game_up; then sleep 15; continue; fi
-    st="$(dl_state)"
+    st="$(dl_state)"; dl_history_see "$st"
     # 받거나 푸는 동안은 쉬어도 맥이 잠들지 않게 해요 (잠들면 받기가 끊겨요). 끝나면 풀어요
     case "$st" in downloading|installing) keep_awake_on -i ;; *) keep_awake_off ;; esac
     case "$st" in
@@ -174,6 +174,7 @@ cmd_launcher_keeper() {
     esac
     sleep 3
   done
+  if [ "$dlh_on" = 1 ]; then dl_history_add stopped "$dlh_name" "$dlh_max"; fi   # 다 받기 전에 실행기가 꺼졌어요
   # 실행기가 꺼지면(창의 X로 닫아도) ‘실행기 보기’와 미리 켜 둔 상태도 지워요. 다음에 켤 때는 다시 숨긴 채로 시작해요.
   rm -f "$KEEPER_PID" "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG"
 }

@@ -46,6 +46,16 @@ ok "a full log, every line" "$(copy < "$T/big" | grep -c '게임 받는 중 .* <
 mkdir -p "$T/broken"; printf '#!/bin/bash\nhead -c 100\nexit 1\n' > "$T/broken/sed"; chmod +x "$T/broken/sed"
 PATH="$T/broken:$PATH" copy < "$T/big" > /dev/null; ok "masking breaks halfway: says it failed" "$([ $? != 0 ] && echo failed)" failed
 
+echo "== downloads in the report (issue 25: the whole game came twice, nothing said what the second one was)"
+mkdir -p "$SILVER_HOME/cache"; g="$SILVER_HOME/prefix/drive_c/Games/Silver Palace"; mkdir -p "$g/Downloading/1.0.0.0_1.0.1.0"; echo x > "$g/SilverPalaceClient.exe"; echo "game=$g/SilverPalaceClient.exe" > "$SILVER_HOME/exes.conf"
+printf '2026-12-29 17:27:50 started, 1.0.0.0 -> 1.0.1.0, 1 MB\n' > "$SILVER_HOME/cache/download-history"
+rep() { /bin/bash "$R" report >"$T/said" 2>&1; cat "$SILVER_HOME"/logs/report-*.txt 2>/dev/null; rm -f "$SILVER_HOME"/logs/report-*.txt; }
+rep > "$T/rep"
+ok "versions while it downloads" "$(grep -o 'from=[^ ]* target=[^ ]*' "$T/rep")" "from=1.0.0.0 target=1.0.1.0"
+ok "the history" "$(grep -c '^2026-12-29 17:27:50 started, 1.0.0.0 -> 1.0.1.0, 1 MB$' "$T/rep")" 1
+rm -r "$g/Downloading" "$SILVER_HOME/cache/download-history"; rep > "$T/rep"
+ok "nothing downloaded: no empty names, no empty section" "$(grep -c 'from=\|Download history' "$T/rep")$(grep -c '^- Download: state=done' "$T/rep")" 01
+
 echo "== power in the report"
 row() { echo "0 0 2 n 100 300 - - - $1 $2 90 90"; }
 sum() { printf '%s\n' "$@" > "$T/series"; fn "perf_summary '$T/series' 5" | grep -oE 'power avg [^,]*' || echo none; }

@@ -50,10 +50,10 @@ import SwiftUI
 
     static let gb: Int64 = 1 << 30
     /// the bar as it is when the official launcher has downloaded this much, at this speed for the last minute (nil: nothing came)
-    @MainActor static func downloading(_ state: String = "downloading", tenths: Int64 = 10, target: String = "", game: String = "", speed: Int64? = 8) {
+    @MainActor static func downloading(_ state: String = "downloading", tenths: Int64 = 10, from: String = "1.0.0.0", target: String = "", game: String = "", speed: Int64? = 8) {
         put("status", none + wine + "game=\(game)\nlauncher=/x/Launcher.exe\nlauncher_running=1\n")
         let bytes = tenths * gb / 10, r = Runner.shared
-        put("download-status", "state=\(state)\ndl_hours=2-7\nbytes=\(bytes)\ngb=\(tenths / 10).\(tenths % 10)\nparts=0\nlauncher=running\nwindow=hidden\ntarget=\(target)\n")
+        put("download-status", "state=\(state)\ndl_hours=2-7\nbytes=\(bytes)\ngb=\(tenths / 10).\(tenths % 10)\nparts=0\nlauncher=running\nwindow=hidden\nfrom=\(target.isEmpty ? "" : from)\ntarget=\(target)\n")
         var back = false
         r.refresh { back = true }; wait(10) { back }
         r.dlSpeed = DownloadSpeed()
@@ -151,6 +151,13 @@ import SwiftUI
             says("a version folder but no game yet: not called a new version", "Downloading the game", "1.0 GB downloaded · 8.0 MB/s", "Downloading…")
             downloading(target: "1.0.1.0", game: "/x/SilverPalaceClient.exe", speed: 25)
             says("an update", "Downloading version 1.0.1.0", "1.0 GB downloaded · 25 MB/s", "Downloading…")
+            func logged(_ name: String, _ want: String) { let last = r.log.split(separator: "\n").last.map(String.init) ?? ""; ok(name, last.contains(want), last) }
+            func again() { downloading("paused"); r.log = "" }   // a line comes at once only when the state changes
+            again(); downloading(target: "1.0.1.0", game: "/x/SilverPalaceClient.exe", speed: 25)
+            logged("log: from which version to which", "Downloading version 1.0.1.0 · 1.0.0.0 → 1.0.1.0 · 1.0 GB downloaded")
+            again(); downloading(target: "1.0.1.0"); logged("log: also while there is no game yet", "Downloading the game · 1.0.0.0 → 1.0.1.0 · ")
+            again(); downloading(from: "1.0.1.0", target: "1.0.1.0", game: "/x/a.exe"); logged("log: the same version again", " · 1.0.1.0 → 1.0.1.0 · ")
+            again(); downloading(); logged("log: no version folder, no arrow", "Downloading the game · 1.0 of about 42 GB"); ok("log: really none", !r.log.contains("→"), r.log)
             downloading("installing", tenths: 300)
             says("unpacking", "Unpacking game files", "Unpacking into the game folder · 30.0 GB left", "Installing…")
             print(failed == 0 ? "all good" : "\(failed) failed")

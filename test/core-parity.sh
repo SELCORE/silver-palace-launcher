@@ -174,7 +174,9 @@ seen 10 -50000000 10; dsame "grown" downloading; seen 10 9000000 10; dsame "shru
 seen 3 0 20; dsame "still for 20 s" downloading; seen 3 0 45; dsame "still for 45 s" paused; seen 3 0 -500; dsame "a change in the future" downloading
 part a.zip.002 300; part b.zip.x; part .c.zip.9 0; part d.zip.zip.0; mkdir -p "$D/Downloading/1.0.0.0_1.0.1.0/in/a.zip.7" "$D/Downloading/z_9"; part "1.0.0.0_1.0.1.0/in/패치 1.zip.12" 123456
 ln "$D/Downloading/a.zip.001" "$D/Downloading/second.zip.3"; ln -s "$H" "$D/Downloading/l_1"; ln -s a.zip.001 "$D/Downloading/l.zip.5"; : > "$D/Downloading/0_file"; dsame "parts, a patch folder, links" downloading
-[ "$(sed -n 's/^parts=//p;s/^target=//p' "$T/out" | tr '\n' ' ')" = "6 1.0.1.0 " ] && good || bad "parts and target: $(grep -E '^(parts|target)' "$T/out" | tr '\n' ' ')"
+[ "$(sed -n 's/^parts=//p;s/^from=//p;s/^target=//p' "$T/out" | tr '\n' ' ')" = "6 1.0.0.0 1.0.1.0 " ] && good || bad "parts and versions: $(grep -E '^(parts|from|target)' "$T/out" | tr '\n' ' ')"
+for n in "1.0.1.0_1.0.1.0" _1.0.1.0 1.0.0.0_ "a b_c_d" "패치_1" '$(id)_*'; do dhome; mkdir -p "$D/Downloading/$n"; dsame "version folder '$n'" downloading
+  [ "$(sed -n 's/^from=//p;s/^target=//p' "$T/out")" = "${n%%_*}"$'\n'"${n#*_}" ] && good || bad "versions of '$n': $(grep -E '^(from|target)' "$T/out" | tr '\n' ' ')"; done
 : > "$H/.launcher-shown"; echo "failed 3" > "$H/cache/game-update.result"; printf 'dl_hours=1-7\ndl_limit=5\n' > "$H/settings.conf"; dsame "limits, launcher shown, last result" downloading
 rm -rf "$D/Downloading"; mkdir "$T/elsewhere"; echo x > "$T/elsewhere/a.zip.1"; ln -s "$T/elsewhere" "$D/Downloading"; rm "$S"; dsame "the download folder is a link" downloading
 dhome; part a; for b in '' x '1 2' "0 0 0" "089 0899 08" "5 5 5 5" "-1 5 5" "9999999999999 1 1" "1 9999999999999999999 1" '$(id) 1 1' "$(date +%s) 5 5 "; do printf '%s\n' "$b" > "$S"; files_same "sample '$b'"; same "sample '$b'" download-status; done

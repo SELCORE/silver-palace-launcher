@@ -517,6 +517,9 @@ final class Runner: ObservableObject {
     var dlResumable: Bool { dlState == "stalled" || dlState == "paused" }
     /// 새 버전 패치를 받는 중이면 그 버전 (Downloading/<지금>_<새 버전>)
     var dlTarget: String { dl["target"] ?? "" }
+    /// For the log only: which version the official launcher updates, " · 1.0.0.0 → 1.0.1.0". Also when the same version, or a
+    /// whole game before there is one, comes again (issue #25). Empty when it doesn't say.
+    var dlVersions: String { dlTarget.isEmpty ? "" : " · \(dl["from"] ?? "") → \(dlTarget)" }
     var dlSpeed = DownloadSpeed()   // Download.swift
     private var dlBytes: Int64 { Int64(dl["bytes"] ?? "") ?? 0 }
     /// 게임을 처음 받는 중이면 어디까지 왔는지 (0~1, 어림). 패치는 전체 크기를 몰라서 nil이에요
@@ -1367,7 +1370,7 @@ final class Runner: ObservableObject {
         }
         // 상태가 바뀔 때마다, 받는 중에는 30초마다 한 줄
         guard st != dlLogged.state || (st == "downloading" && dlLogged.at.timeIntervalSinceNow < -30) else { return }
-        logLine(st == "done" ? String(localized: "게임을 다 받았어요") : st == "downloading" ? downloadTitle + " · " + downloadDetail : downloadDetail)
+        logLine(st == "done" ? String(localized: "게임을 다 받았어요") : st == "downloading" ? downloadTitle + dlVersions + " · " + downloadDetail : downloadDetail)
         dlLogged = (st, Date())
     }
 
