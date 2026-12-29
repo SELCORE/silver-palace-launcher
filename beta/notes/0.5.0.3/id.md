@@ -1,0 +1,3 @@
+- Bagian dalam launcher (status, pengaturan, ganti Wine, mulai game) sekarang memakai kode yang ditulis ulang. Kalau kode baru gagal, kode lama langsung mengambil alih. Tampilannya tetap sama.
+- Launcher bisa menemukan dan mengimpor game yang sudah kamu unduh dengan aplikasi lain. Kalau impor gagal, game yang lama tetap ada. “Pasang pengaturan yang disarankan” sekarang juga mematikan ray tracing dan pembuatan frame FSR serta menghapus variabel lingkungan buatanmu. Program yang tertinggal di Mac setelah Wine mati mendadak dibersihkan saat kamu memulai game berikutnya.
+- Coba mulai game dengan versi ini, login, lalu main sebentar. Kami sendiri belum mencoba login dan main dengan kode baru. Kalau tidak mau jalan atau ada pengaturan yang salah, kasih tahu kami.

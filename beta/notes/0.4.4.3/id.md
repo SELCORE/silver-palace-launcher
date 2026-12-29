@@ -1,0 +1,3 @@
+- Frame gen dengan MetalFX pakai CPU lebih sedikit saat dibatasi 60 atau 40 FPS. Batasnya sekarang lewat VSync, bukan loop tunggu.
+- Kalau kode beta belum ada atau salah, kotak isi kode muncul di tengah saat aplikasi dibuka.
+- Kalau Wine gagal diganti, sekarang alasan sebenarnya kelihatan.

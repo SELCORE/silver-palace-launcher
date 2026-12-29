@@ -1,0 +1,6 @@
+- Fixed the game showing a different language than the launcher. Russian gave a Spanish game, and French, German, Thai, Spanish, Portuguese and Indonesian were mixed up too. It corrects itself the next time you press Play. If it is still wrong for you, tell us which language you picked and which one you got.
+- Fixed game updates downloading again from the start on every Play. The hidden official launcher is no longer paused or closed until the update is fully in the game folder. If an update still starts over for you, please send a report.
+- First setup is sturdier. It checks for 2.5 GB of free space before making the Windows environment, and Force Quit, repair, snapshots and moving to an external SSD ask you to wait until that is done. If it gets cut off anyway, it is made again from scratch next time.
+- If setup fails, the problem report now includes the reason.
+- The launcher no longer starts the game again when you quit it yourself after a hotfix. It only does that when the game closed itself for the hotfix.
+- Everything from 0.4.5.10 is still in.

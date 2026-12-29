@@ -16,11 +16,17 @@ esac
 # .noindex: macOS leaves such a folder out of Spotlight and Launch Services. in plain build/ every old clone added one more
 # launcher to the search results.
 APP="build/app.noindex/$APP_NAME.app"
-SWIFT_STRICT=() C_STRICT=(); if [ "${STRICT:-0}" = 1 ]; then SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror); fi
+SWIFT_STRICT=() C_STRICT=()
+if [ "${STRICT:-0}" = 1 ]; then
+  SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror)
+  # the texts the app really looks up, straight from the compiler (checked right after the build)
+  rm -rf build/strings; mkdir -p build/strings; SWIFT_STRICT+=(-emit-localized-strings -emit-localized-strings-path "$PWD/build/strings")
+fi
 rm -rf "$APP" "build/$APP_NAME.app"   # lint: ok visible-app the second one is where older versions of this script put it
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc ${SWIFT_STRICT[@]+"${SWIFT_STRICT[@]}"} -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/*.swift
+if [ "${STRICT:-0}" = 1 ]; then python3 app/Localization/check-strings.py --compiled build/strings; fi
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
 app/licenses.sh "$APP/Contents/Resources/licenses"
 cp update-finish.sh "$APP/Contents/Resources/update-finish.sh"

@@ -1,0 +1,2 @@
+- Memperbaiki Mode Game macOS yang bisa tetap menyala setelah keluar dari game. Ini hanya terjadi dengan pengaturan yang menyalakan Mode Game macOS saat bermain, dan membuat semua aplikasi yang tidak di depan jadi lambat. Sekarang launcher memeriksa bahwa mode itu benar-benar kembali normal, dan mencoba lagi setiap menit selama launcher terbuka kalau belum.
+- Semua yang ada di 0.4.7.2 tetap ada.

@@ -1,0 +1,6 @@
+- Memperbaiki bahasa game yang berbeda dari bahasa launcher. Bahasa Rusia membuat game tampil dalam bahasa Spanyol, dan bahasa Prancis, Jerman, Thai, Spanyol, Portugis, serta Indonesia juga tertukar. Ini diperbaiki otomatis saat kamu bermain berikutnya. Kalau bahasanya masih salah, beri tahu bahasa yang kamu pilih dan yang muncul.
+- Memperbaiki update game yang terunduh ulang dari awal setiap kali bermain. Launcher resmi yang tersembunyi tidak lagi dijeda atau ditutup sampai update masuk sepenuhnya ke folder game. Kalau masih mulai dari awal, kirim laporan.
+- Pemasangan pertama lebih tahan gangguan. Ruang kosong 2,5 GB diperiksa sebelum lingkungan Windows dibuat, dan selama proses itu tutup paksa, perbaikan, snapshot, dan pindah ke SSD eksternal akan meminta kamu menunggu. Kalau tetap terputus, lingkungan dibuat ulang dari awal lain kali.
+- Kalau pemasangan gagal, laporan masalah sekarang memuat penyebabnya.
+- Launcher tidak lagi membuka game yang kamu tutup sendiri setelah hotfix. Game hanya dibuka lagi kalau menutup dirinya karena hotfix.
+- Semua yang ada di 0.4.5.10 tetap ada.

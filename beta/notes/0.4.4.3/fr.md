@@ -1,0 +1,3 @@
+- La génération d'images MetalFX consomme moins de CPU quand elle est limitée à 60 ou 40 FPS. La limite passe maintenant par la VSync au lieu d'une boucle d'attente.
+- Si le code bêta manque ou est faux, une case pour le saisir apparaît au milieu à l'ouverture de l'app.
+- Quand Wine ne peut pas être remplacé, la vraie raison s'affiche maintenant.

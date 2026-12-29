@@ -1,0 +1,2 @@
+- La première installation ne reste plus bloquée à l'étape 2. Si l'environnement Windows est incomplet, le launcher le recrée (même correctif que la 0.4.5 normale). Il faudra peut-être te reconnecter ensuite.
+- Tout ce qu'il y avait dans la 0.4.4.3 est toujours là.

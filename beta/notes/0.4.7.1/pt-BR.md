@@ -1,0 +1,6 @@
+- Corrigido o jogo aparecer em um idioma diferente do launcher. Com russo o jogo vinha em espanhol, e francês, alemão, tailandês, espanhol, português e indonésio também estavam trocados. Isso se corrige sozinho na próxima vez que você jogar. Se o idioma ainda estiver errado, diga qual você escolheu e qual apareceu.
+- Corrigido o problema em que as atualizações do jogo eram baixadas do zero toda vez que você jogava. O launcher oficial oculto não é mais pausado nem fechado até a atualização estar completa na pasta do jogo. Se ainda recomeçar para você, envie um relatório.
+- A primeira instalação está mais resistente. Ela verifica se há 2,5 GB livres antes de criar o ambiente Windows e, enquanto ele é criado, forçar encerramento, reparar, snapshots e mover para um SSD externo pedem que você espere. Se for interrompida mesmo assim, é criada do zero na próxima vez.
+- Se a instalação falhar, o relatório de problema agora inclui o motivo.
+- O launcher não abre mais o jogo de novo quando você mesmo o fecha depois de um hotfix. Isso só acontece quando o jogo se fechou sozinho por causa do hotfix.
+- Tudo o que havia na 0.4.5.10 continua aqui.

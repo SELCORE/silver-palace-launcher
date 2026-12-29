@@ -1,0 +1,10 @@
+- Les échecs ne s’arrêtent plus en silence : si une tâche s’interrompt sans message d’erreur, tu vois « Un problème inattendu a tout arrêté » avec un bouton Réparer automatiquement, et l’endroit de l’échec est noté dans le journal. Si le disque est plein, c’est dit clairement.
+- Un disque plein ne peut plus laisser un fichier de réglages à moitié écrit ou vidé, et la vérification d’état continue de marcher.
+- Corrigé : choisir le dossier de jeu du lanceur lui‑même dans Importer le dossier du jeu supprimait l’original. C’est maintenant refusé avant toute suppression. Si macOS bloque la lecture du dossier, on te dit où l’autoriser.
+- Les fichiers de registre abîmés de l’environnement Windows sont détectés, le bouton de préparation peut le recréer.
+- Les variables d’environnement laissées par d’autres Wine comme CrossOver ou Whisky ne se mélangent plus.
+- Tu es prévenu au lancement quand le mode économie d’énergie est activé.
+- Le Mac ne se met plus en veille pendant un téléchargement, et l’économiseur d’écran ne se lance pas en jeu même si tu joues seulement à la manette.
+- Seuls les 10 derniers rapports de plantage sont gardés.
+- Corrigé : changer un réglage prenait environ 10 s quand les lanceurs officiels de l’app normale et de l’app bêta tournaient en même temps.
+- Tout ce qui était dans 0.4.5.5 est toujours là.

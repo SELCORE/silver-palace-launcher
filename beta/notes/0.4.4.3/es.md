@@ -1,0 +1,3 @@
+- La generación de fotogramas con MetalFX usa menos CPU cuando está limitada a 60 o 40 FPS. Ahora el límite va por VSync en vez de un bucle de espera.
+- Si falta el código beta o es incorrecto, al abrir la app aparece un cuadro para escribirlo en el centro.
+- Cuando no se puede cambiar Wine, ahora ves el motivo real.

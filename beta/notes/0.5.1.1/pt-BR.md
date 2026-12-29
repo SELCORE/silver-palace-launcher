@@ -1,0 +1,4 @@
+- A configuração inicial agora é uma tela só. Clique uma vez no botão de instalação e ele aplica os ajustes para o seu Mac, instala Rosetta, Wine e D3DMetal e segue para o download do jogo. Ao clicar, você aceita a licença da Apple para o D3DMetal.
+- Os avisos que voltavam toda vez que você iniciava o jogo agora aparecem uma vez só. Fechar também conta. Se o jogo travar de novo, isso vai para o registro em vez de abrir uma janela.
+- O download mostra a velocidade média de um minuto e, no primeiro download, um progresso e um tempo restante aproximados. Ele não mostra mais 0 MB/s quando está tudo bem.
+- Ainda não fizemos uma instalação nova completa nem um download real do jogo com esta versão. Se você travar em algum ponto ou uma janela continuar voltando, avise a gente.

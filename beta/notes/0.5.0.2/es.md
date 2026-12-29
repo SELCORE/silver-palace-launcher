@@ -1,0 +1,3 @@
+- Si un cambio de Wine se corta (cierre forzado, corte de luz, disco lleno) o el Wine nuevo no funciona en tu Mac, el launcher vuelve solo al Wine que tenías. Si un launcher actualizado no arranca, también vuelve el anterior.
+- Instalar, reparar y cambiar Wine ahora se hacen de uno en uno, y ya nada se queda esperando para siempre. Cambiar Wine tarda unos 3 segundos más porque primero se comprueba el nuevo. Otro programa que solo tenga el nombre del juego en el suyo ya no se confunde con el juego.
+- Con esta versión, inicia el juego, entra en tu cuenta y juega un rato. Si algo no arranca, se queda parado o vuelve a una versión anterior sin motivo, avísanos.

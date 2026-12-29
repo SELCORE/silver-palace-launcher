@@ -1,0 +1,4 @@
+- Launcher sekarang tahu saat layar game membeku karena grafis macet (GPU tidak merespons). Ini yang suaranya tetap jalan tapi layarnya diam, misalnya di layar peringatan.
+- Kalau membeku dalam 5 menit pertama setelah mulai, launcher menutup game lalu menjalankannya lagi sendiri (paling sering sekali tiap 10 menit). Setelah itu akan muncul pemberitahuan dengan tombol paksa keluar.
+- Pemberitahuan juga punya tombol untuk mematikan Metal 4, MetalFX atau FSR→MetalFX kalau sedang menyala. Laporan masalah juga mencatat kejadian ini.
+- Semua yang ada di 0.4.5.1 tetap ada.

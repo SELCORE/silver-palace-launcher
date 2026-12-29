@@ -1,0 +1,3 @@
+- Frame gen with MetalFX uses less CPU when capped at 60 or 40 FPS. The cap now rides on vsync instead of a busy wait loop.
+- If the beta code is missing or wrong, a code box shows up in the middle when you open the app.
+- When Wine can't be swapped, you see the real reason now.

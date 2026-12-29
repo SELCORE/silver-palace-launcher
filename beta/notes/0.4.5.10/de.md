@@ -1,0 +1,11 @@
+- Wenn das Spiel fehlerhaft beendet wird, erklärt der Launcher beim nächsten Öffnen in einfachen Worten, warum. Lag es am Raytracing, schaltet ein Knopf es aus.
+- Neu: Im abgesicherten Modus spielen (Einstellungen > Fehlerbehebung). Nur dieser Start läuft ohne Metal 4, Raytracing, MetalFX, FSR-Frame-Erzeugung und eigene Umgebungsvariablen. Nach zwei fehlerhaften Enden an einem Tag bietet der Launcher es von selbst an.
+- Neu: Aufnahmemodus (Einstellungen > Spiel). Ein Schalter für feste Bildrate, Metal-HUD, versteckten Cursor und stumme Launcher-Hinweise.
+- Der erste Start warnt jetzt, dass das Spiel beim Erstellen der Shader ruckeln kann, und zeigt den Fortschritt.
+- Neu: Versionen vergleichen. Klicke auf die durchschnittlichen FPS, um FPS und Speicher je Wine-Version zu vergleichen.
+- Neu: Snapshots vor Updates (Einstellungen > Fehlerbehebung). Windows-Umgebung und Einstellungen werden von selbst gesichert, bevor ein Spiel-Update geladen oder Wine gewechselt wird. Startet das Spiel nach einem Update nicht, kannst du dorthin zurück. Die Spieldateien bleiben unberührt, es muss nichts neu geladen werden.
+- Das Verschieben auf eine externe SSD ist sicherer (Einstellungen > Speicher). Zuerst werden Format und freier Platz geprüft, dann wird die ganze Kopie mit dem Original verglichen, und erst wenn Wine vom neuen Ort startet, wird das Original gelöscht. Wird das Laufwerk mittendrin getrennt, ist das Original noch da. Nur APFS-Laufwerke.
+- Fehlt D3DMetal und das Spiel wird mit DXMT gezeichnet, sagt es der Hauptbildschirm, und du kannst D3DMetal gleich dort laden.
+- Die Einstellungen sind aufgeräumt. Speicher und Fehlerbehebung sind neue Tabs, alle Werte bleiben, wie sie waren.
+- Beim Start des Spiels kommt jetzt ein Hinweis, wenn weniger als 1 GB frei ist, weil Einstellungen auf einem vollen Laufwerk eventuell nicht gespeichert werden.
+- Alles aus 0.4.5.9 ist weiter enthalten.

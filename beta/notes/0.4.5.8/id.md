@@ -1,0 +1,4 @@
+- Saat game mengunduh hotfix, game menutup dirinya sendiri dan launcher resmi membukanya lagi. Kalau launcher sudah menutup launcher resmi yang tersembunyi, game tidak terbuka lagi. Sekarang launcher menunggu sampai pengecekan update game selesai, dan kalau game tetap tertutup setelah update, launcher membukanya lagi.
+- Waktu bermain, deteksi macet, dan pemantauan GPU tetap jalan saat game memulai ulang sendiri setelah hotfix.
+- Wine sp16-beta3: di DXMT game bisa tertinggal sebagai proses setelah ditutup. Sudah diperbaiki.
+- Semua isi 0.4.5.7 tetap ada.
