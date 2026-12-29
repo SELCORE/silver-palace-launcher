@@ -194,6 +194,7 @@ static void op_refused( void )
 /* the server isn't up yet: the same socket asks again */
 static void op_again( void )
 {
+    static LONG ports;
     struct sockaddr_in there, own, from;
     BOOL own_port = rnd( 2 ), on = TRUE;
     SOCKET listener = listening( &there ), a = tcp(), b;
@@ -208,7 +209,9 @@ static void op_again( void )
 
     if (way == 4) own_port = TRUE;  /* ConnectEx wants that */
     own = there;
-    if (own_port) do own.sin_port = htons( 20000 + rnd( 10000 ) ); while (bind( a, (void *)&own, sizeof(own) ));
+    /* a port of its own for each call: macOS gives the port of a refused socket free, until it tries again */
+    if (own_port) do own.sin_port = htons( 20000 + (GetTickCount() / 1000 * 97 + InterlockedIncrement( &ports )) % 10000 );
+    while (bind( a, (void *)&own, sizeof(own) ));
     CHECK( !setsockopt( a, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof(on) ), ERR, way );
     if (way == 1) CHECK( !WSAEventSelect( a, event, FD_CONNECT ), ERR, 0 );
     else if (way) nonblocking( a, 1 );
