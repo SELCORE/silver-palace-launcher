@@ -11,6 +11,16 @@ extension Path {
     func move(to new: Path) throws {
         guard withCPath({ from in new.withCPath { rename(from, $0) } }) == 0 else { throw Failed(path: self) }
     }
+    /// Two names on the same disk change places in one step: at no moment is one of them missing.
+    /// 0: done, 1: not now (the caller may try again), 3: this disk or system can't do it.
+    func exchange(with other: Path) -> Int32 {
+        #if canImport(Darwin)
+        if withCPath({ a in other.withCPath { renamex_np(a, $0, UInt32(RENAME_SWAP)) } }) == 0 { return 0 }
+        return [ENOTSUP, EINVAL, EXDEV, ENOENT].contains(errno) ? 3 : 1
+        #else
+        return 3   // only a mac has the launcher app
+        #endif
+    }
     /// Removes a file or a folder with all that is in it. A link goes, what it points to stays. Nothing there is fine.
     func removeAll() throws {
         guard let info = ownInfo else { return }

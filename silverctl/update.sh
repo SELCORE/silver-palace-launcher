@@ -68,6 +68,8 @@ cmd_check_update() { # [--app <앱>]
 }
 write_update_finisher() { # <작업 폴더>  바꾸는 스크립트(update-finish.sh)는 복사해 둬요: 앱이 바뀌는 동안에도 끝까지 돌게
   cp "$SELF_DIR/update-finish.sh" "$1/finish.sh" 2>/dev/null || die "런처 파일 일부가 없어요. 런처를 다시 설치해 주세요."
+  # 앱 둘을 한 번에 맞바꾸는 도구 (silvercore exchange). 없으면 finish.sh가 이름을 두 번 바꿔요
+  rm -f "$1/swap"; cp "$SELF_DIR/silvercore" "$1/swap" 2>/dev/null || true
 }
 update_usable() { # <앱>  이 맥에서 쓸 수 있는 앱인가요: macOS 버전이 맞고, 안에 든 스크립트가 빠짐없이 읽히나요 (진짜 데이터는 안 봐요)
   local new="$1" min t="$UPDATE_DIR/check" rc=0
