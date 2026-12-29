@@ -57,4 +57,41 @@ go quits; ok "the player quits it right away: stays" "$(ver)" 0.4.6
 : > "$T/late"; go late; rm -f "$T/late"; ok "it comes up just before the old one goes back: a running app is never swapped" "$(ver) $(kept) $(left)" "0.4.6 0.4.5 0"
 go no-part; ok "one with a part missing never goes in" "$(ver) $(grep -c '오류' "$T/out")" "0.4.5 1"
 go new-macos; ok "one for a newer macOS never goes in" "$(ver) $(grep -c '오류' "$T/out")" "0.4.5 1"
+
+# the power goes out (SIGKILL) right before and right after every rename: there is always one whole launcher, and the next try works
+REAL="${CORE_FILE:-$PWD/build/silvercore}"
+if [ "$(uname)" = Darwin ] && [ -x "$REAL" ]; then export SWAP="$REAL"; echo "  (swap: the real silvercore)"; else
+  export SWAP="$T/swap.py"; echo "  (swap: a stand-in in python)"
+  printf '#!/usr/bin/env python3\nimport ctypes, os, sys\nl = ctypes.CDLL(None, use_errno=True); a, b = (os.fsencode(x) for x in sys.argv[2:4])\nr = l.renamex_np(a, b, 2) if sys.platform == "darwin" else l.renameat2(-100, a, -100, b, 2)\nsys.exit(0 if r == 0 else 3)\n' > "$SWAP"; chmod +x "$SWAP"
+fi
+MV="$(command -v mv)"; export MV
+cat > "$T/bin/cut-here" <<'S'
+#!/bin/bash
+# counts the renames of finish.sh and kills it at number CUT ("3-" before it, "3+" after it)
+n=$(($(cat "$T/count" 2>/dev/null || echo 0) + 1)); echo $n > "$T/count"
+[ "$(cat "$T/cut")" != "$n-" ] || { kill -KILL $PPID; exit 1; }
+"$@"; r=$?
+[ "$(cat "$T/cut")" != "$n+" ] || kill -KILL $PPID
+exit $r
+S
+printf '#!/bin/bash\ncase "$(ps -o command= -p $PPID)" in *finish.sh*) exec cut-here "$MV" "$@" ;; esac; exec "$MV" "$@"\n' > "$T/bin/mv"
+printf '#!/bin/bash\nexec cut-here "$SWAP" "$@"\n' > "$T/fake/silvercore"
+chmod +x "$T/bin/cut-here" "$T/bin/mv" "$T/fake/silvercore"
+cut_all() { # <update|back>  prints "<cuts> <times there was no launcher> <times the next try failed>"
+  local n=1 side gone=0 stuck=0 cuts=0 want r="Contents/Resources"
+  while :; do for side in - +; do
+    rm -rf "$C" "$APP" "$HOME/Applications"/.[!.]*; rm -f "$T/count"; : > "$T/cut"
+    make_app "$HOME/Applications" 0.4.5 good; make_app "$C/previous.noindex" 0.4.4 good; make_app "$T/rel" 0.4.6 good
+    cp "$T/fake/silvercore" "$APP/$r/"; cp "$T/fake/silvercore" "$T/rel/$NAME/$r/"; cp "$T/fake/silvercore" "$C/previous.noindex/$NAME/$r/"
+    tar -cf "$T/fake/zip" -C "$T/rel" "$NAME"; printf '{"tag_name":"v0.4.6","assets":[{"name":"SilverPalaceLauncher.zip","digest":"sha256:%s","browser_download_url":"https://github.com/SELCORE/silver-palace-launcher/releases/download/v0.4.6/SilverPalaceLauncher.zip"}]}' "$(sha "$T/fake/zip")" > "$T/fake/json"
+    run() { if [ "$1" = back ]; then /bin/bash "$APP/$r/silverctl.sh" self-rollback --app "$APP"; else /bin/bash "$APP/$r/silverctl.sh" self-update --app "$APP"; fi; }
+    echo "$n$side" > "$T/cut"; run "$1" >/dev/null 2>&1
+    [ "$(cat "$T/count" 2>/dev/null || echo 0)" -ge $n ] || { echo "$cuts $gone $stuck"; return; }
+    cuts=$((cuts + 1)); [ -n "$(ver)" ] && [ "$(ver)" != gone ] && [ -f "$APP/Contents/sig" ] || { gone=$((gone + 1)); echo "    no launcher after $1 $n$side" >&2; continue; }
+    : > "$T/cut"; rmdir "$C/update/swap.lock" 2>/dev/null   # the lock of the killed one is dropped by itself after two minutes
+    run update >/dev/null 2>&1; [ "$(ver)" = 0.4.6 ] || { stuck=$((stuck + 1)); echo "    stuck at $(ver) after $1 $n$side" >&2; }
+  done; n=$((n + 1)); done
+}
+r="$(cut_all update)"; ok "an update cut at every rename (${r%% *} cuts): never without a launcher, the next try goes through" "$([ "${r%% *}" -ge 6 ] && echo enough) ${r#* }" "enough 0 0"
+r="$(cut_all back)"; ok "going back cut at every rename (${r%% *} cuts): the same" "$([ "${r%% *}" -ge 6 ] && echo enough) ${r#* }" "enough 0 0"
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

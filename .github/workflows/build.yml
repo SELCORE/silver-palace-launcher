@@ -72,6 +72,9 @@ jobs:
       - name: Break changing Wine with the Swift side doing it (temp folders, fake wine)
         if: ${{ !cancelled() }}
         run: ./build-core.sh build/silvercore && STEP=6 CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
+      - name: A launcher update cut at every rename never leaves the mac without a launcher (silvercore exchange, fake apps)
+        if: ${{ !cancelled() }}
+        run: CORE_FILE="$PWD/build/silvercore" ./test/update-back.sh
   app:
     runs-on: macos-15
     steps:
@@ -81,6 +84,10 @@ jobs:
           git ls-files '*.sh' | while read -r f; do /bin/bash -n "$f" || exit 1; done   # macOS's own 3.2 stumbles over things that newer ones read fine
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
+      - name: The stand-in that lets Discord see the game, once per game and gone with it (fake games, no Discord)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/discord-presence.sh
       - name: silverctl's parts are all there, and a missing one is said out loud
         run: ./test/parts.sh
       - name: Mac tools that fail or stop early, two writers at once (temp folders)
@@ -115,6 +122,9 @@ jobs:
       - name: The mac runs out of memory while playing, the notice comes once (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/mem-low.sh
+      - name: The log's copy button never copies what it couldn't mask (app/LogCopy.swift with the real silverctl and broken ones)
+        if: ${{ !cancelled() }}
+        run: ./test/log-copy.sh
       - name: Banner buttons keep their text
         if: ${{ !cancelled() }}
         run: ./test/button-rows.sh

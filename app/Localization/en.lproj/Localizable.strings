@@ -1189,3 +1189,7 @@
 "누르면 D3DMetal의 Apple 사용권에 동의하는 거예요." = "By pressing it you agree to Apple's license for D3DMetal.";
 "사용권 보기" = "Read the license";
 "처음 켜면 몇 분 동안 화면이 끊길 수 있어요. 고장이 아니에요." = "The first start can stutter for a few minutes. Nothing is broken.";
+"디스코드에 ‘플레이 중’ 표시" = "Show ‘Playing’ on Discord";
+"디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "While the game runs and the Discord app is open, your profile shows that you're playing Silver Palace";
+"복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Copied. Your user name, email and login keys are hidden.";
+"복사하지 못했어요. 다시 눌러 보세요." = "Couldn't copy the log. Try pressing it again.";
