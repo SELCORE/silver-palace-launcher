@@ -6,6 +6,8 @@ import SwiftUI
 ///   FirstSetup shot <file.png>      FirstSetup flow
 /// And the bar at the bottom while the game downloads: what it says, and a picture of every state.
 ///   FirstSetup download             FirstSetup bar <start of the file names>
+/// And the log window: what its copy button copies, and a picture of it.
+///   FirstSetup log <start of the file names>
 @main struct FirstSetupTest {
     @MainActor static var failed = 0
     @MainActor static func ok(_ name: String, _ good: Bool, _ got: String = "") { print(good ? "  ok   \(name)" : "  FAIL \(name) \(got)"); if !good { failed += 1 } }
@@ -152,6 +154,28 @@ import SwiftUI
             downloading("installing", tenths: 300)
             says("unpacking", "Unpacking game files", "Unpacking into the game folder · 30.0 GB left", "Installing…")
             print(failed == 0 ? "all good" : "\(failed) failed")
+            d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
+        }
+        if args[1] == "log" {
+            fresh(); let board = NSPasteboard(name: .init(id)), lang = AppLanguage.current.rawValue
+            defer { board.releaseGlobally() }
+            func copy() -> Bool? { var got: Bool?; r.copyLog(to: board) { got = $0 }; wait(10) { got != nil }; return got }
+            r.log = "\n$ silverctl setup\n==> 1/3 secret\n" + (1...40).map { "[12:00:\($0)] \($0) MB\n" }.joined()
+            ok("\(lang): copies the masked log", copy() == true && board.string(forType: .string)?.hasPrefix("$ silverctl setup\n==> 1/3 <hidden>\n") == true && board.string(forType: .string)?.hasSuffix("40 MB") == true)
+            put("fail", ""); r.log = "secret"
+            ok("\(lang): can't mask: says so, what was on the clipboard stays", copy() == false && board.string(forType: .string)?.hasSuffix("40 MB") == true)
+            r.log = (1...40).map { "[12:00:\($0)] \($0) MB\n" }.joined()
+            let row = NSHostingView(rootView: LogSheet(r: r).header.fixedSize()).fittingSize.width
+            ok("\(lang): the buttons fit, \(Int(row)) of 680 wide", row > 100 && row <= 680)
+            for (name, copied) in [("copied", true), ("failed", false)] {
+                let v = NSHostingView(rootView: LogSheet(r: r, copied: copied).environment(\.colorScheme, .dark))
+                v.frame = NSRect(x: 0, y: 0, width: 720, height: 460)
+                let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.3)
+                let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-" + name + ".png"))
+            }
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
         if args[1] == "bar" {

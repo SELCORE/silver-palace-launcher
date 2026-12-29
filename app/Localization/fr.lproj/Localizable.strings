@@ -1199,3 +1199,7 @@
 "Apple 번역기 파일이 없어서 기본 번역기로 켜요." = "Les fichiers du traducteur d'Apple sont absents : ce lancement utilise le traducteur par défaut.";
 "번역기를 바꾸지 못했어요. 저장 공간을 확인해 주세요." = "Impossible de changer de traducteur. Vérifiez l'espace disque libre.";
 "Apple 번역기로 프로그램이 켜지지 않아서 기본 번역기로 되돌렸어요." = "Les programmes ne démarraient pas avec le traducteur d'Apple : celui par défaut est rétabli.";
+"디스코드에 ‘플레이 중’ 표시" = "Afficher « En train de jouer » sur Discord";
+"디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Pendant que le jeu tourne et que l'app Discord est ouverte, votre profil montre que vous jouez à Silver Palace";
+"복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Copié. Ton nom d'utilisateur, ton e-mail et tes clés de connexion sont masqués.";
+"복사하지 못했어요. 다시 눌러 보세요." = "Impossible de copier le journal. Appuie à nouveau.";

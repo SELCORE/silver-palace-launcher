@@ -32,6 +32,20 @@ ok "mail" "$(hide "me someone@example.com")" "me <email>"
 ok "home folder" "$(hide "$HOME/x" | tr "~" H)" "H/x"
 ok "no marker is left behind" "$(hide "${K}Timeout" | LC_ALL=C tr -d '[:print:]\n' | wc -c | tr -d ' ')" 0
 
+echo "== the copy button of the app's log (silverctl.sh redact)"
+R="${CTL:-$PWD/silverctl.sh}"
+copy() { /bin/bash "$R" redact 2>"$T/err"; }
+printf 'eins %s/x\n\n$ silverctl account save Main 계정\n-Key=abc123\n끝' "$HOME" | copy | tr "~" H > "$T/out"
+ok "masks, keeps every other line" "$(cat "$T/out")" "$(printf 'eins H/x\n\n$ silverctl account save <hidden>\n-Key=<hidden>\n끝')"
+ok "other account lines stay" "$(echo '$ silverctl account use 20261228-1' | copy)" '$ silverctl account use 20261228-1'
+rm -rf "$SILVER_HOME"; ln -s "$T/no-disk/home" "$SILVER_HOME"
+ok "the disk with the data is unplugged: still copies" "$(echo "me@example.com" | copy) $?" "<email> 0"
+rm "$SILVER_HOME"; ok "touches nothing in the data folder" "$(echo a | copy)$([ -e "$SILVER_HOME" ] && echo made)" a; mkdir -p "$SILVER_HOME"
+awk 'BEGIN { for (i = 0; i < 6000; i++) print "[12:00:00] 게임 받는 중 " i " someone@example.com" }' > "$T/big"
+ok "a full log, every line" "$(copy < "$T/big" | grep -c '게임 받는 중 .* <email>$')" 6000
+mkdir -p "$T/broken"; printf '#!/bin/bash\nhead -c 100\nexit 1\n' > "$T/broken/sed"; chmod +x "$T/broken/sed"
+PATH="$T/broken:$PATH" copy < "$T/big" > /dev/null; ok "masking breaks halfway: says it failed" "$([ $? != 0 ] && echo failed)" failed
+
 echo "== power in the report"
 row() { echo "0 0 2 n 100 300 - - - $1 $2 90 90"; }
 sum() { printf '%s\n' "$@" > "$T/series"; fn "perf_summary '$T/series' 5" | grep -oE 'power avg [^,]*' || echo none; }

@@ -40,7 +40,7 @@ final class Runner: ObservableObject {
     static let shared = Runner()
 
     @Published var log = "" {   // 오래 켜 두어도 커지지 않게 뒤쪽 200KB쯤만 남겨요
-        didSet { if log.utf8.count > 300_000 { log = String(log.suffix(200_000)) } }
+        didSet { if log.utf8.count > 300_000 { log = LogCopy.tail(log, 200_000) } }
     }
     @Published var busy = false
     @Published var stage = ""              // 마지막 '==> ' 줄
@@ -756,6 +756,7 @@ final class Runner: ObservableObject {
             if !was && gameRunning { gameStarted() }
             if was && !gameRunning { gameEnded() }
         }
+        syncDiscord()
         // 타이틀·로그인 단계(판 시작 GPU_RESTART_WITHIN초 안)에서 그래픽이 멈추면 저절로 끄고 다시 켜요: 아직 잃을 진행이 없고,
         // 다시 켜면 풀려요 (12/20 제보: 경고 화면에서 소리만 나고 멈춤). 되풀이되지 않게 10분에 한 번만 해요.
         if gameRunning, s["gpu_stall"] == "1", s["shader_warm_running"] != "1", let after = Int(s["gpu_stall_after"] ?? ""), after >= 0, after <= Self.gpuRestartWithin,
@@ -1314,6 +1315,16 @@ final class Runner: ObservableObject {
     func logLine(_ text: String) {
         log += "[" + Date().formatted(date: .omitted, time: .standard) + "] " + text + "\n"
     }
+    /// 기록을 개인 정보를 가리고 복사해요. 가리지 못하면 복사하지 않고, 클립보드에 있던 것도 그대로 둬요.
+    func copyLog(to board: NSPasteboard = .general, done: @escaping (Bool) -> Void) {
+        let text = log.trimmingCharacters(in: .newlines), script = script
+        Task {
+            let masked = await Task.detached { LogCopy.masked(text, script: script) }.value
+            guard let masked else { done(false); return }
+            board.clearContents()
+            done(board.setString(masked, forType: .string))
+        }
+    }
     /// 받기 카드의 제목
     var downloadTitle: String {
         switch dlState {
@@ -1522,6 +1533,10 @@ final class Runner: ObservableObject {
         playRetry = nil
     }
 
+    /// The game on the player's Discord profile. Warming up shaders runs the game too, but nobody plays then.
+    func syncDiscord() {
+        DiscordPresence.shared.update(playing: gameRunning && !shaderWarming, enabled: DiscordPresence.enabled) { Screenshot.gamePIDs().first }
+    }
     private func gameStarted() {
         if !shaderWarming { bringGameForward(tries: 45) }
     }
@@ -3197,15 +3212,11 @@ struct LiveLogPanel: View {
 struct LogSheet: View {
     @ObservedObject var r: Runner
     @Environment(\.dismiss) var dismiss
+    @State var copying = false
+    @State var copied: Bool?   // 마지막 복사가 됐는지 (nil: 아직 안 눌렀어요)
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("기록").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Button("로그 폴더") { r.run(["logs"], quiet: true) }
-                Button("지우기") { r.log = "" }.disabled(r.log.isEmpty)
-                Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            header
             ScrollViewReader { proxy in
                 ScrollView {
                     Text(verbatim: r.log.isEmpty ? String(localized: "아직 한 일이 없어요.") : r.log.trimmingCharacters(in: .newlines))
@@ -3220,11 +3231,30 @@ struct LogSheet: View {
                 .onAppear { proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: r.log) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             }
+            if let copied {
+                Text(copied ? "복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." : "복사하지 못했어요. 다시 눌러 보세요.")
+                    .font(.system(size: 11)).foregroundStyle(copied ? Color.green : Ink.waiting)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(20)
         .frame(width: 720, height: 460)
         .foregroundStyle(Ink.silver)
         .background(Ink.ground)
+    }
+    var header: some View {
+        HStack {
+            Text("기록").font(.system(size: 15, weight: .semibold))
+            Spacer()
+            Button("복사") {
+                copying = true; copied = nil
+                r.copyLog { copying = false; copied = $0 }
+            }
+            .disabled(r.log.isEmpty || copying)
+            Button("로그 폴더") { r.run(["logs"], quiet: true) }
+            Button("지우기") { r.log = ""; copied = nil }.disabled(r.log.isEmpty)
+            Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
     }
 }
 
@@ -3402,6 +3432,7 @@ struct SettingsPanel: View {
     }
 
     // 일반
+    @AppStorage(DiscordPresence.enabledKey) var discordPresence = true
     @AppStorage("afterGame") var afterGame = "restore"
     @AppStorage("autoPlay") var autoPlay = false
     @AppStorage("menuBarIcon") var menuBarIcon = true
@@ -3440,6 +3471,9 @@ struct SettingsPanel: View {
                     Text("그대로 두기").tag("none")
                 }
                 Toggle("런처를 열면 바로 게임시작", isOn: $autoPlay)
+                Toggle("디스코드에 ‘플레이 중’ 표시", isOn: $discordPresence)
+                    .onChange(of: discordPresence) { _, _ in r.syncDiscord() }
+                    .help("디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요")
             } header: {
                 Text("게임할 때")
             } footer: {
@@ -3649,7 +3683,7 @@ struct SettingsPanel: View {
                     // 맥이 알려 주는 주사율이 틀려 FPS가 60 아래(144Hz에서 48 등)에 묶일 때 직접 고르는 주사율 (YAAGL과 같은 설정)
                     LabeledContent("모니터 주사율") {
                         Picker("모니터 주사율", selection: r.binding("refresh_hz", quiet: true)) {
-                            Text("자동 (\(NSScreen.main?.maximumFramesPerSecond ?? 60)Hz)").tag("0")
+                            Text("자동 (\(String(NSScreen.main?.maximumFramesPerSecond ?? 60))Hz)").tag("0")
                             ForEach(["60", "75", "90", "100", "120", "144", "165", "240"], id: \.self) { Text(verbatim: "\($0)Hz").tag($0) }
                         }.labelsHidden().fixedSize()
                     }

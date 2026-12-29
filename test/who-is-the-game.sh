@@ -48,4 +48,5 @@ is nobody "vim C:\\notes\\SilverPalaceClient.exe.txt"
 is nobody "/Applications/Some Editor.app/Contents/MacOS/Editor /Users/you/SilverPalaceClient.exe"
 is nobody "/usr/bin/tail -f /Users/you/SilverPalaceLauncherGlobal.exe.log"
 is nobody "/Users/you/$W/bin/wine reg add HKCU\\Software\\Wine\\AppDefaults\\SilverPalaceClient.exe\\Mac Driver"
+is nobody "/Users/you/Library/Caches/io.github.selcore.silverpalace-launcher/discord/$(sed -n 's/.*fileName = "\(.*\)"$/\1/p' app/DiscordPresence.swift) 123"
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
