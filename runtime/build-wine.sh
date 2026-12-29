@@ -73,7 +73,11 @@
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
 #   the program saw no change to any controller after that (silver_pad_slot). The same happened when a
 #   program called XInputEnable just as a controller went away (silver_pad_wait, silver_pad_nowait).
-#   A controller that comes back at once gets new device names (silver_xinput_name, silver_hid_name).
+#   A controller that comes back at once gets new device names (silver_bus_name, silver_xinput_name,
+#   silver_hid_name). One that goes away while it is still being set up no longer leaves an entry behind that
+#   can stop the device thread (silver_pnp_stale), and a read that is cancelled just as it ends no longer stops the
+#   driver host (silver_irp_cancel). Nor does a program that uses a controller at the moment it goes away
+#   (silver_hid_remove).
 # - kernelbase: GetVolumeInformationW takes the folder where a Mac disk is mounted (Z:\Volumes\<disk>\),
 #   which GetVolumePathNameW gives as the volume root of every path on that disk. Wine refused it
 #   (ERROR_DIR_NOT_ROOT), so Qt's QStorageInfo saw no volume and the official installer showed
@@ -81,8 +85,74 @@
 # - winecoreaudio: shared-mode playback keeps at least 60 ms in its buffer (Wine gave 30 ms), and when the game's
 #   audio thread is late anyway, float sound fades out and back in instead of a click; gaps go to the log
 #   (silver_audio_cushion; WINE_SILVER_AUDIO_MIN_MS, 0 = Wine's size; WINE_SILVER_AUDIO_LOG=0).
+# - winecoreaudio: a program can still ask for its sound's latency after the headphones it started on are gone
+#   (silver_audio_device).
 # - ntdll: a new process starts with posix_spawn, not a double fork() that froze the game for 30-230 ms each time
 #   it started a helper (its sound skipped a cycle; silver_spawn, WINE_SILVER_SPAWN=0 turns it off).
+# - ntdll: a program that quits while a thread that is already gone held a lock ends instead of staying behind
+#   without a window (silver_exit_waits).
+# - win32u: a program no longer freezes when one thread removes a window class while another one opens a window
+#   (silver_class_lock), or when one opens its first window while another one is loading a DLL that registers a
+#   window class (silver_first_class).
+# - wineserver: reading the window list at the moment the first window in it closes no longer sends the wineserver round in
+#   circles, which froze every program (silver_window_walk).
+# - gdi32: two threads that write text in the same new font at the same moment no longer freeze or crash
+#   (silver_text_cache).
+# - win32u, user32: memory that was never given back: a full picture of an embedded browser window for every new size it
+#   got, two or four bitmaps for every window shown (silver_window_leaks), and the text for every look at the clipboard
+#   (silver_clipboard_leak).
+# - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
+# - ntdll: throwing away a timer queue while two or more of its timers are at work no longer loops for ever
+#   (silver_timer_queue).
+# - ntdll: cancelling thread pool work before it starts no longer costs a thread for good. After many cancels every small
+#   job started a new thread, up to 500 of them (silver_pool_busy).
+# - wineboot: the full name of the Mac is asked for once and for half a second at most, not at every start for
+#   up to 5 s (silver_boot_name).
+# - rpcrt4: two threads that talk to the service manager (or another Windows service) for the first time at the same
+#   moment no longer get "invalid handle" for handles that are fine (silver_rpc_group).
+# - rpcrt4: every look at the service manager kept its connection description for good, and the count of who uses a
+#   connection went wrong when two threads copied one at the same moment (silver_rpc_binding).
+# - sechost: that leak also kept the connection itself, which was good for the speed. One is kept on purpose now
+#   (silver_service_link).
+# - wbemprox: every question for Win32_ComputerSystem kept two strings (silver_wmi_leak).
+# - ws2_32, wineserver: a send, receive or accept that waits while its socket is closed ends with the errors Windows gives
+#   (silver_socket_close).
+# - ntdll: a Wine folder that was moved or renamed starts again. Links to its old place stayed in the temporary folder of
+#   macOS (silver_moved_wine).
+# - ntdll: every TransmitFile kept its 64 KB buffer (silver_transmit_leak).
+# - wineserver: a registry file that is empty or cut short, because the Mac went down right after it was written, no longer
+#   ends the prefix or every later change of the settings. The one before it is kept as *.reg.bak (silver_reg_backup).
+# - wineserver: waitable timers, WM_TIMER and sleeps that an APC may end wake on time on macOS, not up to 2 ms late
+#   (silver_server_timers). So do condition variables, WaitOnAddress, thread pool timers and timeSetEvent (silver_alert_waits).
+# - ntdll, win32u: when the system clock is changed, thread pool timers and waits (silver_pool_clock) and waits for messages
+#   (silver_message_wait) take as long as they should.
+# - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
+#   ones of the program (silver_dir_lock).
+# - ntdll, kernelbase: a program file with broken headers no longer freezes the program that asks for its version, stays in
+#   use until it ends or costs it 2 GB of memory (silver_broken_file).
+# - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
+# - ntdll, kernelbase: a program's own handler for a full stack gets the room Windows promises, not what is left of one
+#   page. A thread without any room left ends the program instead of vanishing with its locks (silver_stack_guard).
+# - ntdll, kernelbase: LockFileEx on a file opened for overlapped use said "pending" when somebody else had the lock and
+#   then forgot it: the program went on as if it had the lock (silver_file_lock).
+# - dsound: opening DirectSound while another thread closes it no longer hands out the device that is just being thrown
+#   away (silver_dsound_release).
+# - xaudio2: a program that opens its sound at a moment without an output device (headphones going away, none at all)
+#   gets an error, as on Windows, and no crash (silver_sound_missing).
+# - msvcp140, concrt140, msvcr100 to 120: a C++ error that one thread keeps and another throws again (std::exception_ptr,
+#   std::future, parallel tasks) was destroyed twice, which breaks the memory of the program (silver_error_twice).
+# - winmm: the first sound call from two threads at once found half a device list or crashed, and a program that let go of
+#   winmm crashed when the output device changed later (silver_sound_start).
+# - dinput: a controller keeps its identity when it is unplugged and comes back, or at the next start. Programs that remember
+#   their button settings by it lost them, or saw a second controller (silver_joystick_id).
+# - services: a service that is slow to start (the first start of anything under Rosetta) no longer makes every other
+#   service fail to start in that time, RpcSs for COM among them (silver_service_wait).
+# - wineboot, services: "wineboot -i" (how a new prefix is made) started a second service manager beside the running one.
+#   It started every service again and waited for explorer, which waited for it (silver_one_services).
+# - ntoskrnl, wineserver: stopping a driver while it is still used no longer ends every driver of the program
+#   (silver_driver_unload), nor does a timer that a driver sets again while it fires stop them for good
+#   (silver_driver_timer), and two drivers that watch opened processes no longer keep each other busy without end
+#   (silver_driver_echo).
 # Left out: misc/0008 (wintrust reports winex11.drv/winewayland.drv as signed): Linux drivers only.
 #
 # Usage: runtime/build-wine.sh prepare|deps|fetch|patch|configure|build|dxmt|bundle|package|all|package-lite
@@ -112,7 +182,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$PWD/wine-work}"
-SILVER_REV="${SILVER_REV:-sp16}"   # bump when the patch set or base commit changes
+SILVER_REV="${SILVER_REV:-sp17}"   # bump when the patch set or base commit changes
 export WORK
 # DXMT: the base script builds v0.80 unless DXMT_VER says otherwise and has no checksum for a later one.
 # v0.81 also has another archive name and needs dxmt-v0.81/dxmt-apply-v081.py on the base's patches (cmd_prepare).
@@ -631,6 +701,1985 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
 for n in names:
     open(d + '/' + n, 'w', encoding='utf-8').write(files[n])
 print('applied ' + mark)
+PY
+}
+# A program that ends (ExitProcess) loses all its other threads first, then every DLL gets
+# DLL_PROCESS_DETACH. A DLL that then wants an SRW lock (std::mutex) or a one-time init one of those
+# threads had, or waits for a condition variable or a thread pool callback, waited for ever: the
+# window was gone, the process stayed. Windows ends the program when it would have to wait for such a
+# lock (since Windows 7), and waits for thread pool callbacks end. Newer Wine has the thread pool part
+# (bug 59178, Genshin Impact hangs when it is closed), the locks still hang in 11.21.
+# runtime/test/sp-exitwait.c shows it.
+silver_moved_wine() { # <dlls/ntdll/unix/loader.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-moved-wine v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/loader.c: create_tempdir is not as silver_moved_wine expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+
+swap("""    char *str, *ntdll, *p, *tempdir = malloc(MAX_PATH);
+    struct stat st;
+    size_t n;
+""", """    char *str, *ntdll, *p, *tempdir = malloc(MAX_PATH);
+    struct stat st;
+    size_t n;
+    unsigned int place = 0;
+""")
+swap("""    if (!asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec))
+        goto fail;
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the links in there hold the
+     * whole path, so a Wine that was moved needs a folder of its own. With the old one it did not start any more. */
+    for (n = 0; wineloader_path[n]; n++) place = place * 31 + (unsigned char)wineloader_path[n];
+    if (asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu-%x/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec, place) < 0)
+        goto fail;
+""")
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_stack_guard() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-stack-guard v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_stack_guard expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ntdll/unix/virtual.c', [("""    if (guard_page)
+    {
+        set_page_vprot( view->base, host_page_size, 0 );
+        set_page_vprot( (char *)view->base + host_page_size, host_page_size,
+                        VPROT_READ | VPROT_WRITE | VPROT_COMMITTED | VPROT_GUARD );
+        mprotect_range( view->base, 2 * host_page_size , 0, 0 );
+    }
+""", """    if (guard_page)
+    {
+        /* """ + where + """: all of the space that
+         * is_inside_thread_stack() promises to the handler of a stack overflow, not only one page of it */
+        guard_size = max( page_size * (is_win64 ? 2 : 1), host_page_size );
+        set_page_vprot( view->base, host_page_size, 0 );
+        set_page_vprot( (char *)view->base + host_page_size, guard_size,
+                        VPROT_READ | VPROT_WRITE | VPROT_COMMITTED | VPROT_GUARD );
+        mprotect_range( view->base, host_page_size + guard_size, 0, 0 );
+    }
+"""), ("""                                     SIZE_T reserve_size, SIZE_T commit_size, BOOL guard_page )
+{
+    struct file_view *view;
+    NTSTATUS status;
+    sigset_t sigset;
+    SIZE_T size;
+""", """                                     SIZE_T reserve_size, SIZE_T commit_size, BOOL guard_page )
+{
+    struct file_view *view;
+    NTSTATUS status;
+    sigset_t sigset;
+    SIZE_T size, guard_size = 0;
+"""), ("""    stack->StackLimit = (char *)view->base + (guard_page ? 2 * host_page_size : 0);
+""", """    stack->StackLimit = (char *)view->base + (guard_page ? host_page_size + guard_size : 0);
+"""), ("""             diff, rec->ExceptionAddress, stack, stack_info.start, stack_info.limit, stack_info.end );
+        abort_thread(1);
+""", """             diff, rec->ExceptionAddress, stack, stack_info.start, stack_info.limit, stack_info.end );
+        NtTerminateProcess( GetCurrentProcess(), STATUS_STACK_OVERFLOW );  /* """ + mark + """: as Windows; the locks of a lost thread hang the others */
+        abort_thread(1);
+""")])
+edit('kernelbase/thread.c', [("""    if (new_size > prev_size) NtCurrentTeb()->GuaranteedStackBytes = (new_size + 4095) & ~4095;
+    return TRUE;
+""", """    if (new_size > prev_size)
+    {
+        /* """ + where + """: Wine commits the whole
+         * stack when the thread starts, so the guard pages at its end have to grow now */
+        char *base = NtCurrentTeb()->DeallocationStack, *limit = NtCurrentTeb()->Tib.StackLimit;
+        MEMORY_BASIC_INFORMATION info;
+        DWORD old_prot;
+
+        NtCurrentTeb()->GuaranteedStackBytes = new_size;
+        if (VirtualQuery( base, &info, sizeof(info) ) && info.State == MEM_RESERVE && info.RegionSize < 0x10000)
+        {
+            char *end = base + info.RegionSize + new_size;
+
+            if (limit < end && end + 0x1000 < (char *)&info &&
+                VirtualProtect( limit, end - limit, PAGE_READWRITE | PAGE_GUARD, &old_prot ))
+                NtCurrentTeb()->Tib.StackLimit = end;
+        }
+    }
+    return TRUE;
+""")])
+PY
+}
+silver_file_lock() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-file-lock v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_file_lock expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ntdll/unix/file.c', [("""        if (async)
+        {
+            FIXME( "Async I/O lock wait not implemented, might deadlock\\n" );
+            if (handle) NtClose( handle );
+            return STATUS_PENDING;
+        }
+        if (handle)
+""", """        /* """ + where + """: nothing would ever
+         * finish a pending lock, and the program took it for its own. Wait here, a lock may also come at once. */
+        if (async) WARN( "waiting for a lock on an overlapped file\\n" );
+        if (handle)
+""")])
+edit('kernelbase/file.c', [("""    LARGE_INTEGER count, offset;
+    LPVOID cvalue = NULL;
+
+    if (reserved)
+    {
+        SetLastError( ERROR_INVALID_PARAMETER );
+        return FALSE;
+    }
+
+    TRACE( "%p %lx%08lx %lx%08lx flags %lx\\n",
+""", """    LARGE_INTEGER count, offset;
+    LPVOID cvalue = NULL;
+    NTSTATUS status;
+
+    if (reserved)
+    {
+        SetLastError( ERROR_INVALID_PARAMETER );
+        return FALSE;
+    }
+
+    TRACE( "%p %lx%08lx %lx%08lx flags %lx\\n",
+"""), ("""    return set_ntstatus( NtLockFile( file, overlapped->hEvent, NULL, cvalue,
+                                     NULL, &offset, &count, NULL,
+                                     flags & LOCKFILE_FAIL_IMMEDIATELY,
+                                     flags & LOCKFILE_EXCLUSIVE_LOCK ));
+""", """    status = NtLockFile( file, overlapped->hEvent, NULL, cvalue,
+                         NULL, &offset, &count, NULL,
+                         flags & LOCKFILE_FAIL_IMMEDIATELY,
+                         flags & LOCKFILE_EXCLUSIVE_LOCK );
+    if (!status)  /* """ + mark + """: for GetOverlappedResult() */
+    {
+        overlapped->Internal = status;
+        overlapped->InternalHigh = 0;
+    }
+    return set_ntstatus( status );
+""")])
+PY
+}
+silver_reg_backup() { # <server/registry.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-reg-backup v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/registry.c is not as silver_reg_backup expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+
+edit("""/* load one of the initial registry files */
+static int load_init_registry_from_file( const char *filename, struct key *key )
+{
+    FILE *f;
+
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a new registry file is renamed over
+ * the old one at once, but its contents may reach the disk later. When the machine goes down in between, the file is
+ * empty or cut short: without system.reg no program starts, and a user.reg like that was never written again. So the
+ * file before is kept as *.reg.bak, and each file says that it has a last line and has one. */
+static const char registry_head[] = "WINE REGISTRY Version 2\\n";
+static const char registry_note[] = ";; Complete with its last line\\n";
+static const char registry_end[] = ";; End\\n";
+
+/* 1: whole, 0: broken, -1: not there */
+static int check_registry_file( const char *filename )
+{
+    char head[sizeof(registry_head) + sizeof(registry_note)] = "", end[sizeof(registry_end)] = "";
+    int fd, ret = 0;
+    off_t size;
+
+    if ((fd = open( filename, O_RDONLY )) == -1) return -1;
+    size = lseek( fd, 0, SEEK_END );
+    if (size >= (off_t)sizeof(registry_end) && pread( fd, head, sizeof(head) - 1, 0 ) > 0 &&
+        pread( fd, end, sizeof(end) - 1, size - sizeof(end) + 1 ) == sizeof(end) - 1 &&
+        !strncmp( head, registry_head, sizeof(registry_head) - 1 ))
+    {
+        if (strstr( head, registry_note )) ret = !strcmp( end, registry_end );
+        else ret = end[sizeof(end) - 2] == '\\n';  /* from another Wine */
+    }
+    close( fd );
+    return ret;
+}
+
+/* put the file before in the place of a broken one */
+static void repair_registry_file( const char *filename )
+{
+    char bak[32], broken[32];
+
+    if (check_registry_file( filename )) return;
+    snprintf( bak, sizeof(bak), "%s.bak", filename );
+    snprintf( broken, sizeof(broken), "%s.broken", filename );
+    if (check_registry_file( bak ) == 1)
+    {
+        fprintf( stderr, "wineserver: %s is damaged, going on with %s\\n", filename, bak );
+        if (!rename( filename, broken )) rename( bak, filename );
+    }
+    else if (strcmp( filename, "system.reg" ))
+    {
+        fprintf( stderr, "wineserver: %s is damaged, starting a new one\\n", filename );
+        rename( filename, broken );
+    }
+}
+
+/* Keep the file that is about to be replaced, if it was written one periodic save ago or earlier. Then fsync has little
+ * left to do, and a new prefix is complete. */
+static void backup_registry_file( const char *filename )
+{
+    struct stat st;
+    char bak[32];
+    int fd, ret;
+
+    if (lstat( filename, &st ) || (time( NULL ) - st.st_mtime < 25 && time( NULL ) >= st.st_mtime)) return;
+    if ((fd = open( filename, O_RDONLY )) == -1) return;
+    ret = fsync( fd );
+    close( fd );
+    if (ret) return;
+    snprintf( bak, sizeof(bak), "%s.bak", filename );
+    unlink( bak );
+    link( filename, bak );
+}
+
+/* load one of the initial registry files */
+static int load_init_registry_from_file( const char *filename, struct key *key )
+{
+    FILE *f;
+
+    repair_registry_file( filename );
+""")
+edit("""    fprintf( f, "WINE REGISTRY Version 2\\n" );
+    fprintf( f, ";; All keys relative to " );
+""", """    fputs( registry_head, f );
+    if (whole) fputs( registry_note, f );
+    fprintf( f, ";; All keys relative to " );
+""")
+edit("""static void save_all_subkeys( struct key *key, FILE *f )
+""", """static void save_all_subkeys( struct key *key, FILE *f, int whole )
+""")
+edit("""    save_subkeys( key, key, f );
+}
+
+/* save a registry branch to a file handle */
+""", """    save_subkeys( key, key, f );
+    if (whole) fputs( registry_end, f );
+}
+
+/* save a registry branch to a file handle */
+""")
+edit("""            save_all_subkeys( key, f );
+""", """            save_all_subkeys( key, f, 0 );
+""")
+edit("""    int fd, count = 0, ret = 0;
+    FILE *f;
+""", """    char bak[32];
+    struct stat bak_st;
+    int fd, count = 0, ret = 0;
+    FILE *f;
+""")
+edit("""    /* test the file type */
+
+""", """    /* """ + mark + """: a backup that is still the file itself (stopped halfway) */
+    snprintf( bak, sizeof(bak), "%s.bak", filename );
+    if (!lstat( bak, &bak_st ) && !lstat( filename, &st ) && bak_st.st_ino == st.st_ino && bak_st.st_dev == st.st_dev)
+        unlink( bak );
+
+    /* test the file type */
+
+""")
+edit("""    save_all_subkeys( key, f );
+    ret = !fclose(f);
+""", """    save_all_subkeys( key, f, 1 );
+    ret = !ferror(f);
+    if (fclose(f)) ret = 0;
+""")
+edit("""        if (ret) ret = !rename( tmp, filename );
+""", """        if (ret) backup_registry_file( filename );
+        if (ret) ret = !rename( tmp, filename );
+""")
+if '#include <time.h>' not in s:
+    edit("""#include <sys/types.h>
+""", """#include <sys/types.h>
+#include <time.h>
+""")
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_tls_key_leak() { # <dlls/secur32>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-tls-key-leak v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, old, new):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    if s.count(old) != 1:
+        sys.exit('ERROR: secur32/' + name + ' is not as silver_tls_key_leak expects it: ' + old.strip().split('\n')[0])
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s.replace(old, new))
+    print('applied ' + mark + ': ' + name)
+
+old = """        pgnutls_perror(ret);
+        pgnutls_privkey_deinit(key);
+        return NULL;
+    }
+
+    return x509key;
+"""
+edit('schannel_gnutls.c', old, old.replace("""    return x509key;
+""", """    pgnutls_privkey_deinit(key);  /* """ + where + """: x509key is a copy */
+    return x509key;
+"""))
+edit('schannel.c', """    if (creds->credential_use == SECPKG_CRED_OUTBOUND)
+    {
+        struct free_certificate_credentials_params params = { creds };
+""", """    /* """ + where + """: those of a server too, they
+     * hold its certificate and key */
+    {
+        struct free_certificate_credentials_params params = { creds };
+""")
+PY
+}
+silver_transmit_leak() { # <dlls/ntdll/unix/socket.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-transmit-leak v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/socket.c is not as silver_transmit_leak expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+
+swap("""    *info = async->head_cursor + async->file_cursor + async->tail_cursor;
+    release_fileio( &async->io );
+""", """    *info = async->head_cursor + async->file_cursor + async->tail_cursor;
+    free( async->buffer );  /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    release_fileio( &async->io );
+""")
+swap("""        if (file_needs_close) close( file_fd );
+
+        if (file_type != FD_TYPE_FILE)
+        {
+            FIXME( "unsupported file type %#x\\n", file_type );
+            return STATUS_NOT_IMPLEMENTED;
+        }
+""", """        if (file_type != FD_TYPE_FILE)
+        {
+            FIXME( "unsupported file type %#x\\n", file_type );
+            if (file_needs_close) close( file_fd );
+            return STATUS_NOT_IMPLEMENTED;
+        }
+""")
+swap("""    if (!(async = (struct async_transmit_ioctl *)alloc_fileio( sizeof(*async), async_transmit_proc, handle )))
+        return STATUS_NO_MEMORY;
+""", """    if (!(async = (struct async_transmit_ioctl *)alloc_fileio( sizeof(*async), async_transmit_proc, handle )))
+    {
+        if (file_needs_close) close( file_fd );
+        return STATUS_NO_MEMORY;
+    }
+""")
+swap("""    if (!(async->buffer = malloc( async->buffer_size )))
+    {
+        release_fileio( &async->io );
+""", """    if (!(async->buffer = malloc( async->buffer_size )))
+    {
+        if (file_needs_close) close( file_fd );
+        release_fileio( &async->io );
+""")
+swap("""        information = async->head_cursor + async->file_cursor + async->tail_cursor;
+        set_async_direct_result( &wait_handle, options, io, status, information, TRUE );
+    }
+
+    if (status != STATUS_PENDING)
+        release_fileio( &async->io );
+""", """        information = async->head_cursor + async->file_cursor + async->tail_cursor;
+        set_async_direct_result( &wait_handle, options, io, status, information, TRUE );
+    }
+    if (file_needs_close) close( file_fd );  /* not before try_transmit, which reads from it */
+
+    if (status != STATUS_PENDING)
+    {
+        free( async->buffer );
+        release_fileio( &async->io );
+    }
+""")
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_pool_busy() { # <dlls/ntdll/threadpool.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pool-busy v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """        object->num_pending_callbacks = 0;
+        list_remove( &object->pool_entry );
+"""
+new = """        object->num_pending_callbacks = 0;
+        list_remove( &object->pool_entry );
+        /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the other half of
+           tp_object_prio_queue. Without it the pool thinks one more thread is at work after every cancel. */
+        pool->num_busy_workers--;
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: threadpool.c: tp_object_cancel is not where silver_pool_busy expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
+silver_timer_queue() { # <dlls/ntdll/threadpool.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-timer-queue v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """        LIST_FOR_EACH_ENTRY_SAFE(t, temp, &q->timers, struct queue_timer, entry)
+            queue_destroy_timer(t);
+"""
+new = """        /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a timer at work goes to the
+           end of the list, where this comes by again. Two of them took turns there for ever. */
+        LIST_FOR_EACH_ENTRY_SAFE(t, temp, &q->timers, struct queue_timer, entry)
+        {
+            if (!t->destroy) queue_destroy_timer(t);
+        }
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: threadpool.c: the end of a timer queue is not where silver_timer_queue expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
+
+silver_exit_waits() { # <dlls/ntdll>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-exit-waits v1'
+names = ('loader.c', 'sync.c', 'threadpool.c', 'ntdll_misc.h')
+files = {n: open(d + '/' + n, encoding='utf-8').read() for n in names}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntdll has only part of ' + mark + ': run fetch for a new tree')
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(name, old, new):
+    s = files[name]
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/%s: %r is not where silver_exit_waits expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = s.replace(old, new)
+
+edit('ntdll_misc.h', '''extern void loader_init( CONTEXT *context, void **entry );
+''', '''extern void loader_init( CONTEXT *context, void **entry );
+extern const LARGE_INTEGER *exit_wait_timeout(void);  /* ''' + tag + ''' */
+extern void DECLSPEC_NORETURN exit_wait_failed(void);
+extern NTSTATUS exit_wait_alert( const LARGE_INTEGER *timeout );
+''')
+edit('loader.c', '''/******************************************************************
+ *		RtlExitUserProcess (NTDLL.@)
+ */
+void WINAPI RtlExitUserProcess( DWORD status )
+{
+    RtlEnterCriticalSection( &loader_section );
+    RtlAcquirePebLock();
+''', '''/* ''' + tag + ''':
+ * once the process is ending all its other threads are gone, so a wait without a timeout for
+ * something only they could do never ends. Such a wait gets exit_wait_timeout() (a thread on its
+ * way out may still let go of a lock in that time), then exit_wait_failed() ends the process. */
+static DWORD exit_code;
+
+const LARGE_INTEGER *exit_wait_timeout(void)
+{
+    static const LARGE_INTEGER timeout = { .QuadPart = -250 * 10000 };
+    return process_detaching ? &timeout : NULL;
+}
+
+void DECLSPEC_NORETURN exit_wait_failed(void)
+{
+    WARN( "a DLL waits for a thread that is gone, ending the process\\n" );
+    for (;;) NtTerminateProcess( GetCurrentProcess(), exit_code );
+}
+
+/* a wait of RtlWaitOnAddress, which the SRW locks and condition variables use as well */
+NTSTATUS exit_wait_alert( const LARGE_INTEGER *timeout )
+{
+    NTSTATUS ret;
+
+    if (timeout) return NtWaitForAlertByThreadId( NULL, timeout );
+    if ((ret = NtWaitForAlertByThreadId( NULL, exit_wait_timeout() )) == STATUS_TIMEOUT) exit_wait_failed();
+    return ret;
+}
+
+/******************************************************************
+ *		RtlExitUserProcess (NTDLL.@)
+ */
+void WINAPI RtlExitUserProcess( DWORD status )
+{
+    RtlEnterCriticalSection( &loader_section );
+    RtlAcquirePebLock();
+    exit_code = status;
+''')
+edit('sync.c', '''            if (InterlockedCompareExchangePointer( &once->Ptr, (void *)((ULONG_PTR)&next | 1),
+                                                   (void *)val ) == (void *)val)
+                NtWaitForKeyedEvent( 0, &next, FALSE, NULL );
+''', '''            if (InterlockedCompareExchangePointer( &once->Ptr, (void *)((ULONG_PTR)&next | 1),
+                                                   (void *)val ) == (void *)val &&
+                NtWaitForKeyedEvent( 0, &next, FALSE, exit_wait_timeout() ) == STATUS_TIMEOUT)
+                exit_wait_failed();  /* ''' + tag + ''' */
+''')
+# with or without silver_futex_kill, which has changed the line around it
+edit('sync.c', 'NtWaitForAlertByThreadId( NULL, timeout )', 'exit_wait_alert( timeout )')
+edit('threadpool.c', '''    while (!object_is_finished( object, group_wait ))
+''', '''    /* a callback is gone with its thread when the process ends (''' + tag + ''') */
+    while (!RtlDllShutdownInProgress() && !object_is_finished( object, group_wait ))
+''')
+edit('threadpool.c', '''        if (status == STATUS_PENDING)
+        {
+            NtWaitForSingleObject(event, FALSE, NULL);
+''', '''        if (status == STATUS_PENDING)
+        {
+            /* the callback is gone with its thread when the process ends (''' + tag + ''') */
+            if (!RtlDllShutdownInProgress()) NtWaitForSingleObject(event, FALSE, NULL);
+''')
+for name, text in files.items():
+    open(d + '/' + name, 'w', encoding='utf-8').write(text)
+print('added ' + mark)
+PY
+}
+# Two threads of one program using window classes at the same time. UnregisterClass removed the class
+# from the server before it took win32u's own lock. Every CreateWindow and GetClassInfo looks through
+# all classes of the program with that lock held, and waits for ever on one that the server has just
+# freed: the lock stays taken and all windows of the program freeze. RegisterClass told the server about
+# the class before it filled it in, so another thread that registered the same class was told "already
+# there" and then got no window from it. Both now do it all under the lock, as newer Wine does.
+silver_class_lock() { # <dlls/win32u>
+  python3 -I - "$1/class.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-class-lock v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/win32u/class.c: %r is not where silver_class_lock expects it' % old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit('''    if (!(object = class->shared)) return STATUS_INVALID_HANDLE;
+
+    if (!lock->id || !shared_object_release_seqlock( object, lock->seq ))
+    {
+        shared_object_acquire_seqlock( object, &lock->seq );
+        *class_shm = &object->shm.class;
+        lock->id = object->id;
+        return STATUS_PENDING;
+''', '''    if (!(object = class->shared)) return STATUS_INVALID_HANDLE;
+
+    if (!lock->id || !shared_object_release_seqlock( object, lock->seq ))
+    {
+        shared_object_acquire_seqlock( object, &lock->seq );
+        *class_shm = &object->shm.class;
+        /* ''' + tag + ''':
+         * no id means that the server has freed the class, the caller would ask again for ever */
+        if (!(lock->id = object->id)) return STATUS_INVALID_HANDLE;
+        return STATUS_PENDING;
+''')
+edit('''    class->local      = !is_builtin && !(wc->style & CS_GLOBALCLASS);
+
+    SERVER_START_REQ( create_class )
+''', '''    class->local      = !is_builtin && !(wc->style & CS_GLOBALCLASS);
+
+    /* Other non-null values must be set by caller */
+    if (wc->hIcon && !wc->hIconSm)
+        sm_icon = CopyImage( wc->hIcon, IMAGE_ICON,
+                             get_system_metrics( SM_CXSMICON ),
+                             get_system_metrics( SM_CYSMICON ),
+                             LR_COPYFROMRESOURCE );
+
+    /* other threads can use the class once the server knows it, they have to wait until it
+     * is filled in (''' + mark + ''') */
+    user_lock();
+    SERVER_START_REQ( create_class )
+''')
+edit('''    if (!ret)
+    {
+        free( class );
+        return 0;
+    }
+''', '''    if (!ret) goto failed;
+''')
+edit('''            wine_server_call( req );
+        }
+        SERVER_END_REQ;
+        free( class );
+        return 0;
+    }
+
+    /* Other non-null values must be set by caller */
+    if (wc->hIcon && !wc->hIconSm)
+        sm_icon = CopyImage( wc->hIcon, IMAGE_ICON,
+                             get_system_metrics( SM_CXSMICON ),
+                             get_system_metrics( SM_CYSMICON ),
+                             LR_COPYFROMRESOURCE );
+
+    user_lock();
+    if (class->local)''', '''            wine_server_call( req );
+        }
+        SERVER_END_REQ;
+        goto failed;
+    }
+
+    if (class->local)''')
+edit('''    class->shared        = shared;
+    release_class_ptr( class );
+    return atom;
+}
+''', '''    class->shared        = shared;
+    release_class_ptr( class );
+    return atom;
+
+failed:
+    user_unlock();
+    if (sm_icon) NtUserDestroyCursor( sm_icon, 0 );
+    free( class );
+    return 0;
+}
+''')
+edit('''    get_desktop_window();
+
+    SERVER_START_REQ( destroy_class )
+''', '''    get_desktop_window();
+
+    /* no other thread may find the class in our list when the server has freed it (''' + tag + ''') */
+    user_lock();
+    SERVER_START_REQ( destroy_class )
+''')
+edit('''    if (!class) return FALSE;
+
+    TRACE( "%p\\n", class );
+
+    user_lock();
+''', '''    if (!class)
+    {
+        user_unlock();
+        return FALSE;
+    }
+
+    TRACE( "%p\\n", class );
+
+''')
+edit('''        atom = class_shm->atom;
+    }
+    if (status) return 0;
+''', '''        atom = class_shm->atom;
+    }
+    if (status)
+    {
+        release_class_ptr( class );  /* ''' + mark + ''' */
+        return 0;
+    }
+''')
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# Waits for a condition variable, WaitOnAddress, a slim lock or critical section, thread pool timers and timeSetEvent end on
+# time as well. They all sit in NtWaitForAlertByThreadId, which silver_timed_waits left out: up to 2 ms late on macOS.
+# A relative timeout counts on the monotonic clock there too: when the system clock was set back while a thread waited and a
+# signal broke into the wait (another thread suspended it, for example), it went on for as long as the clock had gone back.
+silver_alert_waits() { # <dlls/ntdll/unix/sync.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-alert-waits v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""#if defined(USE_FUTEX) || defined(HAVE_KQUEUE)
+static LONGLONG get_absolute_timeout( const LARGE_INTEGER *timeout )
+{
+    LARGE_INTEGER now;
+
+    if (timeout->QuadPart >= 0) return timeout->QuadPart;
+    NtQuerySystemTime( &now );
+    return now.QuadPart - timeout->QuadPart;
+}
+""", """#if defined(USE_FUTEX) || defined(HAVE_KQUEUE)
+/* a relative timeout counts on the monotonic clock, as on Windows (the system clock can be set back), marked by the top bit of
+ * the deadline  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+#define SILVER_MONO_DEADLINE 0x8000000000000000ull
+
+static ULONGLONG get_absolute_timeout( const LARGE_INTEGER *timeout )
+{
+    LARGE_INTEGER now;
+
+    if (timeout->QuadPart >= 0) return timeout->QuadPart;
+    NtQueryPerformanceCounter( &now, NULL );
+    return (now.QuadPart - timeout->QuadPart) | SILVER_MONO_DEADLINE;
+}
+"""),
+("""static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    NtQuerySystemTime( &now );
+    timeleft = end - now.QuadPart;
+""", """static LONGLONG update_timeout( ULONGLONG end )
+{
+    LARGE_INTEGER now;
+    LONGLONG timeleft;
+
+    if (end & SILVER_MONO_DEADLINE) NtQueryPerformanceCounter( &now, NULL );
+    else NtQuerySystemTime( &now );
+    timeleft = (end & ~SILVER_MONO_DEADLINE) - now.QuadPart;
+"""),
+("""            if (timeout)
+            {
+                LONGLONG timeleft = update_timeout( end );
+                struct timespec timespec;
+
+""", """            BOOL early = FALSE;
+
+            if (timeout)
+            {
+                LONGLONG timeleft = update_timeout( end );
+                struct timespec timespec;
+
+#ifdef __APPLE__
+                /* macOS ends this late by up to a quarter of its length, 2 ms at most (timer coalescing): ask for that much
+                 * less, then wait for what is left */
+                if ((early = timeleft > 3000 && timeleft <= 400000))
+                    timeleft -= timeleft >= 100000 ? 20000 : timeleft / 5;
+#endif
+"""),
+("""            if (ret == -1 && errno == ETIMEDOUT) return STATUS_TIMEOUT;
+""", """            if (ret == -1 && errno == ETIMEDOUT && !early) return STATUS_TIMEOUT;
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/sync.c: %r is not where silver_alert_waits expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Thread pool timers and waits (SetThreadpoolTimer, SetThreadpoolWait, RegisterWaitForSingleObject) keep going when the system
+# clock is set back: they were kept as moments of the system clock, so an hour back meant an hour without a single callback.
+# Now they are moments of the monotonic clock (Wine 11.21 has timers for this that 11.0 has not).
+silver_pool_clock() { # <dlls/ntdll/threadpool.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pool-clock v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'REL_TIMER' in s:
+    print('not needed, this Wine has timers for relative times')
+    sys.exit(0)
+edits = (
+("""/***********************************************************************
+ *           timerqueue_thread_proc    (internal)
+ */
+""", """/* The moment of the monotonic clock for a timeout, which is a time from now or a moment of the system clock. That one can be set
+ * back.  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+static ULONGLONG get_deadline( LONGLONG timeout )
+{
+    LARGE_INTEGER now, system;
+
+    RtlQueryPerformanceCounter( &now );
+    if (timeout < 0) return now.QuadPart - timeout;
+    NtQuerySystemTime( &system );
+    return timeout > system.QuadPart ? now.QuadPart + (timeout - system.QuadPart) : now.QuadPart;
+}
+
+/* and what is left until then */
+static LARGE_INTEGER get_time_left( ULONGLONG deadline )
+{
+    LARGE_INTEGER now, left;
+
+    left.QuadPart = MAXLONGLONG;  /* no timeout */
+    if (deadline >= MAXLONGLONG) return left;
+    RtlQueryPerformanceCounter( &now );
+    left.QuadPart = deadline > now.QuadPart ? now.QuadPart - (LONGLONG)deadline : 0;
+    return left;
+}
+
+/***********************************************************************
+ *           timerqueue_thread_proc    (internal)
+ */
+"""),
+("""        NtQuerySystemTime( &now );
+
+        /* Check for expired timers. */
+""", """        RtlQueryPerformanceCounter( &now );
+
+        /* Check for expired timers. */
+"""),
+("""            timeout.QuadPart = timeout_lower;
+            RtlSleepConditionVariableCS(""", """            timeout = get_time_left( timeout_lower );
+            RtlSleepConditionVariableCS("""),
+("""        NtQuerySystemTime( &now );
+        timeout.QuadPart = MAXLONGLONG;
+""", """        RtlQueryPerformanceCounter( &now );
+        timeout.QuadPart = MAXLONGLONG;
+"""),
+("""            handles[num_handles] = bucket->update_event;
+            RtlLeaveCriticalSection( &waitqueue.cs );
+""", """            handles[num_handles] = bucket->update_event;
+            RtlLeaveCriticalSection( &waitqueue.cs );
+            timeout = get_time_left( timeout.QuadPart );
+"""),
+("""        timestamp = timeout->QuadPart;
+        if ((LONGLONG)timestamp < 0)
+        {
+            LARGE_INTEGER now;
+            NtQuerySystemTime( &now );
+            timestamp = now.QuadPart - timestamp;
+        }
+        else if (!timestamp)
+""", """        timestamp = timeout->QuadPart;
+        if (timestamp) timestamp = get_deadline( timestamp );
+        else
+"""),
+("""                LARGE_INTEGER now;
+                NtQuerySystemTime( &now );
+                timestamp = now.QuadPart + (ULONGLONG)period * 10000;
+""", """                LARGE_INTEGER now;
+                RtlQueryPerformanceCounter( &now );
+                timestamp = now.QuadPart + (ULONGLONG)period * 10000;
+"""),
+("""            timestamp = timeout->QuadPart;
+            if ((LONGLONG)timestamp < 0)
+            {
+                LARGE_INTEGER now;
+                NtQuerySystemTime( &now );
+                timestamp = now.QuadPart - timestamp;
+            }
+""", """            timestamp = get_deadline( timeout->QuadPart );
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/threadpool.c: %r is not where silver_pool_clock expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# MsgWaitForMultipleObjects with a timeout also counted on the system clock: set back while a thread waited for messages, it went on
+# for as long as the clock had gone back, set ahead it ended at once.
+silver_message_wait() { # <dlls/win32u/message.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-message-wait v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    LARGE_INTEGER time, now, *abs;
+    void *ret_ptr;
+""", """    LARGE_INTEGER time, now, *left;
+    LONGLONG deadline = 0;
+    void *ret_ptr;
+"""),
+("""    if ((abs = get_nt_timeout( &time, timeout )))
+    {
+        NtQuerySystemTime( &now );
+        abs->QuadPart = now.QuadPart - abs->QuadPart;
+    }
+""", """    /* on the monotonic clock, the system clock can be set back  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    if ((left = get_nt_timeout( &time, timeout )))
+    {
+        NtQueryPerformanceCounter( &now, NULL );
+        deadline = now.QuadPart - left->QuadPart;
+    }
+"""),
+("""    do ret = NtWaitForMultipleObjects( count, handles, type, !!(flags & MWMO_ALERTABLE), abs );
+    while (""", """    do
+    {
+        if (left)
+        {
+            NtQueryPerformanceCounter( &now, NULL );
+            left->QuadPart = min( now.QuadPart - deadline, 0 );
+        }
+        ret = NtWaitForMultipleObjects( count, handles, type, !!(flags & MWMO_ALERTABLE), left );
+    }
+    while ("""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: win32u/message.c: %r is not where silver_message_wait expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A folder that can be opened but not read (it was deleted a moment ago, which macOS says on the first read, or the program has no
+# file descriptor left) made NtQueryDirectoryFile crash with the lock for all folder listings in its hand: that call gave an access
+# violation, and the next one of any thread of the program never came back. Now it gives an error, and the right one.
+silver_dir_lock() { # <dlls/ntdll/unix/file.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-dir-lock v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'if (restart_scan && *data_ret)' in s:
+    print('not needed, this Wine has the check')
+    sys.exit(0)
+edits = (
+("""    if (!dir) return STATUS_NO_SUCH_FILE;
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    if (!dir) return errno == ENOENT ? STATUS_NO_SUCH_FILE : errno_to_status( errno );
+"""),
+("""    if (restart_scan) (*data_ret)->pos = 0;
+""", """    if (restart_scan && *data_ret) (*data_ret)->pos = 0;  /* there is none after an error */
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/file.c: %r is not where silver_dir_lock expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A C++ program can keep an error (std::current_exception) and throw it again later, often in another thread: std::future,
+# std::async and the parallel tasks of Visual C++ all work that way. What is thrown belongs to the catch block, which destroys
+# it at its end. Wine threw the kept object itself, so it was destroyed there and again with the last std::exception_ptr: its
+# text was freed twice, and the program broke at some later allocation. Every throw gets a copy now. Two leaks beside it: an
+# assigned std::exception_ptr forgot what it had before, and std::future never let go of its error.
+# Wine 11.21 throws a copy too, but only in msvcp140, and assigning a std::exception_ptr to itself frees it there.
+silver_error_twice() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-error-twice v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_error_twice expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+assign = ("""    /* don't destroy object stored in ep */
+    if (ep->ref)
+        InterlockedDecrement(ep->ref);
+
+    *ep = *assign;
+    if (ep->ref)
+        InterlockedIncrement(ep->ref);
+""", """    /* """ + where + """: it may be the last one, or the same */
+    old = *ep;
+    if (assign->ref)
+        InterlockedIncrement(assign->ref);
+    *ep = *assign;
+    __ExceptionPtrDestroy(&old);
+""")
+assign_old = ("""void __cdecl __ExceptionPtrAssign(exception_ptr *ep, const exception_ptr *assign)
+{
+""", """void __cdecl __ExceptionPtrAssign(exception_ptr *ep, const exception_ptr *assign)
+{
+    exception_ptr old;
+
+""")
+copy = """    if (ep->rec->ExceptionCode == CXX_EXCEPTION)
+    {
+        /* """ + where + """:
+         * the catch block destroys what it gets, and ep still has it */
+        const cxx_exception_type *et = (void*)ep->rec->ExceptionInformation[2];
+        uintptr_t base = cxx_rva_base( et );
+        const cxx_type_info_table *table = cxx_rva( et->type_info_table, base );
+        const cxx_type_info *ti = cxx_rva( table->info[0], base );
+        void **data = _alloca(ti->size);
+
+        copy_exception((void*)ep->rec->ExceptionInformation[1], data, 0, ti, base);
+%s        _CxxThrowException(data, et);
+        return;
+    }
+
+"""
+
+edit('msvcrt/exception_ptr.c', [assign, assign_old, ("""#include "winternl.h"
+""", """#include <malloc.h>
+#include "winternl.h"
+"""), ("""    RaiseException(ep->rec->ExceptionCode, ep->rec->ExceptionFlags & ~EXCEPTION_UNWINDING,
+""", copy % '' + """    RaiseException(ep->rec->ExceptionCode, ep->rec->ExceptionFlags & ~EXCEPTION_UNWINDING,
+""")])
+
+edit('msvcp90/exception.c', [assign, assign_old, ("""#include <errno.h>
+""", """#include <errno.h>
+#include <malloc.h>
+"""), ("""static void exception_ptr_rethrow(const exception_ptr *ep)
+{
+    TRACE("(%p)\\n", ep);
+""", """static inline void copy_exception( void *object, void **dest, UINT catch_flags,
+                                   const cxx_type_info *type, uintptr_t base );
+#if _MSVCP_VER >= 140
+void __cdecl __ExceptionPtrDestroy(exception_ptr *ep);
+#endif
+
+static void exception_ptr_rethrow(exception_ptr *ep, BOOL last)
+{
+    EXCEPTION_RECORD rec;
+
+    TRACE("(%p %d)\\n", ep, last);
+"""), ("""    RaiseException(ep->rec->ExceptionCode, ep->rec->ExceptionFlags & ~EXCEPTION_UNWINDING,
+            ep->rec->NumberParameters, ep->rec->ExceptionInformation);
+}
+
+/* ?_Rethrow_future_exception@std@@YAXVexception_ptr@1@@Z */
+void __cdecl _Rethrow_future_exception(const exception_ptr ep)
+{
+    exception_ptr_rethrow(&ep);
+}
+""", copy % """#if _MSVCP_VER >= 140
+        if (last) __ExceptionPtrDestroy(ep);
+#endif
+""" + """    rec = *ep->rec;
+#if _MSVCP_VER >= 140
+    if (last) __ExceptionPtrDestroy(ep);
+#endif
+    RaiseException(rec.ExceptionCode, rec.ExceptionFlags & ~EXCEPTION_UNWINDING,
+            rec.NumberParameters, rec.ExceptionInformation);
+}
+
+/* ?_Rethrow_future_exception@std@@YAXVexception_ptr@1@@Z */
+void __cdecl _Rethrow_future_exception(exception_ptr ep)
+{
+    /* ep is ours, the caller made a copy for us and doesn't destroy it */
+    exception_ptr_rethrow(&ep, TRUE);
+}
+"""), ("""    exception_ptr_rethrow(ep);
+""", """    exception_ptr_rethrow((exception_ptr*)ep, FALSE);
+"""), ("""#endif
+
+#if _MSVCP_VER >= 140
+void** CDECL __current_exception(void);
+
+/* compute the this pointer""", """/* compute the this pointer"""),
+("""int __cdecl __uncaught_exceptions(void)
+""", """#endif
+
+#if _MSVCP_VER >= 140
+void** CDECL __current_exception(void);
+
+int __cdecl __uncaught_exceptions(void)
+""")])
+PY
+}
+
+# DirectInput names a controller by a GUID (guidInstance). Windows gives the same one every time, and games store their button
+# settings under it. Wine made it from a handle that is new after every plug and every start. It comes from the device path
+# now, which stays the same. Wine 11.21 keeps a list in the registry for that.
+silver_joystick_id() { # <dlls/dinput/joystick_hid.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-joystick-id v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+for old, new in [
+    ("""    DWORD type, size, button_count = 0;
+    HIDP_BUTTON_CAPS buttons[10];
+    HIDP_VALUE_CAPS value;
+    HANDLE device_file;
+    ULONG node_count;
+    NTSTATUS status;
+    UINT32 handle;
+    USHORT count;
+""", """    DWORD type, button_count = 0;
+    HIDP_BUTTON_CAPS buttons[10];
+    HIDP_VALUE_CAPS value;
+    HANDLE device_file;
+    ULONG node_count;
+    NTSTATUS status;
+    UINT32 i, hash = 0;
+    USHORT count;
+"""),
+    ("""    if (!DeviceIoControl( device_file, IOCTL_HID_GET_WINE_RAWINPUT_HANDLE, NULL, 0, &handle, sizeof(handle), &size, NULL ))
+    {
+        ERR( "failed to get raw input handle, error %lu\\n", GetLastError() );
+        goto failed;
+    }
+
+    instance->guidInstance = hid_joystick_guid;
+    instance->guidInstance.Data1 ^= handle;
+""", """    /* """ + where + """:
+     * the path stays the same for the same controller, a handle doesn't */
+    for (i = 0; path[i]; i++) hash = hash * 31 + towlower( path[i] );
+    instance->guidInstance = hid_joystick_guid;
+    instance->guidInstance.Data1 ^= hash;
+""")]:
+    if s.count(old) != 1:
+        sys.exit('ERROR: joystick_hid.c is not as silver_joystick_id expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# The list of sound devices in winmm (waveOut, waveIn, mixer), two things:
+# - it is made at the first call, and nobody else waited for that. A second thread saw the number of devices before there was
+#   a list: a device without a name, "no driver" or a crash. The first call is alone now, and the numbers are set last.
+# - winmm asks mmdevapi to be told about a new output device and never took that back. mmdevapi stays when winmm goes, so
+#   the next headphones crashed the program. Wine 11.21 takes it back the same way.
+silver_sound_start() { # <dlls/winmm/waveform.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-sound-start v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+for old, new in [
+    ("""static IMMDeviceEnumerator *g_devenum;
+
+""", """static IMMDeviceEnumerator *g_devenum;
+
+/* """ + where + """ */
+static LONG g_mmdevices_done; /* the device lists are there */
+static IMMDeviceEnumerator *g_notif_devenum; /* g_notif is registered with it */
+static IMMNotificationClient g_notif;
+
+static CRITICAL_SECTION g_mmdevices_lock;
+static CRITICAL_SECTION_DEBUG g_mmdevices_lock_debug =
+{
+    0, 0, &g_mmdevices_lock,
+    { &g_mmdevices_lock_debug.ProcessLocksList, &g_mmdevices_lock_debug.ProcessLocksList },
+      0, 0, { (DWORD_PTR)(__FILE__ ": g_mmdevices_lock") }
+};
+static CRITICAL_SECTION g_mmdevices_lock = { &g_mmdevices_lock_debug, -1, 0, 0, 0, 0 };
+
+"""),
+    ("""    if(g_devices_thread)
+        CloseHandle(g_devices_thread);
+
+    for(i = 0; i < g_outmmdevices_count; ++i){
+""", """    if(g_notif_devenum){
+        IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(g_notif_devenum, &g_notif);
+        IMMDeviceEnumerator_Release(g_notif_devenum);
+    }
+
+    if(g_devices_thread)
+        CloseHandle(g_devices_thread);
+
+    for(i = 0; i < g_outmmdevices_count; ++i){
+"""),
+    ("""    DeleteCriticalSection(&g_devthread_lock);
+}
+""", """    DeleteCriticalSection(&g_devthread_lock);
+    DeleteCriticalSection(&g_mmdevices_lock);
+}
+"""),
+    ("""    IMMDeviceEnumerator *devenum = NULL;
+
+    if(g_outmmdevices_count || g_inmmdevices_count)
+        return S_FALSE;
+
+    init_hr = CoInitialize(NULL);
+""", """    IMMDeviceEnumerator *devenum = NULL;
+    WINMM_MMDevice *devices, **map;
+    UINT count;
+
+    if(g_mmdevices_done)
+        return S_FALSE;
+
+    EnterCriticalSection(&g_mmdevices_lock);
+
+    if(g_outmmdevices_count || g_inmmdevices_count){
+        LeaveCriticalSection(&g_mmdevices_lock);
+        return S_FALSE;
+    }
+
+    init_hr = CoInitialize(NULL);
+"""),
+    ("""    hr = IMMDeviceEnumerator_RegisterEndpointNotificationCallback(devenum, &g_notif);
+    if(FAILED(hr))
+        WARN("RegisterEndpointNotificationCallback failed: %08lx\\n", hr);
+
+    hr = WINMM_EnumDevices(&g_out_mmdevices, &g_out_map, &g_outmmdevices_count,
+            eRender, devenum);
+    if(FAILED(hr)){
+        g_outmmdevices_count = 0;
+        g_inmmdevices_count = 0;
+        goto exit;
+    }
+
+    hr = WINMM_EnumDevices(&g_in_mmdevices, &g_in_map, &g_inmmdevices_count,
+            eCapture, devenum);
+    if(FAILED(hr)){
+        g_inmmdevices_count = 0;
+        goto exit;
+    }
+
+exit:
+""", """    if(!g_notif_devenum){
+        hr = IMMDeviceEnumerator_RegisterEndpointNotificationCallback(devenum, &g_notif);
+        if(FAILED(hr))
+            WARN("RegisterEndpointNotificationCallback failed: %08lx\\n", hr);
+        else{
+            g_notif_devenum = devenum;
+            IMMDeviceEnumerator_AddRef(devenum);
+        }
+    }
+
+    /* a count is set after its list, notif_OnDefaultDeviceChanged may look any time */
+    devices = NULL;
+    map = NULL;
+    hr = WINMM_EnumDevices(&devices, &map, &count, eRender, devenum);
+    if(FAILED(hr))
+        goto exit;
+    g_out_mmdevices = devices;
+    g_out_map = map;
+    InterlockedExchange((LONG *)&g_outmmdevices_count, count);
+
+    devices = NULL;
+    map = NULL;
+    hr = WINMM_EnumDevices(&devices, &map, &count, eCapture, devenum);
+    if(FAILED(hr))
+        goto exit;
+    g_in_mmdevices = devices;
+    g_in_map = map;
+    InterlockedExchange((LONG *)&g_inmmdevices_count, count);
+
+exit:
+    if(g_outmmdevices_count || g_inmmdevices_count)
+        InterlockedExchange(&g_mmdevices_done, TRUE);
+"""),
+    ("""        IMMDeviceEnumerator_Release(devenum);
+    if(SUCCEEDED(init_hr))
+        CoUninitialize();
+
+    return hr;
+""", """        IMMDeviceEnumerator_Release(devenum);
+    if(SUCCEEDED(init_hr))
+        CoUninitialize();
+
+    LeaveCriticalSection(&g_mmdevices_lock);
+
+    return hr;
+""")]:
+    if s.count(old) != 1:
+        sys.exit('ERROR: waveform.c is not as silver_sound_start expects it: ' + old.strip().split('\n')[0])
+    s = s.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A program file with broken headers (a download that stopped, a disk error), three things that LoadLibrary and every
+# GetFileVersionInfo ran into:
+# - a crash while ntdll puts the file into memory left its lock for all memory locked, and every thread of the program stood
+#   still at its next allocation. It is caught now and the file is refused.
+# - LoadLibraryEx as an image resource handed out a module whose headers a section had overwritten. FreeLibrary refuses such a
+#   module, so the file stayed in use until the program ended, nobody could delete or replace it. It is refused right away.
+# - reading the version filled as much memory with zeros as the section table asks for, up to 2 GB.
+silver_broken_file() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-broken-file v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_broken_file expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ntdll/unix/virtual.c', [("""    status = map_image_into_view( view, nt_name, unix_fd, image_info, machine, shared_fd, needs_close );
+""", """    /* """ + where + """:
+     * numbers in a broken file may lead anywhere, and virtual_mutex is locked */
+    __TRY
+    {
+        status = map_image_into_view( view, nt_name, unix_fd, image_info, machine, shared_fd, needs_close );
+    }
+    __EXCEPT
+    {
+        WARN_(module)( "crash in the headers of %s\\n", debugstr_us(nt_name) );
+        status = STATUS_INVALID_IMAGE_FORMAT;
+    }
+    __ENDTRY
+""")])
+edit('kernelbase/loader.c', [("""    if (!(flags & LOAD_LIBRARY_AS_IMAGE_RESOURCE))
+    {
+        /* make sure it's a valid PE file */
+        if (!RtlImageNtHeader( module ))
+        {
+            SetLastError( ERROR_BAD_EXE_FORMAT );
+            goto failed;
+        }
+""", """    /* make sure it's a valid PE file. """ + where + """:
+     * an image too, a section may lie over its headers, and FreeLibrary wants them */
+    if (!RtlImageNtHeader( module ))
+    {
+        SetLastError( ERROR_BAD_EXE_FORMAT );
+        goto failed;
+    }
+    if (!(flags & LOAD_LIBRARY_AS_IMAGE_RESOURCE))
+    {
+""")])
+edit('kernelbase/version.c', [("""    DWORD len, section_size, data_size, resDirSize;
+""", """    DWORD len, section_size, data_size, resDirSize;
+    LARGE_INTEGER file_size;
+"""), ("""    resSection = HeapAlloc( GetProcessHeap(), 0, section_size );
+""", """    /* """ + where + """:
+     * the sizes may be nonsense, and new memory is zero without being touched */
+    if (GetFileSizeEx( handle, &file_size ) && data_size <= file_size.QuadPart)
+        resSection = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, section_size );
+    else
+        resSection = NULL;
+"""), ("""    if (data_size < section_size) memset( (char *)resSection + data_size, 0, section_size - data_size );
+""", "")])
+PY
+}
+
+# A request to the wineserver carries the program's own memory (a registry value, a write to a pipe, a class name). When the size
+# reached into memory that isn't there, the first half was already on its way: the server waited for the rest, the thread for an
+# answer, for ever, and so did every thread that needed a lock it held. What is too long to be sent in one piece is now looked at
+# first, and the call gives an error, as on Windows.
+silver_bad_size() { # <dlls/ntdll/unix/server.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-bad-size v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+data = 'ntdll_get_thread_data()' if 'ntdll_get_thread_data()->request_fd' in s else 'get_thread_data()'
+send = 'send_request( req )' if 'send_request( req )' in s else 'send_request( data->request_fd, req )'  # Wine 11.21
+edits = (
+("""#include <fcntl.h>
+""", """#include <fcntl.h>
+#include <limits.h>
+"""),
+("""        for (i = 0; i < req->data_count; i++)
+        {
+            vec[i+1].iov_base = (void *)req->data[i].ptr;
+""", """        for (i = 0; i < req->data_count; i++)
+        {
+            /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a write to a pipe is all or
+             * nothing only up to PIPE_BUF. jmp_buf: somebody is ready for the fault already. */
+            if (to_write > PIPE_BUF && !""" + data + """->jmp_buf &&
+                !virtual_check_buffer_for_read( req->data[i].ptr, req->data[i].size ))
+                return STATUS_ACCESS_VIOLATION;
+            vec[i+1].iov_base = (void *)req->data[i].ptr;
+"""),
+# nothing came back: the callers would take the request for the answer (they share the memory) and wait for a random handle
+("    if ((ret = " + send + ")) return ret;\n", "    if ((ret = " + send + """))
+    {
+        memset( &req->u.reply, 0, sizeof(req->u.reply) );
+        return ret;
+    }
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: ntdll/unix/server.c: %r is not where silver_bad_size expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Timers that the wineserver keeps wake on time, too: waitable timers, WM_TIMER, and Sleep and waits that an APC may end.
+# silver_timed_waits only covers the waits a program does by itself; the server's own wait for the next timer is a kevent(),
+# which macOS ends late in the same way. It now asks for a fifth less (2 ms less from 10 ms on), then waits for what is left.
+silver_server_timers() { # <server/fd.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-server-timers v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""static int get_next_timeout( struct timespec *ts )
+{
+    timeout_t ret = user_shared_data ? user_shared_data_timeout : -1;
+""", """static int get_next_timeout( struct timespec *ts )
+{
+    timeout_t ret = user_shared_data ? user_shared_data_timeout : -1;
+    timeout_t next = -1;  /* the next timer, without the regular update of the shared data */
+"""),
+("""            timeout_t diff = timeout->when - current_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+""", """            timeout_t diff = timeout->when - current_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+            next = diff;
+"""),
+("""            timeout_t diff = -timeout->when - monotonic_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+        }
+    }
+""", """            timeout_t diff = -timeout->when - monotonic_time;
+            if (diff < 0) diff = 0;
+            if (ret == -1 || diff < ret) ret = diff;
+            if (next == -1 || diff < next) next = diff;
+        }
+    }
+
+#ifdef __APPLE__
+    /* macOS ends a kevent() late by up to a quarter of its length, 2 ms at most (timer coalescing): wake up early, the main
+     * loop then waits for the rest.  Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    if (next > 3000 && next <= 400000)
+    {
+        next -= next > 100000 ? 20000 : next / 5;
+        if (next < ret || ret == -1) ret = next;
+    }
+#else
+    (void)next;
+#endif
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/fd.c: %r is not where silver_server_timers expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# The first window or window class of a program. win32u then registers the built-in classes (button, edit
+# and so on) and lets the program load their cursors and uxtheme.dll, all behind a pthread_once. That needs
+# the loader lock. When another thread was loading a DLL that registers a class as it starts (comctl32 does),
+# it had the loader lock and waited for the pthread_once: both waited for ever, and with them every thread
+# that loads a library, starts or ends. Now nobody has to wait for a thread that calls into the program: each
+# thread that gets there early does these calls itself (twice does no harm), only the registering is done once.
+# It also loads the two cursors once instead of the same one for each class. Newer Wine still has the bug.
+silver_window_walk() { # <server/window.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-window-walk v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    struct list *ptr = list_next( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+""", """    struct list *ptr;
+
+    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a window that is being created
+     * or destroyed is in the parent's other list, where this would never find the end */
+    if (!win->is_linked) return NULL;
+    ptr = list_next( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+"""),
+("""    struct list *ptr = list_prev( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+""", """    struct list *ptr;
+
+    if (!win->is_linked) return NULL;
+    ptr = list_prev( &win->parent->children, &win->entry );
+    return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+"""),
+("""    old_prev = win->is_linked ? win->entry.prev : NULL;
+    list_remove( &win->entry );  /* unlink it from the previous location */
+""", """    /* neither can another window go behind one that isn't in the list */
+    if (previous != WINPTR_TOP && previous != WINPTR_BOTTOM && previous != WINPTR_TOPMOST && !previous->is_linked)
+    {
+        if (win->is_linked) return 0;
+        previous = WINPTR_TOP;
+    }
+
+    old_prev = win->is_linked ? win->entry.prev : NULL;
+    list_remove( &win->entry );  /* unlink it from the previous location */
+    win->is_linked = 1;
+"""),
+("""    win->is_linked = 1;
+    return old_prev != win->entry.prev;
+""", """    return old_prev != win->entry.prev;
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/window.c: %r is not where silver_window_walk expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+silver_first_class() { # <dlls/win32u>
+  python3 -I - "$1/class.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-first-class v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/win32u/class.c: %r is not where silver_first_class expects it' % old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit("""static void register_builtin( const struct builtin_class_descr *descr )
+{
+""", """static HCURSOR arrow_cursor, ibeam_cursor;  /* shared ones */
+
+static void register_builtin( const struct builtin_class_descr *descr )
+{
+""")
+edit("""    if (descr->cursor)
+        class.hCursor = LoadImageW( 0, (const WCHAR *)descr->cursor, IMAGE_CURSOR,
+                                    0, 0, LR_SHARED | LR_DEFAULTSIZE );
+""", """    if (descr->cursor) class.hCursor = descr->cursor == IDC_IBEAM ? ibeam_cursor : arrow_cursor;
+""")
+edit("""    if (!NtUserRegisterClassExWOW( &class, &name, &version, &menu_name, 1, 0, NULL ) && class.hCursor)
+        NtUserDestroyCursor( class.hCursor, 0 );
+""", """    NtUserRegisterClassExWOW( &class, &name, &version, &menu_name, 1, 0, NULL );
+""")
+edit("""    ULONG ret_len, i;
+    void *ret_ptr;
+
+    /* 64-bit Windows""", """    ULONG i;
+
+    /* 64-bit Windows""")
+edit("""    register_builtin( &edit_class );
+    KeUserModeCallback( NtUserInitBuiltinClasses, NULL, 0, &ret_ptr, &ret_len );
+}
+""", """    register_builtin( &edit_class );
+}
+""")
+edit("""    static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+    pthread_once( &init_once, register_builtins );
+""", """    static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+    static LONG done;
+    ULONG ret_len;
+    void *ret_ptr;
+
+    if (ReadAcquire( &done )) return;
+
+    /* """ + tag + """:
+     * the calls into the program need the loader lock, and a thread that has it may be on its way here,
+     * so no thread may wait for another one that makes them */
+    if (!arrow_cursor)
+        arrow_cursor = LoadImageW( 0, (const WCHAR *)IDC_ARROW, IMAGE_CURSOR, 0, 0, LR_SHARED | LR_DEFAULTSIZE );
+    if (!ibeam_cursor)
+        ibeam_cursor = LoadImageW( 0, (const WCHAR *)IDC_IBEAM, IMAGE_CURSOR, 0, 0, LR_SHARED | LR_DEFAULTSIZE );
+    pthread_once( &init_once, register_builtins );
+    KeUserModeCallback( NtUserInitBuiltinClasses, NULL, 0, &ret_ptr, &ret_len );
+    WriteRelease( &done, 1 );
+""")
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# Two threads that use the same font for the first time at the same moment (an edit box is enough). Both make
+# a cache for it, and the one that comes second should drop its own and share the other's. Wine took the
+# other's out of the list instead and freed its own, which stayed in the list: the next look through the list
+# read freed memory, and the thread that crashed there kept the lock, so every later text waited for ever.
+# Newer Wine still has the bug.
+silver_window_leaks() { # <dlls/win32u>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-window-leaks v1'
+note = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': '
+edits = {
+'driver.c': (
+("""static void nulldrv_SetWindowIcons( HWND hwnd, HICON icon, const ICONINFO *ii, HICON icon_small, const ICONINFO *ii_small )
+{
+}
+""", """static void nulldrv_SetWindowIcons( HWND hwnd, HICON icon, const ICONINFO *ii, HICON icon_small, const ICONINFO *ii_small )
+{
+    """ + note + """these bitmaps belong to the driver now,
+     * and winemac doesn't have this function */
+    if (icon)
+    {
+        NtGdiDeleteObjectApp( ii->hbmColor );
+        NtGdiDeleteObjectApp( ii->hbmMask );
+    }
+    if (icon_small)
+    {
+        NtGdiDeleteObjectApp( ii_small->hbmColor );
+        NtGdiDeleteObjectApp( ii_small->hbmMask );
+    }
+}
+"""),
+),
+'window.c': (
+("""    struct window_surface *old_surface;
+    HICON icon, icon_small;
+    ICONINFO ii, ii_small;
+""", """    struct window_surface *old_surface, *shm_surface = NULL;
+    HICON icon, icon_small;
+    ICONINFO ii, ii_small;
+"""),
+("""        new_surface = create_shm_surface( hwnd, parent, &new_rects->visible, old_surface );
+""", """        new_surface = create_shm_surface( hwnd, parent, &new_rects->visible, old_surface );
+        shm_surface = new_surface;
+"""),
+("""                                        get_driver_window_surface( new_surface, raw_dpi ) );
+        update_client_surfaces( toplevel );
+    }
+
+    return ret;
+""", """                                        get_driver_window_surface( new_surface, raw_dpi ) );
+        update_client_surfaces( toplevel );
+    }
+
+    """ + note + """the window has its own reference */
+    if (shm_surface) window_surface_release( shm_surface );
+    return ret;
+"""),
+),
+'dce.c': (
+("""    if (!bits)
+    {
+        ERR( "NtMapViewOfSection failed: %x\\n", status );
+        return;
+    }
+    height = abs( params->info.bmiHeader.biHeight );
+""", """    if (!bits)
+    {
+        ERR( "NtMapViewOfSection failed: %x\\n", status );
+        return;
+    }
+    if (view_size < params->info.bmiHeader.biSizeImage)
+    {
+        """ + note + """a late message about a surface
+         * that is gone, and something else has its handle now */
+        NtUnmapViewOfSection( GetCurrentProcess(), bits );
+        return;
+    }
+    height = abs( params->info.bmiHeader.biHeight );
+"""),
+),
+}
+out = {}
+for name in edits:
+    with open(sys.argv[1] + '/' + name, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ' ' + name)
+        continue
+    for old, new in edits[name]:
+        if s.count(old) != 1:
+            sys.exit('ERROR: win32u/%s: %r is not where silver_window_leaks expects it' % (name, old.strip().splitlines()[0]))
+        s = s.replace(old, new)
+    out[name] = s
+for name in out:
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(out[name])
+    print('applied ' + mark + ' ' + name)
+PY
+}
+
+silver_clipboard_leak() { # <dlls/user32/clipboard.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-clipboard-leak v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """        ret = NtUserGetClipboardData( format, &params );
+        if (ret) break;
+"""
+new = """        ret = NtUserGetClipboardData( format, &params );
+        if (ret)
+        {
+            /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: it was there already */
+            GlobalFree( params.data );
+            break;
+        }
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: user32/clipboard.c: GetClipboardData is not where silver_clipboard_leak expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
+
+silver_text_cache() { # <dlls/gdi32/uniscribe>
+  python3 -I - "$1/usp10.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-text-cache v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """            /* Another thread won the race. Use their cache instead of ours */
+            list_remove(&sc->entry);
+            sc->refcount++;
+            LeaveCriticalSection(&cs_script_cache);
+            free(*psc);
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: dlls/gdi32/uniscribe/usp10.c: the end of init_script_cache is not what silver_text_cache expects')
+s = s.replace(old, """            ScriptCache *ours = *psc;
+
+            /* Another thread won the race. Use their cache instead of ours (Silver Palace
+             * (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: Wine removed theirs) */
+            list_remove(&ours->entry);
+            sc->refcount++;
+            LeaveCriticalSection(&cs_script_cache);
+            free(ours->otm);
+            free(ours);
+""")
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# WinHTTP and an answer that comes in pieces (Transfer-Encoding: chunked), when the first piece is a single
+# byte: "no length yet" is ~0 in 64 bits but was compared with ~0 in 32 bits, so the length of the answer came
+# out one too small, 0 for that byte. The program got an empty answer, and the connection went back to the pool
+# with the rest still in it, so the next request on it failed too (ERROR_WINHTTP_INVALID_SERVER_RESPONSE).
+# Newer Wine reads answers with new code that doesn't have the bug.
+silver_http_chunk() { # <dlls/winhttp>
+  python3 -I - "$1/request.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-http-chunk v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+for old, new in (
+        ('                if (request->content_length == ~0u) request->content_length = chunk_size;\n',
+         '                /* ' + tag + ': it has 64 bits */\n'
+         '                if (request->content_length == ~0ull) request->content_length = chunk_size;\n'),
+        ('    else if (request->content_length != ~0u)\n', '    else if (request->content_length != ~0ull)\n')):
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/winhttp/request.c: %r is not where silver_http_chunk expects it' % old.strip())
+    s = s.replace(old, new)
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
+PY
+}
+# Every start of Wine (wineboot, before any other program goes on) asked the network for the full name
+# of this Mac. On a Mac whose name is not in /etc/hosts that question can take 5 seconds (the same as
+# Java's getLocalHost), so the launcher and the game started that much later. Now it
+# is asked once and then only after the Mac was renamed, and the question gets half a second. Newer Wine asks
+# differently for the same reason (bug 60322).
+silver_boot_name() { # <programs/wineboot>
+  python3 -I - "$1/wineboot.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-boot-name v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: programs/wineboot/wineboot.c: %r is not where silver_boot_name expects it' % old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+# CrossOver looks for a missing name here, plain Wine does not
+s = s.replace('else if (res->ai_canonname && strcasecmp( res->ai_canonname, "localhost" ) != 0)',
+              'else if (strcasecmp( res->ai_canonname, "localhost" ) != 0)')
+edit('''static void create_computer_name_keys(void)
+{
+    struct addrinfo hints = {0}, *res;
+    char *dot, buffer[256], *name = buffer;
+    HKEY key, subkey;
+
+    if (gethostname( buffer, sizeof(buffer) )) return;
+    hints.ai_flags = AI_CANONNAME;
+    if (getaddrinfo( buffer, NULL, &hints, &res ) != 0)
+        res = NULL;
+    else if (strcasecmp( res->ai_canonname, "localhost" ) != 0)
+        name = res->ai_canonname;
+    dot = strchr( name, '.' );
+    if (dot) *dot++ = 0;
+    else dot = name + strlen(name);
+    SetComputerNameExA( ComputerNamePhysicalDnsDomain, dot );
+    SetComputerNameExA( ComputerNamePhysicalDnsHostname, name );
+    if (res) freeaddrinfo( res );
+''', '''/* ''' + tag + ''':
+ * the full name of this Mac can take the system 5 s to find. It is asked for on a thread that may
+ * be left behind, so the names are static, and only when this Mac has another name than the last
+ * time (SilverHostName); the names stored then stay as they are. */
+static char host_name[256], canonical_name[256];
+
+static DWORD WINAPI canonical_name_thread( void *arg )
+{
+    struct addrinfo hints = { .ai_flags = AI_CANONNAME }, *res;
+
+    if (getaddrinfo( host_name, NULL, &hints, &res )) return FALSE;
+    if (res->ai_canonname) lstrcpynA( canonical_name, res->ai_canonname, sizeof(canonical_name) );
+    freeaddrinfo( res );
+    return *canonical_name && strcasecmp( canonical_name, "localhost" );
+}
+
+static BOOL find_canonical_name(void)
+{
+    DWORD found = FALSE;
+    HANDLE thread = CreateThread( NULL, 0, canonical_name_thread, NULL, 0, NULL );
+
+    if (!thread) return FALSE;
+    if (WaitForSingleObject( thread, 500 ) || !GetExitCodeThread( thread, &found )) found = FALSE;
+    CloseHandle( thread );
+    return found;
+}
+
+static void create_computer_name_keys(void)
+{
+    static const char tcpip_key[] = "System\\\\CurrentControlSet\\\\Services\\\\Tcpip\\\\Parameters";
+    char *dot, buffer[256] = "";
+    DWORD len = sizeof(buffer);
+    HKEY key, subkey;
+
+    if (gethostname( host_name, sizeof(host_name) )) return;
+    if (RegGetValueA( HKEY_LOCAL_MACHINE, tcpip_key, "SilverHostName", RRF_RT_REG_SZ, NULL, buffer, &len ) ||
+        strcmp( buffer, host_name ))
+    {
+        strcpy( buffer, find_canonical_name() ? canonical_name : host_name );
+        dot = strchr( buffer, '.' );
+        if (dot) *dot++ = 0;
+        else dot = buffer + strlen(buffer);
+        SetComputerNameExA( ComputerNamePhysicalDnsDomain, dot );
+        SetComputerNameExA( ComputerNamePhysicalDnsHostname, buffer );
+        RegSetKeyValueA( HKEY_LOCAL_MACHINE, tcpip_key, "SilverHostName", REG_SZ, host_name, strlen(host_name) + 1 );
+    }
+''')
+open(path, 'w', encoding='utf-8').write(s)
+print('added ' + mark)
 PY
 }
 # TerminateThread on a thread inside ntdll's Unix side could leave a lock taken for ever, after which
@@ -1422,7 +3471,7 @@ print('silver_writecopy_private: done')
 PY
 }
 
-SILVER_EDITS="
+IFS= read -r -d '' SILVER_EDITS <<'EOF' || true
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
 silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
@@ -1434,14 +3483,22 @@ silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WIN
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
 silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
-silver_xinput_name dlls/winexinput.sys|winexinput: the devices made for a controller get a new name every time, so a controller that comes back very quickly does not fail on the name of the old one
+silver_bus_name dlls/winebus.sys|winebus: every controller device gets a new name, so a controller that comes back very quickly does not fail on the name of the old one
+silver_xinput_name dlls/winexinput.sys|winexinput: the same for the two devices made for a controller
 silver_hid_name dlls/hidclass.sys/pnp.c|hidclass: the same for the HID device made for a controller
+silver_hid_remove dlls/hidclass.sys|hidclass: a controller is only taken apart once no request is using it, and a cancel no longer looks at a freed queue; a program that closed a controller or asked it something while it was unplugged could end the program that runs the controller drivers, or make every controller request hang
+silver_pnp_stale dlls/ntoskrnl.exe/pnp.c|ntoskrnl: a device that was removed is also taken off the list of devices to look at again, so the thread that notices new devices does not work on freed memory
+silver_irp_cancel dlls/ntoskrnl.exe/ntoskrnl.c|ntoskrnl: a cancel that arrives after its request has ended is ignored, it used to work on freed memory and could end the program that runs the controller drivers
+silver_driver_unload dlls/ntoskrnl.exe|ntoskrnl: a driver is only unloaded once no request and no notification uses it any more, and taking back one kind of notification leaves the others on; before, the program that runs all drivers could crash when one was stopped
+silver_driver_echo .|wineserver, ntoskrnl: with two or more drivers that want to know about opened processes, their hosts no longer report their own opening to each other without end (busy processors, and new requests stuck behind it), and each of them is told the name of a loaded DLL, not only the first
+silver_driver_timer dlls/ntoskrnl.exe|ntoskrnl: a driver can set a timer again or cancel it while it fires, or from its own routine, without stopping every driver for good; KeFlushQueuedDpcs waits for running timer routines
 silver_pad_notify dlls/xinput1_3/main.c|xinput: once a controller connected during the game can be read, the game's windows get one more device message, so a game that looks once per message finds it (WINE_SILVER_PAD_NOTIFY=0 turns it off)
 silver_pad_slot dlls/xinput1_3/main.c|xinput: a controller that is disconnected gives up its own slot (as newer Wine does); with all four slots in use Wine wrote past its list and no longer noticed any controller change
 silver_pad_wait dlls/xinput1_3/main.c|xinput: a controller whose read failed is marked as off (as newer Wine does), so an XInputEnable call at that moment no longer ends the thread that watches the controllers
 silver_pad_nowait dlls/xinput1_3/main.c|xinput: the thread that watches the controllers no longer waits for a read that another thread has started again, so it does not stop for good when XInputEnable is called just as a controller goes away
-silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\\Volumes\\<disk>\\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
+silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\Volumes\<disk>\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
+silver_audio_device dlls/winecoreaudio.drv|winecoreaudio: latency questions go to the output device in use, so they no longer fail once the headphones that the sound started on are gone
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
 silver_native_fullscreen dlls/winemac.drv|winemac.drv: the game's window can go into a full-screen Space of its own (green button, Window > Enter Full Screen, Ctrl+Cmd+F), windowed or full screen (WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off)
 silver_cursor_hold dlls/winemac.drv|winemac.drv: in a full-screen game a mouse move over another app's overlay no longer brings the hidden Mac cursor back, and a cursor the game wants hidden is hidden again within 0.5 s if it shows (silver-cursor: lines in the log; WINE_SILVER_CURSOR_HOLD=0 turns it off)
@@ -1455,6 +3512,42 @@ silver_alias_first dlls/ntdll/unix|ntdll: WaitForMultipleObjects with two handle
 silver_timed_waits dlls/ntdll/unix|ntdll: timed waits and Sleep of up to 40 ms end within about 50 us of their time instead of up to 2 ms (Sleep 4 ms) late, and a relative timeout counts on the monotonic clock, so a wait never ends early
 silver_heap_lfh dlls/ntdll|ntdll: the low fragmentation heap also takes 1-4 KiB blocks, so threads allocating them no longer queue on the heap lock (4-8 threads: 110-150x the calls a second)
 silver_futex_kill dlls/ntdll|ntdll: a thread killed while it waits in WaitOnAddress, an SRW lock or a condition variable no longer leaves a wait entry on its freed stack (crash), nor a wait queue locked for ever (hang), also when it was suspended first
+silver_exit_waits dlls/ntdll|ntdll: a program that ends no longer hangs when one of its DLLs waits for a lock or a thread pool callback of a thread that is already gone; the wait ends or the program does, as on Windows (the window closed, the process stayed)
+silver_pool_busy dlls/ntdll/threadpool.c|ntdll: cancelling work that a thread pool has not started yet no longer makes the pool start a new thread for every later job (up to 500 idle threads)
+silver_timer_queue dlls/ntdll/threadpool.c|ntdll: DeleteTimerQueueEx no longer loops for ever (one core busy, the caller never comes back) when the callbacks of two or more of its timers are running at that moment
+silver_moved_wine dlls/ntdll/unix/loader.c|ntdll: Wine still starts after its folder was moved or renamed (it kept links to the old place in the temporary folder until the next restart of the Mac)
+silver_transmit_leak dlls/ntdll/unix/socket.c|ntdll: every TransmitFile no longer keeps its 64 KB buffer
+silver_reg_backup server/registry.c|wineserver: a registry file that the Mac could not finish writing (it went down right then) is replaced by the one before it, which is kept as *.reg.bak
+silver_tls_key_leak dlls/secur32|secur32: the credentials of a secure connection with an own certificate are freed whole, key and all
+silver_file_lock dlls|ntdll, kernelbase: LockFileEx on a file opened for overlapped use waits for the lock of somebody else, it no longer lets the program go on without it
+silver_stack_guard dlls|ntdll, kernelbase: a program's handler for a full stack gets the room Windows promises (SetThreadStackGuarantee too), and a thread that has no room left ends the program instead of vanishing with its locks
+silver_boot_name programs/wineboot|wineboot: every start no longer asks the network for the full name of this Mac, which can take 5 s; it is asked once, for half a second at most, and again after the Mac was renamed
+silver_one_services programs|wineboot, services: "wineboot -i" no longer starts a second service manager beside the running one, a new prefix is ready sooner and COM works in its first explorer
+silver_service_wait programs/services/rpc.c|services: starting a service waits up to 30 s for another one that is slow to start (3 s before, then it failed), and one that runs already says so at once
+silver_rpc_group dlls/rpcrt4/rpc_assoc.c|rpcrt4: when two threads ask a Windows service something at the same moment, a handle that one of them just opened is no longer called invalid now and then (error 6)
+silver_rpc_binding dlls/rpcrt4|rpcrt4: opening the service manager no longer keeps memory every time, and copying a connection description in two threads no longer miscounts its users (a crash much later)
+silver_service_link dlls/sechost/service.c|sechost: a program keeps one connection to the service manager instead of making a new one for every OpenSCManager
+silver_wmi_leak dlls/wbemprox/builtin.c|wbemprox: asking WMI for Win32_ComputerSystem no longer keeps the maker and the model every time
+silver_socket_close .|ws2_32, wineserver: closing a socket while a send, receive or accept waits on it ends that one with the error Windows gives (aborted, interrupted), not with one that no program knows (676 or "invalid argument")
+silver_class_lock dlls/win32u|win32u: a window class is registered and removed in one piece, so a program no longer freezes when one thread removes a class while another makes a window, and two threads that register the same class both get their window
+silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
+silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, addresses, slim locks and thread pool timers end on time (up to 2 ms late on macOS), also when the clock is set back
+silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
+silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
+silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_error_twice dlls|msvcp140, concrt140, msvcr100-120: a c++ error that is thrown again in another thread (std::exception_ptr, tasks) is destroyed once, not twice, and std::future and assigning it no longer leak it
+silver_joystick_id dlls/dinput/joystick_hid.c|dinput: a controller that comes back is the same one as before for DirectInput programs, not a new one without its settings
+silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
+silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
+silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
+silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
+silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
+silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
+silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data
+silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
+silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty
+silver_dsound_release dlls/dsound|dsound: DirectSound opened by one thread while another one closes the last use of the same device no longer gets that dying device (crash later on)
+silver_sound_missing .|xaudio2: opening the sound without an output device (or while it goes away) fails with an error instead of crashing the program
 silver_name_too_long .|Wine: a path longer than the Mac allows, or a name in it over 255 bytes (86 or more Korean characters), fails with ERROR_FILENAME_EXCED_RANGE, as on Windows, not ERROR_GEN_FAILURE or a name cut short to another file's
 silver_kill_in_libc dlls/ntdll/unix|ntdll: a thread killed while ntdll was in malloc or free, about to take one of its locks or mapping msync memory no longer leaves that lock taken for ever (the process hung, or other threads failed with 0xC000001D)
 silver_kill_in_win32u .|win32u, gdi32: a thread killed while win32u held its GDI, user or font lock or was in malloc no longer leaves that lock taken (every drawing thread hung); DeleteObject no longer takes a lock until a metafile DC asks for delete notices
@@ -1463,17 +3556,17 @@ silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no 
 silver_try_nomask .|include, ntdll: a fault caught by a unix-side __TRY no longer resets the signal mask of every thread (macOS longjmp uses sigprocmask); signals got into other threads' server calls (32-bit hangs, wrong server replies)
 silver_kill_in_winemac .|winemac: a thread killed while winemac held one of its locks (device_data_mutex for every new memory DC) or was in malloc no longer leaves it taken (every later CreateCompatibleDC hung)
 silver_writecopy_private dlls/ntdll/unix|ntdll: a write through PAGE_WRITECOPY (or WriteProcessMemory) on a view mapped without write access stays in that view, as on Windows, instead of reaching the file and the section's other views, and VirtualProtect to PAGE_WRITECOPY works on a file opened read-only (from athei/wine df1277f66d3c; WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off)
-"
+EOF
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
-SILVER_DXMT_EDITS="
+IFS= read -r -d '' SILVER_DXMT_EDITS <<'EOF' || true
 silver_dxmt_patches|DXMT: fixes from Endfield_FineWine and athei/dxmt for this DXMT version (runtime/patches/dxmt-<version>, see its README.md; none for v0.80)
 silver_dxmt_timestamp|DXMT d3d11: a TIMESTAMP query's value is ready once an event issued after it is signalled (the game reads it once, right then)
 silver_dxmt_getdata|DXMT d3d11: a thread spinning on one not-ready query waits for the GPU's next signal on DXMT's shared event (at most 1 ms a time) instead of polling on (WINE_SILVER_DXMT_POLL_WAIT_MS=0 turns it off)
 silver_dxmt_vram|DXMT dxgi: on unified memory one value from the RAM size is the adapter's video memory and the local budget; the non-local budget is 0
 silver_dxmt_encoder_hold|DXMT winemetal: every Metal command encoder is held until endEncoding, so a thread Wine ends from outside (force quit) no longer takes the whole process down (Metal: command encoder released without endEncoding)
 silver_dxmt_exit|DXMT: when the whole process ends, its DLLs skip their C++ clean-up, which could wait for ever on a thread that is already gone (game stays behind after it quits)
-"
+EOF
 BASE="$WORK/base"
 BASE_SH="$BASE/runtime/build-runtime.sh"
 PATCHES="$WORK/endfield"
@@ -1983,6 +4076,1968 @@ src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
 print('applied ' + mark)
+PY
+}
+
+# winebus names a controller's device after the address of its Unix side too. IRP_MN_REMOVE_DEVICE frees that
+# memory before it deletes the old device, so the next controller can get the same address while the old name
+# is still taken: IoCreateDevice fails ("failed to create device error", only a FIXME, so easy to miss) and
+# winebus drops the new controller. Same number as in the other two names. It comes first because unix_device
+# is 64 bits wide, which %p does not read in full in a 32-bit driver.
+silver_bus_name() { # <dlls/winebus.sys>
+  python3 -I - "$1/main.c" <<'PY'
+import sys
+mark = 'silver-bus-name v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+old = r"""    swprintf(dev_name, ARRAY_SIZE(dev_name), L"\\Device\\WINEBUS#%p", unix_device);
+"""
+new = r"""    /* Silver Palace, """ + mark + r""": a name is never used twice */
+    swprintf(dev_name, ARRAY_SIZE(dev_name), L"\\Device\\WINEBUS#%lu&%p",
+             (ULONG)InterlockedIncrement(&name_index), unix_device);
+"""
+var = '    WCHAR dev_name[256];\n'
+if src.count(old) != 1 or src.count(var) != 1:
+    sys.exit('ERROR: dlls/winebus.sys/main.c is not as expected (silver-bus-name)')
+src = src.replace(var, var + '    static LONG name_index;\n').replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# hidclass.sys looked at a controller's "removed" flag once at the start of a request and then went on with the
+# request queue, the report descriptor and the parent device, while the removal freed them on another thread. With a
+# pause put in there (Linux, Wine 11.0, sp-hidstorm.c, freed memory filled) a close at that moment crashed
+# winedevice.exe in 4 of 4 runs and an ioctl in 3 of 12; a cancel spun on the lock of a freed queue, so every
+# request to every device hung (3 of 12, once more with the ioctl). After: 0 of 32. Without the pause none of it
+# was seen. Wine 11.21 has the same code. A request now holds remove_lock shared, the removal waits for it.
+silver_hid_remove() { # <dlls/hidclass.sys>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-hid-remove v1'
+d = sys.argv[1]
+src = {}
+for name in ('hid.h', 'device.c', 'pnp.c'):
+    with open(d + '/' + name, encoding='utf-8') as f:
+        src[name] = f.read()
+if all(mark in s for s in src.values()):
+    print('already ' + mark)
+    sys.exit(0)
+
+def edit(name, what, old, new, count=1):
+    if src[name].count(old) != count:
+        sys.exit('ERROR: dlls/hidclass.sys/%s is not as expected (silver-hid-remove): %s' % (name, what))
+    src[name] = src[name].replace(old, new)
+
+edit('hid.h', 'struct phys_device', r"""    struct list queues;
+    BOOL removed;
+""", r"""    struct list queues;
+    BOOL removed;
+    SRWLOCK remove_lock;  /* Silver Palace, """ + mark + r""": shared while a request runs, a removal
+                           * sets removed with it exclusive. Never complete an IRP with it exclusive:
+                           * a cancel that waits for a request would never end */
+""")
+edit('hid.h', 'the queue functions', r"""void hid_queue_remove_pending_irps( struct hid_queue *queue );
+void hid_queue_destroy( struct hid_queue *queue );
+""", r"""void hid_queue_take_pending_irps( struct hid_queue *queue, LIST_ENTRY *irps );
+void hid_queue_free( struct hid_queue *queue );
+void hid_complete_removed_irps( LIST_ENTRY *irps );
+BOOL hid_request_begin( struct phys_device *pdo );
+void hid_request_end( struct phys_device *pdo );
+void hid_set_removed( struct phys_device *pdo );
+""")
+
+edit('device.c', 'read_cancel_routine', r"""    struct hid_queue *queue = irp->Tail.Overlay.OriginalFileObject->FsContext;
+    KIRQL irql;
+
+    TRACE("cancel %p IRP on device %p\n", irp, device);
+
+    IoReleaseCancelSpinLock(irp->CancelIrql);
+
+    KeAcquireSpinLock( &queue->lock, &irql );
+
+    RemoveEntryList(&irp->Tail.Overlay.ListEntry);
+
+    KeReleaseSpinLock( &queue->lock, irql );
+""", r"""    struct hid_queue *queue = irp->Tail.Overlay.OriginalFileObject->FsContext;
+    struct phys_device *pdo = pdo_from_DEVICE_OBJECT( device );
+    KIRQL irql, queue_irql;
+
+    TRACE("cancel %p IRP on device %p\n", irp, device);
+
+    IoReleaseCancelSpinLock(irp->CancelIrql);
+
+    /* """ + mark + r""": a removal frees the queues with pdo->lock held, after it took every IRP off
+     * them. An IRP that is still on its queue means that the queue is still there. */
+    KeAcquireSpinLock( &pdo->lock, &irql );
+    if (!IsListEmpty( &irp->Tail.Overlay.ListEntry ))
+    {
+        KeAcquireSpinLock( &queue->lock, &queue_irql );
+        RemoveEntryList(&irp->Tail.Overlay.ListEntry);
+        KeReleaseSpinLock( &queue->lock, queue_irql );
+    }
+    KeReleaseSpinLock( &pdo->lock, irql );
+""")
+edit('device.c', 'hid_queue_remove_pending_irps', r"""void hid_queue_remove_pending_irps( struct hid_queue *queue )
+{
+    IRP *irp;
+
+    while ((irp = hid_queue_pop_irp( queue )))
+    {
+        irp->IoStatus.Status = STATUS_DEVICE_NOT_CONNECTED;
+        IoCompleteRequest( irp, IO_NO_INCREMENT );
+    }
+}
+
+void hid_queue_destroy( struct hid_queue *queue )
+{
+    hid_queue_remove_pending_irps( queue );
+    while (queue->length--) hid_report_decref( queue->reports[queue->length] );
+    list_remove( &queue->entry );
+    free( queue );
+}
+""", r"""void hid_queue_take_pending_irps( struct hid_queue *queue, LIST_ENTRY *irps )
+{
+    IRP *irp;
+
+    while ((irp = hid_queue_pop_irp( queue ))) InsertTailList( irps, &irp->Tail.Overlay.ListEntry );
+}
+
+/* the caller has taken it off the device's list, and its IRPs off it */
+void hid_queue_free( struct hid_queue *queue )
+{
+    while (queue->length--) hid_report_decref( queue->reports[queue->length] );
+    free( queue );
+}
+
+/* call it without pdo->lock: a cancel waits for that lock and keeps the completion of IRPs waiting */
+void hid_complete_removed_irps( LIST_ENTRY *irps )
+{
+    LIST_ENTRY *entry;
+    IRP *irp;
+
+    while ((entry = RemoveHeadList( irps )) != irps)
+    {
+        irp = CONTAINING_RECORD( entry, IRP, Tail.Overlay.ListEntry );
+        irp->IoStatus.Status = STATUS_DEVICE_NOT_CONNECTED;
+        IoCompleteRequest( irp, IO_NO_INCREMENT );
+    }
+}
+
+/* """ + mark + r""": a request used to look at removed once and then go on with the queue, the
+ * collection and the parent device, which the removal frees on another thread. Now the removal waits. */
+BOOL hid_request_begin( struct phys_device *pdo )
+{
+    AcquireSRWLockShared( &pdo->remove_lock );
+    if (!pdo->removed) return TRUE;
+    ReleaseSRWLockShared( &pdo->remove_lock );
+    return FALSE;
+}
+
+void hid_request_end( struct phys_device *pdo )
+{
+    ReleaseSRWLockShared( &pdo->remove_lock );
+}
+
+void hid_set_removed( struct phys_device *pdo )
+{
+    KIRQL irql;
+
+    AcquireSRWLockExclusive( &pdo->remove_lock );
+    KeAcquireSpinLock( &pdo->lock, &irql );  /* for hid_device_queue_input */
+    pdo->removed = TRUE;
+    KeReleaseSpinLock( &pdo->lock, irql );
+    ReleaseSRWLockExclusive( &pdo->remove_lock );
+}
+""")
+
+check = r"""    KeAcquireSpinLock( &pdo->lock, &irql );
+    removed = pdo->removed;
+    KeReleaseSpinLock( &pdo->lock, irql );
+
+    if (removed)
+    {
+"""
+edit('device.c', 'the checks for a removed device', check, r"""    if (!hid_request_begin( pdo ))
+    {
+""", 4)
+
+# pdo_ioctl
+edit('device.c', 'the variables of pdo_ioctl', r"""    const WCHAR *str;
+    BOOL removed;
+    KIRQL irql;
+""", r"""    const WCHAR *str;
+""")
+edit('device.c', 'the end of pdo_ioctl', r"""            status = STATUS_NOT_SUPPORTED;
+            break;
+        }
+    }
+
+    if (status != STATUS_PENDING)
+""", r"""            status = STATUS_NOT_SUPPORTED;
+            break;
+        }
+    }
+    hid_request_end( pdo );
+
+    if (status != STATUS_PENDING)
+""")
+
+# pdo_read
+edit('device.c', 'the variables of pdo_read', r"""    HIDP_COLLECTION_DESC *desc = pdo->collection_desc;
+    IO_STACK_LOCATION *irpsp = IoGetCurrentIrpStackLocation(irp);
+    struct hid_report *report;
+    BOOL removed;
+    KIRQL irql;
+""", r"""    IO_STACK_LOCATION *irpsp = IoGetCurrentIrpStackLocation(irp);
+    struct hid_report *report;
+    NTSTATUS status;
+""")
+edit('device.c', 'pdo_read', r"""    if (irpsp->Parameters.Read.Length < desc->InputLength)
+    {
+        irp->IoStatus.Status""", r"""    if (irpsp->Parameters.Read.Length < pdo->collection_desc->InputLength)
+    {
+        hid_request_end( pdo );
+        irp->IoStatus.Status""")
+edit('device.c', 'pdo_read', r"""    if ((report = hid_queue_pop_report( queue )))
+    {
+        memcpy( irp->AssociatedIrp.SystemBuffer""", r"""    if ((report = hid_queue_pop_report( queue )))
+    {
+        hid_request_end( pdo );
+        memcpy( irp->AssociatedIrp.SystemBuffer""")
+edit('device.c', 'pdo_read', r"""    return hid_queue_push_irp( queue, irp );
+""", r"""    status = hid_queue_push_irp( queue, irp );
+    hid_request_end( pdo );
+    return status;
+""")
+
+# pdo_write
+edit('device.c', 'pdo_write', r"""    NTSTATUS status = hid_device_xfer_report( pdo, IOCTL_HID_WRITE_REPORT, irp );
+""", r"""    NTSTATUS status = STATUS_DELETE_PENDING;
+
+    if (hid_request_begin( pdo ))
+    {
+        status = hid_device_xfer_report( pdo, IOCTL_HID_WRITE_REPORT, irp );
+        hid_request_end( pdo );
+    }
+""")
+
+# pdo_create
+edit('device.c', 'the variables of pdo_create', r"""    struct hid_queue *queue;
+    BOOL removed;
+    KIRQL irql;
+""", r"""    struct hid_queue *queue;
+    KIRQL irql;
+""")
+edit('device.c', 'pdo_create', r"""        irp->Tail.Overlay.OriginalFileObject->FsContext = queue;
+        irp->IoStatus.Status = STATUS_SUCCESS;
+    }
+""", r"""        irp->Tail.Overlay.OriginalFileObject->FsContext = queue;
+        irp->IoStatus.Status = STATUS_SUCCESS;
+    }
+    hid_request_end( pdo );
+""")
+
+# pdo_close
+edit('device.c', 'the variables of pdo_close', r"""    struct phys_device *pdo = pdo_from_DEVICE_OBJECT( device );
+    BOOL removed;
+    KIRQL irql;
+""", r"""    struct phys_device *pdo = pdo_from_DEVICE_OBJECT( device );
+    LIST_ENTRY irps;
+    KIRQL irql;
+""")
+edit('device.c', 'pdo_close', r"""        list_remove( &queue->entry );
+        KeReleaseSpinLock( &pdo->lock, irql );
+        hid_queue_destroy( queue );
+    }
+""", r"""        list_remove( &queue->entry );
+        KeReleaseSpinLock( &pdo->lock, irql );
+        InitializeListHead( &irps );
+        hid_queue_take_pending_irps( queue, &irps );
+        hid_queue_free( queue );
+        hid_complete_removed_irps( &irps );
+    }
+    hid_request_end( pdo );
+""")
+
+edit('pnp.c', 'the variables of pdo_pnp', r"""    struct hid_queue *queue, *next;
+    KIRQL irql;
+
+    TRACE("irp %p, minor""", r"""    struct hid_queue *queue, *next;
+    LIST_ENTRY irps;
+    KIRQL irql;
+
+    TRACE("irp %p, minor""")
+edit('pnp.c', 'the removal in pdo_pnp', r"""        case IRP_MN_REMOVE_DEVICE:
+            send_wm_input_device_change( pdo, GIDC_REMOVAL );
+""", r"""        case IRP_MN_REMOVE_DEVICE:
+            hid_set_removed( pdo );  /* """ + mark + r""" */
+            send_wm_input_device_change( pdo, GIDC_REMOVAL );
+""")
+edit('pnp.c', 'the queues in pdo_pnp', r"""            KeAcquireSpinLock( &pdo->lock, &irql );
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+                hid_queue_destroy( queue );
+            KeReleaseSpinLock( &pdo->lock, irql );
+""", r"""            InitializeListHead( &irps );
+            KeAcquireSpinLock( &pdo->lock, &irql );
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+            {
+                hid_queue_take_pending_irps( queue, &irps );
+                list_remove( &queue->entry );
+                hid_queue_free( queue );
+            }
+            KeReleaseSpinLock( &pdo->lock, irql );
+            hid_complete_removed_irps( &irps );
+""")
+edit('pnp.c', 'the surprise removal in pdo_pnp', r"""            KeAcquireSpinLock( &pdo->lock, &irql );
+            pdo->removed = TRUE;
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+                hid_queue_remove_pending_irps( queue );
+            KeReleaseSpinLock( &pdo->lock, irql );
+""", r"""            hid_set_removed( pdo );
+            InitializeListHead( &irps );
+            KeAcquireSpinLock( &pdo->lock, &irql );
+            LIST_FOR_EACH_ENTRY_SAFE( queue, next, &pdo->queues, struct hid_queue, entry )
+                hid_queue_take_pending_irps( queue, &irps );
+            KeReleaseSpinLock( &pdo->lock, irql );
+            hid_complete_removed_irps( &irps );
+""")
+
+for name, s in src.items():
+    with open(d + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# ntoskrnl keeps the devices whose children changed in a list of plain pointers, and its one device thread
+# takes the newest first. hidclass and winexinput put a controller's winebus device there when it starts. If
+# that controller goes away right then, winebus puts its bus on top, the thread removes and frees the
+# controller's device, and then takes the old entry and works on freed memory. When that thread hangs no
+# controller is noticed any more, although winebus still sees them. Keep a reference for every entry and drop
+# the entries of a device that was removed. send_pnp_irp also waited for an event that it never handed to the
+# request; it would wait for good if a driver answered "pending".
+silver_pnp_stale() { # <dlls/ntoskrnl.exe/pnp.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-pnp-stale v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    ('the event of send_pnp_irp',
+     """IoBuildSynchronousFsdRequest( IRP_MJ_PNP, device, NULL, 0, NULL, NULL, &irp_status )))
+        return STATUS_NO_MEMORY;
+
+    irpsp = IoGetNextIrpStackLocation( irp );
+    irpsp->MinorFunction = minor;
+""",
+     """IoBuildSynchronousFsdRequest( IRP_MJ_PNP, device, NULL, 0, NULL, &event, &irp_status )))
+        return STATUS_NO_MEMORY;
+
+    irpsp = IoGetNextIrpStackLocation( irp );
+    irpsp->MinorFunction = minor;
+"""),
+    ('send_remove_device_irp',
+     """static void send_remove_device_irp( DEVICE_OBJECT *device, UCHAR code )
+{
+""",
+     """/* Silver Palace, """ + mark + """: forget the invalidated relations of a device that was removed */
+static void drop_invalidated_device( DEVICE_OBJECT *device )
+{
+    size_t i, count = 0, dropped;
+
+    EnterCriticalSection( &invalidated_devices_cs );
+    for (i = 0; i < invalidated_devices_count; ++i)
+        if (invalidated_devices[i] != device) invalidated_devices[count++] = invalidated_devices[i];
+    dropped = invalidated_devices_count - count;
+    invalidated_devices_count = count;
+    LeaveCriticalSection( &invalidated_devices_cs );
+
+    if (dropped) TRACE( "dropped %Iu entries of removed device %p.\\n", dropped, device );
+    while (dropped--) ObDereferenceObject( device );
+}
+
+static void send_remove_device_irp( DEVICE_OBJECT *device, UCHAR code )
+{
+"""),
+    ('the end of send_remove_device_irp',
+     """    send_pnp_irp( device, code );
+}
+""",
+     """    send_pnp_irp( device, code );
+    if (code == IRP_MN_REMOVE_DEVICE) drop_invalidated_device( device );
+}
+"""),
+    ('IoInvalidateDeviceRelations',
+     """            invalidated_devices[invalidated_devices_count++] = device_object;
+""",
+     """            ObReferenceObject( device_object );  /* """ + mark + """: until its relations were handled */
+            invalidated_devices[invalidated_devices_count++] = device_object;
+"""),
+    ('device_enum_thread_proc',
+     """        handle_bus_relations( device );
+    }
+""",
+     """        handle_bus_relations( device );
+        ObDereferenceObject( device );  /* """ + mark + """ */
+    }
+"""),
+]
+for name, old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/pnp.c is not as expected (silver-pnp-stale): ' + name)
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# When a program cancels a read (CancelIoEx), wineserver queues the cancel for the driver host with the address
+# of the request. If the request ends first, the host frees it, and the cancel that is still on its way then
+# works on freed memory, or cancels a newer request that got the same address. A controller that leaves while
+# its reads are being cancelled ended winedevice.exe that way, and no controller was seen any more until Wine
+# was started again. Every request now has a number of its own, and a cancel only counts while the request with
+# that number is still there. wineserver only hands the value back, so nothing changes there.
+silver_irp_cancel() { # <dlls/ntoskrnl.exe/ntoskrnl.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-irp-cancel v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+edits = [
+    ('struct irp_data',
+     """    IRP *irp;
+    BOOL async;
+    BOOL complete;
+};
+""",
+     """    IRP *irp;
+    BOOL async;
+    BOOL complete;
+    client_ptr_t id;     /* Silver Palace, """ + mark + """: what wineserver knows it by */
+    struct list entry;   /* in dispatched_irps */
+};
+"""),
+    ('irp_completion_cs',
+     """DECLARE_CRITICAL_SECTION(irp_completion_cs);
+""",
+     """DECLARE_CRITICAL_SECTION(irp_completion_cs);
+
+/* """ + mark + """: requests that are not completed yet, needs irp_completion_cs */
+static struct list dispatched_irps = LIST_INIT( dispatched_irps );
+static client_ptr_t last_irp_id;
+"""),
+    ('free_dispatch_irp',
+     """        irp->UserBuffer = NULL;
+    }
+
+    free( irp_data );
+""",
+     """        irp->UserBuffer = NULL;
+    }
+
+    list_remove( &irp_data->entry );
+    free( irp_data );
+"""),
+    ('dispatch_irp',
+     """    irp_data->complete = FALSE;
+
+""",
+     """    irp_data->complete = FALSE;
+
+    EnterCriticalSection( &irp_completion_cs );
+    irp_data->id = ++last_irp_id;
+    list_add_tail( &dispatched_irps, &irp_data->entry );
+    LeaveCriticalSection( &irp_completion_cs );
+
+"""),
+    ('dispatch_cancel',
+     """    IRP *irp = wine_server_get_ptr( context->params.cancel.irp );
+
+    TRACE( "%p\\n", irp );
+
+    EnterCriticalSection( &irp_completion_cs );
+    IoCancelIrp( irp );
+    LeaveCriticalSection( &irp_completion_cs );
+""",
+     """    struct irp_data *irp_data;
+
+    /* """ + mark + """: the request may have been completed and freed in the meantime */
+    EnterCriticalSection( &irp_completion_cs );
+    LIST_FOR_EACH_ENTRY( irp_data, &dispatched_irps, struct irp_data, entry )
+    {
+        if (irp_data->id != context->params.cancel.irp) continue;
+        TRACE( "%p\\n", irp_data->irp );
+        IoCancelIrp( irp_data->irp );  /* may free irp_data */
+        break;
+    }
+    LeaveCriticalSection( &irp_completion_cs );
+"""),
+    ('wine_ntoskrnl_main_loop',
+     """                req->user_ptr = wine_server_client_ptr( irp );
+""",
+     """                req->user_ptr = context.irp_data->id;  /* """ + mark + """ */
+"""),
+]
+for name, old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/ntoskrnl.c is not as expected (silver-irp-cancel): ' + name)
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# Three ways to lose the process that all drivers of a program run in (winedevice), seen with a test driver that is started,
+# used, stopped and removed from several threads (runtime/test/sp-drvstorm.c); its loss ends every driver in it:
+# - A driver was unloaded while the thread that hands out requests was about to call it, or did (4 crashes in 12 s).
+#   Windows only unloads a driver that nobody uses. Now no request reaches a driver that is being stopped, and its code
+#   and data go away once the request that was on its way is through.
+# - A routine for notifications (processes, threads, DLLs, handles) could still run while the driver took it back and was
+#   unloaded, and the lists changed under the thread that went through them. Taking one back now waits for it, as on Windows.
+# - When the last driver took back its routine for handles, wineserver also stopped telling about new DLLs.
+# The waits give up after 5 s, a driver that can't be freed then stays in memory. Newer Wine (11.21) has the first one too.
+silver_driver_unload() { # <dlls/ntoskrnl.exe>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-driver-unload v1'
+files = {n: open(sys.argv[1] + '/' + n, encoding='utf-8').read() for n in ('ntoskrnl.c', 'ntoskrnl_private.h')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntoskrnl.exe has only part of ' + mark + ': run fetch for a new tree')
+
+def edit(name, old, new, count=1):
+    if files[name].count(old) != count:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/%s: %r is not where silver_driver_unload expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = files[name].replace(old, new)
+
+def cut(name, start, end, new):
+    s = files[name]
+    if s.count(start) != 1 or end not in s[s.index(start):]:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/%s: %r is not where silver_driver_unload expects it' % (name, start.strip().splitlines()[0]))
+    a = s.index(start)
+    files[name] = s[:a] + new + s[s.index(end, a):]
+
+edit('ntoskrnl_private.h', """    struct list root_pnp_devices;
+};
+""", """    struct list root_pnp_devices;
+    BOOL unloading;  /* """ + mark + """: gets no more requests */
+};
+
+/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: something that is running now and
+ * uses a driver's code: 'what' is the driver, one of its routines, or a name for a kind of work */
+struct running
+{
+    struct list entry;
+    const void *what;
+    ULONG64 id;
+    DWORD thread;
+};
+void begin_running( struct running *run, const void *what );
+void end_running( struct running *run );
+BOOL wait_not_running( const void *what );
+""")
+
+n = 'ntoskrnl.c'
+edit(n, """static PLOAD_IMAGE_NOTIFY_ROUTINE load_image_notify_routines[8];
+static unsigned int load_image_notify_routine_count;
+""", """/* """ + mark + """: what runs now, needs running_cs. The routines for notifications below need it too; an empty
+ * slot is NULL. */
+static struct list running_list = LIST_INIT( running_list );
+static CONDITION_VARIABLE running_cv = CONDITION_VARIABLE_INIT;
+static ULONG64 last_running_id;
+DECLARE_CRITICAL_SECTION(running_cs);
+
+void begin_running( struct running *run, const void *what )
+{
+    run->what = what;
+    run->thread = GetCurrentThreadId();
+    EnterCriticalSection( &running_cs );
+    run->id = ++last_running_id;
+    list_add_tail( &running_list, &run->entry );
+    LeaveCriticalSection( &running_cs );
+}
+
+void end_running( struct running *run )
+{
+    EnterCriticalSection( &running_cs );
+    list_remove( &run->entry );
+    LeaveCriticalSection( &running_cs );
+    WakeAllConditionVariable( &running_cv );
+}
+
+/* Wait until other threads are done with what they do now. It only gives up when a thread is stuck. */
+BOOL wait_not_running( const void *what )
+{
+    ULONGLONG now, end = GetTickCount64() + 5000;
+    struct running *run;
+    ULONG64 last;
+    BOOL busy;
+
+    EnterCriticalSection( &running_cs );
+    last = last_running_id;
+    for (;;)
+    {
+        busy = FALSE;
+        LIST_FOR_EACH_ENTRY( run, &running_list, struct running, entry )
+            if (run->what == what && run->id <= last && run->thread != GetCurrentThreadId()) busy = TRUE;
+        if (!busy || (now = GetTickCount64()) >= end) break;
+        SleepConditionVariableCS( &running_cv, &running_cs, end - now );
+    }
+    LeaveCriticalSection( &running_cs );
+    if (busy) ERR( "%p is still in use after 5 s\\n", what );
+    return !busy;
+}
+
+/* the routine in a slot, which stays there until end_running() */
+static void *begin_routine( struct running *run, void **slot )
+{
+    void *routine;
+
+    EnterCriticalSection( &running_cs );
+    if ((routine = *slot)) begin_running( run, routine );
+    LeaveCriticalSection( &running_cs );
+    return routine;
+}
+
+static NTSTATUS add_routine( void **slots, unsigned int count, void *routine )
+{
+    NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
+    unsigned int i;
+
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < count && slots[i]; i++) /* nothing */;
+    if (i < count)
+    {
+        slots[i] = routine;
+        status = STATUS_SUCCESS;
+    }
+    LeaveCriticalSection( &running_cs );
+    return status;
+}
+
+static NTSTATUS remove_routine( void **slots, unsigned int count, void *routine )
+{
+    unsigned int i;
+
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < count && slots[i] != routine; i++) /* nothing */;
+    if (i < count) slots[i] = NULL;
+    LeaveCriticalSection( &running_cs );
+    if (i == count) return STATUS_PROCEDURE_NOT_FOUND;
+    wait_not_running( routine );
+    return STATUS_SUCCESS;
+}
+
+static PLOAD_IMAGE_NOTIFY_ROUTINE load_image_notify_routines[8];
+""")
+edit(n, """static unsigned int ob_op_registration_count;
+static ULONG_PTR ob_last_group;
+DECLARE_CRITICAL_SECTION(ob_callback_cs);
+""", """static ULONG_PTR ob_last_group;
+""")
+for old in ('process_notify_routine_count', 'process_notify_routine_ex_count', 'thread_notify_routine_count'):
+    edit(n, 'static unsigned int ' + old + ';\n', '')
+
+# the calls
+for kind, args in (('pre', 'pre'), ('post', 'post')):
+    edit(n, """    for (i = 0; i < ob_op_registration_count; i++)
+    {
+        if (!ob_op_registrations[i].object_type || *ob_op_registrations[i].object_type != type) continue;
+        if (!(ob_op_registrations[i].operations & operation)) continue;
+        if (!ob_op_registrations[i].%s) continue;
+        ob_op_registrations[i].%s( ob_op_registrations[i].context, &information );
+    }
+""" % (kind, kind), """    for (i = 0; i < ARRAY_SIZE(ob_op_registrations); i++)
+    {
+        struct ob_op_registration reg;
+        struct running run;
+
+        EnterCriticalSection( &running_cs );
+        reg = ob_op_registrations[i];
+        if (!reg.group || !reg.object_type || *reg.object_type != type || !(reg.operations & operation)) reg.%s = NULL;
+        if (reg.%s) begin_running( &run, (void *)reg.group );
+        LeaveCriticalSection( &running_cs );
+        if (!reg.%s) continue;
+        reg.%s( reg.context, &information );
+        end_running( &run );
+    }
+""" % (kind, kind, kind, kind))
+edit(n, """    TRACE( "process %p (%s): %u Ex + %u legacy routines\\n", process, process->imageName,
+           process_notify_routine_ex_count, process_notify_routine_count );
+""", """    TRACE( "process %p (%s)\\n", process, process->imageName );
+""")
+edit(n, """    TRACE( "thread %p: %u routines\\n", thread, thread_notify_routine_count );
+""", """    TRACE( "thread %p\\n", thread );
+""")
+
+def call(old, decl, array, args):
+    edit(n, old, """    for (i = 0; i < ARRAY_SIZE(%s); i++)
+    {
+        %s;
+        struct running run;
+
+        if (!(routine = begin_routine( &run, (void **)&%s[i] ))) continue;
+        routine( %s );
+        end_running( &run );
+    }
+""" % (array, decl, array, args))
+
+call("""    for (i = 0; i < process_notify_routine_ex_count; i++)
+        process_notify_routines_ex[i]( process, pid, &info );
+""", 'PCREATE_PROCESS_NOTIFY_ROUTINE_EX routine', 'process_notify_routines_ex', 'process, pid, &info')
+call("""    for (i = 0; i < process_notify_routine_count; i++)
+        process_notify_routines[i]( parent, pid, TRUE );
+""", 'PCREATE_PROCESS_NOTIFY_ROUTINE routine', 'process_notify_routines', 'parent, pid, TRUE')
+call("""    for (i = 0; i < thread_notify_routine_count; i++)
+        thread_notify_routines[i]( id.UniqueProcess, id.UniqueThread, TRUE );
+""", 'PCREATE_THREAD_NOTIFY_ROUTINE routine', 'thread_notify_routines', 'id.UniqueProcess, id.UniqueThread, TRUE')
+call("""    for (i = 0; i < load_image_notify_routine_count; i++)
+        load_image_notify_routines[i]( &name, pid, &info );
+""", 'PLOAD_IMAGE_NOTIFY_ROUTINE routine', 'load_image_notify_routines', '&name, pid, &info')
+edit(n, """    if (module && load_image_notify_routine_count)
+""", """    if (module)
+""")
+edit(n, """        for (i = 0; i < load_image_notify_routine_count; ++i)
+        {
+            TRACE("Calling image load notify %p.\\n", load_image_notify_routines[i]);
+            load_image_notify_routines[i](&module_name, NULL, &info);
+            TRACE("Called image load notify %p.\\n", load_image_notify_routines[i]);
+        }
+""", """        for (i = 0; i < ARRAY_SIZE(load_image_notify_routines); ++i)
+        {
+            PLOAD_IMAGE_NOTIFY_ROUTINE routine;
+            struct running run;
+
+            if (!(routine = begin_routine( &run, (void **)&load_image_notify_routines[i] ))) continue;
+            TRACE("Calling image load notify %p.\\n", routine);
+            routine(&module_name, NULL, &info);
+            TRACE("Called image load notify %p.\\n", routine);
+            end_running( &run );
+        }
+""")
+
+# registering
+edit(n, """    ULONG_PTR group;
+    unsigned int i;
+
+    TRACE( "callback %p, handle %p.\\n", callback, handle );
+""", """    ULONG_PTR group;
+    unsigned int i, slot, unused = 0;
+
+    TRACE( "callback %p, handle %p.\\n", callback, handle );
+""")
+edit(n, """    EnterCriticalSection( &ob_callback_cs );
+
+    if (ob_op_registration_count + callback->OperationRegistrationCount > ARRAY_SIZE(ob_op_registrations))
+    {
+        LeaveCriticalSection( &ob_callback_cs );
+""", """    EnterCriticalSection( &running_cs );
+
+    for (slot = 0; slot < ARRAY_SIZE(ob_op_registrations); slot++) if (!ob_op_registrations[slot].group) unused++;
+    if (callback->OperationRegistrationCount > unused)
+    {
+        LeaveCriticalSection( &running_cs );
+""")
+edit(n, """    group = ++ob_last_group;
+    for (i = 0; i < callback->OperationRegistrationCount; i++)
+    {
+""", """    group = ++ob_last_group;
+    for (i = slot = 0; i < callback->OperationRegistrationCount; i++)
+    {
+        while (ob_op_registrations[slot].group) slot++;
+""")
+edit(n, 'ob_op_registrations[ob_op_registration_count]', 'ob_op_registrations[slot]', 6)
+edit(n, """        ob_op_registration_count++;
+    }
+
+    LeaveCriticalSection( &ob_callback_cs );
+
+    /* ask the server to forward handle operations from other processes */
+    SERVER_START_REQ( ob_register_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+""", """    }
+
+    start_server_notifications();
+    LeaveCriticalSection( &running_cs );
+""")
+cut(n, """    unsigned int i = 0, w = 0;
+
+    TRACE( "(%p)\\n", handle );
+""", """/***""", """    unsigned int i;
+
+    TRACE( "(%p)\\n", handle );
+
+    if (!group) return;
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < ARRAY_SIZE(ob_op_registrations); i++)
+        if (ob_op_registrations[i].group == group) memset( &ob_op_registrations[i], 0, sizeof(ob_op_registrations[i]) );
+    stop_server_notifications();
+    LeaveCriticalSection( &running_cs );
+    wait_not_running( (void *)group );
+}
+
+""")
+edit(n, """/***********************************************************************
+ *           ObRegisterCallbacks (NTOSKRNL.EXE.@)
+""", """/* ask the server to forward handle operations and image loads from other processes, needs running_cs */
+static void start_server_notifications(void)
+{
+    SERVER_START_REQ( ob_register_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+}
+
+/* no more of them once no driver wants any, needs running_cs */
+static void stop_server_notifications(void)
+{
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE(ob_op_registrations); i++) if (ob_op_registrations[i].group) return;
+    for (i = 0; i < ARRAY_SIZE(load_image_notify_routines); i++) if (load_image_notify_routines[i]) return;
+    SERVER_START_REQ( ob_unregister_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+}
+
+/***********************************************************************
+ *           ObRegisterCallbacks (NTOSKRNL.EXE.@)
+""")
+for array in ('process_notify_routines', 'process_notify_routines_ex'):
+    counter = array.replace('routines', 'routine') + '_count'
+    edit(n, """    unsigned int i;
+
+    TRACE( "(%%p, %%d)\\n", callback, remove );
+
+    if (remove)
+    {
+        for (i = 0; i < %s; i++)
+            if (%s[i] == callback)
+            {
+                %s[i] = %s[--%s];
+                return STATUS_SUCCESS;
+            }
+        return STATUS_PROCEDURE_NOT_FOUND;
+    }
+
+    if (%s == MAX_PROCESS_NOTIFY_ROUTINES)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    %s[%s++] = callback;
+    return STATUS_SUCCESS;
+""" % (counter, array, array, array, counter, counter, array, counter), """    TRACE( "(%%p, %%d)\\n", callback, remove );
+
+    if (remove) return remove_routine( (void **)%s, ARRAY_SIZE(%s), callback );
+    return add_routine( (void **)%s, ARRAY_SIZE(%s), callback );
+""" % (array, array, array, array))
+edit(n, """    if (thread_notify_routine_count == MAX_THREAD_NOTIFY_ROUTINES)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    thread_notify_routines[thread_notify_routine_count++] = NotifyRoutine;
+    return STATUS_SUCCESS;
+""", """    return add_routine( (void **)thread_notify_routines, ARRAY_SIZE(thread_notify_routines), NotifyRoutine );
+""")
+edit(n, """    unsigned int i;
+
+    TRACE( "(%p)\\n", NotifyRoutine );
+
+    for (i = 0; i < thread_notify_routine_count; i++)
+        if (thread_notify_routines[i] == NotifyRoutine)
+        {
+            thread_notify_routines[i] = thread_notify_routines[--thread_notify_routine_count];
+            return STATUS_SUCCESS;
+        }
+    return STATUS_PROCEDURE_NOT_FOUND;
+""", """    TRACE( "(%p)\\n", NotifyRoutine );
+
+    return remove_routine( (void **)thread_notify_routines, ARRAY_SIZE(thread_notify_routines), NotifyRoutine );
+""")
+edit(n, """    unsigned int i;
+
+    TRACE("routine %p.\\n", routine);
+
+    for (i = 0; i < load_image_notify_routine_count; ++i)
+        if (load_image_notify_routines[i] == routine)
+        {
+            --load_image_notify_routine_count;
+            memmove(&load_image_notify_routines[i], &load_image_notify_routines[i + 1],
+                    sizeof(*load_image_notify_routines) * (load_image_notify_routine_count - i));
+            return STATUS_SUCCESS;
+        }
+    return STATUS_PROCEDURE_NOT_FOUND;
+""", """    NTSTATUS status;
+
+    TRACE("routine %p.\\n", routine);
+
+    if ((status = remove_routine( (void **)load_image_notify_routines, ARRAY_SIZE(load_image_notify_routines), routine ))) return status;
+    EnterCriticalSection( &running_cs );
+    stop_server_notifications();
+    LeaveCriticalSection( &running_cs );
+    return STATUS_SUCCESS;
+""")
+edit(n, """    FIXME("routine %p, flags %Ix semi-stub.\\n", routine, flags);
+
+    if (load_image_notify_routine_count == ARRAY_SIZE(load_image_notify_routines))
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    load_image_notify_routines[load_image_notify_routine_count++] = routine;
+
+    /* ask the server to forward image loads from other processes */
+    SERVER_START_REQ( ob_register_callbacks )
+    {
+        req->manager = wine_server_obj_handle( get_device_manager() );
+        wine_server_call( req );
+    }
+    SERVER_END_REQ;
+
+    return STATUS_SUCCESS;
+""", """    NTSTATUS status;
+
+    FIXME("routine %p, flags %Ix semi-stub.\\n", routine, flags);
+
+    EnterCriticalSection( &running_cs );
+    if (!(status = add_routine( (void **)load_image_notify_routines, ARRAY_SIZE(load_image_notify_routines), routine )))
+        start_server_notifications();
+    LeaveCriticalSection( &running_cs );
+    return status;
+""")
+
+# requests and the end of a driver
+edit(n, """static NTSTATUS dispatch_irp( DEVICE_OBJECT *device, IRP *irp, struct dispatch_context *context )
+{
+""", """static const char requests[] = "requests";  /* the main loop has or gets one, for wait_not_running() */
+static NTSTATUS WINAPI unhandled_irp( DEVICE_OBJECT *device, IRP *irp );
+
+static NTSTATUS dispatch_irp( DEVICE_OBJECT *device, IRP *irp, struct dispatch_context *context )
+{
+    struct wine_driver *driver = CONTAINING_RECORD( device->DriverObject, struct wine_driver, driver_obj );
+    struct running run;
+    BOOL unloading;
+""")
+edit(n, """    KeEnterCriticalRegion();
+    status = IoCallDriver( device, irp );
+    KeLeaveCriticalRegion();
+""", """    EnterCriticalSection( &running_cs );
+    if (!(unloading = driver->unloading)) begin_running( &run, driver );
+    LeaveCriticalSection( &running_cs );
+    if (unloading)
+    {
+        --irp->CurrentLocation;  /* as IoCallDriver does */
+        --irp->Tail.Overlay.CurrentStackLocation;
+        status = unhandled_irp( device, irp );
+    }
+    else
+    {
+        KeEnterCriticalRegion();
+        status = IoCallDriver( device, irp );
+        KeLeaveCriticalRegion();
+        end_running( &run );
+    }
+""")
+edit(n, """    driver->driver_obj.DriverUnload( &driver->driver_obj );
+
+""", """    EnterCriticalSection( &running_cs );
+    driver->unloading = TRUE;
+    LeaveCriticalSection( &running_cs );
+    wait_not_running( driver );
+
+    driver->driver_obj.DriverUnload( &driver->driver_obj );
+
+""")
+edit(n, """    FreeLibrary( ldr->DllBase );
+    IoDeleteDriver( &driver->driver_obj );
+""", """    /* its devices are gone, but a request for one may already be on its way */
+    if (wait_not_running( requests )) FreeLibrary( ldr->DllBase );
+    else ObReferenceObject( &driver->driver_obj );  /* keep both */
+    IoDeleteDriver( &driver->driver_obj );
+""")
+edit(n, """    struct wine_driver *driver;
+    HANDLE handles[2];
+""", """    struct wine_driver *driver;
+    struct running run;
+    HANDLE handles[2];
+""")
+edit(n, """        EnterCriticalSection( &irp_completion_cs );
+
+        SERVER_START_REQ( get_next_device_request )
+""", """        begin_running( &run, requests );
+        EnterCriticalSection( &irp_completion_cs );
+
+        SERVER_START_REQ( get_next_device_request )
+""")
+edit(n, """            status = dispatch_funcs[context.params.type]( &context );
+            if (!context.in_buff) context.in_size = 4096;
+            break;
+""", """            status = dispatch_funcs[context.params.type]( &context );
+            end_running( &run );
+            if (!context.in_buff) context.in_size = 4096;
+            break;
+""")
+edit(n, """            context.in_buff = NULL;
+            /* restart with larger buffer */
+            break;
+        case STATUS_PENDING:
+""", """            context.in_buff = NULL;
+            end_running( &run );
+            /* restart with larger buffer */
+            break;
+        default:
+            end_running( &run );
+            break;
+        case STATUS_PENDING:
+            end_running( &run );
+""")
+for name, s in files.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# wineserver tells every driver that asked about each process or thread that is opened, and Wine then opens that process
+# or thread itself to hand it to the driver. wineserver left out what the same driver host opened, but with two hosts
+# (each driver without a load order group has its own) every report made the other one open it again, for ever: both and
+# wineserver were busy all the time, new requests waited behind the queue, and a third host made it grow. What any of
+# these hosts opens is no longer reported, and a driver that only asked for loaded DLLs doesn't open anything.
+# With two hosts only the first one was told the names of loaded DLLs, the others got an empty one. And wineserver took a
+# host that wanted no more reports off its list twice, which wrote to the entries (maybe freed) that were next to it before:
+# other hosts got no more reports either, and one that asked again got none.
+silver_driver_echo() { # <Wine source directory>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-driver-echo v1'
+edits = {
+    'server/device.c': [
+        ("""    if (list_empty( &ob_managers )) return;
+
+    memset( &params, 0, sizeof(params) );
+    params.ob.type        = IRP_CALL_OB;
+""", """    if (list_empty( &ob_managers )) return;
+
+    /* Not a handle that a driver host opened: ntoskrnl opens the process or thread a notification is about to hand it
+     * to the driver's callbacks, and reporting that would queue the next notification, endlessly.
+     * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: nor to the other hosts, whose
+     * opens would come back here. */
+    LIST_FOR_EACH_ENTRY( manager, &ob_managers, struct device_manager, ob_entry )
+        if (current && get_process_id( current->process ) == manager->ob_host) return;
+
+    memset( &params, 0, sizeof(params) );
+    params.ob.type        = IRP_CALL_OB;
+"""),
+        ("""        /* Not a handle the driver host opened itself: ntoskrnl opens the process or thread a
+         * notification is about to hand it to the driver's callbacks, and reporting that open
+         * would queue the next notification, endlessly. */
+        if (current && get_process_id( current->process ) == manager->ob_host) continue;
+""", ''),
+        ("""    else if (!list_empty( &manager->ob_entry )) list_remove( &manager->ob_entry );
+""", """    else if (!list_empty( &manager->ob_entry ))
+    {
+        list_remove( &manager->ob_entry );
+        list_init( &manager->ob_entry );  /* """ + mark + """: it is looked at and removed again later */
+    }
+"""),
+        ("""    if (list_empty( &ob_managers )) return;
+    if (!(iosb = create_iosb_buffer( name, name_len ))) return;
+""", """    if (list_empty( &ob_managers )) return;
+"""),
+        ("""        if ((irp = create_irp( NULL, &params, NULL )))
+        {
+            irp->iosb = (struct iosb *)grab_object( iosb );
+            add_irp_to_queue( manager, irp, NULL );
+            release_object( irp );
+        }
+    }
+    release_object( iosb );
+}
+""", """        /* """ + mark + """: a name for each host, the first one to get its request takes it away */
+        if (!(iosb = create_iosb_buffer( name, name_len ))) return;
+        if ((irp = create_irp( NULL, &params, NULL )))
+        {
+            irp->iosb = (struct iosb *)grab_object( iosb );
+            add_irp_to_queue( manager, irp, NULL );
+            release_object( irp );
+        }
+        release_object( iosb );
+    }
+}
+"""),
+    ],
+    'dlls/ntoskrnl.exe/ntoskrnl.c': [
+        ("""    void *object = NULL;
+    HANDLE handle;
+
+    if (context->params.ob.object_type == OBJ_NOTIFY_PROCESS)
+    {
+""", """    void *object = NULL;
+    HANDLE handle;
+    unsigned int i;
+
+    /* """ + mark + """: wineserver sends these to a driver that only asked for loaded images too */
+    EnterCriticalSection( &running_cs );
+    for (i = 0; i < ARRAY_SIZE(ob_op_registrations) && !ob_op_registrations[i].group; i++) /* nothing */;
+    LeaveCriticalSection( &running_cs );
+    if (i == ARRAY_SIZE(ob_op_registrations)) return STATUS_SUCCESS;
+
+    if (context->params.ob.object_type == OBJ_NOTIFY_PROCESS)
+    {
+"""),
+    ],
+}
+files = {n: open(sys.argv[1] + '/' + n, encoding='utf-8').read() for n in edits}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: the tree has only part of ' + mark + ': run fetch for a new tree')
+for name, changes in edits.items():
+    for old, new in changes:
+        if files[name].count(old) != 1:
+            sys.exit('ERROR: %s: %r is not where silver_driver_echo expects it' % (name, old.strip().splitlines()[0]))
+        files[name] = files[name].replace(old, new)
+for name, s in files.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A kernel timer that a driver sets again just as it fires stopped the process that all drivers run in: KeSetTimerEx held
+# the lock that the timer's callback was waiting for, and waited for that callback. A driver that cancelled a timer from the
+# timer's own routine waited for itself. Now a timer that is set again or cancelled is just taken off a list, and a callback
+# that comes too late does nothing, as on Windows: KeCancelTimer doesn't wait, KeFlushQueuedDpcs does (it was a stub), and
+# a driver is unloaded after such a wait. After its routine has started a timer that fires once is not touched any more, so
+# the routine may free it, and it no longer counts as set. Still like this in Wine 11.21.
+silver_driver_timer() { # <dlls/ntoskrnl.exe>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-driver-timer v1'
+files = {n: open(sys.argv[1] + '/' + n, encoding='utf-8').read() for n in ('sync.c', 'ntoskrnl.c', 'ntoskrnl_private.h')}
+if any(mark in s for s in files.values()):
+    if all(mark in s for s in files.values()):
+        print('already ' + mark)
+        sys.exit(0)
+    sys.exit('ERROR: dlls/ntoskrnl.exe has only part of ' + mark + ': run fetch for a new tree')
+
+def edit(name, old, new):
+    if files[name].count(old) != 1:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/%s: %r is not where silver_driver_timer expects it' % (name, old.strip().splitlines()[0]))
+    files[name] = files[name].replace(old, new)
+
+def cut(start, end, new):
+    s = files['sync.c']
+    if s.count(start) != 1 or end not in s[s.index(start):]:
+        sys.exit('ERROR: dlls/ntoskrnl.exe/sync.c: %r is not where silver_driver_timer expects it' % start.strip().splitlines()[0])
+    a = s.index(start)
+    files['sync.c'] = s[:a] + new + s[s.index(end, a):]
+
+cut("""static void CALLBACK ke_timer_complete_proc(""", """/***********************************************************************
+ *           KeInitializeTimerEx """, """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the timers that are set, needs
+ * sync_cs. A callback only trusts this list, its timer may be cancelled, set again or freed by then. */
+struct active_timer
+{
+    struct list entry;
+    KTIMER *timer;
+    KDPC *dpc;
+    LONG period;
+    TP_TIMER *tp;
+};
+static struct list active_timers = LIST_INIT( active_timers );
+static const char dpcs[] = "dpcs";  /* for wait_not_running() */
+
+/* take a timer off the list; the caller closes what it returns, without the lock */
+static TP_TIMER *remove_active_timer( const KTIMER *timer )
+{
+    struct active_timer *active;
+
+    LIST_FOR_EACH_ENTRY( active, &active_timers, struct active_timer, entry )
+    {
+        TP_TIMER *tp = active->tp;
+
+        if (active->timer != timer) continue;
+        list_remove( &active->entry );
+        free( active );
+        return tp;
+    }
+    return NULL;
+}
+
+static void close_timer( TP_TIMER *tp )
+{
+    if (!tp) return;
+    SetThreadpoolTimer( tp, NULL, 0, 0 );
+    CloseThreadpoolTimer( tp );
+}
+
+static void CALLBACK ke_timer_complete_proc(PTP_CALLBACK_INSTANCE instance, void *context, PTP_TIMER tp_timer)
+{
+    PKDEFERRED_ROUTINE routine = NULL;
+    struct active_timer *active;
+    void *args[3] = { NULL };
+    TP_TIMER *done = NULL;
+    HANDLE event = NULL;
+    struct running run;
+    KDPC *dpc = NULL;
+    KTIMER *timer;
+
+    TRACE("instance %p, tp_timer %p.\\n", instance, tp_timer);
+
+    EnterCriticalSection( &sync_cs );
+    LIST_FOR_EACH_ENTRY( active, &active_timers, struct active_timer, entry ) if (active->tp == tp_timer) break;
+    if (&active->entry == &active_timers)
+    {
+        LeaveCriticalSection( &sync_cs );  /* cancelled or set again just now */
+        return;
+    }
+    timer = active->timer;
+    if ((dpc = active->dpc) && (routine = dpc->DeferredRoutine))
+    {
+        args[0] = dpc->DeferredContext;
+        args[1] = dpc->SystemArgument1;
+        args[2] = dpc->SystemArgument2;
+    }
+    timer->Header.SignalState = TRUE;
+    /* threads that wait already go on after the routine */
+    if (timer->Header.WaitListHead.Blink)
+        DuplicateHandle( GetCurrentProcess(), timer->Header.WaitListHead.Blink, GetCurrentProcess(), &event, 0, FALSE, DUPLICATE_SAME_ACCESS );
+    if (!active->period)
+    {
+        timer->Header.Inserted = FALSE;
+        done = remove_active_timer( timer );
+    }
+    begin_running( &run, dpcs );
+    LeaveCriticalSection( &sync_cs );
+
+    if (routine)
+    {
+        TRACE("Calling dpc->DeferredRoutine %p, dpc->DeferredContext %p.\\n", routine, args[0]);
+        routine( dpc, args[0], args[1], args[2] );
+    }
+    end_running( &run );
+    if (event)
+    {
+        SetEvent( event );
+        CloseHandle( event );
+    }
+    if (done) CloseThreadpoolTimer( done );
+}
+
+/***********************************************************************
+ *           KeFlushQueuedDpcs   (NTOSKRNL.EXE.@)
+ */
+void WINAPI KeFlushQueuedDpcs(void)
+{
+    TRACE("\\n");
+    wait_not_running( dpcs );
+}
+
+""")
+cut("""    BOOL ret;
+
+    TRACE("timer %p, duetime %s, period %ld, dpc %p.\\n",
+""", """/***********************************************************************
+ *           KeDelayExecutionThread """, """    struct active_timer *active;
+    TP_TIMER *old;
+    BOOL ret;
+
+    TRACE("timer %p, duetime %s, period %ld, dpc %p.\\n",
+        timer, wine_dbgstr_longlong(duetime.QuadPart), period, dpc);
+
+    EnterCriticalSection( &sync_cs );
+    old = remove_active_timer( timer );
+    ret = timer->Header.Inserted;
+    timer->DueTime.QuadPart = duetime.QuadPart;
+    timer->Period = period;
+    timer->Dpc = dpc;
+    timer->Header.SignalState = FALSE;
+    if (timer->Header.WaitListHead.Blink) ResetEvent( timer->Header.WaitListHead.Blink );
+
+    if ((active = malloc( sizeof(*active) )) && (active->tp = CreateThreadpoolTimer( ke_timer_complete_proc, NULL, NULL )))
+    {
+        active->timer = timer;
+        active->dpc = dpc;
+        active->period = period;
+        list_add_tail( &active_timers, &active->entry );
+        timer->Header.Inserted = TRUE;
+        SetThreadpoolTimer( active->tp, (FILETIME *)&duetime, period, 0 );
+    }
+    else
+    {
+        ERR("Could not create thread pool timer.\\n");
+        free( active );
+        timer->Header.Inserted = FALSE;
+    }
+    LeaveCriticalSection( &sync_cs );
+    close_timer( old );
+    return ret;
+}
+
+BOOLEAN WINAPI KeCancelTimer( KTIMER *timer )
+{
+    TP_TIMER *old;
+    BOOL ret;
+
+    TRACE("timer %p.\\n", timer);
+
+    EnterCriticalSection( &sync_cs );
+    old = remove_active_timer( timer );
+    ret = timer->Header.Inserted;
+    timer->Header.Inserted = FALSE;
+    LeaveCriticalSection( &sync_cs );
+    close_timer( old );
+    return ret;
+}
+
+""")
+edit('ntoskrnl.c', """/*********************************************************************
+ *           KeFlushQueuedDpcs    (NTOSKRNL.@)
+ */
+void WINAPI KeFlushQueuedDpcs(void)
+{
+    FIXME("stub!\\n");
+}
+
+""", "")
+edit('ntoskrnl.c', """    /* its devices are gone, but a request for one may already be on its way */
+""", """    KeFlushQueuedDpcs();  /* """ + mark + """ */
+    /* its devices are gone, but a request for one may already be on its way */
+""")
+edit('ntoskrnl_private.h', """BOOL wait_not_running( const void *what );
+""", """BOOL wait_not_running( const void *what );
+void WINAPI KeFlushQueuedDpcs(void);  /* """ + mark + """ */
+""")
+for name, s in files.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# A program's StartService waited 3 s at most for another service that was being started, then failed (ERROR_SERVICE_DATABASE_LOCKED).
+# A service that starts for the first time under Rosetta can take 20 s (CrossOver gives it 40 s for that reason), and in that
+# time nothing else could be started, not even RpcSs, which COM starts when it needs it. Windows has no such limit. It waits
+# 30 s now: less than the 40 s, so a service that starts another one before it answers itself still gets there. And a
+# service that runs already says so at once. Still like this in Wine 11.21. Test: runtime/test/sp-svcwait.c.
+silver_dsound_release() { # <dlls/dsound>
+  python3 -I - "$1/dsound.c" <<'PY'
+import sys
+mark = 'silver-dsound-release v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    ref = InterlockedDecrement(&(device->ref));
+    TRACE("(%p) ref %ld\\n", device, ref);
+    if (!ref) {
+        int i;
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the last use goes away
+     * together with the entry in the list, or DirectSoundDevice_Initialize takes this device while it is destroyed */
+    EnterCriticalSection(&DSOUND_renderers_lock);
+    ref = InterlockedDecrement(&(device->ref));
+    if (!ref) list_remove(&device->entry);
+    LeaveCriticalSection(&DSOUND_renderers_lock);
+    TRACE("(%p) ref %ld\\n", device, ref);
+    if (!ref) {
+        int i;
+"""),
+("""        EnterCriticalSection(&DSOUND_renderers_lock);
+        list_remove(&device->entry);
+        LeaveCriticalSection(&DSOUND_renderers_lock);
+
+""", ""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: dsound.c: %r is not where silver_dsound_release expects it' % old.strip().splitlines()[0])
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+silver_sound_missing() { # <source folder>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-sound-missing v1'
+note = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': '
+faudio = 'libs/faudio/src/FAudio_platform_win32.c'
+xaudio = 'dlls/xaudio2_7/xaudio_dll.c'
+edits = {
+faudio: (
+# the device's thread: nothing to play on
+("""	IAudioRenderClient *render_client;
+	HRESULT hr = S_OK;
+	UINT frames, padding = 0;
+""", """	IAudioRenderClient *render_client = NULL;
+	HRESULT hr = S_OK;
+	UINT frames = 0, padding = 0;
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to get IAudioRenderClient service!");
+""", """	""" + note + """the device can be gone by now */
+	if (FAILED(hr))
+	{
+		FAudio_free(args);
+		return 0;
+	}
+"""),
+# opening the device
+("""	hr = FAudio_OpenDevice(deviceIndex, &device);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio device!");
+""", """	""" + note + """no device, no crash.
+	 * FAudio_CreateMasteringVoice turns the missing platformDevice into an error. */
+	hr = FAudio_OpenDevice(deviceIndex, &device);
+	if (FAILED(hr)) goto failed;
+"""),
+("""		(void **)&data->client
+	);
+	FAudio_assert(!FAILED(hr) && "Failed to create audio client!");
+	IMMDevice_Release(device);
+""", """		(void **)&data->client
+	);
+	IMMDevice_Release(device);
+	if (FAILED(hr)) goto failed;
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to initialize audio client!");
+""", """	if (FAILED(hr)) goto failed;
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to set audio client event!");
+""", """	if (FAILED(hr)) goto failed;
+"""),
+("""	*updateSize = args->updateSize;
+	*platformDevice = data;
+	return;
+}
+""", """	*updateSize = args->updateSize;
+	*platformDevice = data;
+	return;
+
+failed:
+	if (data->client) IAudioClient_Release(data->client);
+	CloseHandle(data->stopEvent);
+	CloseHandle(audioEvent);
+	FAudio_free(data);
+	FAudio_free(args);
+	FAudio_PlatformRelease();
+}
+"""),
+# asking for its format
+("""	hr = FAudio_OpenDevice(index, &device);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio endpoint!");
+""", """	""" + note + """the device can go away between any two of these calls */
+	hr = FAudio_OpenDevice(index, &device);
+	if (FAILED(hr))
+	{
+		FAudio_PlatformRelease();
+		return FAUDIO_E_DEVICE_INVALIDATED;
+	}
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to open device property store!");
+	hr = IPropertyStore_GetValue(properties, (PROPERTYKEY*)&DEVPKEY_Device_FriendlyName, &deviceName);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio device friendly name!");
+	lstrcpynW((LPWSTR)details->DisplayName, deviceName.pwszVal, ARRAYSIZE(details->DisplayName) - 1);
+	PropVariantClear(&deviceName);
+	IPropertyStore_Release(properties);
+""", """	if (SUCCEEDED(hr))
+	{
+		hr = IPropertyStore_GetValue(properties, (PROPERTYKEY*)&DEVPKEY_Device_FriendlyName, &deviceName);
+		if (SUCCEEDED(hr) && deviceName.vt == VT_LPWSTR)
+			lstrcpynW((LPWSTR)details->DisplayName, deviceName.pwszVal, ARRAYSIZE(details->DisplayName) - 1);
+		if (SUCCEEDED(hr)) PropVariantClear(&deviceName);
+		IPropertyStore_Release(properties);
+	}
+"""),
+("""	FAudio_assert(!FAILED(hr) && "Failed to activate audio client!");
+
+	hr = IAudioClient_GetMixFormat(client, &format);
+	FAudio_assert(!FAILED(hr) && "Failed to get audio client mix format!");
+""", """	if (FAILED(hr))
+	{
+		IMMDevice_Release(device);
+		FAudio_PlatformRelease();
+		return FAUDIO_E_DEVICE_INVALIDATED;
+	}
+
+	hr = IAudioClient_GetMixFormat(client, &format);
+	if (FAILED(hr))
+	{
+		IAudioClient_Release(client);
+		IMMDevice_Release(device);
+		FAudio_PlatformRelease();
+		return FAUDIO_E_DEVICE_INVALIDATED;
+	}
+"""),
+),
+xaudio: (
+("""    IXAudio2Impl *This = impl_from_IXAudio2(iface);
+    FAudioEffectChain *chain;
+
+    TRACE("(%p)->(%p, %u, %u, 0x%x, %p)\\n", This,
+""", """    IXAudio2Impl *This = impl_from_IXAudio2(iface);
+    FAudioEffectChain *chain;
+    HRESULT hr;
+
+    TRACE("(%p)->(%p, %u, %u, 0x%x, %p)\\n", This,
+"""),
+("""    FAudio_CreateMasteringVoice8(This->faudio, &This->mst.faudio_voice, inputChannels,
+""", """    hr = FAudio_CreateMasteringVoice8(This->faudio, &This->mst.faudio_voice, inputChannels,
+"""),
+("""    FAudio_CreateMasteringVoice(This->faudio, &This->mst.faudio_voice, inputChannels,
+""", """    hr = FAudio_CreateMasteringVoice(This->faudio, &This->mst.faudio_voice, inputChannels,
+"""),
+("""    This->mst.in_use = TRUE;
+""", """    """ + note + """without an output there is no voice */
+    if (FAILED(hr))
+    {
+        WARN("no mastering voice, hr %#lx\\n", hr);
+        free_effect_chain(This->mst.effect_chain);
+        This->mst.effect_chain = NULL;
+        LeaveCriticalSection(&This->mst.lock);
+        *ppMasteringVoice = NULL;
+        return hr;
+    }
+
+    This->mst.in_use = TRUE;
+"""),
+),
+}
+out = {}
+for name in edits:
+    with open(sys.argv[1] + '/' + name, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ' ' + name)
+        continue
+    for old, new in edits[name]:
+        if s.count(old) != 1:
+            sys.exit('ERROR: %s: %r is not where silver_sound_missing expects it' % (name, old.strip().splitlines()[0]))
+        s = s.replace(old, new)
+    out[name] = s
+for name in out:
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(out[name])
+    print('applied ' + mark + ' ' + name)
+PY
+}
+
+silver_rpc_group() { # <dlls/rpcrt4/rpc_assoc.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-rpc-group v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(s, old, new, what):
+    if s.count(old) != 1:
+        sys.exit('ERROR: rpc_assoc.c: ' + what + ' is not where silver_rpc_group expects it')
+    return s.replace(old, new)
+
+s = swap(s, """    RpcConnection *NewConnection;
+    RPC_STATUS status;
+
+    *Connection = RpcAssoc_GetIdleConnection(""", """    RpcConnection *NewConnection;
+    RPC_STATUS status;
+    BOOL first;
+
+    *Connection = RpcAssoc_GetIdleConnection(""", 'the start of RpcAssoc_GetClientConnection')
+s = swap(s, """    NewConnection->assoc = assoc;
+    status = RPCRT4_OpenClientConnection(NewConnection);
+""", """    /* counted from here on, because RPCRT4_ReleaseConnection counts down for one that failed as well */
+    NewConnection->assoc = assoc;
+    InterlockedIncrement(&assoc->connection_cnt);
+    status = RPCRT4_OpenClientConnection(NewConnection);
+""", 'the open of a new connection')
+s = swap(s, """    status = RpcAssoc_BindConnection(assoc, NewConnection, InterfaceId, TransferSyntax);
+    if (status != RPC_S_OK)
+    {
+        RPCRT4_ReleaseConnection(NewConnection);
+        return status;
+    }
+
+    InterlockedIncrement(&assoc->connection_cnt);
+
+""", """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: the server gives the
+       first connection a number and the others have to name it. Two first ones at a time got two numbers, and a handle
+       opened through one of them was invalid through the other. */
+    EnterCriticalSection(&assoc->cs);
+    first = !assoc->assoc_group_id;
+    if (!first) LeaveCriticalSection(&assoc->cs);
+    status = RpcAssoc_BindConnection(assoc, NewConnection, InterfaceId, TransferSyntax);
+    if (first)
+    {
+        if (status == RPC_S_OK) assoc->assoc_group_id = NewConnection->assoc_group_id;
+        LeaveCriticalSection(&assoc->cs);
+    }
+    if (status != RPC_S_OK)
+    {
+        RPCRT4_ReleaseConnection(NewConnection);
+        return status;
+    }
+
+""", 'the bind of a new connection')
+s = swap(s, """    if (InterlockedDecrement(&assoc->connection_cnt))
+        return;
+
+    TRACE("Last %p connection released\\n", assoc);
+    assoc->assoc_group_id = 0;
+""", """    EnterCriticalSection(&assoc->cs);
+    if (!InterlockedDecrement(&assoc->connection_cnt))
+    {
+        TRACE("Last %p connection released\\n", assoc);
+        assoc->assoc_group_id = 0;
+    }
+    LeaveCriticalSection(&assoc->cs);
+""", 'RpcAssoc_ConnectionReleased')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_rpc_binding() { # <dlls/rpcrt4>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-rpc-binding v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: rpcrt4/' + name + ' is not as silver_rpc_binding expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('ndr_stubless.c', [("""            hbinding = client_get_handle(stub_msg, proc_header, handle_format);
+""", """        {
+            /* """ + where + """: the cleanup below gives back
+               what it finds here. It had a copy from before there was a handle. */
+            hbinding = client_get_handle(stub_msg, proc_header, handle_format);
+            finally_ctx.hbinding = hbinding;
+        }
+""")])
+edit('rpc_assoc.h', [("""ULONG RpcAssoc_Release(RpcAssoc *assoc);
+""", """void RpcAssoc_AddRef(RpcAssoc *assoc); /* """ + where + """ */
+ULONG RpcAssoc_Release(RpcAssoc *assoc);
+""")])
+edit('rpc_assoc.c', [("""ULONG RpcAssoc_Release(RpcAssoc *assoc)
+{
+""", """/* """ + where + """ */
+void RpcAssoc_AddRef(RpcAssoc *assoc)
+{
+    EnterCriticalSection(&assoc_list_cs);
+    assoc->refs++;
+    LeaveCriticalSection(&assoc_list_cs);
+}
+
+ULONG RpcAssoc_Release(RpcAssoc *assoc)
+{
+""")])
+edit('rpc_binding.c', [("""  if (SrcBinding->Assoc) SrcBinding->Assoc->refs++;
+""", """  /* """ + where + """: this counted without the lock */
+  if (SrcBinding->Assoc) RpcAssoc_AddRef(SrcBinding->Assoc);
+""")])
+PY
+}
+silver_service_link() { # <dlls/sechost/service.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-service-link v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+
+def swap(old, new, what):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: sechost/service.c: ' + what + ' is not where silver_service_link expects it')
+    s = s.replace(old, new)
+
+swap("""static handle_t rpc_wstr_bind( RPC_WSTR str )
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: hold on to the connection to this
+   machine's service manager, so that looking at the services every now and then does not make a new one each time */
+static handle_t keep_link( const void *machine, handle_t rpc_handle )
+{
+    static void *kept;
+    handle_t copy;
+
+    if (!machine && !kept && !RpcBindingCopy( rpc_handle, &copy ) && InterlockedCompareExchangePointer( &kept, copy, NULL ))
+        RpcBindingFree( &copy );
+    return rpc_handle;
+}
+
+static handle_t rpc_wstr_bind( RPC_WSTR str )
+""", 'rpc_wstr_bind')
+for call in ('W', 'A'):
+    head, tail = s.split('RpcBindingFromStringBinding' + call + '( binding_str, &rpc_handle );', 1)
+    if tail.count('    return rpc_handle;\n') < 1:
+        sys.exit('ERROR: sechost/service.c: the end of the ' + call + ' bind is not where silver_service_link expects it')
+    s = head + 'RpcBindingFromStringBinding' + call + '( binding_str, &rpc_handle );' + tail.replace(
+        '    return rpc_handle;\n', '    return keep_link( str, rpc_handle );\n', 1)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+silver_wmi_leak() { # <dlls/wbemprox/builtin.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-wmi-leak v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """    { L"Manufacturer",              CIM_STRING },
+    { L"Model",                     CIM_STRING },
+    { L"Name",                      CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfLogicalProcessors", CIM_UINT32 },
+"""
+new = """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: these two are copies that
+       have to be freed with the row */
+    { L"Manufacturer",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Model",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                      CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfLogicalProcessors", CIM_UINT32 },
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: wbemprox/builtin.c: Win32_ComputerSystem is not where silver_wmi_leak expects it')
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
+PY
+}
+silver_socket_close() { # <.>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-socket-close v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new in pairs:
+        if s.count(old) != 1:
+            sys.exit('ERROR: ' + name + ' is not as silver_socket_close expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('server/sock.c', [("""        struct accept_req *accept_req, *accept_next;
+        struct poll_req *poll_req, *poll_next;
+
+        if (sock->accept_recv_req)
+""", """        struct accept_req *accept_req, *accept_next;
+        struct poll_req *poll_req, *poll_next;
+        unsigned int status = STATUS_CANCELLED;
+
+        /* """ + where + """: what Windows says about
+         * sends and receives that wait while the socket closes. free_async_queue() says STATUS_HANDLES_CLOSED. */
+        if (sock->type == WS_SOCK_STREAM && sock->state == SOCK_CONNECTED) status = STATUS_CONNECTION_ABORTED;
+        async_wake_up( &sock->read_q, status );
+        async_wake_up( &sock->write_q, status );
+
+        if (sock->accept_recv_req)
+""")])
+edit('dlls/ws2_32/socket.c', [("""static DWORD wait_event_alertable( HANDLE event )
+{
+""", """/* """ + where + """: a call that blocks and is
+ * cancelled, because another thread closed the socket, was interrupted */
+static DWORD blocking_error( NTSTATUS status )
+{
+    return status == STATUS_CANCELLED ? WSAEINTR : NtStatusToWSAError( status );
+}
+
+static DWORD wait_event_alertable( HANDLE event )
+{
+"""), ("""        TRACE( "failed, status %#lx\\n", status );
+        WSASetLastError( NtStatusToWSAError( status ) );
+        return INVALID_SOCKET;
+    }
+
+    ret = accept_handle;
+""", """        TRACE( "failed, status %#lx\\n", status );
+        WSASetLastError( blocking_error( status ) );
+        return INVALID_SOCKET;
+    }
+
+    ret = accept_handle;
+"""), ("""        SetLastError( status == STATUS_ADDRESS_ALREADY_ASSOCIATED ? WSAEALREADY : NtStatusToWSAError( status ) );
+""", """        SetLastError( status == STATUS_ADDRESS_ALREADY_ASSOCIATED ? WSAEALREADY : blocking_error( status ) );
+"""), ("""                                    IOCTL_AFD_WINE_RECVMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (wait_event_alertable( event ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( NtStatusToWSAError( status ) );
+""", """                                    IOCTL_AFD_WINE_RECVMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (wait_event_alertable( event ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( overlapped ? NtStatusToWSAError( status ) : blocking_error( status ) );
+"""), ("""                                    IOCTL_AFD_WINE_SENDMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (WaitForSingleObject( event, INFINITE ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( NtStatusToWSAError( status ) );
+""", """                                    IOCTL_AFD_WINE_SENDMSG, &params, sizeof(params), NULL, 0 );
+    if (status == STATUS_PENDING && !overlapped)
+    {
+        if (WaitForSingleObject( event, INFINITE ) == WAIT_FAILED)
+            return -1;
+        status = piosb->Status;
+    }
+    if (!status && ret_size) *ret_size = piosb->Information;
+    SetLastError( overlapped ? NtStatusToWSAError( status ) : blocking_error( status ) );
+""")])
+PY
+}
+silver_service_wait() { # <programs/services/rpc.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-service-wait v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """    if (!scmdatabase_lock_startup(service->service_entry->db, 3000))
+        return ERROR_SERVICE_DATABASE_LOCKED;
+"""
+new = """    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: another service may take long
+     * to start, which doesn't matter for one that runs already */
+    service_lock(service->service_entry);
+    running = service->service_entry->process &&
+              WaitForSingleObject(service->service_entry->process->process, 0) == WAIT_TIMEOUT;
+    service_unlock(service->service_entry);
+    if (running) return ERROR_SERVICE_ALREADY_RUNNING;
+
+    if (!scmdatabase_lock_startup(service->service_entry->db, 30000))
+        return ERROR_SERVICE_DATABASE_LOCKED;
+"""
+head = """    struct sc_service_handle *service;
+    DWORD err;
+
+    WINE_TRACE("(%p, %ld, %p)\\n", hService, dwNumServiceArgs, lpServiceArgVectors);
+"""
+for text in (old, head):
+    if s.count(text) != 1:
+        sys.exit('ERROR: programs/services/rpc.c: %r is not where silver_service_wait expects it' % text.strip().splitlines()[0])
+s = s.replace(old, new).replace(head, head.replace('    DWORD err;\n', '    BOOL running;\n    DWORD err;\n'))
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+silver_one_services() { # <programs>
+  python3 -I - "$1" <<'PY'
+import os, sys
+mark = 'silver-one-services v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+
+def edit(name, pairs):
+    path = os.path.join(sys.argv[1], name)
+    with open(path, encoding='utf-8') as f:
+        s = f.read()
+    if mark in s:
+        print('already ' + mark + ': ' + name)
+        return
+    for old, new, needed in pairs:
+        if s.count(old) != 1:
+            if not s.count(old) and not needed: continue
+            sys.exit('ERROR: ' + name + ' is not as silver_one_services expects it: ' + old.strip().split('\n')[0])
+        s = s.replace(old, new)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(s)
+    print('applied ' + mark + ': ' + name)
+
+edit('wineboot/wineboot.c', [("""static BOOL start_services_process(void)
+{
+""", """/* """ + where + """: the first program of a prefix
+ * starts "wineboot --init" by itself, so for "wine wineboot -i" services.exe runs already. A second one starts every
+ * service again and hangs until its timeouts. The event is there as long as services.exe is. */
+static BOOL services_running(void)
+{
+    static const WCHAR svcctl_started_event[] = SVCCTL_STARTED_EVENT;
+    HANDLE event = OpenEventW( SYNCHRONIZE, FALSE, svcctl_started_event );
+    DWORD ret;
+
+    if (!event) return FALSE;
+    ret = WaitForSingleObject( event, 30000 );
+    CloseHandle( event );
+    return !ret;
+}
+
+static BOOL start_services_process(void)
+{
+""", True), ("""    BOOL end_session, force, init, kill, restart, shutdown, update;
+""", """    BOOL end_session, force, init, kill, restart, shutdown, update, services;
+""", True), ("""        start_services_process();
+""", """        if (!(services = services_running())) start_services_process();
+""", True), ("""        start_lsass_process();
+""", """        if (!services) start_lsass_process();
+""", False)])
+edit('services/services.c', [("""        WaitForSingleObject(exit_event, INFINITE);
+""", """        WaitForSingleObject(exit_event, INFINITE);
+        CloseHandle(started_event);  /* """ + where + """: a wineboot that comes now needs a new services.exe */
+""", True)])
 PY
 }
 
@@ -4722,6 +8777,51 @@ print('applied ' + mark)
 PY
 }
 
+# --- sound: ask the device in use -------------------------------------------------------------------
+#
+# The base's audio-follow-default patch lets the sound move along when the Mac's output device changes, but
+# winecoreaudio still asked the device that the stream started on for its latency and set volumes there. Once
+# that device is gone (headphones unplugged, AirPods back in the case) IAudioClient::GetStreamLatency failed on
+# a stream that plays fine. Now the sound unit is asked which device it uses.
+# Test: runtime/test/sp-audiofollow.c with ci-audiofollow.sh, on virtual devices.
+silver_audio_device() { # <dlls/winecoreaudio.drv>
+  python3 -I - "$1/coreaudio.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-audio-device v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+def swap(name, old, new, times=1):
+    global s
+    if s.count(old) != times:
+        sys.exit('ERROR: dlls/winecoreaudio.drv/coreaudio.c is not as expected (silver-audio-device): ' + name)
+    s = s.replace(old, new)
+
+swap('before the latency functions',
+     'static HRESULT ca_get_max_stream_latency(',
+     '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': the device that the\n'
+     ' * stream uses now; the one it was opened on may be gone */\n'
+     'static AudioDeviceID silver_stream_device(const struct coreaudio_stream *stream)\n'
+     '{\n'
+     '    AudioDeviceID id = kAudioObjectUnknown;\n'
+     '    UInt32 size = sizeof(id);\n'
+     '\n'
+     '    if(AudioUnitGetProperty(stream->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,\n'
+     '                            &id, &size) != noErr || id == kAudioObjectUnknown)\n'
+     '        return stream->dev_id;\n'
+     '    return id;\n'
+     '}\n'
+     '\n'
+     'static HRESULT ca_get_max_stream_latency(')
+swap('latency and volume', 'PropertyData(stream->dev_id, ', 'PropertyData(silver_stream_device(stream), ', 4)
+swap('latency size', 'PropertyDataSize(stream->dev_id, ', 'PropertyDataSize(silver_stream_device(stream), ')
+open(path, 'w', encoding='utf-8').write(s)
+print('applied ' + mark)
+PY
+}
+
 # A game that starts a helper process froze for 30-120 ms each time, and with it its sound: macOS
 # logged "skipping cycle due to overload" for the game's audio output 3 times at start (EpicWebHelper's
 # processes) and once ~178 s later, each 0.1-0.3 s before the new process showed up (Mac 2026-12-19,
@@ -5248,6 +9348,33 @@ print('%s: %d modules, %.0f MB -> %.0f MB, everything that is loaded unchanged' 
 PY
 }
 
+# Every library a packaged file loads is macOS's own or in the package. The base's bundle step copies only
+# what sits in this work folder's x86/lib, so in a copied work folder, whose libraries still name the old
+# folder, it left out what GnuTLS needs and the package looked fine (sp17-beta4, found by its file count).
+check_libs() { # [package folder]
+  # no case and no single quote in a comment inside this $( ): /bin/bash 3.2 can't read either
+  local dist="${1:-$WORK/dist/wine}" bad
+  bad="$(find "$dist/bin" "$dist/lib" -type f \( -name '*.dylib' -o -name '*.so' -o -name wine -o -name wineserver \) \
+      -exec otool -L {} + |
+    awk '/^[^\t]/ { file = $0; sub(/( \(architecture [^)]*\))?:$/, "", file); dir = file; sub(/\/[^\/]*$/, "", dir); next }
+         { lib = $0; sub(/^\t/, "", lib); sub(/ \(compatibility version .*$/, "", lib) }
+         lib ~ "^(/System/|/usr/lib/)" { next }
+         { own = file; name = lib; sub(/.*\//, "", own); sub(/.*\//, "", name) }
+         own == name { next }   # its own name
+         { at = lib; sub(/^@loader_path/, dir, at); print at "\t" file "\t" lib }' |
+    while IFS=$'\t' read -r at file lib; do
+      if [ "${lib#@loader_path/}" != "$lib" ]; then
+        [ -e "$at" ] || echo "$file: $lib is missing"
+      elif [ "${lib#@rpath/}" != "$lib" ]; then
+        [ -e "${file%/*}/${lib#@rpath/}" ] || [ -e "$dist/lib/${lib#@rpath/}" ] || echo "$file: $lib is missing"
+      else
+        echo "$file: $lib is outside the package"
+      fi
+    done)"
+  [ -z "$bad" ] || die "libraries that a player's Mac does not have:
+$bad"
+}
+
 base() { # run a step of the base script with this build's names
   SILVER_ENGINE_ENV="$WORK/silver-engine.env" \
   SILVER_AZUR_REV="$AZUR_REV" SILVER_ENDFIELD_REV="$ENDFIELD_REV" \
@@ -5262,7 +9389,7 @@ step() {
     prepare) cmd_prepare ;;
     fetch) cmd_prepare; base fetch; cmd_silver_patches ;;
     patch) cmd_prepare; cmd_silver_patches ;;
-    package) cmd_prepare; write_marker; write_engine_env; write_licenses; base package ;;
+    package) cmd_prepare; check_libs; write_marker; write_engine_env; write_licenses; base package ;;
     package-lite) cmd_package_lite ;;
     dxmt-edits) # <DXMT source directory>: this script's DXMT edits (the base's dxmt step calls it)
       [ -d "${2:-}" ] || die "usage: dxmt-edits <DXMT source directory>"

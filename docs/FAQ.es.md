@@ -513,7 +513,7 @@ El DualSense funciona en el juego, está comprobado. El juego ve todos los mando
 
 - Mira la conexión en **Ajustes del Sistema > Bluetooth**, desconéctalo y conéctalo otra vez
 - Cierra el juego e inícialo con el mando conectado
-- Comprueba en **Avanzado** > Wine que Silver Wine sea sp11 o posterior
+- Comprueba en **Avanzado** > Wine que Silver Wine sea sp17 o posterior
 - Activa **Juego > Mando > Compatibilidad de mando (leer con SDL)** y reinicia el juego
 - Cierra los programas de reasignación de botones y Steam
 

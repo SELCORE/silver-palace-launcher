@@ -1,0 +1,70 @@
+name: wine-linux
+# Do all edits of runtime/build-wine.sh still fit the CrossOver source, and does the result build and pass the tests that need no mac?
+# The real Wine is built on the maintainer's Mac, this only says early that something doesn't fit.
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wine-linux-${{ github.ref }}
+  cancel-in-progress: false  # it takes an hour, let it finish; only the newest one waits
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash  # with pipefail
+    env:
+      WORK: ${{ github.workspace }}/wine-work
+    steps:
+      - uses: actions/checkout@v4
+      - name: The one mac command the base script needs to get the source
+        run: |
+          mkdir "$RUNNER_TEMP/bin"; printf '#!/bin/sh\n[ "$*" = "-n hw.ncpu" ] && exec nproc\nexec /usr/sbin/sysctl "$@"\n' > "$RUNNER_TEMP/bin/sysctl"
+          chmod +x "$RUNNER_TEMP/bin/sysctl"; echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Source and edits
+        run: runtime/build-wine.sh fetch 2>&1 | tee fetch.log
+      - name: A second patch run changes nothing
+        run: |
+          files() { find "$WORK/wine-src" -type f -print0 | sort -z | xargs -0 sha256sum; }
+          files > before; runtime/build-wine.sh patch > patch.log 2>&1 || { tail -5 patch.log; exit 1; }
+          files > after; diff before after
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 clang lld flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev libgnutls28-dev
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: wine-linux-${{ github.sha }}
+          restore-keys: wine-linux-
+      - name: Build (no graphics, no sound)
+        run: |
+          mkdir build && cd build
+          CC="ccache gcc" x86_64_CC="ccache x86_64-w64-mingw32-gcc" i386_CC="ccache i686-w64-mingw32-gcc" \
+          ac_cv_search_clock_gettime="none required" CFLAGS="-O1 -g -D_GNU_SOURCE -include $PWD/../runtime/test/mac-on-linux.h" CROSSCFLAGS=-O1 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" --enable-archs=i386,x86_64 \
+            --disable-tests --without-x --with-vulkan --without-opengl --without-gstreamer --without-cups --without-alsa \
+            --without-pulse --without-dbus --without-wayland --without-ffmpeg --without-krb5 --without-netapi
+          make -k -j"$(nproc)" > ../make.log 2>&1 || { grep -nE ' error: |undefined reference|\*\*\* \[' ../make.log | cut -c1-300 | head -40; exit 1; }
+          make install > ../install.log 2>&1 || { tail -40 ../install.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: always()  # a failed build is cheap to try again
+        with:
+          path: ~/.cache/ccache
+          key: wine-linux-${{ github.sha }}
+      - name: Stress tests
+        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
+      - name: System clock set back and ahead
+        run: runtime/test/ci-clock.sh "$RUNNER_TEMP/wine"
+      - name: Broken registry files
+        run: runtime/test/sp-regbreak.sh "$RUNNER_TEMP/wine"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs
+          path: "*.log"
+          if-no-files-found: ignore
