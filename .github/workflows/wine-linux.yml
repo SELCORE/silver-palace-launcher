@@ -4,7 +4,7 @@ name: wine-linux
 on:
   push:
     branches: [main, "claude/**"]
-    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
+    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/ci-refused*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -60,6 +60,8 @@ jobs:
         run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
       - name: System clock set back and ahead
         run: runtime/test/ci-clock.sh "$RUNNER_TEMP/wine"
+      - name: A refused socket tries again where the system says no, like macOS
+        run: runtime/test/ci-refused.sh "$RUNNER_TEMP/wine"
       - name: Broken registry files
         run: runtime/test/sp-regbreak.sh "$RUNNER_TEMP/wine"
       - uses: actions/upload-artifact@v4

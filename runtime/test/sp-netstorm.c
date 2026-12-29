@@ -121,12 +121,21 @@ static void op_acceptex( void )
     CloseHandle( port );
 }
 
-/* an accept that never gets its connection, and a connect to a port where nobody listens. A socket keeps the port, so
- * that nobody else gets it, not even the socket that connects. */
+/* a port that says no. Not one that a socket is bound to without listening: macOS lets those time out. */
+static const struct sockaddr_in *nobody( void )
+{
+    static struct sockaddr_in addr = { .sin_family = AF_INET };
+
+    addr.sin_port = htons( 1 );
+    addr.sin_addr.s_addr = htonl( INADDR_LOOPBACK );
+    return &addr;
+}
+
+/* an accept that never gets its connection, and a connect to a port where nobody listens */
 static void op_refused( void )
 {
     struct sockaddr_in addr, any = { .sin_family = AF_INET };
-    SOCKET listener = listening( &addr ), a = tcp(), b = tcp(), keeper = tcp();
+    SOCKET listener = listening( &addr ), a = tcp(), b = tcp();
     char first[2 * (sizeof(addr) + 16)];
     OVERLAPPED ov = { .hEvent = CreateEventW( NULL, TRUE, FALSE, NULL ) };
     fd_set writes, errors;
@@ -140,7 +149,7 @@ static void op_refused( void )
     closesocket( listener );
     CHECK( !WSAWaitForMultipleEvents( 1, &ov.hEvent, TRUE, 20000, FALSE ), 0, 0 );
     CHECK( !GetOverlappedResult( (HANDLE)a, &ov, &count, FALSE ) && GetLastError() == ERROR_OPERATION_ABORTED, GetLastError(), 0 );
-    if (bind( keeper, (void *)&addr, sizeof(addr) )) goto done;  /* somebody was faster */
+    addr = *nobody();
 
     /* Windows tries for about two seconds before it says no */
     switch (rnd( 4 ))
@@ -177,8 +186,6 @@ static void op_refused( void )
         }
         break;
     }
-done:
-    closesocket( keeper );
     closesocket( a );
     closesocket( b );
     CloseHandle( ov.hEvent );
@@ -187,26 +194,39 @@ done:
 /* the server isn't up yet: the same socket asks again */
 static void op_again( void )
 {
-    struct sockaddr_in addr, there;
-    SOCKET keeper = bound( SOCK_STREAM, &addr ), listener = listening( &there ), a = tcp(), b;
+    struct sockaddr_in there, own, from;
+    BOOL own_port = rnd( 2 ), on = TRUE;
+    SOCKET listener = listening( &there ), a = tcp(), b;
     WSANETWORKEVENTS events;
     WSAPOLLFD fd = { a, POLLOUT };
     fd_set writes, errors;
     struct timeval wait = { 20, 0 };
     HANDLE event = WSACreateEvent();
-    int way = rnd( 4 ), error = -1, len = sizeof(error);
+    int way = rnd( 5 ), error = -1, len = sizeof(error);
+    OVERLAPPED ov = { .hEvent = event };
+    DWORD count, flags;
 
-    /* nobody listens at the keeper's port */
+    if (way == 4) own_port = TRUE;  /* ConnectEx wants that */
+    own = there;
+    if (own_port) do own.sin_port = htons( 20000 + rnd( 10000 ) ); while (bind( a, (void *)&own, sizeof(own) ));
+    CHECK( !setsockopt( a, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof(on) ), ERR, way );
     if (way == 1) CHECK( !WSAEventSelect( a, event, FD_CONNECT ), ERR, 0 );
     else if (way) nonblocking( a, 1 );
-    for (int i = 0; i < 2; i++)
+    for (int i = 0, tries = 1 + rnd( 3 ); i <= tries; i++)
     {
-        const struct sockaddr_in *to = i ? &there : &addr;
-        int wanted = i ? 0 : WSAECONNREFUSED;
+        const struct sockaddr_in *to = i == tries ? &there : nobody();
+        int wanted = i == tries ? 0 : WSAECONNREFUSED;
 
         if (!way)
         {
             CHECK( (connect( a, (const void *)to, sizeof(*to) ) ? ERR : 0) == wanted, ERR, i );
+            continue;
+        }
+        if (way == 4)
+        {
+            CHECK( connect_ex( a, (const void *)to, sizeof(*to), NULL, 0, NULL, &ov ) || ERR == WSA_IO_PENDING, ERR, i );
+            CHECK( !WSAWaitForMultipleEvents( 1, &event, TRUE, 20000, FALSE ), 0, i );
+            CHECK( (WSAGetOverlappedResult( a, &ov, &count, FALSE, &flags ) ? 0 : ERR) == wanted, ERR, i );
             continue;
         }
         CHECK( connect( a, (const void *)to, sizeof(*to) ) == SOCKET_ERROR && ERR == WSAEWOULDBLOCK, ERR, i );
@@ -222,21 +242,25 @@ static void op_again( void )
             FD_ZERO( &errors );
             FD_SET( a, &writes );
             FD_SET( a, &errors );
-            CHECK( select( 0, NULL, &writes, &errors, &wait ) == 1 && (FD_ISSET( a, &errors ) ? 1 : 0) == !i && (FD_ISSET( a, &writes ) ? 1 : 0) == i, FD_ISSET( a, &errors ), i );
+            CHECK( select( 0, NULL, &writes, &errors, &wait ) == 1 && (FD_ISSET( a, &errors ) ? 1 : 0) == !!wanted && (FD_ISSET( a, &writes ) ? 1 : 0) == !wanted, FD_ISSET( a, &errors ), i );
             break;
         case 3:
-            CHECK( WSAPoll( &fd, 1, 20000 ) == 1 && (fd.revents & POLLERR ? 1 : 0) == !i, fd.revents, i );
+            CHECK( WSAPoll( &fd, 1, 20000 ) == 1 && (fd.revents & POLLERR ? 1 : 0) == !!wanted, fd.revents, i );
             break;
         }
         if (way != 1) CHECK( !getsockopt( a, SOL_SOCKET, SO_ERROR, (char *)&error, &len ) && error == wanted, error, i );
     }
-    b = accept( listener, NULL, NULL );
+    if (way == 4) CHECK( !setsockopt( a, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, NULL, 0 ), ERR, 0 );
+    len = sizeof(from);
+    b = accept( listener, (void *)&from, &len );
     CHECK( b != INVALID_SOCKET, ERR, way );
-    CHECK( send( a, "x", 1, 0 ) == 1, ERR, way );
+    CHECK( !own_port || from.sin_port == own.sin_port, from.sin_port, own.sin_port );
+    len = sizeof(on);
+    CHECK( !getsockopt( a, IPPROTO_TCP, TCP_NODELAY, (char *)&on, &len ) && on, ERR, way );
+    CHECK( send( a, "x", 1, 0 ) == 1 && recv_all( b, &error, 1 ) && *(char *)&error == 'x', ERR, way );
     closesocket( a );
     closesocket( b );
     closesocket( listener );
-    closesocket( keeper );
     WSACloseEvent( event );
 }
 

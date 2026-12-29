@@ -124,6 +124,8 @@
 #   ends the prefix or every later change of the settings. The one before it is kept as *.reg.bak (silver_reg_backup).
 # - wineserver: waitable timers, WM_TIMER and sleeps that an APC may end wake on time on macOS, not up to 2 ms late
 #   (silver_server_timers). So do condition variables, WaitOnAddress, thread pool timers and timeSetEvent (silver_alert_waits).
+# - wineserver: a TCP socket whose connection was refused can try again. macOS says "already connected" to every later try
+#   (silver_connect_again).
 # - ntdll, win32u: when the system clock is changed, thread pool timers and waits (silver_pool_clock) and waits for messages
 #   (silver_message_wait) take as long as they should.
 # - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
@@ -2155,6 +2157,140 @@ edit('kernelbase/version.c', [("""    DWORD len, section_size, data_size, resDir
 PY
 }
 
+# A TCP socket whose connection was refused could not try again: macOS answers every later connect() on it with
+# EISCONN (measured on macOS 27 without Wine: 458 of 458), so the program heard "already connected" and then found no
+# connection. Windows and Linux let it try as often as it wants, and programs that wait for a server do just that. Such
+# a socket now gets a new one of the Mac's under the same number, with the options and the address the program gave it.
+# Programs keep their own copy of the number once they may (allow_fd_caching), so they may only after the connection
+# stands and not while it is being made.
+silver_connect_again() { # <server/sock.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-connect-again v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    int                 peer_addr_len; /* peer name length */
+""", """    int                 peer_addr_len; /* peer name length */
+    union unix_sockaddr own_addr;    /* what the program bound it to, for silver_new_unix_socket */
+    socklen_t           own_addr_len;
+"""),
+("""    sock->bound = 0;
+""", """    sock->bound = 0;
+    sock->own_addr_len = 0;
+"""),
+("""        if (!getsockname( unix_fd, &bind_addr.addr, &unix_len ))
+        {
+            /* store the interface""", """        if (!getsockname( unix_fd, &bind_addr.addr, &unix_len ))
+        {
+            sock->own_addr = bind_addr;
+            sock->own_addr_len = unix_len;
+            /* store the interface"""),
+("""static int accept_into_socket( struct sock *sock, struct sock *acceptsock )
+{
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: macOS never connects a
+ * socket again after a connection that failed (EISCONN). Put a new one in its place, under the same number. */
+static int silver_new_unix_socket( struct sock *sock )
+{
+    static const struct { int level, name; } options[] =
+    {
+        { SOL_SOCKET, SO_KEEPALIVE }, { SOL_SOCKET, SO_OOBINLINE }, { SOL_SOCKET, SO_LINGER },
+        { SOL_SOCKET, SO_RCVBUF }, { SOL_SOCKET, SO_SNDBUF }, { SOL_SOCKET, SO_REUSEADDR },
+#ifdef SO_REUSEPORT
+        { SOL_SOCKET, SO_REUSEPORT },
+#endif
+        { IPPROTO_TCP, TCP_NODELAY },
+#ifdef TCP_KEEPALIVE  /* how macOS calls TCP_KEEPIDLE */
+        { IPPROTO_TCP, TCP_KEEPALIVE },
+#endif
+#ifdef TCP_KEEPIDLE
+        { IPPROTO_TCP, TCP_KEEPIDLE },
+#endif
+#ifdef TCP_KEEPINTVL
+        { IPPROTO_TCP, TCP_KEEPINTVL },
+#endif
+#ifdef TCP_KEEPCNT
+        { IPPROTO_TCP, TCP_KEEPCNT },
+#endif
+        { IPPROTO_IP, IP_TTL }, { IPPROTO_IP, IP_TOS },
+#ifdef IP_DONTFRAG
+        { IPPROTO_IP, IP_DONTFRAG },
+#endif
+#ifdef IP_BOUND_IF
+        { IPPROTO_IP, IP_BOUND_IF },
+#endif
+#ifdef IPV6_V6ONLY
+        { IPPROTO_IPV6, IPV6_V6ONLY },
+#endif
+        { IPPROTO_IPV6, IPV6_UNICAST_HOPS },
+#ifdef IPV6_DONTFRAG
+        { IPPROTO_IPV6, IPV6_DONTFRAG },
+#endif
+    };
+    int unix_fd = get_unix_fd( sock->fd ), family = get_unix_family( sock->family ), new_fd, ret;
+    char value[64];
+    unsigned int i;
+    socklen_t len;
+
+    if ((new_fd = socket( family, SOCK_STREAM, get_unix_protocol( sock->family, sock->proto ) )) == -1) return 0;
+    fcntl( new_fd, F_SETFL, O_NONBLOCK );
+    for (i = 0; i < ARRAY_SIZE(options); i++)
+    {
+        if (options[i].level == (family == AF_INET6 ? IPPROTO_IP : IPPROTO_IPV6)) continue;
+        len = sizeof(value);
+        if (!getsockopt( unix_fd, options[i].level, options[i].name, value, &len ))
+            setsockopt( new_fd, options[i].level, options[i].name, value, len );
+    }
+    set_fd_events( sock->fd, -1 );  /* the main loop has to meet the new one, sock_reselect does that */
+    ret = dup2( new_fd, unix_fd );
+    close( new_fd );
+    if (ret == -1) return 0;
+    if (sock->own_addr_len && bind( unix_fd, &sock->own_addr.addr, sock->own_addr_len )) return 0;
+    return 1;
+}
+
+static int accept_into_socket( struct sock *sock, struct sock *acceptsock )
+{
+"""),
+("""            ret = connect( unix_fd, &unix_addr.addr, unix_len );
+        }
+
+        if (ret < 0 && errno == EACCES""", """            ret = connect( unix_fd, &unix_addr.addr, unix_len );
+        }
+        if (ret < 0 && errno == EISCONN && sock->state == SOCK_UNCONNECTED && is_tcp_socket( sock ) &&
+            silver_new_unix_socket( sock ))
+            ret = connect( unix_fd, &unix_addr.addr, unix_len );
+
+        if (ret < 0 && errno == EACCES"""),
+("""        /* a connected or connecting socket can no longer be accepted into */
+        allow_fd_caching( sock->fd );
+""", """        /* a connected socket can no longer be accepted into, and it stays the one it is */
+        if (!ret || !is_tcp_socket( sock )) allow_fd_caching( sock->fd );
+"""),
+("""            sock->state = SOCK_CONNECTED;
+            sock->connect_time = current_time;
+            sock->errors[AFD_POLL_BIT_CONNECT_ERR] = 0;
+""", """            sock->state = SOCK_CONNECTED;
+            sock->connect_time = current_time;
+            sock->errors[AFD_POLL_BIT_CONNECT_ERR] = 0;
+            allow_fd_caching( sock->fd );
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/sock.c: %r is there %d times, not once as silver_connect_again expects it'
+                 % (old.strip().splitlines()[0], s.count(old)))
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # A request to the wineserver carries the program's own memory (a registry value, a write to a pipe, a class name). When the size
 # reached into memory that isn't there, the first half was already on its way: the server waited for the rest, the thread for an
 # answer, for ever, and so did every thread that needed a lock it held. What is too long to be sent in one piece is now looked at
@@ -3540,6 +3676,7 @@ silver_joystick_id dlls/dinput/joystick_hid.c|dinput: a controller that comes ba
 silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
 silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
 silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
+silver_connect_again server/sock.c|wineserver: a TCP socket whose connection was refused can try again (macOS said "already connected" from then on)
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
