@@ -491,7 +491,7 @@ Schalte **Retina-Auflösung (schärfer, aber aufwendiger)** aus. Bei macOS-Skali
 
 ### 75. Die Notch des MacBooks verdeckt den oberen Rand
 
-Das Vollbild nutzt auch den Bereich neben der Notch. Eine Einstellung, die das Bild darunter hält, hat der Launcher noch nicht. Stört es dich, nimm im Spiel den Fenstermodus.
+Das Vollbild nutzt auch den Bereich neben der Notch. Schalte in den Einstellungen **Grafik > Anzeige > Spiel unterhalb der Notch anzeigen** ein und starte das Spiel neu. Die Streifen neben der Notch bleiben beim Spielen schwarz, nach dem Spiel ist der Bildschirm wieder normal. Den Schalter siehst du nur auf Macs mit Notch.
 
 ### 76. Kann ich Raytracing nutzen?
 

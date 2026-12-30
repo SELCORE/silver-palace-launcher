@@ -491,7 +491,7 @@ Désactive **Résolution Retina (plus net mais plus lourd)**. Quand l'échelle d
 
 ### 75. L'encoche du MacBook cache le haut du jeu
 
-Le plein écran utilise aussi l'espace autour de l'encoche. Le lanceur n'a pas encore de réglage pour garder l'image en dessous. Si ça te gêne, passe le jeu en mode fenêtré.
+Le plein écran utilise aussi l'espace autour de l'encoche. Active **Graphismes > Affichage > Afficher le jeu sous l'encoche** dans les réglages et relance le jeu. Les bandes à côté de l'encoche restent noires pendant que tu joues, et l'écran redevient normal quand le jeu se ferme. L'option n'apparaît que sur les Mac avec une encoche.
 
 ### 76. Je peux utiliser le ray tracing ?
 

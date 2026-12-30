@@ -491,7 +491,7 @@ Desactiva **Resolución Retina (más nítida pero más exigente)**. Si la escala
 
 ### 75. El notch del MacBook tapa la parte de arriba
 
-La pantalla completa usa también la zona junto al notch. El lanzador aún no tiene un ajuste para dejar la imagen por debajo. Si te molesta, usa el modo ventana en el juego.
+La pantalla completa usa también la zona junto al notch. Activa **Gráficos > Pantalla > Mostrar el juego debajo del notch** en los ajustes y reinicia el juego. Las franjas junto al notch quedan en negro mientras juegas, y la pantalla vuelve a la normalidad al cerrar el juego. La opción solo aparece en los Mac con notch.
 
 ### 76. ¿Puedo usar el trazado de rayos?
 

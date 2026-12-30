@@ -491,7 +491,7 @@ Desligue **Resolução Retina (mais nítida, porém mais pesada)**. Quando a esc
 
 ### 75. O notch do MacBook cobre o topo do jogo
 
-A tela cheia também usa a área ao lado do notch. O launcher ainda não tem um ajuste para deixar a imagem abaixo dele. Se incomodar, use o modo janela no jogo.
+A tela cheia também usa a área ao lado do notch. Ligue **Gráficos > Tela > Mostrar o jogo abaixo do notch** nos ajustes e reinicie o jogo. As faixas ao lado do notch ficam pretas enquanto você joga, e a tela volta ao normal quando o jogo fecha. A opção só aparece em Macs com notch.
 
 ### 76. Dá para usar ray tracing?
 

@@ -491,7 +491,7 @@ Turn off **Retina resolution (sharper but heavier)**. When macOS display scaling
 
 ### 75. The MacBook notch covers the top of the game
 
-Full screen uses the area next to the notch too. The launcher doesn't have a setting to keep the game below it yet. If it bothers you, switch to windowed mode in the game.
+Full screen uses the area next to the notch too. Turn on **Graphics > Display > Show the game below the notch** in the settings and restart the game. The strips beside the notch stay black while you play, and the screen goes back to normal when the game ends. The switch only shows up on Macs with a notch.
 
 ### 76. Can I use ray tracing?
 

@@ -491,7 +491,7 @@ Matikan **Resolusi Retina (lebih tajam tetapi lebih berat)**. Kalau skala layar 
 
 ### 75. Notch MacBook menutupi bagian atas game
 
-Layar penuh juga memakai area di samping notch. Launcher belum punya pengaturan supaya gambar hanya di bawahnya. Kalau mengganggu, pakai mode jendela di game.
+Layar penuh juga memakai area di samping notch. Nyalakan **Grafis > Layar > Tampilkan game di bawah notch** di pengaturan lalu buka ulang game. Bagian di samping notch tetap hitam selama bermain, dan layar kembali seperti semula saat game ditutup. Tombol ini hanya muncul di Mac yang punya notch.
 
 ### 76. Bisa memakai ray tracing?
 
