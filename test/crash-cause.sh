@@ -58,5 +58,5 @@ round() { # <n>  the same every time
   for c in $SIDES; do run $c "crash_cause $S; echo end" > "$T/r.$c"; is "made up records $1, $c" "$(cat "$T/r.$c")" "$(cat "$T/r.shell")"; done; head -n 1 "$T/r.shell" >> "$T/words"
 }
 for ((r = 1; r <= ${ROUNDS:-100}; r++)); do round $r; done
-is "all kinds came up" "$(sort -u "$T/words" | tr '\n' ' ')" "end game oom rt wine "
+[ "${ROUNDS:-100}" -lt 100 ] || is "all kinds came up" "$(sort -u "$T/words" | tr '\n' ' ')" "end game oom rt wine "
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
