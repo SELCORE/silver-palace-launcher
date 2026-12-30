@@ -1,4 +1,9 @@
 # old findings of test/lint.py that are not fixed yet: rule, file, line. this list only gets shorter
+swallowed	silverctl/snapshots.sh	echo "$$ $undo" | write_file "$SNAP_JOURNAL" || true
+swift-try	core/GameSettings.swift	try? (saved / name).copy(to: folder / name)
+swift-try	core/GameSettings.swift	try? file.copy(to: backups / "Common.json.before-lang")
+swift-try	core/WineSwap.swift	if !shaders.exists && oldShaders.exists { try? oldShaders.move(to: shaders) }
+unchecked	silverctl/profile.sh	g.*) if [ -n "${f:-}" ] && [ -f "$f" ]; then ini_set "$f" "$(profile_gus_sec "${k#g.}")" "${k#g.}" "$v"; n=$((n + 1)); else skip=$((skip + 1)); fi ;;
 untranslated	silverctl/install.sh	*)       [ -n "$ac" ] || echo "판정: 막는 요소는 안 보여요. 켜 볼 만해요." ;;
 untranslated	silverctl/install.sh	[ "${SILVER_UI:-0}" = 1 ] || echo "준비 끝. 다음: install <설치파일.exe> 또는 link-game <폴더> → probe → play"
 untranslated	silverctl/install.sh	ace)     echo "판정: ACE가 있어요. 지금 Wine($(runtime_active))에는 ACE 패치가 없어서 막힐 가능성이 높아요."

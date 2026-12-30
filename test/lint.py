@@ -50,6 +50,13 @@ WHY = {
     "half-merge": "a merge conflict was committed as it was. pick a side and take the markers out",
     "same-name-twice": "the later function replaces the earlier one without a word, and every caller of the earlier one gets "
                        "the other one's answer. pick another name",
+    "swallowed": "this changes something, and when it fails nobody ever hears of it. put || missed \"<what, in english>\" there: the start goes "
+                 "on and the reason lands in the problem report. or tell the player (warn) when it is theirs",
+    "dies-in-or": "die ends the whole script, so what stands after the || never runs, and with the messages hidden it ends without a word. "
+                  "run it in ( ) or with apart",
+    "unchecked": "set -e is off in here as soon as one caller writes f || ... or if f, so after a failure (full disk) the next lines run and "
+                 "say it is done. add || return 1 or || die",
+    "swift-try": "a write, copy or start that fails here leaves no trace. use do/catch, or Missed.log(\"what\") { try ... }",
     "long-file": "app/Launcher.swift once grew to 4291 lines with every screen in it. give the new screen or subject its own file "
                  "in app/ (the build takes app/*.swift, nothing to register)",
 }
@@ -179,8 +186,128 @@ def functions(code):
     return set(re.findall(r"(?:^|[;{\s])([A-Za-z_]\w*)\(\)", code))
 
 
-def scan(path, text, elsewhere=frozenset()):
-    """(line number, rule) for every finding. elsewhere: functions the other parts of silverctl define."""
+CHANGES = re.compile(r"(?:(?:cp|mv|ditto|ln|tar|clone_dir|write_file|write_from|keep_original|ini_set|ini_del|reg_add|cmd_\w+|[a-z_]+_apply|config_backup|preset_write|"
+                     r"preset_restore|snap_before_wine|snap_auto|prefix_fit)|perl\s+-\w*i\b|sed\s+-i|w\s+reg\s+(?:add|delete|import)|\"\$\{?\w+\}?_apply\")(?=\s|$)")
+FILES = re.compile(r"(?:cp|mv|ditto|ln|ini_set|ini_del|write_from|keep_original|clone_dir)\s")
+LEAD = re.compile(r"\s*(?:(?:[A-Za-z_]\w*\(\)|then|else|elif|do|if|while|until|!|\{|timed\s+\d+|env|[A-Za-z_]\w*=(?:\"[^\"]*\"|[^\s\"$]*))\s+|\w[^\s()]*\)\s+|\*\)\s+)*")   # what may stand in front of a command
+
+
+def statements(code, start=0, end=None, sub=False):
+    """[position, text, what follows (; | && ||), runs in a shell of its own] of every single command, also those inside ( ) and $( )."""
+    end, i, found = len(code) if end is None else end, start, []
+    begin, quoted = start, ""
+
+    def put(stop, op):
+        text = code[begin:stop]
+        lead = LEAD.match(text).end()
+        if text[lead:].strip():
+            found.append([begin + lead, text[lead:].strip(), op, sub])
+
+    while i < end:
+        c = code[i]
+        if quoted == "'":
+            quoted = "" if c == "'" else quoted
+        elif c == "\\":
+            i += 1
+        elif code.startswith("$((", i):
+            i = max(code.find("))", i, end), i) + 1
+        elif code.startswith("$(", i) or (c == "(" and not quoted and code[i - 1:i] in ("", " ", "\t", "\n", ";", "<")):
+            inside = i + (2 if c == "$" else 1)
+            shut = min(close_paren(code, inside), end)
+            found += statements(code, inside, shut, True)
+            i = shut
+        elif c == '"':
+            quoted = "" if quoted else c
+        elif quoted:
+            pass
+        elif c == "'":
+            quoted = c
+        elif c in "&|" and code[i - 1:i] != ">" and code[i + 1:i + 2] != ">":
+            two = code[i:i + 2] in ("&&", "||")
+            put(i, code[i:i + 2] if two else c)
+            i += two
+            begin = i + 1
+        elif c in ";\n":
+            put(i, ";")
+            begin = i + 1
+        i += 1
+    put(end, ";")
+    return sorted(found)
+
+
+def bodies(code):
+    """{name: (start, end)} of every function that starts at the beginning of a line."""
+    found = {}
+    for m in re.finditer(r"^([A-Za-z_]\w*)\(\)[ \t]*\{", code, re.M):
+        eol = code.find("\n", m.end())
+        eol = len(code) if eol < 0 else eol
+        shut = None if code[m.end():eol].rstrip().endswith("}") else re.compile(r"^\}", re.M).search(code, eol)
+        found[m.group(1)] = (m.end(), shut.start() if shut else eol)
+    return found
+
+
+def dying(codes):
+    """Functions that can end the script themselves: they call die or exit, or one that does."""
+    called = {}
+    for code in codes:
+        own = [(at, re.split(r"[\s;]", text)[0]) for at, text, _, sub in statements(code) if not sub]
+        called.update((name, {word for at, word in own if a <= at < b}) for name, (a, b) in bodies(code).items())
+    dead, before = {"die", "exit"}, 0
+    while len(dead) != before:
+        before = len(dead)
+        dead |= {name for name, names in called.items() if names & dead}
+    return dead - {"die", "exit"}
+
+
+def outside(text):
+    """The text without what stands in ( ), $( ) and <( )."""
+    was = None
+    while was != text:
+        was, text = text, re.sub(r"\([^()]*\)", "", text)
+    return text
+
+
+def hidden_errors(code, dead):
+    """(position, rule): changes whose failure is dropped, passed over, or ends the script behind an ||."""
+    every, funcs = statements(code), list(bodies(code).values())
+    for n, (at, text, op, sub) in enumerate(every):
+        word = re.split(r"[\s;]", text)[0]
+        after = next((t for a, t, _, _ in every[n + 1:] if a >= at + len(text)), "")
+        dropped = op == "||" and re.match(r"(?:true|:)(?:[\s;)}]|$)", after)
+        if dropped:
+            first = n
+            while first and every[first - 1][2] == "&&" and every[first - 1][3] == sub:
+                first -= 1
+            whole = every[first:n + 1] + ([e for e in every if at <= e[0] < at + len(text)] if text[0] == "(" else [])
+            if text[0] == "}":
+                opened, deep = at, 1
+                while deep and opened > 0:
+                    opened = max(code.rfind("{", 0, opened), code.rfind("}", 0, opened))
+                    if code[opened + 1:opened + 2].isspace() or code[opened] == "}" and code[opened - 1:opened].isspace():    # not ${x}
+                        deep += 1 if code[opened] == "}" and code[opened - 1:opened].isspace() else -1 if code[opened] == "{" else 0
+                whole += [e for e in every if opened < e[0] < at]
+            for e in whole:
+                if CHANGES.match(e[1]):
+                    yield e[0], "swallowed"
+        if word in dead and not sub and (op == "||" or re.search(r"2>\s*/dev/null|2>&1", outside(text))):
+            yield at, "dies-in-or"
+        # a call in ( ) is checked too: ( f ) || true turns set -e off in there as well
+        if FILES.match(text) and op in ";|" and any(a <= at < b for a, b in funcs):
+            if re.search(r"(?:\b(?:if|elif|while|until)|(?<!\S)!)\s(?:(?!\b(?:then|do)\b|;)[^\0])*$", code[max(0, at - 400):at]):
+                continue    # its answer is what the if asks for
+            tail = code[at + len(text):at + len(text) + 200]
+            if not re.match(r"[\s;]*(?:\}|return\s*[1-9]?\s*(?:\n|;|\}))|[ \t]*\)", tail):    # the last command of a function or a group is its answer
+                yield at, "unchecked"
+
+
+def swift_try(text):
+    for m in re.finditer(r"(?<!\()\btry\?\s+(?:[\w.\[\]()/\" ]*?)\.(?:copyItem|moveItem|replaceItemAt|write|setAttributes|run|copy|move)\(", text):
+        if not re.search(r"\b(?:let|var|guard|if|return)\b[^\n;{]*$|//[^\n]*$", text[text.rfind("\n", 0, m.start()) + 1:m.start()]):
+            yield text.count("\n", 0, m.start()) + 1
+
+
+def scan(path, text, elsewhere=frozenset(), dead=frozenset()):
+    """(line number, rule) for every finding. elsewhere: functions the other parts of silverctl define. dead: those that can end the script."""
     code, found = code_only(text) if path.endswith(".sh") else "", set()
 
     def add(pos, rule):
@@ -201,6 +328,8 @@ def scan(path, text, elsewhere=frozenset()):
     for m in re.finditer(NOT_ON_MAC, code, re.M):
         add(m.end(), "not-on-mac")
     if ctl:
+        for pos, rule in hidden_errors(code, set(dead) or dying([code])):
+            add(pos, rule)
         for m in re.finditer(r'(?<![0-9&>])>\s*"' + STATE + r'"', code):
             if re.search(r"\[ -f [^]]*\] \|\| :\s*$", code[max(0, m.start() - 60):m.start()]):
                 continue    # [ -f "$f" ] || : > "$f" only makes a missing file
@@ -233,6 +362,8 @@ def scan(path, text, elsewhere=frozenset()):
                 # key=value lines are read by the app, not shown. > "file" is not output
                 if HANGUL.search(shown) and not re.match(r"[a-z0-9_]+=", shown) and not m.group(3):
                     found.add((no, "untranslated"))
+    if path.endswith(".swift"):
+        found |= {(no, "swift-try") for no in swift_try(text)}
     for m in re.finditer(r"/Users/(?!runner\b|USER\b|you\b|Shared\b)[A-Za-z]\w*", text):
         found.add((text.count("\n", 0, m.start()) + 1, "home-path"))
     for m in re.finditer(r"^(?:<{7}|>{7}) ", text, re.M):
@@ -301,6 +432,19 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
 }
 
 
+SELFTEST.update({
+    "swallowed": (['cp a b || true', 'cp a b 2>/dev/null || :', '( cmd_x ) >/dev/null 2>&1 || true', 'mkdir -p d && mv a d || true', 'for s in a; do ( "${s}_apply" ) >/dev/null 2>&1 || true; done',
+                   '[ ! -d a ] || mv a b || true', 'w reg delete "$k" /f >/dev/null 2>&1 || true', 'x | write_file f || true', '{ cp a b; echo c; } 2>/dev/null || true', "FOO=1 perl -pi -e 's/a/b/' f || true"],
+                  ['cp a b || missed "copy a"', 'cp a b || return 1', 'grep a b || true', 'kill "$p" 2>/dev/null || true', 'x="$(cat f || true)"', "cp a b || { echo 'c || true'; }", 'cp a b; grep c d || true', '# cp a b || true']),
+    "dies-in-or": (['a_b() { die x; }\na_b || true', 'a_b() { die x; }\nc_d() { a_b; }\nc_d >/dev/null 2>&1', 'a_b() { die x; }\na_b "$x" || warn "y"'],
+                   ['a_b() { die x; }\n( a_b ) || true', 'a_b() { die x; }\na_b >/dev/null', 'a_b() { ( die x ); }\na_b || true', 'a_b() { die x; }\na_b "$(c 2>/dev/null)"']),
+    "unchecked": (['f() {\n  cp a b\n  echo done\n}', 'f() {\n  if x; then ini_set f a b c; fi\n  rm -f mark\n}', 'f() {\n  mkdir d; mv a d; n=1\n}', 'f() {\n  cp a b\n  return 0\n}'],
+                  ['f() {\n  cp a b || return 1\n  echo done\n}', 'f() {\n  echo a\n  cp a b\n}', 'f() {\n  if cp a b; then echo c; fi\n}', 'f() { cp a b; }', 'f() {\n  cp a b && mv b c || die x\n}', 'f() {\n  mv b a; return 1\n}', 'f() {\n  cp a b\n  return\n}']),
+})
+SWIFT = (['        try? p.run()', 'if x { try? fm.copyItem(at: a, to: b) }', 'try? JSONEncoder().encode(x).write(to: f, options: .atomic)'],
+         ['guard (try? p.run()) != nil else { return }', 'let d = try? Data(contentsOf: f)', 'try? fm.removeItem(at: a)', 'Missed.log("x") { try d.write(to: f) }', 'let ok = try? fm.moveItem(at: a, to: b)'])   # swift-try
+
+
 READS = (['l.hasPrefix("Wine: ")', 'out.contains("gone=")'], ['l.hasPrefix("name=")', 'l.hasPrefix("==> ")'])   # app-reads-text
 
 
@@ -315,6 +459,11 @@ def selftest():
             if bool(app_reads(sample, 'note "Wine: %s" "$n"\necho "name=$n"')) != want:
                 bad += 1
                 print(f"[app-reads-text] should {'be caught' if want else 'be fine'}: {sample}")
+    for want, samples in zip((True, False), SWIFT):
+        for sample in samples:
+            if ("swift-try" in {r for _, r in scan("app/x.swift", sample + "\n")}) != want:
+                bad += 1
+                print(f"[swift-try] should {'be caught' if want else 'be fine'}: {sample}")
     for rel, n, want in LENGTHS:
         if bool(long_file(rel, "x\n" * n)) != want:
             bad += 1
@@ -325,8 +474,8 @@ def selftest():
                 if (rule in {r for _, r in scan("silverctl.sh", HEAD + sample + "\n")}) != want:
                     bad += 1
                     print(f"[{rule}] should {'be caught' if want else 'be fine'}: {sample}")
-    print(f"selftest: {sum(len(a) + len(b) for a, b in [*SELFTEST.values(), READS]) + len(LENGTHS)} samples, {bad} wrong")
-    return 1 if bad or {*SELFTEST, "app-reads-text", "long-file"} != set(WHY) else 0
+    print(f"selftest: {sum(len(a) + len(b) for a, b in [*SELFTEST.values(), READS, SWIFT]) + len(LENGTHS)} samples, {bad} wrong")
+    return 1 if bad or {*SELFTEST, "app-reads-text", "long-file", "swift-try"} != set(WHY) else 0
 
 
 def main(argv):
@@ -342,14 +491,15 @@ def main(argv):
     old, errors = [], []
     parts = {p: open(p, encoding="utf-8").read() for p in [os.path.join(ROOT, "silverctl.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]}
     ctl = "\n".join(parts.values())
+    dead = dying([code_only(t) for t in parts.values()])
     defined = {p: functions(code_only(t)) for p, t in parts.items()}
     for path in files:
         text = open(path, encoding="utf-8").read()
         lines, rel = text.split("\n"), os.path.relpath(path, ROOT)
         others = set().union(*(d for p, d in defined.items() if p != os.path.abspath(path))) if is_ctl(path) else set()
-        for no, rule in scan(path, text, others) + (app_reads(text, ctl) if path.endswith(".swift") else []) + long_file(rel, text):
+        for no, rule in scan(path, text, others, dead) + (app_reads(text, ctl) if path.endswith(".swift") else []) + long_file(rel, text):
             line = lines[no - 1].strip()
-            if re.search(r"# lint: ok " + re.escape(rule) + r" \S", line):
+            if re.search(r"(?:#|//) lint: ok " + re.escape(rule) + r" \S", line):
                 continue
             key = f"{rule}\t{rel}\t{line}"
             if known.get(key):
