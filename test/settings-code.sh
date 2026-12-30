@@ -17,8 +17,8 @@ export HOME="$T/user" SILVER_HOME="$T/a home"; mkdir -p "$HOME" "$SILVER_HOME"; 
 H="$SILVER_HOME"; INI="$T/saved/Config/WindowsClient/GameUserSettings.ini"; mkdir -p "$(dirname "$INI")"; PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); }
 is() { if [ "$2" = "$3" ]; then ok; else FAIL=$((FAIL + 1)); [ $FAIL -gt 10 ] || echo "  FAIL $1: got '$2', want '$3'"; fi; }
-RUN='. "$1"; shift; SELF_DIR="$SELF"; saved_dir() { echo "$SAVED"; }; game_up() { return 1; }; mac_chip() { echo "M4 Pro (한글)!"; }; macos_version() { echo 27.0; }; "$@"'
-run() { local core="$1"; shift; SELF="$T" SAVED="$T/saved" SILVER_CORE="$core" /bin/bash -c "$RUN" _ "$T/lib.sh" "$@"; }
+RUN='. "$1"; shift; SELF_DIR="$CORE_DIR"; saved_dir() { echo "$SAVED"; }; game_up() { return 1; }; mac_chip() { echo "M4 Pro (한글)!"; }; macos_version() { echo 27.0; }; "$@"'
+run() { local core="$1"; shift; CORE_DIR="$T" SAVED="$T/saved" SILVER_CORE="$core" /bin/bash -c "$RUN" _ "$T/lib.sh" "$@"; }
 code_of() { local b; b="$(base64 | tr -d '\n=' | tr '+/' '-_')"; echo "SPP1-$b-$(printf '%s' "$b" | shasum -a 256 | cut -c1-8)"; }   # any text as a code with the right checksum
 same() { # <name> <function and arguments>   what they say, errors too, and whether it works
   local name="$1" core rc; shift

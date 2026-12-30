@@ -16,8 +16,8 @@ export HOME="$T/user" SILVER_HOME="$T/a home"; P="$SILVER_HOME/playtime"; mkdir 
 ./test/one-file.sh --lib > "$T/lib.sh"
 PASS=0 FAIL=0
 is() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); [ $FAIL -gt 10 ] || printf '  FAIL %s\n    got  %s\n    want %s\n' "$1" "$2" "$3"; fi; }
-RUN='. "$1"; SELF_DIR="$SELF"; game_up() { return 1; }; play_close_stale() { :; }; eval "$2"'
-run() { SELF="$T" SILVER_CORE="$1" /bin/bash -c "$RUN" _ "$T/lib.sh" "$2" 2>&1; }
+RUN='. "$1"; SELF_DIR="$CORE_DIR"; game_up() { return 1; }; play_close_stale() { :; }; eval "$2"'
+run() { CORE_DIR="$T" SILVER_CORE="$1" /bin/bash -c "$RUN" _ "$T/lib.sh" "$2" 2>&1; }
 ALL='echo "- hud"; hud_fps "$PLAY_DIR/hud" 0 -1; hud_fps "$PLAY_DIR/hud" 300 -1; hud_fps "$PLAY_DIR/hud" 0 500; hud_fps "$PLAY_DIR/hud" 999999 7; hud_fps "$PLAY_DIR/none" 0 7
   echo "- sensors"; sensors_since 0; sensors_since 1798000300; echo "- history"; date() { echo 1798000000; }; fps_history_add; tail -n 1 "$FPS_HISTORY"
   echo "- stats"; session_stats_line "$PERF_SERIES" 1798000000; SILVER_SAFE=1 session_stats_line "$PERF_SERIES" 5; echo "- compare"; cmd_compare; echo "- report"; perf_summary "$PERF_SERIES" 5; perf_report; unset -f date; echo "- time"; cmd_playtime'

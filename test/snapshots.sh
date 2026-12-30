@@ -37,10 +37,10 @@ snapshot() { # <id> <game> <wine> <arch> <ok>
   printf 'kind=%s\nwhen=1798000000\ngame=%s\nwine=%s\nengine=dxmt\narch=%s\nok=%s\n' "${1##*-}" "$2" "$3" "$4" "$5" > "$S/$1/meta"
 }
 # a function of the script in a process of its own, with a clock that stands still
-RUN='. "$1"; shift; SELF_DIR="$SELF"; wine_running() { return 1; }; saved_dir() { echo "$SAVED"; }; free_bytes() { echo 9000000000; }; game_version() { printf 1.2; }
+RUN='. "$1"; shift; SELF_DIR="$CORE_DIR"; wine_running() { return 1; }; saved_dir() { echo "$SAVED"; }; free_bytes() { echo 9000000000; }; game_version() { printf 1.2; }
   date() { case "$1" in +%s) echo 1798000500 ;; +%Y%m%d-%H%M%S) echo 20261230-101010 ;; *) command date "$@" ;; esac; }
   "$@"'
-run() { local core="$1"; shift; SELF="$T" SAVED="$G" SILVER_CORE="$core" /bin/bash -c "$RUN" _ "$T/lib.sh" "$@" 2>/dev/null; }
+run() { local core="$1"; shift; CORE_DIR="$T" SAVED="$G" SILVER_CORE="$core" /bin/bash -c "$RUN" _ "$T/lib.sh" "$@" 2>/dev/null; }
 
 # <Windows folder: w in use, o the one put aside by a try that was cut off, n a half new one> <what the snapshot lacks> <now: s settings, r registry, g game folder>
 before_put() {
