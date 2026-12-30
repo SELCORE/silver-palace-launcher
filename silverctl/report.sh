@@ -204,6 +204,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Data folder: $([ -L "$APP_HOME" ] && echo "moved ($(fs_type "$(home_real)"))" || echo default)"
     echo "- Settings: $(report_settings | tr '\n' ' ')"
     echo "- Main display: ${SILVER_DISPLAY:-unknown} (points@scale), Wine Retina mode: $(retina_yn)"
+    echo "- Below the notch: notch_fit=$(setting notch_fit), $(b="$(notch_bin)" && timed 5 "$b" info 2>/dev/null || echo "can't tell"), switched now: $(notch_on && echo yes || echo no)"
     echo "- Default browser (game login opens there): ${SILVER_BROWSER:-unknown}"
     echo
     echo "### State"

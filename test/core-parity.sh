@@ -291,7 +291,7 @@ nothing 1
 last 1
 game_mode_tool 1
 V
-for k in metal_hud left_cmd_ctrl metalfx game_hangul auto_quit tpshell launcher_bg launcher_close launcher_warm mem_guard metal4 vram_cap raytracing fsr_metalfx accounts pad_sdl display_auto rec_mode rec_hud; do keep $k 1; keep $k yes; done
+for k in metal_hud left_cmd_ctrl metalfx game_hangul auto_quit tpshell launcher_bg launcher_close launcher_warm mem_guard metal4 vram_cap raytracing fsr_metalfx accounts pad_sdl display_auto rec_mode rec_hud notch_fit; do keep $k 1; keep $k yes; done
 keep extra_args $'a\nengine=dxmt'; keep env_vars $'A=1\nDYLD_INSERT_LIBRARIES=x'; keep extra_args $'a\037b\rc'
 for m in shell only; do
   cp -p "$T/set.start" "$H/settings.conf"; SILVER_CORE=$m /bin/bash "$CTL" set extra_args $'x\nengine=dxmt' >/dev/null 2>&1

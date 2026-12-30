@@ -3561,6 +3561,8 @@ struct SettingsPanel: View {
         Binding(get: { String(r.d3dmetalMajor) },
                 set: { v in if v != String(r.d3dmetalMajor) { d3dVer = v; showD3DMetalLicense = true } })
     }
+    /// Macs without a notch don't see the switch, unless it is on: then it can be turned off.
+    var showsNotch: Bool { r.settings["notch_fit"] == "1" || NSScreen.screens.contains { $0.safeAreaInsets.top > 0 } }
     var graphicsTab: some View {
         Form {
             Section {
@@ -3653,6 +3655,7 @@ struct SettingsPanel: View {
                 Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))
                 Toggle("Metal HUD (FPS와 GPU 시간 표시)", isOn: r.toggle("metal_hud"))
                 Toggle("화면이 바뀌면 게임 해상도 맞추기", isOn: r.toggle("display_auto"))
+                if showsNotch { Toggle("노치 아래에 게임 표시", isOn: r.toggle("notch_fit")) }
                 LabeledContent("게임이 안 보일 때 FPS") {
                     Picker("게임이 안 보일 때 FPS", selection: r.binding("bg_fps", quiet: true)) {
                         Text("끔").tag("0")
@@ -3682,6 +3685,7 @@ struct SettingsPanel: View {
                                  "DX11 프레임 제한은 DXMT(DX11)로 켤 때만 쓰여요. 화면에 맞춤은 120Hz 화면이면 60, 144Hz면 72처럼 주사율을 고르게 나눠요. 게임 안 프레임 제한과 따로 걸려요. 다음 게임시작부터 적용돼요.",
                                  "FPS가 60 아래로 묶이면 (예: 144Hz 모니터에서 48 FPS) 모니터 주사율을 직접 골라 보세요. 고르면 그 주사율로 화면에 맞춤 제한을 걸어요.",
                                  "화면 맞추기: 외장 모니터를 꽂거나 빼서 메뉴 막대가 있는 화면이 바뀌면, 게임시작 때 게임 해상도를 그 화면에 꽉 차게 바꿔요. 화면마다 마지막에 쓴 해상도를 기억해서 다시 돌아오면 그 값을 써요. 프레임 제한이 전 화면의 Hz와 같았으면 새 화면의 Hz로 바꿔요.",
+                                 "노치 아래에 게임 표시: 게임하는 동안만 화면을 노치 아래 높이로 바꿔서 노치가 게임을 가리지 않아요. 노치 양옆은 검게 비고 게임 화면 높이가 조금 줄어요. 게임이 끝나면 원래대로 돌아와요. 공식 실행기를 새로 켜야 해서 게임시작이 조금 더 걸려요. 다음 게임시작부터 적용돼요.",
                                  "게임 창이 가려지거나 최소화되거나 다른 데스크톱에 있으면 이만큼만 그려서 맥이 덜 뜨거워요. 게임을 보고 있을 때는 그대로예요. 다음 게임시작부터 적용돼요."])
             }
             if ProcessInfo.processInfo.physicalMemory <= 16 << 30 {   // 16GB 이하 맥에서만 걸려요

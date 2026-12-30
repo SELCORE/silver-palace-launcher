@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, notch, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
@@ -119,6 +119,10 @@ jobs:
       - name: What a problem report shows and hides, and the power numbers in it (made up values)
         if: ${{ !cancelled() }}
         run: ./test/report-values.sh
+      - name: The game below the notch, and the screen always goes back (fake switch, temp folders; the real one is only asked)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/notch.sh
       - name: The mac runs out of memory while playing, the notice comes once (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/mem-low.sh

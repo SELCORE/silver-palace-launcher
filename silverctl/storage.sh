@@ -43,7 +43,7 @@ cmd_uninstall() { # --keep-game | --all
   # 엉뚱한 폴더를 지우지 않도록 이름을 한 번 더 봐요
   [ "$(basename "$real")" = "$APP_HOME_NAME" ] || die "데이터 폴더 이름이 예상과 달라서 지우지 않았어요: %s" "$real"
   pid_file_kill "$WATCH_PID" play-watch; pid_file_kill "$KEEPER_PID" launcher-keeper
-  game_mode_force_end
+  game_mode_force_end; notch_end
   rm -rf "$HOME/Library/Caches/$LAUNCHER_ID"
   if [ "$mode" = --all ]; then
     say "게임과 런처 데이터를 모두 지워요"

@@ -41,6 +41,7 @@ cmd_play() { # [--safe] [--official|--launcher|--direct]
   fi
   disk_low_warn
   ( crash_prune ) >/dev/null 2>&1 || true
+  if ! game_up; then notch_begin || true; fi   # 해상도 맞추기보다 먼저
   if ! game_up; then   # 그래픽이나 언어를 못 바꿔도 게임은 켜요
     ( start_preset_apply ) || true
     power_preset || true
@@ -123,7 +124,7 @@ cmd_play_official() {
   t0="$(now_ms)"
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   # 켜는 동안에는 숨김 지기가 미리 켜 둔 실행기를 멈추거나 끄지 않아요
-  echo $$ > "$PLAY_STARTING"; trap '_rc=$?; rm -f "$PLAY_STARTING"; silver_report $_rc' EXIT
+  echo $$ > "$PLAY_STARTING"; trap '_rc=$?; notch_leave; rm -f "$PLAY_STARTING"; silver_report $_rc' EXIT
   mkdir -p "$PLAY_DIR"; rm -f "$GAMEWIN_FLAG"   # 이번 판에서 게임 창을 봤다는 표시 (메모리 지킴이가 봐요)
   say "게임을 켜는 중"
   # 바꾼 설정을 아직 모르는 실행기(MetalFX 같은 환경 값)는 껐다가 새로 켜요 (게임을 받는 중이면 그대로 두고 다음에 해요).

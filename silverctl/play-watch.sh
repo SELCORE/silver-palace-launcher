@@ -16,7 +16,7 @@ play_session_close() { # 열린 판을 기록으로 옮겨요
   rm -f "$PLAY_OPEN"
 }
 play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
-  game_mode_stale   # 판이 이미 닫혔어도 봐요
+  game_mode_stale; notch_stale   # 판이 이미 닫혔어도 봐요
   [ -f "$PLAY_OPEN" ] || return 0
   watch_alive && return 0
   if game_up; then watch_start; else
@@ -65,7 +65,7 @@ cmd_play_watch() {
   echo $$ > "$WATCH_PID"
   # 공식 실행기를 거치면 게임 창이 뜨기까지 몇 분 걸려요
   for i in $(seq 120); do game_up && break; sleep 3; done
-  if ! game_up; then play_session_close; rm -f "$WATCH_PID"; return 0; fi
+  if ! game_up; then play_session_close; notch_end; rm -f "$WATCH_PID"; return 0; fi
   now="$(date +%s)"
   [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
@@ -186,6 +186,7 @@ cmd_play_watch() {
     fi
   done
   game_mode_force_end   # 판을 닫기 전에 먼저 돌려놔요 (판을 닫은 뒤에 끊기면 아무도 안 돌려놨어요)
+  notch_end
   if [ -n "$sp" ]; then kill "$sp" 2>/dev/null || true; fi
   if game_patching $(( $(date +%s) - now + UPDATE_LAST )); then upd=1; fi   # 받은 직후에 꺼졌나요 (아래 검사들이 시간을 써서 지금 봐요)
   rm -f "$LIVE_FILE" "$SHADER_PREP"

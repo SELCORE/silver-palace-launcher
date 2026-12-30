@@ -1193,3 +1193,7 @@
 "디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Solange das Spiel läuft und die Discord-App offen ist, zeigt dein Profil, dass du Silver Palace spielst";
 "복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Kopiert. Benutzername, E-Mail und Anmeldeschlüssel sind ausgeblendet.";
 "복사하지 못했어요. 다시 눌러 보세요." = "Das Protokoll konnte nicht kopiert werden. Drücke noch einmal.";
+"노치 아래에 게임 표시" = "Spiel unterhalb der Notch anzeigen";
+"노치 아래에 게임 표시: 게임하는 동안만 화면을 노치 아래 높이로 바꿔서 노치가 게임을 가리지 않아요. 노치 양옆은 검게 비고 게임 화면 높이가 조금 줄어요. 게임이 끝나면 원래대로 돌아와요. 공식 실행기를 새로 켜야 해서 게임시작이 조금 더 걸려요. 다음 게임시작부터 적용돼요." = "Spiel unterhalb der Notch anzeigen: Während du spielst, wechselt der Bildschirm auf die Höhe unterhalb der Notch, damit sie das Spiel nicht verdeckt. Die Streifen neben der Notch bleiben schwarz und das Spielbild wird etwas niedriger. Nach dem Spiel ist alles wieder wie vorher. Der Start dauert etwas länger, weil der offizielle Launcher neu geöffnet werden muss. Gilt ab dem nächsten Spielstart.";
+"공식 실행기가 아직 켜져 있어서 이번에는 노치 아래로 맞추지 않았어요." = "Der offizielle Launcher ist noch offen, deshalb liegt das Spiel diesmal nicht unterhalb der Notch.";
+"화면을 노치 아래로 맞추지 못해서 원래 화면으로 켜요." = "Der Bildschirm ließ sich nicht auf die Höhe unterhalb der Notch umstellen, das Spiel startet auf dem normalen Bildschirm.";
