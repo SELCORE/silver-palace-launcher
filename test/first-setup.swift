@@ -8,6 +8,8 @@ import SwiftUI
 ///   FirstSetup download             FirstSetup bar <start of the file names>
 /// And the log window: what its copy button copies, and a picture of it.
 ///   FirstSetup log <start of the file names>
+/// And every tab of Settings in one tall picture each, with how far it scrolls.
+///   FirstSetup settings <start of the file names>
 @main struct FirstSetupTest {
     @MainActor static var failed = 0
     @MainActor static func ok(_ name: String, _ good: Bool, _ got: String = "") { print(good ? "  ok   \(name)" : "  FAIL \(name) \(got)"); if !good { failed += 1 } }
@@ -175,6 +177,22 @@ import SwiftUI
                 let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
                 v.cacheDisplay(in: v.bounds, to: pic); w.close()
                 try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-" + name + ".png"))
+            }
+            d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
+        }
+        if args[1] == "settings" {
+            fresh(none + wine + "game=/x/SilverPalaceClient.exe\nlauncher=/x/Launcher.exe\nruntime_lite=1\n", settings: "engine=d3dmetal\ndx=auto\nbg_fps=30\ndl_limit=0\nshader_warm=ask\npad_icons=game\nlog_keep_days=0\nlog_max_gb=0\n")
+            func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+            for tab in SettingsTab.allCases {
+                let v = NSHostingView(rootView: SettingsPanel(r: r, motionBackground: .constant(false), close: {}, height: 2600, tab: .constant(tab)))
+                v.frame = NSRect(x: 0, y: 0, width: 780, height: 2600)
+                let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.6)
+                let high = scrolls(v).compactMap { $0.documentView?.subviews.map(\.frame.maxY).max() ?? $0.documentView?.frame.height }.max() ?? 0
+                ok("\(AppLanguage.current.rawValue) settings, \(tab): \(Int(high)) high", high > 0)
+                let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab).png"))
             }
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
