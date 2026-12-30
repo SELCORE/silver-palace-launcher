@@ -26,7 +26,7 @@ Elementa Games、Apple、CodeWeavers とは関係のない非公式プロジェ�
 | | 最低（目安） | 推奨（目安） | テストした Mac |
 |---|---|---|---|
 | チップ | M1 Pro、M2 Pro、M3、M4 | M3 Max、M4 Pro、M5 Pro 以降 | M5 Pro（GPU 16 コア） |
-| メモリ | 16 GB（8 GB の Mac では快適に動かない見込み） | 24 GB 以上 | |
+| メモリ | 16 GB（8 GB でまともに遊ぶのは難しく、M2 で 1〜10 FPS ほどという報告があります） | 24 GB 以上 | |
 | macOS | 26.6 | 27 以降 | 27 |
 | 空き容量 | ゲームに 115 GB + Wine に約 1 GB | 同じ＋パッチ用の余裕 | |
 | Silver Wine | 低スペック版（ダウンロード約 56 MB、ディスク約 1 GB 節約。速くはなりません） | 標準 | 両方 |
@@ -49,7 +49,7 @@ Elementa Games、Apple、CodeWeavers とは関係のない非公式プロジェ�
 | Mac17,2 | M5 | 16 GB | 26.2 | DXMT, D3DMetal | ❌ ゲーム画面が出ない | どちらのエンジンでもメモリが毎秒約 125 MB 増え、画面が出ません | [#5](https://github.com/SELCORE/silver-palace-launcher/issues/5), [#6](https://github.com/SELCORE/silver-palace-launcher/issues/6) |
 | Mac16,6 | M4 Max | 36 GB | 15.5 | D3DMetal 3.0 | ❌ ゲーム画面が出ない | メモリが毎秒約 100 MB ずつ 27 GB まで増え、画面が出ません | [#9](https://github.com/SELCORE/silver-palace-launcher/issues/9) |
 
-まだ報告がないもの: macOS 26.3〜26.5、メモリ 8 GB の Mac、無印の M1・M2 チップ、フィールドと戦闘での FPS とメモリ。**あなたの Mac を追加:** **設定 > グラフィック > Metal HUD** をオンにし、ゲームを前面にしてしばらく遊んでから、**問題を報告 > 動きます: 自分の Mac の結果を共有** を選んでください。レポートには Mac、macOS、設定と、直前のプレイの 1 分ごとのメモリ・CPU・FPS が入ります（画面が出てから最初の 5 分、ふつうはタイトルとログインは分けて数えます）。Metal HUD がオフならメモリと CPU だけです。
+まだ報告がないもの: macOS 26.3〜26.5、16 GB の無印 M1・M2 チップ、フィールドと戦闘での FPS とメモリ。**あなたの Mac を追加:** **設定 > グラフィック > Metal HUD** をオンにし、ゲームを前面にしてしばらく遊んでから、**問題を報告 > 動きます: 自分の Mac の結果を共有** を選んでください。レポートには Mac、macOS、設定と、直前のプレイの 1 分ごとのメモリ・CPU・FPS が入ります（画面が出てから最初の 5 分、ふつうはタイトルとログインは分けて数えます）。Metal HUD がオフならメモリと CPU だけです。
 
 ## インストール
 

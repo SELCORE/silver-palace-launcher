@@ -35,7 +35,7 @@ To keep the risk down, leave the **Experimental** tab alone. Ray tracing, FSR fr
 
 - **Chip**: Apple silicon only (M1 or newer). Intel Macs don't work.
 - **macOS**: 27 is recommended. The game was also confirmed to start on 26.6 and newer. On 26.2 and 15.5 the game window never showed up. No reports yet for 26.3 to 26.5. The launcher app itself opens on macOS 14 and up.
-- **Memory**: 16 GB or more recommended. Nobody has reported on 8 GB, expect it to be very tight.
+- **Memory**: 16 GB is the minimum. 8 GB is too little to really play: someone with an 8 GB M2 got about 1 to 10 FPS, even with **Low-spec mode** on and the lowest graphics.
 - **Free space**: about 124 GB for the first game download, plus a few GB for Wine and the Windows environment.
 - **Rosetta 2**: required.
 

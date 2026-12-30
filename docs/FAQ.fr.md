@@ -35,7 +35,7 @@ Pour limiter le risque, ne touche pas à l'onglet **Expérimental**. Le ray trac
 
 - **Puce** : Apple Silicon uniquement (M1 ou plus récent). Les Mac Intel ne marchent pas.
 - **macOS** : 27 est recommandé. Le jeu démarre aussi à partir de 26.6, c'est confirmé. Sous 26.2 et 15.5, la fenêtre du jeu n'est jamais apparue. Aucun retour pour 26.3 à 26.5. Le lanceur lui-même s'ouvre à partir de macOS 14.
-- **Mémoire** : 16 Go ou plus recommandés. Aucun retour avec 8 Go, ce sera sûrement très juste.
+- **Mémoire** : 16 Go minimum. Avec 8 Go, le jeu est difficilement jouable : sur un M2 avec 8 Go, quelqu'un n'a eu qu'environ 1 à 10 FPS, même avec **Mode basse config** activé et les graphismes au plus bas.
 - **Espace libre** : environ 124 Go pour le premier téléchargement, plus quelques Go pour Wine et l'environnement Windows.
 - **Rosetta 2** : indispensable.
 
