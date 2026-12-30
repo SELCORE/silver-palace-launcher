@@ -176,6 +176,9 @@ jobs:
       - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/poll-gate.sh
+      - name: What silverctl prints reaches the app whole, also a short answer (app/ToolOutput.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/tool-output.sh
       - name: Download speed and time left, no 0 MB/s between two bursts (app/Download.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/download-speed.sh

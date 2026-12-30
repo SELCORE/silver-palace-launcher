@@ -244,6 +244,7 @@ import SwiftUI
             }
             func scroll(_ tab: SettingsTab) -> Int { let w = panel(tab); defer { w.close() }; return high(w.contentView!) }
             fresh(ready, settings: usual)
+            ok("\(lang) settings: what silverctl said got here", !r.game.isEmpty && r.settings["dx"] == "auto", "\(r.status.count) status and \(r.settings.count) settings lines")
             for tab in SettingsTab.allCases {
                 let far = scroll(tab)
                 ok("\(lang) settings, \(tab): \(far) high\(all ? " with everything open" : "")", far > 0)

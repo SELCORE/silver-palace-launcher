@@ -1,30 +1,8 @@
 // Runner: runs silverctl.sh and keeps what the screens show. Every stored value is here; what it does is in Runner*.swift by subject.
 import SwiftUI
 
-/// 한 번의 silverctl 실행에서 나온 출력을 줄 단위로 모아요. 백그라운드 읽기와 종료 처리에서 함께 써서 잠가요.
-final class LineBuf: @unchecked Sendable {
-    private var pending = Data()
-    private let lock = NSLock()
-    var text = ""   // 메인 스레드에서만 써요
-
-    func feed(_ d: Data) -> [String] {
-        lock.lock(); defer { lock.unlock() }
-        pending.append(d)
-        var out: [String] = []
-        while let i = pending.firstIndex(of: 0x0A) {
-            out.append(String(decoding: pending[pending.startIndex..<i], as: UTF8.self))
-            pending.removeSubrange(pending.startIndex...i)
-        }
-        return out
-    }
-    func flush() -> [String] {
-        lock.lock(); defer { lock.unlock() }
-        guard !pending.isEmpty else { return [] }
-        let s = String(decoding: pending, as: UTF8.self)
-        pending = Data()
-        return [s]
-    }
-}
+/// 한 번의 silverctl 실행에서 지금까지 나온 글. 메인 스레드에서만 써요.
+@MainActor final class RunText { var text = "" }
 
 @MainActor
 final class Runner: ObservableObject {
@@ -221,21 +199,12 @@ final class Runner: ObservableObject {
         }
         if let b = BrowserNotice.defaultBrowserID { env["SILVER_BROWSER"] = b }   // 보고서에 적어요 (게임 로그인이 기본 브라우저에서 열려요)
         p.environment = env
-        let pipe = Pipe()
-        p.standardOutput = pipe; p.standardError = pipe
-        let buf = LineBuf()
-        pipe.fileHandleForReading.readabilityHandler = { h in
-            let d = h.availableData
-            guard !d.isEmpty else { return }
-            let lines = buf.feed(d)
-            guard !lines.isEmpty else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.take(lines, quiet: quiet, buf: buf) } }
-        }
+        let out = ToolOutput(), buf = RunText()
+        p.standardOutput = out.pipe; p.standardError = out.pipe
+        out.start { lines in DispatchQueue.main.async { MainActor.assumeIsolated { self.take(lines, quiet: quiet, buf: buf) } } }
         p.terminationHandler = { proc in
-            pipe.fileHandleForReading.readabilityHandler = nil
-            let lines = buf.feed(pipe.fileHandleForReading.readDataToEndOfFile()) + buf.flush()
             let code = proc.terminationStatus
-            DispatchQueue.main.async {
+            out.finish { lines in DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.take(lines, quiet: quiet, buf: buf)
                     if !quiet {
@@ -252,7 +221,7 @@ final class Runner: ObservableObject {
                     }
                     then?(buf.text, code == 0)
                 }
-            }
+            } }
         }
         do { try p.run() } catch {
             log += String(localized: "실행 실패: \(error.localizedDescription)") + "\n"
@@ -261,7 +230,7 @@ final class Runner: ObservableObject {
         }
     }
 
-    private func take(_ lines: [String], quiet: Bool, buf: LineBuf) {
+    private func take(_ lines: [String], quiet: Bool, buf: RunText) {
         for l in lines {
             buf.text += l + "\n"
             if l.hasPrefix("progress=") {
