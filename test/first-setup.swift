@@ -122,6 +122,52 @@ import SwiftUI
         ok("came in by itself: no window", close() == nil)
     }
 
+    final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
+    final class Hits { var n = 0 }
+    /// Opens and closes a folded group the way a person does. A plain button of the same style goes first: only a way of
+    /// clicking that works on it says anything about the folded line.
+    @MainActor static func clicks() {
+        func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+        func high(_ w: NSWindow) -> Int { Int(scrolls(w.contentView!).compactMap { $0.documentView?.frame.height }.max() ?? 0) }
+        func open<V: View>(_ rows: V) -> NSWindow {
+            let v = NSHostingView(rootView: Form { Section { rows } }.formStyle(.grouped)); v.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+            let w = KeyWindow(contentRect: NSRect(x: -20000, y: -20000, width: 600, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentView = v; w.orderFrontRegardless(); v.layoutSubtreeIfNeeded(); wait(0.6)
+            return w
+        }
+        func mouse(_ w: NSWindow, _ y: CGFloat) {
+            func e(_ t: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: t, location: NSPoint(x: 300, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            NSApp.postEvent(e(.leftMouseUp), atStart: false)   // a view that tracks the mouse itself waits for this one
+            w.sendEvent(e(.leftMouseDown)); w.sendEvent(e(.leftMouseUp)); wait(0.5)
+            while NSApp.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) != nil {}
+        }
+        /// what VoiceOver does
+        func press(_ w: NSWindow) {
+            func find(_ x: Any, _ deep: Int) -> NSAccessibilityProtocol? {
+                guard deep < 30, let x = x as? NSAccessibilityProtocol else { return nil }
+                if x.accessibilityRole() == .button { return x }
+                for c in x.accessibilityChildren() ?? [] { if let b = find(c, deep + 1) { return b } }
+                return nil
+            }
+            _ = find(w.contentView!, 0)?.accessibilityPerformPress(); wait(0.5)
+        }
+        let hits = Hits(), control = open(Button { hits.n += 1 } label: { HStack { Text(verbatim: "x"); Spacer() }.contentShape(Rectangle()) }.buttonStyle(.plain))
+        var ways: [(String, (NSWindow) -> Void)] = []
+        if let y = stride(from: CGFloat(16), through: 72, by: 8).first(where: { mouse(control, $0); return hits.n > 0 }) { ways.append(("a click", { mouse($0, y) })) }
+        hits.n = 0; press(control); if hits.n > 0 { ways.append(("VoiceOver's press", press)) }
+        control.close()
+        ok("a plain button can be clicked in this test", !ways.isEmpty)
+        for (name, go) in ways {
+            let w = open(FoldRows("녹화") { ForEach(0..<5, id: \.self) { Text(verbatim: "\($0)") } }), shut = high(w)
+            go(w); let far = high(w); ok("\(name) on a folded line opens it", far > shut + 100, "\(shut) high, then \(far)")
+            go(w); ok("\(name) again folds it", high(w) == shut, "\(high(w)) instead of \(shut)")
+            w.close()
+        }
+    }
+
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.accessory)
         defer { d.removePersistentDomain(forName: id) }
@@ -207,18 +253,7 @@ import SwiftUI
                 try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab)\(all ? "-open" : "").png"))
             }
             if lang == "en" && !all {
-                let w = open(Form { Section { FoldRows("녹화") { ForEach(0..<5, id: \.self) { Text(verbatim: "\($0)") } } } }.formStyle(.grouped), NSSize(width: 600, height: 400))
-                func click(_ y: CGFloat) {
-                    for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                        w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: 300, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                       windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-                    }
-                    wait(0.6)
-                }
-                let shut = high(w.contentView!), row = stride(from: CGFloat(20), through: 60, by: 8).first { click($0); return high(w.contentView!) > shut + 100 }
-                ok("a click in the middle of a folded line opens it", row != nil, "\(shut) high")
-                if let row { click(row); ok("the next click folds it again", high(w.contentView!) == shut, "\(high(w.contentView!)) instead of \(shut)") }
-                w.close()
+                clicks()
                 let calm = scroll(.graphics), found = scroll(.game), wineOK = scroll(.advanced)
                 fresh(ready, settings: usual.replacingOccurrences(of: "=d3dmetal", with: "=dxmt")); ok("DXMT picked: the engine is open right away", scroll(.graphics) > calm + 100)
                 fresh(ready.replacingOccurrences(of: "d3dmetal=4.0\n", with: ""), settings: usual); ok("no D3DMetal: the engine with its download button is open", scroll(.graphics) > calm + 100)
