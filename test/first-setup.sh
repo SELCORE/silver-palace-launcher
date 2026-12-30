@@ -45,5 +45,5 @@ export SILVER_HOME="$T/home"
 bad=0
 "$A/MacOS/FirstSetup" flow || bad=1
 "$A/MacOS/FirstSetup" download -AppleLanguages "(en)" || bad=1
-for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" settings "$SHOTS/settings-$l" -AppleLanguages "($l)" || bad=1; done
+for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; for o in 0 1; do SILVER_TEST_UNFOLD=$o "$A/MacOS/FirstSetup" settings "$SHOTS/settings-$l" -AppleLanguages "($l)" || bad=1; done; done
 exit $bad

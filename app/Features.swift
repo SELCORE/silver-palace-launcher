@@ -902,16 +902,15 @@ struct CleanItem: Identifiable, Equatable {
 
 struct StorageSections: View {
     @ObservedObject var r: Runner
-    /// storage: 데이터 폴더, 정리, 로그 자동 삭제 (저장 공간 칸), uninstall: 런처 제거 (고급 칸)
+    /// storage: 데이터 폴더 (저장 공간 칸), uninstall: 런처 제거 (고급 칸)
     enum Part { case storage, uninstall }
     var part: Part
-    @State private var selected: Set<String> = []
     @State private var askUninstall = false
 
     var moved: Bool { r.homeInfo["home_moved"] == "1" }
 
     var body: some View {
-        if part == .storage { storage; logs } else { uninstall }
+        if part == .storage { storage } else { uninstall }
     }
 
     @ViewBuilder var storage: some View {
@@ -944,47 +943,6 @@ struct StorageSections: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .sheet(item: $r.moveCheck) { c in MoveSheet(r: r, check: c) }
-
-        Section {
-            if r.cleanItems.isEmpty { Text("확인하는 중…").foregroundStyle(.secondary) }
-            ForEach(r.cleanItems) { item in
-                Toggle(isOn: Binding(get: { selected.contains(item.name) },
-                                     set: { if $0 { selected.insert(item.name) } else { selected.remove(item.name) } })) {
-                    HStack {
-                        Text(verbatim: item.label)
-                        Spacer()
-                        Text(verbatim: Fmt.bytes(item.bytes)).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(item.bytes == 0)
-            }
-            Button("고른 항목 지우기") {
-                r.cleanup(Array(selected)); selected = []
-            }
-            .disabled(selected.isEmpty || r.maintenanceBlocked)
-        } header: {
-            Text("정리")
-        } footer: {
-            Text("게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    var logs: some View {
-        Section {
-            Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
-                Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
-            }
-            Picker("최대 크기", selection: r.binding("log_max_gb", quiet: true) { r.loadCleanItems() }) {
-                Text("끄기").tag("0"); Text(verbatim: "1GB").tag("1"); Text(verbatim: "2GB").tag("2")
-                Text(verbatim: "5GB").tag("5"); Text(verbatim: "10GB").tag("10")
-            }
-        } header: {
-            Text("로그와 문제 보고서 자동 삭제")
-        } footer: {
-            Text("런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
     }
 
     var uninstall: some View {
@@ -1011,6 +969,43 @@ struct StorageSections: View {
         panel.message = String(localized: "데이터 폴더를 옮길 곳 (외장 SSD 등)")
         panel.directoryURL = URL(fileURLWithPath: "/Volumes")
         if panel.runModal() == .OK, let p = panel.url?.path { r.checkMove(p) }
+    }
+}
+
+/// 저장 공간 칸의 접힌 줄: 정리와 로그 자동 삭제
+struct CleanupRows: View {
+    @ObservedObject var r: Runner
+    @State private var selected: Set<String> = []
+    var limited: Bool { ["log_keep_days", "log_max_gb"].contains { (r.settings[$0] ?? "0") != "0" } }
+
+    var body: some View {
+        FoldRows("정리", summary: r.cleanItems.isEmpty ? "" : Fmt.bytes(r.cleanItems.reduce(0) { $0 + $1.bytes }), notes: ["게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요."]) {
+            if r.cleanItems.isEmpty { Text("확인하는 중…").foregroundStyle(.secondary) }
+            ForEach(r.cleanItems) { item in
+                Toggle(isOn: Binding(get: { selected.contains(item.name) },
+                                     set: { if $0 { selected.insert(item.name) } else { selected.remove(item.name) } })) {
+                    HStack {
+                        Text(verbatim: item.label)
+                        Spacer()
+                        Text(verbatim: Fmt.bytes(item.bytes)).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(item.bytes == 0)
+            }
+            Button("고른 항목 지우기") {
+                r.cleanup(Array(selected)); selected = []
+            }
+            .disabled(selected.isEmpty || r.maintenanceBlocked)
+        }
+        FoldRows("로그와 문제 보고서 자동 삭제", summary: onOff(limited), notes: ["런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요."]) {
+            Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
+            }
+            Picker("최대 크기", selection: r.binding("log_max_gb", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text(verbatim: "1GB").tag("1"); Text(verbatim: "2GB").tag("2")
+                Text(verbatim: "5GB").tag("5"); Text(verbatim: "10GB").tag("10")
+            }
+        }
     }
 }
 

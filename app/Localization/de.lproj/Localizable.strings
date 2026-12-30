@@ -1197,3 +1197,10 @@
 "노치 아래에 게임 표시: 게임하는 동안만 화면을 노치 아래 높이로 바꿔서 노치가 게임을 가리지 않아요. 노치 양옆은 검게 비고 게임 화면 높이가 조금 줄어요. 게임이 끝나면 원래대로 돌아와요. 공식 실행기를 새로 켜야 해서 게임시작이 조금 더 걸려요. 다음 게임시작부터 적용돼요." = "Spiel unterhalb der Notch anzeigen: Während du spielst, wechselt der Bildschirm auf die Höhe unterhalb der Notch, damit sie das Spiel nicht verdeckt. Die Streifen neben der Notch bleiben schwarz und das Spielbild wird etwas niedriger. Nach dem Spiel ist alles wieder wie vorher. Der Start dauert etwas länger, weil der offizielle Launcher neu geöffnet werden muss. Gilt ab dem nächsten Spielstart.";
 "공식 실행기가 아직 켜져 있어서 이번에는 노치 아래로 맞추지 않았어요." = "Der offizielle Launcher ist noch offen, deshalb liegt das Spiel diesmal nicht unterhalb der Notch.";
 "화면을 노치 아래로 맞추지 못해서 원래 화면으로 켜요." = "Der Bildschirm ließ sich nicht auf die Höhe unterhalb der Notch umstellen, das Spiel startet auf dem normalen Bildschirm.";
+"펼쳐짐" = "Aufgeklappt";
+"접힘" = "Eingeklappt";
+"세부 설정" = "Weitere Optionen";
+"백업과 옮기기" = "Sichern und übertragen";
+"계정이 정지될 수 있어요." = "Dein Konto könnte gesperrt werden.";
+"게임이 멈출 수 있어요." = "Das Spiel kann einfrieren.";
+"MetalFX 업스케일러를 먼저 켜 주세요." = "Schalte zuerst den MetalFX-Upscaler ein.";

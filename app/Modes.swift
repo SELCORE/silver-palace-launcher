@@ -120,16 +120,20 @@ enum RecordingMode {
     }
 }
 
-/// Settings > Game: the recording mode card
-struct RecordingSection: View {
+/// Settings > Game: the recording mode rows
+struct RecordingRows: View {
     @ObservedObject var r: Runner
     @AppStorage(RecordingMode.cursorKey) var cursor = true
     @AppStorage(RecordingMode.quietKey) var quiet = true
     @State var shortcutsOK: Bool?
 
     var body: some View {
-        Section {
+        FoldRows("녹화", summary: onOff(r.recMode), notes: ["영상을 찍을 때 쓰는 값을 한 번에 켜요. 켜 둔 동안 게임을 켜면 프레임 제한을 고른 값으로 바꾸고 FPS가 보이게 Metal HUD를 띄워요. 끄면 프레임 제한은 다음 게임시작 때 원래 값으로 돌아가요.",
+                             "커서는 게임 창이 맨 앞일 때만 숨겨요. 메뉴에서 커서가 필요하면 ⌃⌥⌘H로 다시 보이게 했다가 한 번 더 눌러 숨길 수 있어요.",
+                             "macOS는 앱이 방해 금지를 켜지 못하게 해서, 런처는 자기 알림만 꺼요. 단축어 앱에 ‘Silver Palace Recording On’과 ‘Silver Palace Recording Off’라는 단축어(집중 모드 설정 동작)를 만들어 두면 게임을 켤 때와 끌 때 런처가 돌려요.",
+                             "안전 모드로 켠 판에서는 녹화 모드가 쉬어요."]) {
             Toggle("녹화 모드", isOn: r.toggle("rec_mode"))
+                .onAppear { RecordingMode.checkShortcuts { shortcutsOK = $0 } }
             if r.recMode {
                 LabeledContent("프레임 고정") {
                     Picker("프레임 고정", selection: r.binding("rec_fps", quiet: true)) {
@@ -154,15 +158,7 @@ struct RecordingSection: View {
                         .font(.caption).foregroundStyle(Ink.waiting)
                 }
             }
-        } header: {
-            Text("녹화")
-        } footer: {
-            FoldNote(lines: ["영상을 찍을 때 쓰는 값을 한 번에 켜요. 켜 둔 동안 게임을 켜면 프레임 제한을 고른 값으로 바꾸고 FPS가 보이게 Metal HUD를 띄워요. 끄면 프레임 제한은 다음 게임시작 때 원래 값으로 돌아가요.",
-                             "커서는 게임 창이 맨 앞일 때만 숨겨요. 메뉴에서 커서가 필요하면 ⌃⌥⌘H로 다시 보이게 했다가 한 번 더 눌러 숨길 수 있어요.",
-                             "macOS는 앱이 방해 금지를 켜지 못하게 해서, 런처는 자기 알림만 꺼요. 단축어 앱에 ‘Silver Palace Recording On’과 ‘Silver Palace Recording Off’라는 단축어(집중 모드 설정 동작)를 만들어 두면 게임을 켤 때와 끌 때 런처가 돌려요.",
-                             "안전 모드로 켠 판에서는 녹화 모드가 쉬어요."])
         }
-        .onAppear { RecordingMode.checkShortcuts { shortcutsOK = $0 } }
     }
 }
 
@@ -194,7 +190,8 @@ struct CompareRow: Identifiable {
     }
 
     /// "silver-wine-cx26.3.0-dxmt0.81-sp16-beta3" → "sp16-beta3", "silver-wine-arm64-mach9-0.8.0-a6-beta3" → "arm64 a6-beta3"
-    var build: String {
+    var build: String { Self.build(of: runtime) }
+    static func build(of runtime: String) -> String {
         if runtime.contains("arm64"), let r = runtime.range(of: #"a[0-9]+[^/]*$"#, options: .regularExpression) { return "arm64 " + runtime[r] }
         if let r = runtime.range(of: #"sp[0-9]+[^/]*$"#, options: .regularExpression) { return String(runtime[r]) }
         return runtime.replacingOccurrences(of: "silver-wine-", with: "")

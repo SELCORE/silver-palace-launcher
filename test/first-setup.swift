@@ -181,18 +181,38 @@ import SwiftUI
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
         if args[1] == "settings" {
-            fresh(none + wine + "game=/x/SilverPalaceClient.exe\nlauncher=/x/Launcher.exe\nruntime_lite=1\n", settings: "engine=d3dmetal\ndx=auto\nbg_fps=30\ndl_limit=0\nshader_warm=ask\npad_icons=game\nlog_keep_days=0\nlog_max_gb=0\n")
+            let lang = AppLanguage.current.rawValue, all = ProcessInfo.processInfo.environment["SILVER_TEST_UNFOLD"] == "1"
+            let ready = none + wine + "game=/x/SilverPalaceClient.exe\nlauncher=/x/Launcher.exe\nruntime_lite=1\nd3dmetal_major=4\n"
+            let usual = "engine=d3dmetal\ndx=auto\nbg_fps=30\ndl_limit=0\nshader_warm=ask\npad_icons=game\nlog_keep_days=0\nlog_max_gb=0\n"
             func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
-            for tab in SettingsTab.allCases {
-                let v = NSHostingView(rootView: SettingsPanel(r: r, motionBackground: .constant(false), close: {}, height: 2600, tab: .constant(tab)))
-                v.frame = NSRect(x: 0, y: 0, width: 780, height: 2600)
+            /// how far a view with a Form in it scrolls
+            func high(_ v: NSView) -> Int { Int(scrolls(v).compactMap { $0.documentView?.frame.height }.max() ?? 0) }
+            func open<V: View>(_ view: V, _ size: NSSize) -> NSWindow {
+                let v = NSHostingView(rootView: view); v.frame = NSRect(origin: .zero, size: size)
                 let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.6)
-                let high = scrolls(v).compactMap { $0.documentView?.subviews.map(\.frame.maxY).max() ?? $0.documentView?.frame.height }.max() ?? 0
-                ok("\(AppLanguage.current.rawValue) settings, \(tab): \(Int(high)) high", high > 0)
+                return w
+            }
+            func panel(_ tab: SettingsTab, height: CGFloat = 440) -> NSWindow {
+                open(SettingsPanel(r: r, motionBackground: .constant(false), close: {}, height: height, tab: .constant(tab)), NSSize(width: 780, height: height))
+            }
+            func scroll(_ tab: SettingsTab) -> Int { let w = panel(tab); defer { w.close() }; return high(w.contentView!) }
+            fresh(ready, settings: usual)
+            for tab in SettingsTab.allCases {
+                let far = scroll(tab)
+                ok("\(lang) settings, \(tab): \(far) high\(all ? " with everything open" : "")", far > 0)
+                let w = panel(tab, height: CGFloat(max(440, far + 60))), v = w.contentView!
                 let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
                 v.cacheDisplay(in: v.bounds, to: pic); w.close()
-                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab).png"))
+                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab)\(all ? "-open" : "").png"))
+            }
+            if lang == "en" && !all {
+                let calm = scroll(.graphics), found = scroll(.game), wineOK = scroll(.advanced)
+                fresh(ready, settings: usual.replacingOccurrences(of: "=d3dmetal", with: "=dxmt")); ok("DXMT picked: the engine is open right away", scroll(.graphics) > calm + 100)
+                fresh(ready.replacingOccurrences(of: "d3dmetal=4.0\n", with: ""), settings: usual); ok("no D3DMetal: the engine with its download button is open", scroll(.graphics) > calm + 100)
+                fresh(none + wine + "launcher=/x/Launcher.exe\n", settings: usual); ok("no game: everything that finds one is open", scroll(.game) > found + 60)
+                fresh(ready + "runtime_update=1\n", settings: usual); ok("a new Wine is there: Wine is open", scroll(.advanced) > wineOK + 100)
+                fresh(ready, settings: ""); ok("no settings at all: every tab still opens", SettingsTab.allCases.allSatisfy { scroll($0) > 0 })
             }
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
