@@ -284,7 +284,7 @@ fsr_fg_apply() {
     [ -f "$FSR_FG_MARK" ] || return 0
     while IFS='|' read -r sec k old; do   # 우리가 바꾼 값을 원래대로 (원래 없던 줄은 지워요)
       [ -n "$k" ] || continue
-      if [ -z "$old" ]; then ini_del "$f" "$sec" "$k" || return 1; else ini_set "$f" "$sec" "$k" "$old" || return 1; fi
+      if [ -z "$old" ]; then [ ! -f "$f" ] || ini_del "$f" "$sec" "$k" || return 1; else ini_set "$f" "$sec" "$k" "$old" || return 1; fi
     done < "$FSR_FG_MARK"
     rm -f "$FSR_FG_MARK"; echo "fsr_fg_applied=0"; return 0
   fi
