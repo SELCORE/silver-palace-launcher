@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · **Português (Brasil)** · [Bahasa Indonesia](FAQ.id.md)
 
-Procure o seu problema. Cada resposta traz a causa, a solução e o ajuste certo (launcher 0.5.0). Abra os ajustes com o botão **Ajustes** na tela principal ou com ⌘,. São sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, e **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Não sabe por onde começar? Aperte **Solução de problemas > Corrigir automaticamente** e depois **Só verificar**. Se não resolver, relate o problema ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
+Procure o seu problema. Cada resposta traz a causa, a solução e o ajuste certo (launcher 0.5.0). Abra os ajustes com o botão **Ajustes** na tela principal ou com ⌘,. São sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, e **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Os ajustes pouco usados ficam recolhidos em uma linha, clique para abrir. Não sabe por onde começar? Aperte **Solução de problemas > Corrigir automaticamente** e depois **Só verificar**. Se não resolver, relate o problema ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Antes de começar](#antes-de-começar) (9)
 - [Instalação e download](#instalação-e-download) (18)
@@ -199,7 +199,7 @@ O espaço livre era lido errado em caminhos de discos externos. Foi corrigido no
 O launcher perdeu o lugar onde o jogo está. Antes de baixar de novo, tente nesta ordem. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Se usa disco externo, confira se está conectado
-- Aperte **Avançado > Encontrar o jogo > Procurar novamente** (com o launcher aberto ele também procura sozinho a cada 30 segundos)
+- Aperte **Jogo > Encontrar o jogo > Procurar novamente** (com o launcher aberto ele também procura sozinho a cada 30 segundos)
 - No mesmo lugar, escolha o programa do jogo com **Escolher executáveis manualmente**
 - Se a pasta do jogo está em outro lugar, use **Jogo > Importar pasta do jogo…**
 
@@ -225,7 +225,7 @@ Se nada disso ajudar, baixe o dmg e substitua o app no Aplicativos. O jogo e os 
 
 ### 30. A versão nova está com problema. Posso voltar?
 
-Pode, a versão de antes da atualização fica guardada. Aperte o botão de voltar na parte de atualização do launcher, na aba **Geral**. Se você nunca atualizou pelo app, o botão não aparece. Depois conte o que estava errado para a gente corrigir.
+Pode, a versão de antes da atualização fica guardada. Aperte o botão com a versão em **Solução de problemas > Voltar para uma versão anterior**. Se você nunca atualizou pelo app, o botão não aparece. Depois conte o que estava errado para a gente corrigir.
 
 ### 31. Como os patches do jogo são instalados?
 

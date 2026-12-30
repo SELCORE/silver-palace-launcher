@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · **Deutsch** · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
+Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Selten gebrauchte Einstellungen sind zu einer Zeile zusammengeklappt, ein Klick öffnet sie. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Bevor du anfängst](#bevor-du-anfängst) (9)
 - [Installation und Download](#installation-und-download) (18)
@@ -199,7 +199,7 @@ Der freie Speicher wurde bei Pfaden auf externen Platten falsch gelesen. Behoben
 Der Launcher weiß nicht mehr, wo das Spiel liegt. Probier das der Reihe nach, bevor du neu lädst. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Bei einer externen Platte: prüf, ob sie angeschlossen ist
-- Drück **Erweitert > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
+- Drück **Spiel > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
 - Wähl an derselben Stelle mit **Ausführbare Dateien manuell wählen** die Programmdatei des Spiels
 - Liegt der Spielordner woanders, nimm **Spiel > Spielordner importieren …**
 
@@ -225,7 +225,7 @@ Wenn das nicht hilft, lade die DMG selbst und ersetz die App in „Programme“.
 
 ### 30. Die neue Version macht Probleme. Kann ich zurück?
 
-Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf zum Zurückgehen im Bereich für Launcher-Updates im Tab **Allgemein**. Hast du noch nie in der App aktualisiert, gibt es den Knopf nicht. Melde danach, was nicht stimmte, damit es behoben werden kann.
+Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf mit der Version unter **Fehlerbehebung > Zurück zu einer früheren Version**. Hast du noch nie in der App aktualisiert, gibt es den Knopf nicht. Melde danach, was nicht stimmte, damit es behoben werden kann.
 
 ### 31. Wie werden Spiel-Patches installiert?
 

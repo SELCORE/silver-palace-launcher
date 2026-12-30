@@ -2,7 +2,7 @@
 
 **English** · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Look for your symptom. Each answer says why it happens, how to fix it and which setting it is (written for launcher 0.5.0). Open Settings with the **Settings** button on the main screen or ⌘,. There are seven tabs: **General**, **Graphics**, **Game** and **Storage** for everyday use, **Troubleshooting**, **Advanced** and **Experimental** for troubleshooting. No idea where to start? Press **Troubleshooting > Fix Automatically**, then **Check Only**. Still stuck? Send a problem report or ask on [Discord](https://discord.gg/y9mxJv2ctT).
+Look for your symptom. Each answer says why it happens, how to fix it and which setting it is (written for launcher 0.5.0). Open Settings with the **Settings** button on the main screen or ⌘,. There are seven tabs: **General**, **Graphics**, **Game** and **Storage** for everyday use, **Troubleshooting**, **Advanced** and **Experimental** for troubleshooting. Settings you rarely need are folded into one line, click it to open. No idea where to start? Press **Troubleshooting > Fix Automatically**, then **Check Only**. Still stuck? Send a problem report or ask on [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Before you start](#before-you-start) (9)
 - [Installing and downloading](#installing-and-downloading) (18)
@@ -199,7 +199,7 @@ It misread the free space on external disk paths. That's fixed in Silver Wine sp
 It lost track of where the game is. Before downloading again, try these in order. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - If you use an external disk, check that it's connected
-- Press **Advanced > Finding the Game > Search Again** (it also looks by itself every 30 seconds while open)
+- Press **Game > Finding the Game > Search Again** (it also looks by itself every 30 seconds while open)
 - Pick the game's exe with **Choose Executables Manually** in the same place
 - If the game folder is somewhere else, use **Game > Import Game Folder…**
 
@@ -225,7 +225,7 @@ If nothing helps, download the dmg and replace the app in Applications. Your gam
 
 ### 30. The new version acts up. Can I go back?
 
-Yes, the version before the last update is kept. Use the roll back button in the launcher update part of **General**. If you never updated from inside the app, the button isn't there. Please send a report about what went wrong after going back, so it can be fixed.
+Yes, the version before the last update is kept. Press the button with the version under **Troubleshooting > Go Back to an Earlier Version**. If you never updated from inside the app, the button isn't there. Please send a report about what went wrong after going back, so it can be fixed.
 
 ### 31. How do I get game patches?
 
