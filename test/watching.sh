@@ -54,6 +54,15 @@ awk -v l="$L" 'BEGIN { for (i = 0; i < 120000; i++) print l }' > "$P/gpu-live.lo
 for c in $SIDES; do s=$SECONDS; is "8 MB of them, $c" "$(run $c "$LOOK" | sed 's/.*ignored=\([0-9]*\) .*/\1/')" 120000; is "8 MB in time, $c" "$([ $((SECONDS - s)) -le 3 ] && echo yes)" yes; done
 rm "$P/gpu-live.pid"; both "not watched any more" "$LOOK"; is "not watched any more" "$(sed 's/.*bytes=//' "$T/r.shell")" 0
 
+echo "== memory"
+hold() { ( exec -a "$1-$RUN-x" perl -e '$| = 1; my $x = "a" x ($ARGV[0] << 20); print "ready\n"; sleep 300' "$2" ) > "$T/hold" & PIDS="$PIDS $!"; LAST=$!; for i in $(seq 50); do [ -s "$T/hold" ] && break; sleep 0.1; done; rm -f "$T/hold"; }
+near() { local a b i=0; read -ra a <<< "$2"; read -ra b <<< "$3"; is "$1: four numbers" "${#a[@]} ${#b[@]}" "4 4"   # MB may be off by 3 in 100 and 3 (mac's top rounds), the counts not at all
+  for i in 0 1; do is "$1: $2 is close to $3" "$(( (a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]) * 100 <= b[i] * 3 + 300 ))" 1; done; is "$1: processes, threads" "${a[2]} ${a[3]}" "${b[2]} ${b[3]}"; }
+hold FakeWindow 300; A=$LAST; hold FakeOther 120; B=$LAST; MEM='GAME_PAT="$GAME_WINDOW_PAT"; wine_mem_sample'
+for c in $SIDES; do near "memory, $c" "$(run $c "$MEM $A $B")" "$(run shell "$MEM $A $B")"; done
+is "what was taken is in it" "$(read -r a g n _ <<< "$(run "${SIDES##* }" "$MEM $A $B")"; echo "$((a >= 420 && a < 480)) $((g >= 300 && g < 340)) $n")" "1 1 2"
+for c in $SIDES; do is "gone and no processes, $c" "$(run $c "$MEM 99999999 $A" | cut -d' ' -f3) $(run $c "$MEM 99999999") $(run $c "$MEM")" "1 0 0 0 0 0 0 0 0"; done
+
 echo "== updates"
 settled() { is "$1" "$(run shell "$UPDATE" | grep settled | tr -dc '0-9\n' | tr '\n' ' ')" "$2"; both "$1" "$UPDATE"; }
 D="$G/SilverPalace/Saved"; fresh; put 40 "$D/Version/Version.txt"; settled "looked 40 seconds ago, no files" "60 90 599 600 5000 "

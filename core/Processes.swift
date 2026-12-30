@@ -58,7 +58,7 @@ struct Process {
     private static var buffer = [UInt8](repeating: 0, count: longest)
 
     /// The system gives: how many arguments, the program's path, some zeros, then each argument with a zero after it.
-    private static func command(of pid: Int) -> Text? {
+    static func command(of pid: Int) -> Text? {
         var name: [Int32] = [CTL_KERN, KERN_PROCARGS2, Int32(pid)], size = longest
         guard sysctl(&name, 3, &buffer, &size, nil, 0) == 0, size > 4 else { return nil }   // another user's, or gone
         let count = buffer.withUnsafeBytes { Int($0.load(as: Int32.self)) }
@@ -80,7 +80,7 @@ struct Process {
         guard !all.isEmpty else { throw Unreadable() }
         return all
     }
-    private static func command(of pid: Int) -> Text? {
+    static func command(of pid: Int) -> Text? {
         guard var bytes = (Path("/proc") / Text(pid) / "cmdline").read()?.bytes, !bytes.isEmpty else { return nil }
         if bytes.last == 0 { bytes.removeLast() }
         return Text(bytes.map { (b: UInt8) -> UInt8 in b == 0 ? .space : b })
