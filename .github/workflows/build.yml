@@ -41,11 +41,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, notch, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, notch, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, snapshots, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
-      - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
-        if: contains(fromJSON('["poll-cost", "wine-recovery", "game-settings"]'), matrix.test)
+      - name: strace (poll-cost counts the processes a command starts with it, wine-recovery, game-settings and snapshots kill at a file command)
+        if: contains(fromJSON('["poll-cost", "wine-recovery", "game-settings", "snapshots"]'), matrix.test)
         run: command -v strace || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
       - run: ./test/${{ matrix.test }}.sh
       - name: runtime-break once more, with the Swift side changing Wine
@@ -65,6 +65,9 @@ jobs:
       - name: Both sides clean up a cut off change of Wine the same way (temp folders)
         if: ${{ !cancelled() }}
         run: STEP=5 ./test/wine-recovery.sh
+      - name: Both sides make, put back and clear snapshots the same way (temp folders)
+        if: ${{ !cancelled() }}
+        run: STEP=5 ROUNDS=10 ./test/snapshots.sh
       - name: Both sides set the same things in the game's own settings files (temp folders, made up files)
         if: ${{ !cancelled() }}
         run: ./test/game-settings.sh

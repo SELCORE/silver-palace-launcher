@@ -13,7 +13,7 @@ func environment(_ name: String) -> Text {
 /// An answer that takes this long never comes (a disk that doesn't answer): end, so that the shell answers. Only for the
 /// commands that just look. The ones that change files may need long, and following a start does.
 func limitTime(_ command: String) {
-    guard ["status", "settings", "download-status", "processes", "hang"].contains(command) else { return }
+    guard ["status", "settings", "download-status", "processes", "snapshots", "hang"].contains(command) else { return }
     signal(SIGALRM, SIG_DFL)
     alarm(20)
 }
@@ -29,6 +29,10 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "recover-wine": return try recoverWine(facts, home: home)
     case "follow-start": return try followStart(facts, home: home)
     case "game-settings": return try applyGameSettings(facts, home: home, settings: settings)
+    case "snapshots": return snapshotList(home: home)
+    case "make-snapshot": return try makeSnapshot(facts, home: home)
+    case "prune-snapshots": return try pruneSnapshots(facts, home: home)
+    case "put-snapshot": return try putSnapshot(facts, home: home, settings: settings)
     case "unpack-wine": return try unpackWine(facts, home: home)
     case "swap-wine": return try swapWine(facts, home: home)
     case "keep-old-wine": return try keepOldWine(facts, home: home)
