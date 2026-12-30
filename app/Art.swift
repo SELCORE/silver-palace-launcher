@@ -42,7 +42,7 @@ final class OfficialArt: ObservableObject {
             let src = t.appendingPathComponent("manifest.json")
             let a = (try? fm.attributesOfItem(atPath: src.path)[.modificationDate] as? Date) ?? .distantPast
             let b = (try? fm.attributesOfItem(atPath: saved.path)[.modificationDate] as? Date) ?? .distantPast
-            if a > b { try? fm.removeItem(at: saved); try? fm.copyItem(at: src, to: saved) }
+            if a > b { try? fm.removeItem(at: saved); Missed.log("copy the official launcher's picture list") { try fm.copyItem(at: src, to: saved) } }
         }
         guard let data = try? Data(contentsOf: saved),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -76,7 +76,7 @@ final class OfficialArt: ObservableObject {
            let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
            Self.md5(d) == md5 { data = d }
         guard let d = data else { return nil }
-        try? d.write(to: file, options: .atomic)
+        Missed.log("keep a picture") { try d.write(to: file, options: .atomic) }
         return NSImage(data: d)
     }
     static func md5(_ d: Data) -> String { Insecure.MD5.hash(data: d).map { String(format: "%02x", $0) }.joined() }

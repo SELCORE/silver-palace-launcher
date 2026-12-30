@@ -21,7 +21,7 @@ enum LogCopy {
         _ = fcntl(to.fileDescriptor, F_SETNOSIGPIPE, 1)   // a script that ends before it read everything must not take the app with it
         do { try p.run() } catch { return nil }
         // A log is bigger than a pipe holds: written on the side, or both would wait for each other.
-        DispatchQueue.global(qos: .userInitiated).async { try? to.write(contentsOf: Data(text.utf8)); try? to.close() }
+        DispatchQueue.global(qos: .userInitiated).async { try? to.write(contentsOf: Data(text.utf8)); try? to.close() }   // lint: ok swift-try a script that ended early closes the pipe, its exit code is checked below
         let late = DispatchWorkItem { p.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: late)
         let data = output.fileHandleForReading.readDataToEndOfFile()

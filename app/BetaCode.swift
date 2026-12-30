@@ -11,7 +11,7 @@ import SwiftUI
         let fm = FileManager.default
         try? fm.createDirectory(at: AppChannel.home, withIntermediateDirectories: true)
         fm.createFile(atPath: file.path, contents: Data((c + "\n").utf8), attributes: [.posixPermissions: 0o600])
-        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        Missed.log("make the beta code file private") { try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     }
     /// ok, missing, bad, offline, none(베타 앱 아님)
     static func check(_ r: Runner, then: @escaping (String) -> Void) {

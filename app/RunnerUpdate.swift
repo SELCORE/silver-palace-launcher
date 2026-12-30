@@ -139,7 +139,7 @@ extension Runner {
         p.arguments = [script, "self-update", "--app", appPath, "--wait-pid", String(ProcessInfo.processInfo.processIdentifier), "--on-quit"]
         // 이 앱이 먼저 꺼져도 계속 돌게 출력은 버려요 (읽는 쪽이 없으면 쓰다가 멈춰요)
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        try? p.run()
+        Missed.log("start the launcher update at quit", p.run)
     }
     func noteWillPowerOff() { poweringOff = true }
     /// 지난 업데이트나 되돌리기 결과 (새로 켜진 런처가 읽어요)
