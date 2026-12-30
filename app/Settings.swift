@@ -62,10 +62,10 @@ struct FoldRows<Content: View>: View {
         .buttonStyle(.plain).focusable(false)
         .accessibilityValue(open ? Text("펼쳐짐") : Text("접힘"))
         if open {
-            content
+            Group { content }.padding(.leading, 14)   // 어디까지가 이 묶음인지 보이게
             if notes.count == 1 {   // 한 줄짜리 설명은 한 번 더 접지 않아요
-                Text(notes[0]).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if !notes.isEmpty { FoldNote(lines: notes) }
+                Text(notes[0]).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.leading, 14)
+            } else if !notes.isEmpty { FoldNote(lines: notes).padding(.leading, 14) }
         }
     }
     /// 테스트가 접힌 것까지 다 펼쳐서 그릴 때만 (test/first-setup.sh)
@@ -760,8 +760,7 @@ struct SettingsPanel: View {
                     .font(.caption).foregroundStyle(Ink.waiting).fixedSize(horizontal: false, vertical: true)
             }
             Section {
-                Toggle("tpshell 호환 처리 (실버 와인)", isOn: r.toggle("tpshell")).disabled(!r.aceBuiltin)
-                risk("계정이 정지될 수 있어요.")
+                riskToggle("tpshell 호환 처리 (실버 와인)", "계정이 정지될 수 있어요.", isOn: r.toggle("tpshell")).disabled(!r.aceBuiltin)
                 Text(r.aceBuiltin ? "이 Wine에는 ACE 패치가 처음부터 들어 있어서 따로 켜고 끄지 않아요." : "지금 Wine에는 ACE 패치가 없어요. 설정 > 고급에서 실버 와인을 다시 깔아 주세요.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
@@ -771,10 +770,9 @@ struct SettingsPanel: View {
             }
             Section {
                 if r.d3dmetalMajor >= 4 {   // D3DMetal 3에는 Metal 4 방식이 없어요
-                    Toggle("Metal 4로 그리기", isOn: r.toggle("metal4")).disabled(!isD3DMetal)
-                    risk("게임이 멈출 수 있어요.")
+                    riskToggle("Metal 4로 그리기", "게임이 멈출 수 있어요.", isOn: r.toggle("metal4")).disabled(!isD3DMetal)
                 }
-                Toggle("레이 트레이싱", isOn: Binding(get: { r.settings["raytracing"] == "1" },
+                riskToggle("레이 트레이싱", "계정이 정지될 수 있어요.", isOn: Binding(get: { r.settings["raytracing"] == "1" },
                                                   set: { on in if on { askRaytracing = true } else { r.toggle("raytracing").wrappedValue = false } }))
                     .disabled((r.settings["engine"] ?? "d3dmetal") != "d3dmetal")
                     .alert("레이 트레이싱을 켤까요?", isPresented: $askRaytracing) {
@@ -783,11 +781,9 @@ struct SettingsPanel: View {
                     } message: {
                         Text("게임은 레이 트레이싱 항목을 높은 NVIDIA 카드에서만 보여 줘요. 켜면 D3DMetal이 레이 트레이싱을 켜고 게임에 이 맥을 NVIDIA RTX 5090으로 알려요. 게임 보호 프로그램(ACE)이 이를 어떻게 보는지 몰라서 계정 제재 위험이 있을 수 있어요. 많이 무거워질 수도 있어요.")
                     }
-                risk("계정이 정지될 수 있어요.")
                 if r.d3dmetalMajor >= 4 {   // MetalFX 프레임 생성은 D3DMetal 4부터
-                    Toggle("FSR 프레임 생성을 MetalFX로 (실험)", isOn: r.toggle("fsr_metalfx"))
+                    riskToggle("FSR 프레임 생성을 MetalFX로 (실험)", "계정이 정지될 수 있어요.", isOn: r.toggle("fsr_metalfx"))
                         .disabled((r.settings["engine"] ?? "d3dmetal") != "d3dmetal" || r.settings["metalfx"] != "1")
-                    risk("계정이 정지될 수 있어요.")
                     if isD3DMetal && r.settings["metalfx"] != "1" {   // 스위치가 흐린 까닭
                         Text("MetalFX 업스케일러를 먼저 켜 주세요.").font(.caption).foregroundStyle(.secondary)
                     }
@@ -805,10 +801,9 @@ struct SettingsPanel: View {
                 FoldNote(lines: experimentNotes)
             }
             Section {
-                Toggle("arm64 Wine (로제타 없이)", isOn: Binding(get: { r.arm64Wine },
+                riskToggle("arm64 Wine (로제타 없이)", "계정이 정지될 수 있어요.", isOn: Binding(get: { r.arm64Wine },
                                                              set: { r.setRuntimeFlavor($0 ? "arm64" : "standard") }))
                     .disabled(r.maintenanceBlocked || (!r.arm64Wine && r.status["runtime_arm64"] != "1"))
-                risk("계정이 정지될 수 있어요.")
                 if let a = r.status["runtime_arm64"], a != "1" {
                     Text(a == "macos" ? "macOS 27 이상에서만 켤 수 있어요." : "arm64 Wine은 아직 준비 중이에요.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -865,8 +860,15 @@ struct SettingsPanel: View {
         if r.d3dmetalMajor >= 4 { a = ["기본은 꺼져 있어요. 켜면 D3DMetal 4가 DX12를 Metal 4 방식으로 그리는데, 지금까지 확인된 GPU 멈춤은 모두 이때였어요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요."] + a + ["켜면 게임시작 때 게임의 FSR 프레임 생성을 켜고, 끼워 넣는 프레임을 Apple의 MetalFX가 만들어요. 끄면 원래대로 돌려요. MetalFX 업스케일러가 켜져 있어야 해요. 게임 파일은 그대로지만 게임 안에서 AMD의 서명된 파일 대신 런처의 파일이 쓰여서, 안티치트(ACE)가 이를 문제 삼으면 계정이 정지될 수 있어요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요.", "프레임 생성을 켜면 게임 안 프레임 제한이 잠겨요. 위 스위치를 켰을 때 화면에 보이는 프레임을 여기서 묶을 수 있어요. 실제로 그리는 프레임은 그 절반이에요. 다음 게임시작부터 적용돼요."] }   // Metal 4와 MetalFX 프레임 생성은 D3DMetal 4부터
         return a
     }
-    /// 실험 스위치 아래 한 줄: 위험은 늘 보이고, 긴 설명은 ‘자세히’에 있어요
-    func risk(_ t: LocalizedStringKey) -> some View { Text(t).font(.caption).foregroundStyle(Ink.waiting) }
+    /// 실험 스위치: 위험은 이름 아래에 늘 보이고, 긴 설명은 ‘자세히’에 있어요
+    func riskToggle(_ title: LocalizedStringKey, _ risk: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(risk).font(.caption).foregroundStyle(Ink.waiting)
+            }
+        }
+    }
     func pathText(_ p: String) -> some View {
         Text(verbatim: p.isEmpty ? String(localized: "없음") : (p as NSString).lastPathComponent)
             .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)

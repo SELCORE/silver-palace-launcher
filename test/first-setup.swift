@@ -207,6 +207,18 @@ import SwiftUI
                 try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab)\(all ? "-open" : "").png"))
             }
             if lang == "en" && !all {
+                let w = open(Form { Section { FoldRows("녹화") { ForEach(0..<5, id: \.self) { Text(verbatim: "\($0)") } } } }.formStyle(.grouped), NSSize(width: 600, height: 400))
+                func click(_ y: CGFloat) {
+                    for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: 300, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+                    }
+                    wait(0.6)
+                }
+                let shut = high(w.contentView!), row = stride(from: CGFloat(20), through: 60, by: 8).first { click($0); return high(w.contentView!) > shut + 100 }
+                ok("a click in the middle of a folded line opens it", row != nil, "\(shut) high")
+                if let row { click(row); ok("the next click folds it again", high(w.contentView!) == shut, "\(high(w.contentView!)) instead of \(shut)") }
+                w.close()
                 let calm = scroll(.graphics), found = scroll(.game), wineOK = scroll(.advanced)
                 fresh(ready, settings: usual.replacingOccurrences(of: "=d3dmetal", with: "=dxmt")); ok("DXMT picked: the engine is open right away", scroll(.graphics) > calm + 100)
                 fresh(ready.replacingOccurrences(of: "d3dmetal=4.0\n", with: ""), settings: usual); ok("no D3DMetal: the engine with its download button is open", scroll(.graphics) > calm + 100)
