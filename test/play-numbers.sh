@@ -27,7 +27,7 @@ records() { # <round>  records with a word here and there that doesn't belong. t
   rm -f "${P:?}"/*
   perl -e '
     my ($round, $dir, $now) = @ARGV; srand($round); my $bad = $round % 3 ? 0 : .04;
-    my @odd = ("-", "", "x", "-5", "1.5", "007", "12abc", "1e2", "\xff", "0", "99999999999", ".", "a b");
+    my @odd = ("-", "", "x", "-5", "1.5", "007", "12abc", "1e2", "\xff", "0", "99999999999", "17986285391798628559", "1798628539179", ".", "a b");
     sub w { rand() < $bad ? $odd[rand @odd] : $_[0] }
     sub out { my $n = shift; open(my $h, ">", "$dir/$n"); print $h @_ }
     my @p = ("# 2026-12-30 10:00 +0900 engine=" . w("d3dmetal") . " dx=12 metalfx=1 runtime=sp17 game=1.0 d3dmetal=4.0\n", (rand() < .8 ? "# in game: resolution " . w("3456") . "x2234, frame limit 120\n" : "# in game: game settings file not found\n"));

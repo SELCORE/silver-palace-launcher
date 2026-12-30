@@ -208,7 +208,7 @@ playtime_lines() {
   if [ -f "$PLAY_OPEN" ]; then read -r os _ < "$PLAY_OPEN" 2>/dev/null || true; fi   # 열려 있는 판은 지금까지로 쳐요
   LC_ALL=C awk -v t0="$t0" -v w0="$((now - 7 * 86400))" -v os="$os" -v now="$now" -v last="$last" '
       function add(a, b,   s) {
-        if (a !~ /^[0-9]+$/ || b !~ /^[0-9]+$/ || !(b + 0 > a + 0)) return
+        if (a !~ /^[0-9]+$/ || b !~ /^[0-9]+$/ || length(a) > 12 || length(b) > 12 || !(b + 0 > a + 0)) return
         a += 0; b += 0; tot += b - a; n++
         s = (a > t0 + 0 ? a : t0 + 0); if (b > s) today += b - s
         s = (a > w0 + 0 ? a : w0 + 0); if (b > s) week += b - s

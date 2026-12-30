@@ -132,6 +132,9 @@ damage() { # <round>
 }
 home; for f in open auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends sessions.log fps-history; do printf '%s 5 \xff\xfe 3\n\xff\n%s %s 60\n' "$((NOW - 9000))" "$((NOW - 8000))" "$((NOW - 7000))" > "$P/$f"; done; cp "$P/crash" "$H/.safe-result"; same "bytes that are not text in every record"
 SILVER_CORE=shell /bin/bash "$CTL" status > "$T/out" 2>/dev/null; if grep -aq '^playtime_total=[1-9]' "$T/out"; then good; else bad "playtime is gone when one record is damaged"; fi
+# a record that was cut off before its line end, and the next one written right behind it
+home; for f in open gpu-hangs crash-cause bad-ends sessions.log; do printf '%s%s gpu 1\n' "$((NOW - 40))" "$((NOW - 20))" > "$P/$f"; done; printf '%s %s%s\n' "$((NOW - 40))" "$((NOW - 30))" "$((NOW - 20))" >> "$P/sessions.log"; same "two times that ran together"
+SILVER_CORE=shell /bin/bash "$CTL" status > "$T/out" 2>/dev/null; if grep -aqx 'bad_ends=' "$T/out" && grep -aqx 'gpu_hangs=' "$T/out" && grep -aqx 'playtime_total=0' "$T/out"; then good; else bad "two times that ran together are taken for one"; fi
 echo "== damaged record files, nothing running (SEED=$SEED)"
 home; for ((i = 0; i < ROUNDS / 2; i++)); do damage $((SEED + i)); same "damage $((SEED + i))"; done
 if [ "${QUIET:-0}" != 1 ]; then

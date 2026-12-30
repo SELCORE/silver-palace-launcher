@@ -8,7 +8,7 @@ struct PlayRecords {
 
     /// The records of a file that start with a time, from `since` on.
     private func recent(_ name: Text, since: Int) -> [Fields] {
-        (folder / name).lines.map(\.fields).filter { ($0[0].wholeNumber ?? -1) >= since }
+        (folder / name).lines.map(\.fields).filter { ($0[0].count(digits: 12) ?? -1) >= since }   // longer: two times that ran together
     }
     /// An empty record stays empty, a short one keeps its place for the words that are missing.
     private func words(_ n: Int, of record: Fields) -> Text {
@@ -98,7 +98,7 @@ struct Playtime {
         if !records.openSince.isEmpty { add(records.openSince, Text(now), dayStart, weekStart) }
     }
     private mutating func add(_ from: Text, _ to: Text, _ dayStart: Int, _ weekStart: Int) {
-        guard let a = from.wholeNumber, let b = to.wholeNumber, b > a else { return }
+        guard let a = from.count(digits: 12), let b = to.count(digits: 12), b > a else { return }
         if b > last.end { last = (b, b - a) }
         total &+= b - a; sessions += 1   // &+: absurd times in a damaged file must not stop the status
         today &+= max(0, b - max(a, dayStart))
