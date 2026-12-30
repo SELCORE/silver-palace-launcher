@@ -3,6 +3,7 @@
 
 # 강제 종료 단추: 게임, 공식 실행기, 이 런처의 Wine을 모두 꺼요. wineserver -k로 먼저 정리하고, 5초 안에 안 꺼진 것
 # (멈춘 게임, wineserver가 먼저 없어진 뒤 남은 .exe)은 이 런처의 Wine으로 확인된 것만 KILL로 꺼요. 다른 Wine은 건드리지 않아요.
+stop_left() { local lw; wine_running || launcher_ours || { lw="$(wine_pids_lsof both)"; [ -n "$(game_pids_wine "$lw")" ]; }; }   # 이 런처의 Wine이 아직 도나요 (다른 Wine의 게임은 안 쳐요)
 cmd_stop() {
   local i p lw
   prefix_free
@@ -14,11 +15,13 @@ cmd_stop() {
   if wine_running || game_up; then
     lw="$(wine_pids_lsof both)"
     for p in $lw $(game_pids_wine "$lw"); do kill -KILL "$p" 2>/dev/null || true; done
-    for i in 1 2 3 4 5 6; do wine_running || break; sleep 0.5; done
+    for i in 1 2 3 4 5 6; do { wine_running || game_up; } || break; sleep 0.5; done
   fi
   launcher_up && launcher_signal KILL
   wine_orphans_kill
   rm -f "$PAUSED_FLAG"
+  for i in 1 2 3 4 5 6; do PROC_AT=-9; stop_left || break; sleep 0.5; done
+  if stop_left; then die "Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요."; fi
   note "Wine 프로세스를 모두 껐어요."
 }
 repair_wine() { # Wine을 다시 깔아요. 그것도 안 되면(인터넷이 없거나 받은 Wine이 안 켜지면) 남겨 둔 이전 Wine으로 돌아가요
@@ -37,6 +40,7 @@ repair_fit() { # Windows 환경, 레지스트리 설정, 그래픽 파일을 지
     rm -f "$APPLIED"   # 적어 둔 값과 상관없이 설정을 모두 다시 써요
     reg_add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win10
     apply_settings
+    prefix_bring_back   # 지난번에 다 못 옮긴 파일이 있으면
   else
     cmd_init_prefix
   fi

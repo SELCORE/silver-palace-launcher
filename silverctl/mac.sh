@@ -130,13 +130,13 @@ cmd_mac_check() { # [--apply]
   done
   # Wine 종류: 이미 깔린 Wine은 앱이 바꿔 끼워요 (내려받기가 있어서). 아직이면 설정만 바꿔서 처음 준비할 때 그 판을 받아요
   if [ "$flavor" != "$(setting runtime_flavor)" ] && ! runtime_custom; then
-    if [ -x "$WINE_DIR/bin/wine" ]; then echo "runtime_suggest=$flavor"; else cmd_set runtime_flavor "$flavor" >/dev/null 2>&1 || true; fi
+    if [ -x "$WINE_DIR/bin/wine" ]; then echo "runtime_suggest=$flavor"; else ( cmd_set runtime_flavor "$flavor" ) >/dev/null 2>&1 || missed "choose the $flavor Wine"; fi
   fi
   # 게임 그래픽: 게임 설정 파일이 있고 게임이 꺼져 있으면 바로, 아직 없으면 처음 게임시작 때 (start_preset)
   if game_up; then echo "preset=skipped"
   elif [ -f "$(gus_file)" ]; then
     if ( config_backup auto >/dev/null 2>&1; preset_write "$preset" ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=$preset"; else echo "preset=skipped"; fi
-  else cmd_set start_preset "$preset" >/dev/null 2>&1 || true; echo "preset=start"; fi
+  else cmd_set start_preset "$preset" >/dev/null; echo "preset=start"; fi
   mkdir -p "$APP_HOME"; date +%s > "$APP_HOME/.mac-checked"
   echo "mac_check=applied"
 }

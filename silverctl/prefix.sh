@@ -85,6 +85,7 @@ reg_files_ok() {
 # 설치된 프로그램, users 안의 저장 파일 같은)만 되돌려 둬요 (prefix_bring_back). 레지스트리는 안 옮겨서 로그인은 다시 해야 할 수 있어요.
 # 비켜 둔 자리는 파일에 적어 둬요: 만드는 중에 또 끊겨도 다음 준비가 이어서 되돌려요 (한 줄에 하나, 새것이 아래).
 PREFIX_PENDING="$APP_HOME/.prefix-bring-back"
+PREFIX_LEFT="$APP_HOME/.prefix-left"   # 다 못 옮긴 환경. 고치기가 이어서 옮겨요
 prefix_set_aside() {
   local bk; bk="$BACKUP_DIR/prefix-broken-$(date +%Y%m%d-%H%M%S)-$$"
   prefix_stop
@@ -94,13 +95,27 @@ prefix_set_aside() {
   echo "prefix_broken_moved=$bk"
 }
 prefix_bring_back() {
-  local l
-  [ -f "$PREFIX_PENDING" ] || return 0
-  while IFS= read -r l; do prefix_bring_back_from "$l"; done < <(tail -r "$PREFIX_PENDING")
-  rm -f "$PREFIX_PENDING"
+  local l left=""
+  [ -f "$PREFIX_PENDING" ] || [ -f "$PREFIX_LEFT" ] || return 0
+  while IFS= read -r l; do prefix_bring_back_from "$l" || left="$l${left:+$'\n'$left}"; done < <(cat "$PREFIX_LEFT" "$PREFIX_PENDING" 2>/dev/null | tail -r)
+  [ -n "$left" ] || { rm -f "$PREFIX_PENDING" "$PREFIX_LEFT"; return 0; }
+  # 못 옮긴 게 있는 환경은 따로 적어 둬요 (PREFIX_PENDING이 남으면 환경이 없는 걸로 보여서 게임을 못 켜요)
+  if write_from "$PREFIX_LEFT" echo "$left"; then rm -f "$PREFIX_PENDING"; else missed "note what is left to bring back"; fi
+  warn "예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %s" "${left%%$'\n'*}"
+}
+merge_into() { # <폴더> <이미 있는 폴더>  거기 없는 것만 옮겨요. 이름만 바꿔서 자리가 안 들고 반쪽 파일도 안 생겨요. 하나라도 못 옮기면 1
+  local e d bad=0
+  for e in "$1"/* "$1"/.[!.]*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    d="$2/${e##*/}"
+    if [ -e "$d" ] || [ -L "$d" ]; then   # 둘 다 진짜 폴더일 때만 안을 봐요
+      if [ -d "$d" ] && [ ! -L "$d" ] && [ -d "$e" ] && [ ! -L "$e" ]; then merge_into "$e" "$d" || bad=1; fi
+    else mv "$e" "$d" 2>/dev/null || { missed "bring back ${d#"$DRIVE_C"/}"; bad=1; }; fi
+  done
+  return $bad
 }
 prefix_bring_back_from() { # <비켜 둔 환경>  비켜 둔 환경의 drive_c에서 새 환경에 없는 것만 옮겨요 (Program Files와 users는 한 칸 안까지 봐요)
-  local old="$1/drive_c" e d sub
+  local old="$1/drive_c" e d sub bad=0
   [ -d "$old" ] || return 0
   for e in "$old"/* "$old"/*/*; do
     [ -e "$e" ] || continue
@@ -110,14 +125,15 @@ prefix_bring_back_from() { # <비켜 둔 환경>  비켜 둔 환경의 drive_c�
     case "$sub" in "Program Files"|"Program Files (x86)"|users|ProgramData) [ -d "$d" ] && continue ;; esac
     case "$sub" in */*) case "${sub%%/*}" in "Program Files"|"Program Files (x86)"|users|ProgramData) ;; *) continue ;; esac ;; esac
     [ -e "$d" ] && continue
-    mkdir -p "$(dirname "$d")" && mv "$e" "$d" || true
+    { mkdir -p "$(dirname "$d")" && mv "$e" "$d"; } 2>/dev/null || { missed "bring back $sub"; bad=1; }
   done
   # 사용자 폴더는 새 환경에도 늘 있어서 위에서 안 옮겨져요. 저장 파일(AppData)은 새 환경에 없는 것만 채워 넣어요
   for e in "$old"/users/*/AppData; do
     [ -d "$e" ] || continue
-    d="$DRIVE_C/${e#"$old"/}"; mkdir -p "$d"
-    cp -cRpn "$e/." "$d/" 2>/dev/null || cp -Rpn "$e/." "$d/" 2>/dev/null || true
+    d="$DRIVE_C/${e#"$old"/}"
+    { mkdir -p "$d" 2>/dev/null && merge_into "$e" "$d"; } || bad=1
   done
+  return $bad
 }
 # 환경을 만드는 동안 Wine을 끄면(강제 종료 단추, 고치기, 다른 명령이 부른 wineserver -k) system32가 빈 채로 레지스트리만 저장돼서,
 # 다음부터 Wine이 환경이 다 있는 줄 알고 kernel32.dll을 못 읽어요 (이슈 #17과 같은 증상). 그래서 만드는 동안에는 다른 명령이

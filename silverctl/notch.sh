@@ -17,7 +17,7 @@ notch_wine_end() { # 다른 화면 모드에서 켜진 Wine을 꺼요 (게임이
   PROC_AT=-9   # 조금 전에 본 목록 말고 지금을 봐요
   if wine_running; then
     if launcher_downloading; then return 1; fi
-    cmd_launcher_quit >/dev/null 2>&1 || true
+    cmd_launcher_quit >/dev/null 2>&1 || missed "quit the official launcher for the notch switch"
     for i in $(seq 20); do wine_running || break; sleep 0.5; done
     if wine_running; then return 1; fi
   fi

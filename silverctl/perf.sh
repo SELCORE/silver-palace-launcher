@@ -84,7 +84,7 @@ hud_fps() { # <로그> <시작 바이트> <마지막 프레임>
 hud_log_now() { local l; l="$(newest "$LOG_DIR"/launcher-*.log)"; if [ -n "$l" ]; then wine_log_parts "$l" | tail -n 1; fi; }   # 실행기 로그에서 지금 쓰이는 조각
 perf_lines() { local n; n="$(grep -vc '^#' "$1" 2>/dev/null || true)"; echo "${n:-0}"; }   # 기록 파일의 성능 줄 수
 perf_begin() { # 새 판: 앞 판 기록(3분 넘게 적힌 것)은 .prev로 남기고, 맨 위에 이번 판의 설정을 적어요
-  if [ "$(perf_lines "$PERF_SERIES")" -ge 3 ]; then mv -f "$PERF_SERIES" "$PERF_SERIES.prev"; fi
+  if [ "$(perf_lines "$PERF_SERIES")" -ge 3 ]; then mv -f "$PERF_SERIES" "$PERF_SERIES.prev" || missed "keep the record of the last game"; fi
   {
     echo "# $(date '+%Y-%m-%d %H:%M %z') engine=$(engine_current) dx=$(setting dx) metalfx=$(setting metalfx) metal_hud=$(setting metal_hud) retina=$(setting retina) runtime=$(runtime_active) game=$(game_version) display=${SILVER_DISPLAY:-unknown} d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo -) safe=${SILVER_SAFE:-0}"
     echo "# in game: $(game_gfx_summary)"
@@ -168,7 +168,7 @@ live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 쓰�
   live_mb="$mb"
   last="$(tail -n 1 "$SENSOR_SERIES" 2>/dev/null || true)"
   if [ -n "$last" ]; then read -r t _ _ ct gt <<< "$last"; [[ "${t:-}" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -le 30 ] || { ct="-"; gt="-"; }; fi
-  write_from "$LIVE_FILE" echo "$(date +%s) ${fa:--} $mb ${ct:--} ${gt:--}" || true
+  write_from "$LIVE_FILE" echo "$(date +%s) ${fa:--} $mb ${ct:--} ${gt:--}" || true   # lint: ok swallowed a sample, the next one comes in seconds
 }
 midnight() { date -j -v0H -v0M -v0S +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }   # 오늘 0시 (앞은 맥, 뒤는 리눅스의 date)
 # <지금> [status]  플레이 시간과 최근 5판의 FPS, 전력, 온도 줄. status면 playtime_last 줄은 빼요 (앱의 상태 확인에는 안 써요)

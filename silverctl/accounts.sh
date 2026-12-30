@@ -84,14 +84,18 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
       ( cd "$f" && for k in * .[!.]*; do [ -e "$k" ] || continue; mv "$k" "$d/" || exit 1; done ) || die "로그인 정보를 넣지 못했어요."
       rm -rf "$f"
       # 레지스트리도 키를 지운 뒤 넣어요 (스냅샷에 없는 값, 예: 캐릭터가 없던 계정의 GameRoleId_SG가 남지 않게)
-      i=0
+      i=0; bad=0
       for k in $HESDK_KEYS; do
         i=$((i + 1)); f="$dir/reg$i.reg"
-        w reg delete "$k" /f >/dev/null 2>&1 || true
-        if [ -f "$f" ]; then w reg import "$(winpath "$f")" >/dev/null 2>&1 || warn "레지스트리 값을 넣지 못했어요: %s" "$(basename "$f")"; fi
+        # 없던 키를 지우라고 해도 실패로 나와요. 남아 있는데 못 지웠으면 두 계정이 섞이니 바꿨다고 하지 않아요
+        if ! w reg delete "$k" /f >/dev/null 2>&1; then
+          if w reg query "$k" >/dev/null 2>&1 || ! w reg query 'HKCU\Software' >/dev/null 2>&1; then bad=1; fi
+        fi
+        if [ -f "$f" ]; then w reg import "$(winpath "$f")" >/dev/null 2>&1 || { bad=1; warn "레지스트리 값을 넣지 못했어요: %s" "$(basename "$f")"; }; fi
       done
       wine_settle 2>/dev/null
-      if [ -n "$prev_new" ] && [ -f "$prev_new/meta" ]; then rm -rf "$ACCOUNTS_DIR/previous"; mv "$prev_new" "$ACCOUNTS_DIR/previous"; fi
+      if [ -n "$prev_new" ] && [ -f "$prev_new/meta" ]; then rm -rf "$ACCOUNTS_DIR/previous"; mv "$prev_new" "$ACCOUNTS_DIR/previous" || missed "keep the login from before the switch"; fi
+      [ $bad = 0 ] || die "로그인 정보를 넣지 못했어요."   # ‘직전 상태’로 돌아갈 수 있어요
       echo "account_used=$id" ;;
     delete)
       id="${2:-}"; case "$id" in ""|*/*|.*) die "계정 이름이 올바르지 않아요: %s" "$id" ;; esac

@@ -22,7 +22,8 @@ beta_fetch_manifest() { # 목록을 새로 받아요. 0 받음, 2 코드 없음/
     -o "$BETA_MANIFEST.new" -w '%{http_code}' "$BETA_API/v1/manifest" 2>/dev/null)" || rc=1
   rm -f "$a"
   if [ $rc = 0 ] && [ "$code" = 200 ] && plutil -convert json -o /dev/null "$BETA_MANIFEST.new" >/dev/null 2>&1; then
-    mv "$BETA_MANIFEST.new" "$BETA_MANIFEST"; return 0
+    mv "$BETA_MANIFEST.new" "$BETA_MANIFEST" || return 1
+    return 0
   fi
   rm -f "$BETA_MANIFEST.new"
   case "$code" in 401|403) rm -f "$BETA_MANIFEST"; return 2 ;; esac
@@ -91,11 +92,13 @@ beta_home_seed() {
   # 베타 앱이 그쪽 게임을 켜고 패치·설정도 그쪽에 써요. 런처의 작은 글 파일(prefix, wine, cache, logs 밖)과 레지스트리의 글꼴 경로.
   local f
   while IFS= read -r f; do
-    [ -n "$f" ] && SRC="$src/" DST="$APP_HOME/" perl -pi -e 's/\Q$ENV{SRC}\E/$ENV{DST}/g' "$f" 2>/dev/null || true
+    [ -n "$f" ] || continue   # 하나라도 못 바꾸면 그만둬요: 남은 경로가 정식 앱의 게임을 가리켜요
+    write_from "$f" env SRC="$src/" DST="$APP_HOME/" perl -pe 's/\Q$ENV{SRC}\E/$ENV{DST}/g' "$f" || die "정식 앱 데이터 폴더를 복제하지 못했어요 (APFS 디스크가 아니거나 자리가 모자라요)."
   done < <(find "$tmp" \( -path "$tmp/prefix" -o -path "$tmp/wine" -o -path "$tmp/cache" -o -path "$tmp/logs" -o -path "$tmp/accounts" -o -path "$tmp/backups" \) -prune \
              -o -type f -size -1024k -print 2>/dev/null | while IFS= read -r f; do LC_ALL=C grep -IlF "$src/" "$f" 2>/dev/null || true; done)
   for f in "$tmp"/prefix/*.reg; do
-    [ -f "$f" ] && SRC="\\\\$STABLE_HOME_NAME\\\\" DST="\\\\$APP_HOME_NAME\\\\" perl -pi -e 's/Application Support\Q$ENV{SRC}\E/Application Support$ENV{DST}/g' "$f" 2>/dev/null || true
+    [ -f "$f" ] || continue
+    write_from "$f" env SRC="\\\\$STABLE_HOME_NAME\\\\" DST="\\\\$APP_HOME_NAME\\\\" perl -pe 's/Application Support\Q$ENV{SRC}\E/Application Support$ENV{DST}/g' "$f" || die "정식 앱 데이터 폴더를 복제하지 못했어요 (APFS 디스크가 아니거나 자리가 모자라요)."
   done
   rm -f "$tmp/.beta-seeded-from"
   echo "$(date +%s) $src" > "$tmp/.beta-seeded-from"
@@ -104,8 +107,8 @@ beta_home_seed() {
   local aside="$APP_HOME.before-seed" i
   for i in 1 2 3 4 5; do
     if [ -e "$APP_HOME" ]; then
-      rm -rf "$aside"; mv "$APP_HOME" "$aside" 2>/dev/null || true
-      [ -f "$aside/.beta-code" ] && cp -p "$aside/.beta-code" "$tmp/.beta-code"
+      rm -rf "$aside"; mv "$APP_HOME" "$aside" 2>/dev/null || missed "move the new beta folder aside"
+      [ ! -f "$aside/.beta-code" ] || cp -p "$aside/.beta-code" "$tmp/.beta-code" || { mv "$aside" "$APP_HOME" || missed "put the beta folder back"; die "정식 앱 데이터 폴더를 복제하지 못했어요 (APFS 디스크가 아니거나 자리가 모자라요)."; }
     fi
     if perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$tmp" "$APP_HOME" 2>/dev/null; then break; fi
     [ $i = 5 ] && die "정식 앱 데이터 폴더를 복제하지 못했어요 (APFS 디스크가 아니거나 자리가 모자라요)."

@@ -172,7 +172,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   if [ -z "$inc" ] && ! game_up && [ -x "$WINE_DIR/bin/wine" ] && [ -d "$DRIVE_C" ] && gfx_probe_exe >/dev/null; then
     if [ -z "$gfx" ] || [ -n "$(find "$gfx" -mmin +1440 2>/dev/null)" ] ||
        ! head -n 1 "$gfx" | grep -F "engine=$(engine_current) runtime=$(runtime_active) " >/dev/null; then
-      ( cmd_gfx_probe ) >/dev/null 2>&1 || true
+      ( cmd_gfx_probe ) >/dev/null 2>&1 || missed "run the graphics check for the report"
     fi
   fi
   gfx="$(newest "$LOG_DIR"/gfx-probe-*.txt)"; ll="$(newest "$LOG_DIR"/launcher-*.log)"
@@ -226,6 +226,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl"
     if [ -s "$mg" ]; then report_tail "macOS GPU errors, last 45 min (kernel AGX lines and the game's Metal errors; counts first)" "$mg" 60; fi
     report_tail "Setup history (making the Windows environment)" "$SETUP_LOG" 60
+    report_tail "Steps that failed while the launcher went on" "$SOFT_ERRORS" 25
     report_tail "Hang report" "$hung" 30
     report_tail "GPU hang report" "$gc" 100
     report_tail "Crash record" "$cr" 80
@@ -268,7 +269,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
 INCIDENT_DIR="$LOG_DIR/incidents"
 INCIDENT_KEEP=10
 incident_capture() { # <종류>
-  ( cmd_report --incident "$1" ) >/dev/null 2>&1 || true
+  ( cmd_report --incident "$1" ) >/dev/null 2>&1 || missed "save a report of the $1"
 }
 incidents_prune() {
   local z
@@ -352,11 +353,11 @@ report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래
   crash="$(ue_crash_globs | while IFS= read -r p; do echo "$(stat -f%m "$p" 2>/dev/null || echo 0) $p"; done | sort -rn | head -n 1 | cut -d' ' -f2-)"
   while :; do
     rm -rf "${d:?}/report"; mkdir -p "$d/report/logs"
-    cp "$f" "$d/report/report.txt"
+    cp "$f" "$d/report/report.txt" || { rm -rf "$d"; return 1; }
     report_zip_add "$6"; report_zip_add "$7"
     while IFS= read -r p; do report_zip_add "$p"; done < <(ls -t "$LOG_DIR"/launcher-*.log 2>/dev/null | head -n 2; ls -t "$LOG_DIR"/play-*.log 2>/dev/null | head -n 3)
     [ -z "$8" ] || report_zip_add "$8" "game-$(basename "$8")"
-    report_zip_add "$LOG_DIR/fsrmfx.log"
+    report_zip_add "$LOG_DIR/fsrmfx.log"; report_zip_add "$SOFT_ERRORS"
     report_zip_add "$2"; report_zip_add "$3"; report_zip_add "$4"; report_zip_add "$5"
     report_zip_add "$9"; report_zip_add "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)"
     report_zip_add "$PERF_SERIES" perf-series.txt; report_zip_add "$PERF_SERIES.prev" perf-series-before.txt

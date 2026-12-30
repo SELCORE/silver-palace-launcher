@@ -62,7 +62,7 @@ mem_low_check() { # <지금> <게임 MB|->  0 = 표시를 남겼어요 (이 판�
     mem_low_n=$((mem_low_n + 1))
   else mem_low_n=0; fi
   [ "$mem_low_n" -ge $MEM_LOW_CHECKS ] || return 1
-  write_from "$MEMLOW_FLAG" echo "$1 $2" 2>/dev/null || true
+  write_from "$MEMLOW_FLAG" echo "$1 $2" 2>/dev/null || missed "note that the memory ran low"
 }
 # 그 뒤에 메모리 지킴이가 게임을 껐나요
 mem_quit_since() { # <epoch 초>

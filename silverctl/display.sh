@@ -16,6 +16,12 @@ display_res_put() { # <화면> <가로x세로> <프레임 제한> <Hz>
   mkdir -p "$APP_HOME"
   write_from "$DISPLAY_RES" display_res_with "$@"
 }
+display_put() { # <가로> <세로> <프레임> <지금 프레임> <설정 파일>
+  local key
+  for key in ResolutionSizeX LastUserConfirmedResolutionSizeX DesiredScreenWidth LastUserConfirmedDesiredScreenWidth; do ini_set "$5" /Script/Engine.GameUserSettings "$key" "$1" || return 1; done
+  for key in ResolutionSizeY LastUserConfirmedResolutionSizeY DesiredScreenHeight LastUserConfirmedDesiredScreenHeight; do ini_set "$5" /Script/Engine.GameUserSettings "$key" "$2" || return 1; done
+  [ "$3" = "$4" ] || ini_set "$5" /Script/Engine.GameUserSettings FrameRateLimit "$3.000000"
+}
 display_auto_apply() {
   local f k last w h p cur fps keep hz rec rw rh rfps lrec lfps lhz tw th tmp=0
   [ "$(setting display_auto)" = 1 ] || return 0
@@ -50,11 +56,8 @@ display_auto_apply() {
   else [[ "$rfps" =~ ^[0-9]+$ ]] || rfps="$fps"; keep="$rfps"; fi
   [[ "$rw" =~ ^[0-9]+$ ]] && [[ "$rh" =~ ^[0-9]+$ ]] && [ "$rw" -ge 640 ] && [ "$rh" -ge 360 ] || { echo "$k" > "$DISPLAY_LAST"; return 0; }
   if [ "${rw}x$rh" != "$cur" ] || [ "$rfps" != "$fps" ]; then
-    ( config_backup auto ) >/dev/null 2>&1 || true
-    local key
-    for key in ResolutionSizeX LastUserConfirmedResolutionSizeX DesiredScreenWidth LastUserConfirmedDesiredScreenWidth; do ini_set "$f" /Script/Engine.GameUserSettings "$key" "$rw"; done
-    for key in ResolutionSizeY LastUserConfirmedResolutionSizeY DesiredScreenHeight LastUserConfirmedDesiredScreenHeight; do ini_set "$f" /Script/Engine.GameUserSettings "$key" "$rh"; done
-    if [ "$rfps" != "$fps" ]; then ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$rfps.000000"; fi
+    ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before fitting them to the display"
+    ini_all "$f" display_put "$rw" "$rh" "$rfps" "$fps" || return 1   # 못 바꿨으면 화면을 적어 두지 않아서 다음에 다시 해요
     say "화면이 바뀌어서 게임 해상도를 %s로 맞췄어요." "${rw}x$rh"
     echo "display_auto=${rw}x$rh $rfps"
   fi
