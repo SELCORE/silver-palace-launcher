@@ -2,7 +2,7 @@
 # The game quits itself after it downloaded a hotfix and the official launcher starts it again. The hidden launcher
 # must still be there then, and if it isn't the game is started again once. But never after the player quit it.
 # Real play watch on fake processes, temp folders, no Wine, no game. About 2 minutes.
-#   test/hotfix-restart.sh         CTL=<other silverctl.sh>
+#   test/hotfix-restart.sh         CTL=<other silverctl.sh>   CORE_FILE=<silvercore>
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"
@@ -38,8 +38,10 @@ mk() { # <name>
 }
 STUB='game_pid() { pgrep -f "$GAME_PAT" | head -1 || true; }; wine_running() { game_up || launcher_up; }; spwin() { :; }; gamewin_now() { return 1; }; front_pid() { echo 1; }
   mem_guard_check() { return 1; }; wine_mem_sample() { echo "1 1 1 1"; }; gpu_live_start() { :; }; dl_state() { echo done; }; launcher_bg() { :; }; LAUNCHER_CLOSE_MIN_UP=5'
+# CORE_FILE: the Swift side looks (it alone, the shell doesn't take over)
+export CORE_DIR=""; if [ -n "${CORE_FILE:-}" ]; then cp "$CORE_FILE" "$T/silvercore"; CORE_DIR="$T"; export SILVER_CORE=only; fi
 # a file, not bash -c: BASH_SOURCE can be empty there in mac's bash 3.2
-printf '%s\n' '. "$1"; LAUNCHER_PAT="FakeLauncher-$2-$RUN-x"; GAME_PAT="FakeGame-$2-$RUN-x"' "$STUB" 'eval "$3"' > "$T/run.sh"
+printf '%s\n' '. "$1"; LAUNCHER_PAT="FakeLauncher-$2-$RUN-x"; GAME_PAT="FakeGame-$2-$RUN-x"; GAME_WINDOW_PAT="$GAME_PAT"; GAME_STARTER_PAT="$GAME_PAT"; if [ -n "$CORE_DIR" ]; then SELF_DIR="$CORE_DIR"; fi' "$STUB" 'eval "$3"' > "$T/run.sh"
 fn() { ( cd "$D" && HOME="$D/user" SILVER_HOME="$D/home" /bin/bash "$T/run.sh" "$T/lib.sh" "$(basename "$D")" "$1" ) 2>&1; }
 play() { # <name> <launcher|alone> <game.sh arguments after the saved folder>
   mk "$1"; local n="$1" how="$2"; shift 2

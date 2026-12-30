@@ -22,7 +22,7 @@ run() { local core="$1"; shift; CORE_DIR="$T" SAVED="$T/saved" SILVER_CORE="$cor
 code_of() { local b; b="$(base64 | tr -d '\n=' | tr '+/' '-_')"; echo "SPP1-$b-$(printf '%s' "$b" | shasum -a 256 | cut -c1-8)"; }   # any text as a code with the right checksum
 same() { # <name> <function and arguments>   what they say, errors too, and whether it works
   local name="$1" core rc; shift
-  for core in $SIDES; do run $core "$@" > "$T/r.$core" 2>&1; rc=$?; echo "end $((rc != 0))" >> "$T/r.$core"; done
+  for core in $SIDES; do run $core "$@" > "$T/r.$core" 2>&1; rc=$?; LC_ALL=C sed -i.bak '/ignored null byte in input$/d' "$T/r.$core"; echo "end $((rc != 0))" >> "$T/r.$core"; done
   for core in $SIDES; do is "$name, $core" "$(cat "$T/r.$core")" "$(cat "$T/r.shell")"; done
 }
 ini() { # <round>  one of the game's settings files, more or less whole
@@ -45,7 +45,8 @@ same "with line breaks in it" cmd_profile show " ${C:0:20}"$'\n\t'"${C:20:9}"$'\
 is "line breaks don't matter" "$(grep -c '^profile_item=engine=d3dmetal$' "$T/r.shell")" 1
 for c in "" x SPP1- "${C%?}" "${C#S}" "${C:0:40}" "SPP2${C#SPP1}" "${C/-/}" "$C$C" "${C}0" "${C%????}ffff" "${C:0:12}x${C:13}" "SPP1-abc-12345678" "${C/A/한}" "$C"$'\037'"home=/x" "%s %n $C" '!x'; do same "broken: ${c:0:16}" cmd_profile show "$c"; done
 is "a wrong one is refused" "$(tail -n 1 "$T/r.shell")" "end 1"
-B=QUJDREVGR0hJ; for b in ${B}K $B ${B}KL ${B}KLM; do same "letters missing ${#b}" cmd_profile show "SPP1-$b-$(printf '%s' $b | shasum -a 256 | cut -c1-8)"; done
+B=QUJDREVGR0hJ; for b in ${B}K $B ${B}KA ${B}KLM; do   # whole letters only: some base64 programs refuse left over bits, others drop them
+  same "letters missing ${#b}" cmd_profile show "SPP1-$b-$(printf '%s' $b | shasum -a 256 | cut -c1-8)"; done
 { for n in $(seq 1 150); do echo "g.sg.ShadowQuality=$n"; done; } > "$T/long"; same "nearly too long" cmd_profile show "$(head -c 2239 "$T/long" | code_of)"; is "that is read" "$(tail -n 1 "$T/r.shell")" "end 0"
 same "too long" cmd_profile show "$(head -c 2300 "$T/long" | code_of)"; is "that isn't" "$(tail -n 1 "$T/r.shell")" "end 1"
 printf 'engine=d3dmetal\ntpshell=0\nproxy=http://x\nenv_vars=A=1\ndx metalfx=1\ng.sg.ShadowQuality sg.EffectsQuality=1\ng.Evil=1\ndx=$(id)\nmetalfx=1;id\nretina=1\r\nchip=<b>M9</b>/../etc and much more than fits\nmacos=27\nmem=8\nmem=-8\ng.bUseVSync=True\ng.bUseVSync=true\ng.FrameRateLimit=-1\ng.FrameRateLimit=1.2.3\ng.sg.ShadowQuality=.5\n=x\nv=\ndx=12345678901234567\nx' > "$T/evil"

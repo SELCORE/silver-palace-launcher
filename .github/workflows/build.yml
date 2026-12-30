@@ -41,13 +41,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, watching, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery, game-settings and snapshots kill at a file command)
         if: contains(fromJSON('["poll-cost", "wine-recovery", "game-settings", "snapshots"]'), matrix.test)
         run: command -v strace || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
       - run: ./test/${{ matrix.test }}.sh
+      - name: hotfix-restart once more, with the Swift side looking at the game
+        if: ${{ !cancelled() && matrix.test == 'hotfix-restart' }}
+        run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/hotfix-restart.sh
       - name: runtime-break once more, with the Swift side changing Wine
         if: ${{ !cancelled() && matrix.test == 'wine-recovery' }}
         run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
@@ -77,6 +80,9 @@ jobs:
       - name: Both sides make the same numbers from the records of a game (made up and damaged ones)
         if: ${{ !cancelled() }}
         run: ROUNDS=40 ./test/play-numbers.sh
+      - name: Both sides see the same when they watch a game (fake processes, made up logs)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=15 ./test/watching.sh
       - name: Both sides follow a game start the same way (made up lines)
         if: ${{ !cancelled() }}
         run: ./test/start-follow.sh

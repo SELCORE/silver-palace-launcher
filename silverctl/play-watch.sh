@@ -40,6 +40,36 @@ game_log() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것
   done
   echo "$best"
 }
+# 감시꾼이 3초마다 보는 것을 한 번에: 게임 프로세스, 게임 로그가 조용해진 지 몇 초, macOS가 남긴 GPU 오류 줄 (Swift 판: core/Watching.swift)
+look_pid=""; look_log=""; look_quiet=""; look_fault=0; look_ignored=0; look_bytes=0
+watch_look() { # <지금>
+  local CORE_FACTS="" l now="$1" gpu=0
+  if [ -f "$GPU_LIVE" ] && [ -f "$GPU_LIVE_PID" ]; then gpu=1; fi
+  if core_on; then
+    core_fact window_pattern "$GAME_WINDOW_PAT"; core_fact starter_pattern "$GAME_STARTER_PAT"
+    core_fact now "$now"; core_fact gpu_live "$gpu"; core_fact game_folder "$(game_dir)"
+  fi
+  look_pid=""; look_log=""; look_quiet=""; look_gpu_none
+  while IFS= read -r l; do
+    case "$l" in
+      pid=*) look_pid="${l#*=}" ;; log=*) look_log="${l#*=}" ;; log_quiet=*) look_quiet="${l#*=}" ;;
+      gpu_fault=*) look_fault="${l#*=}" ;; gpu_ignored=*) look_ignored="${l#*=}" ;; gpu_bytes=*) look_bytes="${l#*=}" ;;
+    esac
+  done < <(core_answer watch-look watch_look_lines)
+}
+look_gpu_none() { look_fault=0; look_ignored=0; look_bytes=0; }
+watch_look_lines() {
+  local lg t="" n=0 fault=0 size=0
+  echo "pid=$(game_pid)"
+  lg="$(game_log)"; if [ -n "$lg" ]; then t=$(( now - $(stat -f%m "$lg" 2>/dev/null || echo 0) )); fi
+  echo "log=$lg"; echo "log_quiet=$t"
+  if [ "$gpu" = 1 ]; then
+    if LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE" 2>/dev/null; then fault=1; fi
+    n="$(LC_ALL=C grep -ac 'SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    size="$(file_size "$GPU_LIVE")"
+  fi
+  echo "gpu_fault=$fault"; echo "gpu_ignored=$n"; echo "gpu_bytes=$size"
+}
 hang_mark() { # <pid> <cpu> <게임 로그>
   local f; mkdir -p "$LOG_DIR" "$PLAY_DIR"
   f="$LOG_DIR/hang-$(date +%Y%m%d-%H%M%S).txt"
@@ -53,7 +83,7 @@ hang_mark() { # <pid> <cpu> <게임 로그>
 }
 cmd_play_watch() {
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
-  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
+  local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
   local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
@@ -87,9 +117,10 @@ cmd_play_watch() {
   sensors_start
   keep_awake_on -d   # 컨트롤러로만 놀 때 화면 보호기나 화면 꺼짐이 끼어들지 않게 (게임이 꺼지면 이 감시꾼과 함께 끝나요)
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
-  while game_up || game_respawned; do
+  while [ -n "$pid" ] || game_up || game_respawned; do   # 방금 본 게임은 3초 뒤에 다시 봐요. 안 보이면 여기서 한 번 더 확인해요
     sleep 3
-    now="$(date +%s)"
+    t="$(date +%s)"; watch_look "$t"; pid="$look_pid"; [ -n "$pid" ] || continue
+    now=$t   # 판의 끝은 게임을 마지막으로 본 때예요
     if [ $((now - hb)) -ge 30 ]; then
       echo "$start $now" > "$PLAY_OPEN"; hb=$now
       # 숨긴 공식 실행기는 게임 창이 뜨고 곧 꺼요 (launcher-close-soon). 여기서는 30초마다 다시 봐서, 게임 창이 늦게
@@ -98,14 +129,13 @@ cmd_play_watch() {
       want="$(launcher_after_game)"
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
     fi
-    pid="$(game_pid)"; [ -n "$pid" ] || continue
     # 게임 프로세스가 바뀌면(공식 실행기가 다시 띄운 경우) 그 pid로 다시 받아요
     if [ "$pid" != "$glp" ]; then
       # 앞 프로세스가 없어졌으면 게임이 스스로 다시 켜진 거예요 (맨 위 exe에서 Shipping exe로 바뀐 거면 둘 다 살아 있어요).
       # 앞 게임의 멈춤 표시와 기준값을 새 게임에 쓰지 않아요
       if [ -n "$glp" ] && ! kill -0 "$glp" 2>/dev/null; then
         [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
-        pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"
+        pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"; look_gpu_none
         play_restart_note "game restarted itself (pid $glp -> $pid)"
       fi
       gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_n=0
@@ -141,8 +171,7 @@ cmd_play_watch() {
       fi
     fi
     cpu="$(ps -o %cpu= -p "$pid" 2>/dev/null | tr -d ' ' || true)"; cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
-    quiet=1; lg="$(game_log)"
-    if [ -n "$lg" ]; then t="$(stat -f%m "$lg" 2>/dev/null || echo 0)"; [ $((now - t)) -ge $HANG_QUIET ] || quiet=0; fi
+    quiet=1; lg="$look_log"; if [ -n "$look_quiet" ] && [ "$look_quiet" -lt $HANG_QUIET ]; then quiet=0; fi
     fp="$(front_pid)"
     # 게임 창이 뒤에 있으면 일부러 쉬는 걸 수 있어서, 처음 멈춤은 게임이 맨 앞일 때만 세요
     if [ "$cpu" -lt $HANG_CPU ] && [ $quiet = 1 ] && { [ $hung = 1 ] || [ "$fp" = "$pid" ]; }; then
@@ -211,7 +240,7 @@ cmd_play_watch() {
   # 판 중간에 이미 떴으면(화면 멈춤, 멈춤 감지) 또 뜨지 않아요.
   if [ $inc_done = 0 ]; then
     k=""
-    if flag_since "$GPUCRASH_FLAG" "$start"; then k=gpu-crash
+    if flag_since "$GPUCRASH_FLAG" "$start"; then k="gpu-crash"
     elif flag_since "$CRASH_FLAG" "$start"; then k=crash
     elif flag_since "$AUTOQUIT_FLAG" "$start"; then k=hang-quit
     elif flag_since "$MEMQUIT_FLAG" "$start"; then k=memory; fi
@@ -241,7 +270,16 @@ game_saved_dirs() {
   for d in "$(game_dir)/SilverPalace/Saved" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved; do [ -d "$d" ] && echo "$d"; done
   return 0
 }
+update_answer() { # <명령> <셸 판 함수>  yes=1이면 0. core/Watching.swift
+  [ "$(core_answer "$1" "$2")" = yes=1 ]
+}
+update_facts() { CORE_FACTS=""; if core_on; then core_fact now "$(date +%s)"; core_fact game_folder "$(game_dir)"; fi; }
 game_patching() { # <초>  그 안에 게임이 받은 업데이트 파일이 있어요
+  local CORE_FACTS within="$1"
+  update_facts; core_fact within "$within"; update_answer game-patching game_patching_lines
+}
+game_patching_lines() { if game_patching_look "$within"; then echo yes=1; else echo yes=0; fi; }
+game_patching_look() {
   local s d
   while IFS= read -r s; do
     for d in PersistentDownloadDir StartupDownloadDir Paks; do
@@ -253,9 +291,14 @@ game_patching() { # <초>  그 안에 게임이 받은 업데이트 파일이 �
 # 지금 켜져 있는 게임의 버전 확인이 끝났고 받은 업데이트도 없나요? 그래야 공식 실행기를 꺼도 돼요.
 # 확인이 끝나면 게임이 Version.txt를 새로 써요 (켜고 40~70초 뒤, 받을 게 있으면 받기 시작할 때도 써서 20초 더 지켜봐요).
 update_settled() {
-  local age s v f=0; age="$(game_age)"
+  local CORE_FACTS age; age="$(game_age)"
   [ "$age" -gt 0 ] || return 1
-  if game_patching "$(( age < UPDATE_QUIET ? age : UPDATE_QUIET ))"; then return 1; fi
+  update_facts; core_fact age "$age"; core_fact quiet "$UPDATE_QUIET"; update_answer update-settled update_settled_lines
+}
+update_settled_lines() { if update_settled_look; then echo yes=1; else echo yes=0; fi; }
+update_settled_look() {
+  local s v f=0
+  if game_patching_look "$(( age < UPDATE_QUIET ? age : UPDATE_QUIET ))"; then return 1; fi
   [ "$age" -lt "$UPDATE_QUIET" ] || return 0
   while IFS= read -r s; do
     v="$s/Version/Version.txt"; [ -f "$v" ] || continue

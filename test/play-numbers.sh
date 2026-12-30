@@ -16,11 +16,11 @@ export HOME="$T/user" SILVER_HOME="$T/a home"; P="$SILVER_HOME/playtime"; mkdir 
 ./test/one-file.sh --lib > "$T/lib.sh"
 PASS=0 FAIL=0
 is() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); [ $FAIL -gt 10 ] || printf '  FAIL %s\n    got  %s\n    want %s\n' "$1" "$2" "$3"; fi; }
-RUN='. "$1"; SELF_DIR="$CORE_DIR"; game_up() { return 1; }; play_close_stale() { :; }; eval "$2"'
+RUN='. "$1"; SELF_DIR="$CORE_DIR"; game_up() { return 1; }; play_close_stale() { :; }; if [ -n "${AT:-}" ]; then date() { case "$*" in +%s) echo "$AT" ;; *) command date "$@" ;; esac; }; fi; eval "$2"'
 run() { CORE_DIR="$T" SILVER_CORE="$1" /bin/bash -c "$RUN" _ "$T/lib.sh" "$2" 2>&1; }
 ALL='echo "- hud"; hud_fps "$PLAY_DIR/hud" 0 -1; hud_fps "$PLAY_DIR/hud" 300 -1; hud_fps "$PLAY_DIR/hud" 0 500; hud_fps "$PLAY_DIR/hud" 999999 7; hud_fps "$PLAY_DIR/none" 0 7
-  echo "- sensors"; sensors_since 0; sensors_since 1798000300; echo "- history"; date() { echo 1798000000; }; fps_history_add; tail -n 1 "$FPS_HISTORY"
-  echo "- stats"; session_stats_line "$PERF_SERIES" 1798000000; SILVER_SAFE=1 session_stats_line "$PERF_SERIES" 5; echo "- compare"; cmd_compare; echo "- report"; perf_summary "$PERF_SERIES" 5; perf_report; unset -f date; echo "- time"; cmd_playtime'
+  echo "- sensors"; sensors_since 0; sensors_since 1798000300; echo "- history"; fps_history_add; tail -n 1 "$FPS_HISTORY" 2>/dev/null
+  echo "- stats"; session_stats_line "$PERF_SERIES" 1798000000; SILVER_SAFE=1 session_stats_line "$PERF_SERIES" 5; echo "- compare"; cmd_compare; echo "- report"; perf_summary "$PERF_SERIES" 5; perf_report; echo "- time"; cmd_playtime'
 rm -f "${P:?}"/*; run shell "$ALL" > "$T/a"; for core in $SIDES; do rm -f "${P:?}"/*; is "no records at all, $core" "$(run $core "$ALL")" "$(cat "$T/a")"; done
 
 records() { # <round>  records with a word here and there that doesn't belong. the same ones every time
@@ -47,7 +47,7 @@ records() { # <round>  records with a word here and there that doesn't belong. t
 NOW="$(date +%s)"
 one() { # <round>
   local core
-  for core in $SIDES; do records "$1"; run $core "$ALL" | sed -E '/^playtime_(total|today|week|last)=/s/[0-9]([^0-9]|$)/_\1/g' > "$T/$1.$core"; done
+  for core in $SIDES; do records "$1"; find "$P" -type f -exec touch -t 202612300100 {} +; AT="$NOW" run $core "$ALL" > "$T/$1.$core"; done
   for core in $SIDES; do cmp -s "$T/$1.shell" "$T/$1.$core" || { echo "round $1, $core:"; diff "$T/$1.shell" "$T/$1.$core" | head -6; }; done > "$T/$1.diff"
 }
 for ((r = 1; r <= ${ROUNDS:-100}; r++)); do one $r; is "made up records $r" "$(cat "$T/$r.diff")" ""; done

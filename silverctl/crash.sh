@@ -123,19 +123,18 @@ gpu_live_start() { # <게임 pid>
 # 파일이 GPU_LIVE_MAX바이트를 넘으면 받기를 그만둬요 (기록과 보고서에는 그때까지 받은 줄이면 충분해요).
 GPU_STALL_SECS=10
 GPU_LIVE_MAX=8000000
-gpu_live_check() { # <지금> ; 상태는 전역 gls_first, gls_n
-  local n
+gpu_live_check() { # <지금> ; 상태는 전역 gls_first, gls_n, 본 것은 watch_look이 look_*에 둬요
+  local n="$look_ignored"
   [ -f "$GPU_LIVE" ] || return 0
   [ -f "$GPU_LIVE_PID" ] || return 0   # 이번 판은 이미 그만 받았어요
   # D3DMetal이 fault를 남기면 그 판은 그림이 바로 멈췄어요 (12/20 16:35): 기다리지 않고 멈춤으로 봐요
-  if LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE" 2>/dev/null; then
+  if [ "$look_fault" = 1 ]; then
     # MetalFX/Metal 4 멈춤 수에는 넣지 않아요 (레이 트레이싱 쪽 안내가 따로 떠요). 그 순간의 로그만 떠 둬요
     if [ ! -f "$GPUSTALL_FLAG" ]; then echo "$1" > "$GPUSTALL_FLAG"; incident_capture gpu-fault & inc_done=1; fi
     gpu_live_stop; return 0
   fi
-  n="$(LC_ALL=C grep -ac 'SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
   # 8MB가 차도록 버린 작업이면 잠깐 걸린 게 아니에요 (맥 12/20: 시작하고 6-7초 만에 찼어요): 10초를 기다리지 않고 남겨요
-  if [ "$(stat -f%z "$GPU_LIVE" 2>/dev/null || echo 0)" -gt $GPU_LIVE_MAX ]; then
+  if [ "$look_bytes" -gt $GPU_LIVE_MAX ]; then
     if [ "$n" -gt 0 ] && [ ! -f "$GPUSTALL_FLAG" ]; then echo "$1" > "$GPUSTALL_FLAG"; gpu_stalled "$1"; fi
     gpu_live_stop; return 0
   fi
