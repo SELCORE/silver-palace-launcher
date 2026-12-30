@@ -1,5 +1,5 @@
 // Recording mode (cursor, notifications), the Wine build comparison sheet and their settings rows.
-// The game start side (HUD, fixed frame rate, safe mode, crash cause) lives in silverctl.sh; Runner in Launcher.swift
+// The game start side (HUD, fixed frame rate, safe mode, crash cause) lives in silverctl.sh; Runner in RunnerCrash.swift and RunnerPlay.swift
 // reads its status lines.
 
 import AppKit

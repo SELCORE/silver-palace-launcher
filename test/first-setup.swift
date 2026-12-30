@@ -235,7 +235,7 @@ import SwiftUI
                 ("unpacking", { downloading("installing", tenths: 300) }), ("stalled", { downloading("stalled") }), ("scheduled", { downloading("scheduled") })]
             for (name, go) in states {
                 go()
-                // the card is 330 wide with 12 on both sides, and has room for two lines (statusCard in Launcher.swift)
+                // the card is 330 wide with 12 on both sides, and has room for two lines (statusCard in MainBar.swift)
                 let font = NSFont.systemFont(ofSize: 11), room: CGFloat = 330 - 24
                 let box = (r.downloadDetail as NSString).boundingRect(with: CGSize(width: room, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
                 ok("\(AppLanguage.current.rawValue) \(name): fits the card", box.height < 3 * 13, "\(Int(box.height)) high: \(r.downloadDetail)")

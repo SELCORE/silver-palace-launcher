@@ -338,7 +338,7 @@ enum Screenshot {
                 }
             }
         }
-        try? p.run()
+        if !Missed.log("take a screenshot", p.run) { NSSound.beep() }
     }
 }
 

@@ -1204,3 +1204,5 @@
 "계정이 정지될 수 있어요." = "Your account could get banned.";
 "게임이 멈출 수 있어요." = "The game could freeze.";
 "MetalFX 업스케일러를 먼저 켜 주세요." = "Turn on the MetalFX upscaler first.";
+"예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Couldn't bring over every file from the old Windows environment. The files are still there. Check your disk space and press Fix Automatically: %@";
+"Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Some Wine processes didn't quit. Try again in a moment, and if that doesn't help, restart your Mac.";

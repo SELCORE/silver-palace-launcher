@@ -123,13 +123,13 @@ snap_auto() {
     if [ "$age" -ge 0 ] && [ "$age" -lt $SNAP_DAY ]; then return 0; fi
     [ "$(fs_type "$APP_HOME")" = apfs ] || return 0   # 복제가 안 되는 디스크에서는 판이 바뀔 때만 떠요 (통째로 복사돼요)
   fi
-  snap_make patch >/dev/null || return 0
+  snap_make patch >/dev/null || return 0   # lint: ok dies-in-or everyone calls this in ( ), a start goes on without a snapshot
   snap_prune
 }
 snap_before_wine() { # Wine을 바꾸기 직전에
   { [ -d "$DRIVE_C/windows" ] && prefix_ok; } || return 0
   prefix_stop
-  snap_make wine >/dev/null || return 0
+  snap_make wine >/dev/null || return 0   # lint: ok dies-in-or everyone calls this in ( ), a start goes on without a snapshot
   snap_prune
 }
 snap_check_id() {
@@ -237,7 +237,7 @@ cmd_snapshot() { # make | restore <id> | delete <id>
       snap_prune "$id"
       echo "$$ $id" | write_file "$SNAP_JOURNAL" || die "스냅샷으로 되돌리지 못했어요. 원래 상태는 그대로예요."
       if ! snap_put "$id"; then
-        echo "$$ $undo" | write_file "$SNAP_JOURNAL" || true
+        echo "$$ $undo" | write_file "$SNAP_JOURNAL" || true   # lint: ok swallowed the old journal stays, and the next command finishes that restore
         if snap_put "$undo"; then rm -f "${SNAP_JOURNAL:?}"; die "스냅샷으로 되돌리지 못했어요. 원래 상태는 그대로예요."; fi
         die "스냅샷으로 되돌리지 못했어요. 저장 공간을 비우고 런처를 다시 열면 마저 정리해요."
       fi

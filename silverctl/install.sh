@@ -126,7 +126,7 @@ cmd_get_installer() {
   download "$final" "$part" "공식 설치 파일" || { rm -f "$part"; die "공식 설치 파일을 받지 못했어요."; }
   [ "$(stat -f%z "$part" 2>/dev/null || echo 0)" = "$total" ] || { rm -f "$part"; die "받은 설치 파일의 크기가 맞지 않아요."; }
   [ "$(head -c2 "$part")" = MZ ] || { rm -f "$part"; die "받은 파일이 Windows 설치 파일이 아니에요."; }
-  mv -f "$part" "$INSTALLER_DIR/$name"
+  mv -f "$part" "$INSTALLER_DIR/$name" || die "공식 설치 파일을 받지 못했어요."
   INSTALLER_GOT="$INSTALLER_DIR/$name"; echo "installer=$INSTALLER_GOT"
 }
 # 다운로드 단추: 공식 실행기가 없으면 설치 파일(받아 둔 것이 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
@@ -327,7 +327,7 @@ cmd_setup() { # [--accept-d3dmetal]  --accept-d3dmetal: 사용자가 앱에서 A
   SETUP_STEP="wine download"; [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
   SETUP_STEP="windows environment"; cmd_init_prefix
   SETUP_STEP="graphics"
-  if ! d3dmetal_have && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
+  if ! d3dmetal_have && [ -n "$(gptk_find)" ]; then ( cmd_gptk_import ) 2>/dev/null || { missed "import D3DMetal during setup"; warn "D3DMetal을 가져오지 못했어요."; }; fi
   [ "${1:-}" != --accept-d3dmetal ] || d3dmetal_fetch
   engine_settle
   note "엔진: %s" "$(engine_current)"

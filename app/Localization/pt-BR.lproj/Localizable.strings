@@ -1204,3 +1204,5 @@
 "계정이 정지될 수 있어요." = "Sua conta pode ser banida.";
 "게임이 멈출 수 있어요." = "O jogo pode travar.";
 "MetalFX 업스케일러를 먼저 켜 주세요." = "Ative primeiro o upscaler MetalFX.";
+"예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Não foi possível trazer todos os arquivos do ambiente Windows antigo. Eles continuam lá. Verifique o espaço em disco e clique em “Corrigir automaticamente”: %@";
+"Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Alguns processos do Wine não foram encerrados. Tente de novo em instantes e, se não resolver, reinicie o Mac.";

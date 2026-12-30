@@ -125,7 +125,7 @@ struct SnapshotStore {
         } catch { try? new.removeAll(); throw error }
 
         if windows.isFolder { try old.removeAll(); try windows.move(to: old) }
-        do { try new.move(to: windows) } catch { try? old.move(to: windows); throw error }
+        do { try new.move(to: windows) } catch { try? old.move(to: windows); throw error }   // lint: ok swift-try the next try puts it back first
         for name in Self.registry {
             let draft = prefix / (name + ".snap-new")
             if draft.isFile { try draft.move(to: prefix / name) } else { (prefix / name).remove() }

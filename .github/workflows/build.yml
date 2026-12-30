@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -173,6 +173,9 @@ jobs:
       - name: The links in the main window fit in every language (app/WrapRow.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/wrap-row.sh
+      - name: Nothing that failed is taken for done, full disk or stuck Wine (temp folders, no wine)
+        if: ${{ !cancelled() }}
+        run: ./test/hidden-errors.sh
       - name: The Install button goes through everything, and on when a part breaks (temp folders, no wine, no network)
         if: ${{ !cancelled() }}
         run: ./test/first-install.sh
