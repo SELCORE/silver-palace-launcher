@@ -13,7 +13,7 @@ import SwiftUI
         ok("one wider than the room gets its own line", lines([20, 200, 20], 100) == [0..<1, 1..<2, 2..<3])
         ok("no limit", lines([500, 500], .infinity) == [0..<2])
 
-        // 960 wide, minus the padding, the card, the two buttons and the gaps between them (bottomBar in Launcher.swift)
+        // 960 wide, minus the padding, the card, the two buttons and the gaps between them (bottomBar in MainBar.swift)
         let room: CGFloat = 960 - 44 - 330 - 300 - 40, bar: CGFloat = 124
         func text(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat {
             (s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width
