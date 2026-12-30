@@ -56,12 +56,13 @@ struct Path: Hashable {
         return out.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }
     }
 
-    /// The whole file, or its first `limit` bytes. nil when it isn't a file we may read.
-    func read(limit: Int = .max) -> Text? {
+    /// The whole file, or `limit` bytes of it from `start` on. nil when it isn't a file we may read.
+    func read(from start: Int = 0, limit: Int = .max) -> Text? {
         guard isFile else { return nil }
         let fd = withCPath { open($0, O_RDONLY | O_CLOEXEC) }
         guard fd >= 0 else { return nil }
         defer { close(fd) }
+        if start > 0 { lseek(fd, off_t(start), SEEK_SET) }
         var out: [UInt8] = [], buffer = [UInt8](repeating: 0, count: 16384)
         while out.count < limit {
             let want = min(buffer.count, limit - out.count)
@@ -105,9 +106,15 @@ func cFormat(_ format: String, _ value: Double) -> Text {
 }
 
 /// The number a word starts with, written like awk writes it: whole numbers as they are, others with six digits.
-func plainNumber(_ word: Text) -> Text {
-    let v = word.leadingNumber
+func plainNumber(_ word: Text) -> Text { plainNumber(word.leadingNumber) }
+func plainNumber(_ v: Double) -> Text {
     return Int(exactly: v).map { Text($0) } ?? cFormat("%.6g", v)
+}
+
+/// Without what is behind the dot, like awk's %d.
+func cutNumber(_ value: Double) -> Text {
+    let whole = value.rounded(.towardZero)
+    return whole == 0 ? "0" : cFormat("%.0f", whole)   // never "-0"
 }
 
 /// 0:00 today, on this Mac's clock.

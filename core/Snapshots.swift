@@ -30,9 +30,6 @@ struct Snapshot {
     /// The system files of the arm64 Wine and the normal one don't mix.
     func fits(_ arch: Text) -> Bool { wasWhole && self.arch == arch && (folder / "windows/system32/kernel32.dll").hasContent }
 }
-private extension Text {
-    var isAllDigits: Bool { !isEmpty && bytes.allSatisfy(\.isDigit) }
-}
 
 /// The files of the snapshots. Every step may be cut off anywhere and done again from the start, by this or by the shell.
 struct SnapshotStore {

@@ -13,7 +13,9 @@ func environment(_ name: String) -> Text {
 /// An answer that takes this long never comes (a disk that doesn't answer): end, so that the shell answers. Only for the
 /// commands that just look. The ones that change files may need long, and following a start does.
 func limitTime(_ command: String) {
-    guard ["status", "settings", "download-status", "processes", "snapshots", "settings-code", "read-settings-code", "hang"].contains(command) else { return }
+    let looking: Set = ["status", "settings", "download-status", "processes", "snapshots", "settings-code", "read-settings-code",
+                        "hud-fps", "sensors-since", "fps-history", "session-stats", "compare", "game-summary", "playtime", "hang"]
+    guard looking.contains(command) else { return }
     signal(SIGALRM, SIG_DFL)
     alarm(20)
 }
@@ -29,6 +31,13 @@ func run(_ command: String, _ facts: Facts) throws -> Report {
     case "recover-wine": return try recoverWine(facts, home: home)
     case "follow-start": return try followStart(facts, home: home)
     case "game-settings": return try applyGameSettings(facts, home: home, settings: settings)
+    case "hud-fps": return try hudFPS(facts)
+    case "sensors-since": return try sensorsSince(facts, home: home)
+    case "fps-history": return fpsHistory(home: home)
+    case "session-stats": return try sessionStats(facts)
+    case "compare": return compareGames(home: home)
+    case "game-summary": return try gameSummary(facts)
+    case "playtime": return try playtime(facts, home: home)
     case "settings-code": return try settingsCode(facts, settings: settings)
     case "read-settings-code": return try readSettingsCode(facts)
     case "put-game-values": return try putGameValues(facts)

@@ -73,11 +73,7 @@ func status(_ facts: Facts, home: Home, settings: Settings) throws -> Report {
     out.put("shader_warm_due", try facts.flag("shader_warm_due"))
     out.put("shader_warm_running", try facts.flag("shader_warm_running"))
 
-    let time = Playtime(play)
-    out.put("playtime_total", time.total)
-    out.put("playtime_today", time.today)
-    out.put("playtime_week", time.week)
-    out.put("playtime_sessions", time.sessions)
+    Playtime(play).write(to: &out)
     RecentGames(play.folder / "fps-history").write(to: &out)
     return out
 }

@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, notch, parts, play-guards, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -74,6 +74,9 @@ jobs:
       - name: Both sides make and read settings codes the same way (good, broken and made up ones)
         if: ${{ !cancelled() }}
         run: ./test/settings-code.sh
+      - name: Both sides make the same numbers from the records of a game (made up and damaged ones)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=40 ./test/play-numbers.sh
       - name: Both sides follow a game start the same way (made up lines)
         if: ${{ !cancelled() }}
         run: ./test/start-follow.sh

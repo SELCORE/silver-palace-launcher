@@ -1,17 +1,24 @@
 # shellcheck shell=bash
 # perf: FPS, CPU, temperature records and play time
 
+# 기록에서 숫자를 내는 일은 Swift 판(core/Performance.swift)도 있어요: 이름이 _lines로 끝나는 함수가 셸 판이고, 부른 함수의 변수를 봐요.
+
 # 판이 끝날 때마다 SESSION_STATS에 한 줄: "<끝난 때>|<Wine>|<엔진>|<dx>|<D3DMetal>|<해상도>|<잰 분>|<FPS 평균>|<가장 낮은 1초의 평균>|<메모리 평균 MB>|<메모리 최고 MB>|<CPU %>|<안전 0/1>"
 # 평균 FPS와 같은 분만 세요: 창이 뜨고 PERF_EARLY분 뒤, 게임이 맨 앞이던 분. 그런 분이 없는 판은 적지 않아요. 최근 200판.
 SESSION_STATS="$PLAY_DIR/session-stats"
 session_stats_line() { # <perf-series 파일> <끝난 때>
+  local file="$1" at="$2" safe="${SILVER_SAFE:-0}"
+  CORE_FACTS=""; core_fact file "$file"; core_fact at "$at"; core_fact safe "$safe"
+  core_answer session-stats session_stats_lines
+}
+session_stats_lines() {
   local h res
-  h="$(head -n 1 "$1" 2>/dev/null || true)"; [[ "$h" == "# "* ]] || return 0
-  res="$(sed -n '2s/^# in game: resolution \([0-9]*x[0-9]*\).*/\1/p' "$1" 2>/dev/null || true)"
-  LC_ALL=C awk -v t="$2" -v h="$h" -v res="${res:--}" -v safe="${SILVER_SAFE:-0}" '
+  h="$(head -n 1 "$file" 2>/dev/null || true)"; [[ "$h" == "# "* ]] || return 0
+  res="$(sed -n '2s/^# in game: resolution \([0-9]*x[0-9]*\).*/\1/p' "$file" 2>/dev/null || true)"
+  LC_ALL=C awk -v t="$at" -v h="$h" -v res="${res:--}" -v safe="$safe" '
     function field(k,   i, n, a) { n = split(h, a, " "); for (i = 1; i <= n; i++) if (index(a[i], k "=") == 1) return substr(a[i], length(k) + 2); return "-" }
-    !/^#/ && NF >= 9 && $3 == 2 && $4 == "y" && $7 ~ /^[0-9]+$/ { n++; f += $7; lo += $8; m += $5; if ($5 + 0 > mx) mx = $5 + 0; c += $6 }
-    END { if (n) printf "%s|%s|%s|%s|%s|%s|%d|%.0f|%.0f|%.0f|%d|%.0f|%s\n", t, field("runtime"), field("engine"), field("dx"), field("d3dmetal"), res, n, f / n, lo / n, m / n, mx, c / n, safe }' "$1" 2>/dev/null || true
+    !/^#/ && NF >= 9 && $3 == "2" && $4 == "y" && $7 ~ /^[0-9]+$/ { n++; f += $7; lo += $8; m += $5; if ($5 + 0 > mx) mx = $5 + 0; c += $6 }
+    END { if (n) printf "%s|%s|%s|%s|%s|%s|%d|%.0f|%.0f|%.0f|%d|%.0f|%s\n", t, field("runtime"), field("engine"), field("dx"), field("d3dmetal"), res, n, f / n, lo / n, m / n, mx, c / n, safe }' "$file" 2>/dev/null || true
 }
 session_stats_add() {
   local l; l="$(session_stats_line "$PERF_SERIES" "$(date +%s)")"
@@ -34,7 +41,10 @@ cmd_compare() {
     done
   fi
   [ -s "$SESSION_STATS" ] || { echo "compare_games=0"; return 0; }
-  LC_ALL=C awk -F'|' 'NF >= 13 && $7 > 0 {
+  CORE_FACTS=""; core_answer compare compare_lines
+}
+compare_lines() {
+  LC_ALL=C awk -F'|' 'NF >= 13 && $7 + 0 > 0 {
       k = $2 "|" $3 "|" $4 "|" $5 "|" $6
       if (!(k in n)) order[++cnt] = k
       n[k]++; mn[k] += $7; f[k] += $8 * $7; lo[k] += $9 * $7; m[k] += $10 * $7; if ($11 + 0 > mx[k]) mx[k] = $11 + 0; c[k] += $12 * $7; if ($1 + 0 > last[k]) last[k] = $1 + 0
@@ -69,7 +79,12 @@ game_gfx_summary() { # 게임 안 그래픽 설정 (GameUserSettings.ini): 해�
 # <시작 바이트>부터 끝까지 보고, 이미 센 프레임(번호가 <마지막 프레임> 이하)은 건너뛰어요.
 # 찍는 값: "<FPS 평균> <가장 낮은 1초 FPS> <GPU ms 평균> <마지막 프레임>" (줄이 없으면 FPS 자리에 -)
 hud_fps() { # <로그> <시작 바이트> <마지막 프레임>
-  { tail -c +"$(( $2 + 1 ))" "$1" 2>/dev/null || true; } | tr -d '\r' | LC_ALL=C awk -v last="$3" '
+  local file="$1" from="$2" last="$3"
+  CORE_FACTS=""; core_fact file "$file"; core_fact from "$from"; core_fact last_frame "$last"
+  core_answer hud-fps hud_fps_lines
+}
+hud_fps_lines() {
+  { tail -c +"$(( from + 1 ))" "$file" 2>/dev/null || true; } | tr -d '\r' | LC_ALL=C awk -v last="$last" '
     { i = index($0, "metal-HUD: "); if (!i) next
       n = split(substr($0, i + 11), a, ","); if (n < 5) next
       fr = a[1] + 0; if (fr <= last) next
@@ -93,7 +108,12 @@ perf_begin() { # 새 판: 앞 판 기록(3분 넘게 적힌 것)은 .prev로 남
 # 판 하나의 요약 (보고서용): 단계마다 몇 분, 게임 메모리 평균과 최고, CPU 평균, 그리고 게임이 맨 앞이고 Metal HUD가 켜져
 # 있던 분의 FPS 평균, 가장 낮은 1초 FPS, GPU 시간
 perf_summary() { # <기록 파일> <EARLY 분>
-  LC_ALL=C awk -v early="$2" '
+  local file="$1" early="$2"
+  CORE_FACTS=""; core_fact file "$file"; core_fact early "$early"
+  core_answer game-summary perf_summary_lines
+}
+perf_summary_lines() {
+  LC_ALL=C awk -v early="$early" '
     /^#/ { next }
     NF >= 13 { p = $3; if ($10 != "-") { wcn[p]++; wc[p] += $10 } if ($11 != "-") { wgn[p]++; wg[p] += $11 }
       if ($12 != "-" && $12 + 0 > tc[p]) tc[p] = $12 + 0; if ($13 != "-" && $13 + 0 > tg[p]) tg[p] = $13 + 0 }
@@ -110,7 +130,7 @@ perf_summary() { # <기록 파일> <EARLY 분>
         else if (p) printf ", FPS not recorded (turn on Metal HUD in Settings > Graphics and keep the game in front)\n"
         else printf "\n"
       }
-    }' "$1" 2>/dev/null || true
+    }' "$file" 2>/dev/null || true
 }
 perf_report() { # 보고서의 State 아래에 넣는 줄들: 마지막 판, 그게 3분이 안 되면 그 앞 판도
   local f
@@ -126,14 +146,17 @@ perf_report() { # 보고서의 State 아래에 넣는 줄들: 마지막 판, 그
 # 지난 뒤(타이틀·로그인 말고 실제로 노는 때), 게임이 맨 앞이던 분만 세요. 잰 분이 없으면 적지 않아요. 최근 50판만 남겨요.
 fps_history_add() {
   local line
-  # 그 뒤 네 칸: 같은 분들의 CPU/GPU 평균 전력(W)과 가장 높았던 CPU/GPU 온도(°C) (spsensors, 못 읽었으면 -)
-  line="$(LC_ALL=C awk '!/^#/ && NF >= 9 && $3 == 2 && $4 == "y" && $7 ~ /^[0-9]+$/ { n++; s += $7; if (lo == "" || $8 + 0 < lo) lo = $8 + 0
-      if (NF >= 13) { if ($10 != "-") { c += $10; nc++ } if ($11 != "-") { g += $11; ng++ }
-        if ($12 != "-" && $12 + 0 > ct) ct = $12 + 0; if ($13 != "-" && $13 + 0 > gt) gt = $13 + 0 } }
-    END { if (n) printf "%.0f %d %d %s %s %s %s\n", s / n, lo, n, nc ? sprintf("%.1f", c / nc) : "-", ng ? sprintf("%.1f", g / ng) : "-", ct ? sprintf("%.0f", ct) : "-", gt ? sprintf("%.0f", gt) : "-" }' "$PERF_SERIES" 2>/dev/null || true)"
+  CORE_FACTS=""; line="$(core_answer fps-history fps_history_lines)"
   [ -n "$line" ] || return 0
   echo "$(date +%s) $line" >> "$FPS_HISTORY"
   trim_file "$FPS_HISTORY" 50
+}
+fps_history_lines() {
+  # 그 뒤 네 칸: 같은 분들의 CPU/GPU 평균 전력(W)과 가장 높았던 CPU/GPU 온도(°C) (spsensors, 못 읽었으면 -)
+  LC_ALL=C awk '!/^#/ && NF >= 9 && $3 == "2" && $4 == "y" && $7 ~ /^[0-9]+$/ { n++; s += $7; if (lo == "" || $8 + 0 < lo) lo = $8 + 0
+      if (NF >= 13) { if ($10 != "-") { c += $10; nc++ } if ($11 != "-") { g += $11; ng++ }
+        if ($12 != "-" && $12 + 0 > ct) ct = $12 + 0; if ($13 != "-" && $13 + 0 > gt) gt = $13 + 0 } }
+    END { if (n) printf "%.0f %d %d %s %s %s %s\n", s / n, lo, n, nc ? sprintf("%.1f", c / nc) : "-", ng ? sprintf("%.1f", g / ng) : "-", ct ? sprintf("%.0f", ct) : "-", gt ? sprintf("%.0f", gt) : "-" }' "$PERF_SERIES" 2>/dev/null || true
 }
 # 전력과 온도 (spsensors, 관리자 암호 없이 읽어요): 게임하는 동안 10초마다 한 줄을 SENSOR_SERIES에 적고, 1분마다 성능 줄에
 # 그 1분의 평균 CPU/GPU 전력(W)과 가장 높았던 CPU/GPU 온도(°C)를 붙여요. 못 읽는 맥이면 "-"예요.
@@ -144,7 +167,12 @@ sensors_start() { # 도우미를 켜고 pid를 sp에 둬요 (감시꾼 셸에서
   sp=$!
 }
 sensors_since() { # <epoch>  그 뒤 줄들의 "<CPU W 평균> <GPU W 평균> <CPU °C 최고> <GPU °C 최고>" (없으면 "- - - -")
-  LC_ALL=C awk -v t="$1" '$1 > t && NF >= 5 {
+  local since="$1"
+  CORE_FACTS=""; core_fact since "$since"; core_answer sensors-since sensors_since_lines
+}
+sensors_since_lines() {
+  [ -f "$SENSOR_SERIES" ] || { echo "- - - -"; return 0; }
+  LC_ALL=C awk -v t="$since" '$1 + 0 > t + 0 && NF >= 5 {
       if ($2 != "-") { c += $2; nc++ } if ($3 != "-") { g += $3; ng++ }
       if ($4 != "-" && $4 + 0 > ct) ct = $4 + 0; if ($5 != "-" && $5 + 0 > gt) gt = $5 + 0 }
     END { printf "%s %s %s %s\n", nc ? sprintf("%.1f", c / nc) : "-", ng ? sprintf("%.1f", g / ng) : "-", ct ? sprintf("%.0f", ct) : "-", gt ? sprintf("%.0f", gt) : "-" }' \
@@ -209,5 +237,7 @@ playtime_lines() {
 }
 cmd_playtime() { # 모두, 오늘, 최근 7일, 판 수, 마지막 판 (초)
   play_close_stale
-  playtime_lines "$(date +%s)"
+  local now; now="$(date +%s)"
+  CORE_FACTS=""; core_fact now "$now"; core_answer playtime playtime_all
 }
+playtime_all() { playtime_lines "$now"; }

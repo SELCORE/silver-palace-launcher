@@ -90,6 +90,7 @@ struct PlayRecords {
 /// How long was played, from sessions.log ("<start> <end>" a line) and the game that is still open.
 struct Playtime {
     private(set) var total = 0, today = 0, week = 0, sessions = 0
+    private(set) var last = (end: 0, length: 0)
 
     init(_ records: PlayRecords) {
         let now = records.now, dayStart = midnight(before: now), weekStart = now - 7 * PlayRecords.day
@@ -98,9 +99,16 @@ struct Playtime {
     }
     private mutating func add(_ from: Text, _ to: Text, _ dayStart: Int, _ weekStart: Int) {
         guard let a = from.wholeNumber, let b = to.wholeNumber, b > a else { return }
+        if b > last.end { last = (b, b - a) }
         total &+= b - a; sessions += 1   // &+: absurd times in a damaged file must not stop the status
         today &+= max(0, b - max(a, dayStart))
         week &+= max(0, b - max(a, weekStart))
+    }
+    func write(to out: inout Report) {
+        out.put("playtime_total", total)
+        out.put("playtime_today", today)
+        out.put("playtime_week", week)
+        out.put("playtime_sessions", sessions)
     }
 }
 
