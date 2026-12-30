@@ -29,7 +29,7 @@ put() { mkdir -p "$(dirname "$2")"; printf "$3" > "$2"; perl -e 'utime $ARGV[0],
 crash() { put 90 "$L/crash-1.txt" "$1"; echo "$((S + 100)) $L/crash-1.txt" > "$P/crash"; }
 RT='x [D3DMetal:FATAL] Unknown geometry type 2\n'
 
-fresh; both "nothing left" ""; both "no start" "" ""; both "not a time" "" x5
+fresh; both "nothing left" ""; both "no start" "" ""; both "not a time" "" x5; both "two times that ran together" "" "$S$S"
 crash 'macOS crash report: wine.ips\n'; both "wine died" wine; both "that was an older game" "" $((S + 101))
 crash 'Unreal crash folder: UE\nErrorMessage: Fatal error\n'; both "the game died" game
 crash 'macOS crash report: x\nerrormessage: Ran OUT OF Video Memory\n'; both "out of memory" oom

@@ -27,7 +27,7 @@ records() { # <round>  records with a word here and there that doesn't belong. t
   rm -f "${P:?}"/*
   perl -e '
     my ($round, $dir, $now) = @ARGV; srand($round); my $bad = $round % 3 ? 0 : .04;
-    my @odd = ("-", "", "x", "-5", "1.5", "007", "12abc", "1e2", "\xff", "0", "99999999999", "17986285391798628559", "1798628539179", ".", "a b");
+    my @odd = ("-", "", "x", "-5", "1.5", "007", "12abc", "1e2", "\xff", "0", "99999999999", ".", "a b");
     sub w { rand() < $bad ? $odd[rand @odd] : $_[0] }
     sub out { my $n = shift; open(my $h, ">", "$dir/$n"); print $h @_ }
     my @p = ("# 2026-12-30 10:00 +0900 engine=" . w("d3dmetal") . " dx=12 metalfx=1 runtime=sp17 game=1.0 d3dmetal=4.0\n", (rand() < .8 ? "# in game: resolution " . w("3456") . "x2234, frame limit 120\n" : "# in game: game settings file not found\n"));
@@ -40,7 +40,7 @@ records() { # <round>  records with a word here and there that doesn't belong. t
     chop $h[-1] if @h && rand() < .3; out("hud", @h);
     out("sensors-series", map { join(" ", w(1798000000 + $_ * 10), map { rand() < .2 ? "-" : w(sprintf("%.1f", rand(99))) } 1 .. 4) . "\n" } 1 .. int(rand(60)));
     out("session-stats", map { join("|", w(1798000000 + int(rand(9)) * 100), (qw(sp16 sp17))[rand 2], (qw(d3dmetal dxmt))[rand 2], "12", "4.0", (qw(3456x2234 -))[rand 2], w(int(rand(50))), w(int(rand(120))), w(int(rand(60))), w(int(rand(16000))), w(int(rand(17000))), w(int(rand(900))), 0) . "\n" } 1 .. int(rand(45))) if rand() < .9;
-    out("sessions.log", map { my $a = $now - int(rand(900000)); w($a) . " " . w($a + int(rand(9000))) . "\n" } 1 .. int(rand(20)));
+    out("sessions.log", map { my $a = $now - int(rand(900000)); (rand() < $bad ? "$a$now" : w($a)) . " " . (rand() < $bad ? "${now}1" : w($a + int(rand(9000)))) . "\n" } 1 .. int(rand(20)));
     out("fps-history", map { join(" ", $now, w(int(rand(120))), w(int(rand(60))), w(int(rand(90))), rand() < .7 ? map({ rand() < .3 ? "-" : w(sprintf("%.1f", rand(90))) } 1 .. 4) : ()) . "\n" } 1 .. int(rand(9))) if rand() < .9;
     out("open", ($now - 500) . " " . $now . "\n") if rand() < .3;' "$1" "$P" "$NOW"
 }

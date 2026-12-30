@@ -302,7 +302,7 @@ rt_crash_files() { # <판 시작 때>
 }
 crash_cause() { # <판 시작 때>  원인 낱말을 찍어요 (없으면 아무것도)
   local CORE_FACTS="" since="${1:-}"
-  [[ "$since" =~ ^[0-9]+$ ]] || return 0
+  [[ "$since" =~ ^[0-9]{1,12}$ ]] || return 0
   if core_on; then
     core_fact since "$since"; core_fact game_folder "$(game_dir)"
     core_fact ray_tracing_pattern "$RT_FAULT_RE"; core_fact gpu_error_pattern "$GPU_QUEUE_RE"; core_fact no_memory_pattern "$OOM_RE"
