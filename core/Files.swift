@@ -30,7 +30,8 @@ struct Path: Hashable {
         var s = stat()
         return withCPath { lstat($0, &s) } == 0 && has(mode_t(S_IFLNK), s)
     }
-    var hasContent: Bool { (info?.st_size ?? 0) > 0 }
+    var hasContent: Bool { byteCount > 0 }
+    var byteCount: Int { Int(info?.st_size ?? 0) }
     var isExecutable: Bool { withCPath { access($0, X_OK) } == 0 }
 
     /// When it was last written, whole seconds and the rest.

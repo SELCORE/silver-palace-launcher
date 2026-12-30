@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, watching, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, watching, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -83,6 +83,9 @@ jobs:
       - name: Both sides see the same when they watch a game (fake processes, made up logs)
         if: ${{ !cancelled() }}
         run: ROUNDS=15 ./test/watching.sh
+      - name: Both sides find the same cause for a game that ended badly (made up records)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=30 ./test/crash-cause.sh
       - name: Both sides follow a game start the same way (made up lines)
         if: ${{ !cancelled() }}
         run: ./test/start-follow.sh

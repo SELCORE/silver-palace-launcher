@@ -9,10 +9,10 @@ import Glibc
 final class Pattern {
     private var compiled = regex_t()
 
-    init(_ name: Text, in facts: Facts) throws {
+    init(_ name: Text, in facts: Facts, ignoringCase: Bool = false) throws {
         let source = try facts.text(name)
         let failed = (source.bytes + [0]).withUnsafeBytes {
-            regcomp(&compiled, $0.baseAddress!.assumingMemoryBound(to: CChar.self), REG_EXTENDED | REG_NOSUB)
+            regcomp(&compiled, $0.baseAddress!.assumingMemoryBound(to: CChar.self), REG_EXTENDED | REG_NOSUB | (ignoringCase ? REG_ICASE : 0))
         }
         guard failed == 0, !source.isEmpty else { throw Facts.Missing(name: name) }
     }
