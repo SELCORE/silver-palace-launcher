@@ -57,6 +57,8 @@ WHY = {
     "unchecked": "set -e is off in here as soon as one caller writes f || ... or if f, so after a failure (full disk) the next lines run and "
                  "say it is done. add || return 1 or || die",
     "swift-try": "a write, copy or start that fails here leaves no trace. use do/catch, or Missed.log(\"what\") { try ... }",
+    "tr-bytes": "the mac's tr stops at the first byte that isn't text (Illegal byte sequence) when the terminal speaks UTF-8, and the rest of "
+                "the log is lost. LC_ALL=C tr",
     "long-file": "app/Launcher.swift once grew to 4291 lines with every screen in it. give the new screen or subject its own file "
                  "in app/ (the build takes app/*.swift, nothing to register)",
 }
@@ -348,6 +350,8 @@ def scan(path, text, elsewhere=frozenset(), dead=frozenset()):
                 add(m.start(1), "no-such-function")
         for m in re.finditer(r"\bwserver\s+-w\b|\bw\s+wineboot\b", code):
             add(m.start(), "endless-wait")
+        for m in re.finditer(r"(?<!LC_ALL=C )\btr\s+-d\s+'[^'\n]*\\r[^'\n]*'", code):
+            add(m.start(), "tr-bytes")
         for m in re.finditer(r"\bpgrep\s+-\w*f\s+['\"]\(?SilverPalace", code):
             add(m.start(), "name-in-arguments")
         for m in re.finditer(r"\bkill\s+(?:-\w+\s+)?\"?\$\((?:cat\b|<)", code):
@@ -419,6 +423,7 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
     "kill-by-name": (['pkill -f SilverPalace', 'a || killall wineserver'], ['pgrep -f a', 'kill "$pid"']),
     "endless-wait": (['wserver -w 2>/dev/null || true', 'WINEDEBUG=-all w wineboot -u'], ['wine_settle', 'wineboot_run -u', 'wserver -k']),
     "name-in-arguments": (["p=$(pgrep -f 'SilverPalaceClient\\.exe')"], ['pgrep -f "$GAME_PAT"', "pgrep -f \"$EXE_AT\"'SilverPalaceClient\\.exe'"]),
+    "tr-bytes": (["tail -n 5 f | tr -d '\\r'", "tr -d ' \\t\\r\\n' < f"], ["LC_ALL=C tr -d '\\r' < f", "wc -c < f | tr -d ' '"]),
     "kill-by-number": (['kill "$(cat "$KEEPER_PID")" 2>/dev/null', 'kill -9 $(cat "$f")'], ['pid_file_kill "$KEEPER_PID" launcher-keeper', 'kill "$pid"']),
     "untranslated": (['  echo "안녕"', 'a && { echo "끝 $x"; }', 'x) printf \'안녕\\n\' ;;'],
                      ['note "안녕"', 'echo "runtime=없음"', 'echo "받기 끝" > "$f"', 'echo hi  # 안녕']),

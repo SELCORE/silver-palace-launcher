@@ -17,7 +17,7 @@ res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 �
 }
 spwin_exe() { res_exe spwin.exe; }
 # ‘실행기 보기’ 표시 파일 경로도 넘겨요: 사용자가 실행기를 보는 중이면 spwin이 숨기지 않아요 (확인과 숨기기 사이에 누른 경우도)
-spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | LC_ALL=C tr -d '\r'; return "${PIPESTATUS[0]}"; }
 GAME_PAT="$EXE_AT"'SilverPalaceClient(-Win64-Shipping)?\.exe'
 GAME_WINDOW_PAT="$EXE_AT"'SilverPalaceClient-Win64-Shipping\.exe'; GAME_STARTER_PAT="$EXE_AT"'SilverPalaceClient\.exe'
 # 한 번에 찾기: pgrep 한 번이 맥에서 12ms쯤이라, 몇 초마다 도는 status와 download-status는 처음에 proc_snap으로 게임,

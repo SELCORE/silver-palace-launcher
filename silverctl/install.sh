@@ -97,7 +97,7 @@ installer_probe() {
     if { [ $rc = 0 ] || [ $rc = 63 ]; } && [ "${total:-0}" -gt 0 ] && [[ "$url" == https://* ]]; then
       PROBE_URL="$url"; PROBE_TOTAL="$total"; break
     fi
-    echo "installer_probe ${try}: curl rc=$rc $(tr -d '\r' < "$err" | head -1)"
+    echo "installer_probe ${try}: curl rc=$rc $(LC_ALL=C tr -d '\r' < "$err" | head -1)"
   done
   rm -f "$hdr" "$err"
 }
@@ -174,7 +174,7 @@ first_download_press() {
     # 누르기 전부터 창이 떠 있으면(사용자가 열어 둔 설치 경로 창) 누르지 않고 실행기를 보여 줘요 (result=dialog)
     # 사양 알림(444x290)은 언제 떴든 0.5 0.83을 눌러 닫고 이어 가요. 설치 경로 창에는 0.83을 쓰면 안 돼요 (바로 위가 ‘지금 검색하기’)
     r="$(SPWIN_NOTE_SIZE="$DEVICE_NOTE_SIZE" SPWIN_NOTE_AT="${DIALOG_OK_AT[*]}" SPWIN_DIALOG_SIZE=544x354 SPWIN_SKIP_IF_DIALOG=1 SPWIN_EVERY_MS=20000 SPWIN_MAX_CLICKS=2 SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" \
-        w "$e" /start "${START_AT[@]}" "${FIRST_DL_OK_AT[@]}" "$FIRST_DL_WAIT" "$(winpath "$dl")" 2>/dev/null | tr -d '\r' | tee -a "$log" | awk -F= '$1=="result" {print $2}')" || true   # spwin은 download(4), dialog(6)도 0이 아닌 코드로 끝나요 (set -e)
+        w "$e" /start "${START_AT[@]}" "${FIRST_DL_OK_AT[@]}" "$FIRST_DL_WAIT" "$(winpath "$dl")" 2>/dev/null | LC_ALL=C tr -d '\r' | tee -a "$log" | awk -F= '$1=="result" {print $2}')" || true   # spwin은 download(4), dialog(6)도 0이 아닌 코드로 끝나요 (set -e)
   fi
   if [ "$r" = download ]; then say "공식 실행기가 게임을 받기 시작했어요"; echo "first_download=ok"; return 0; fi
   # 실행기 창(과 누른 뒤에 뜬 창)을 보여 줘요. 사용자가 거기서 마저 진행해요

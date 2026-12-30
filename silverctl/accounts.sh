@@ -9,7 +9,7 @@
 ACCOUNTS_DIR="$APP_HOME/accounts"
 HESDK_KEYS='HKCU\Software\HESDK HKLM\Software\HESDK'
 hesdk_dir() { echo "$(saved_dir)/HeSDKGlobal"; }
-win_user() { w cmd /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r' | awk 'NF {l = $0} END {print l}'; }
+win_user() { w cmd /c 'echo %USERNAME%' 2>/dev/null | LC_ALL=C tr -d '\r' | awk 'NF {l = $0} END {print l}'; }
 account_meta() { awk -F= -v k="$2" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$1/meta" 2>/dev/null; }
 account_guard() {
   [ "$(setting accounts)" = 1 ] || die "계정 전환은 설정 > 실험에서 켜야 써요."
@@ -47,7 +47,7 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
       done
       return 0 ;;
     save)
-      name="$(printf '%s' "${2:-}" | tr -d '\n\r|' | cut -c1-40)"; [ -n "$name" ] || die "계정 이름을 넣어 주세요."
+      name="$(printf '%s' "${2:-}" | LC_ALL=C tr -d '\n\r|' | cut -c1-40)"; [ -n "$name" ] || die "계정 이름을 넣어 주세요."
       account_guard
       mkdir -p "$ACCOUNTS_DIR"; chmod 700 "$ACCOUNTS_DIR"
       id="$(date +%Y%m%d-%H%M%S)"

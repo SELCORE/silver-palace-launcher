@@ -35,7 +35,7 @@ profile_decode() { # <코드>  확인한 키=값 줄을 찍어요 (틀리면 die
 }
 profile_items() {   # profile_decode의 code를 봐요. 못 쓸 코드면 "!<까닭>"을 찍고 하위 셸을 끝내요
   local c="$code" body sum txt
-  c="$(printf '%s' "$c" | tr -d ' \t\r\n')"
+  c="$(printf '%s' "$c" | LC_ALL=C tr -d ' \t\r\n')"
   # 맥 기본 bash 3.2는 정규식 반복 횟수가 255까지라 길이는 따로 재요
   [ "${#c}" -le 3020 ] && [[ "$c" =~ ^SPP1-([A-Za-z0-9_-]{8}[A-Za-z0-9_-]*)-([0-9a-f]{8})$ ]] || { printf '!'; refuse "설정 코드가 아니에요. SPP1-로 시작하는 코드를 통째로 붙여 넣어 주세요."; }
   body="${BASH_REMATCH[1]}"; sum="${BASH_REMATCH[2]}"

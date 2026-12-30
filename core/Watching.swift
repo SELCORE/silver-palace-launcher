@@ -86,9 +86,10 @@ extension Text {
 func watchLook(_ facts: Facts, home: Home) throws -> Report {
     let withWindow = try Pattern("window_pattern", in: facts), starter = try Pattern("starter_pattern", in: facts)
     let now = try facts.number("now"), running = try Process.all()
-    let game = running.first { withWindow.matches($0.command) } ?? running.first { starter.matches($0.command) }
+    func oldest(_ wanted: Pattern) -> Int? { running.filter { wanted.matches($0.command) }.map(\.pid).min() }   // the one pgrep names first
+    let game = oldest(withWindow) ?? oldest(starter)
     var out = Report()
-    out.put("pid", game.map { Text($0.pid) } ?? "")
+    out.put("pid", game.map { Text($0) } ?? "")
     let log = try GameSaves(facts, home: home).latestLog
     out.put("log", log?.file.text ?? "")
     out.put("log_quiet", log.map { Text(now - $0.writtenAt) } ?? "")

@@ -217,6 +217,6 @@ wine_log_digest() { # <로그> [꼬리 줄 수]
   # 못 넣어서 |로 이어요
   noisy="$(digest_part "$raw" N 8 | tr '\n' '|'):trace:virtual:"
   echo "== Last lines, without memory calls and without the kinds that fill over 30% of the log"
-  wine_log_cat "$1" | tr -d '\r' | LC_ALL=C awk -v pats="$noisy" 'BEGIN { n = split(pats, p, "|") }
+  wine_log_cat "$1" | LC_ALL=C tr -d '\r' | LC_ALL=C awk -v pats="$noisy" 'BEGIN { n = split(pats, p, "|") }
     { for (i = 1; i <= n; i++) if (p[i] != "" && index($0, p[i])) next; print }' | tail -n "${2:-30}" | LC_ALL=C cut -c1-220 || true
 }

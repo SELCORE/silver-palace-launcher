@@ -84,7 +84,7 @@ hud_fps() { # <로그> <시작 바이트> <마지막 프레임>
   core_answer hud-fps hud_fps_lines
 }
 hud_fps_lines() {
-  { tail -c +"$(( from + 1 ))" "$file" 2>/dev/null || true; } | tr -d '\r' | LC_ALL=C awk -v last="$last" '
+  { tail -c +"$(( from + 1 ))" "$file" 2>/dev/null || true; } | LC_ALL=C tr -d '\r' | LC_ALL=C awk -v last="$last" '
     { i = index($0, "metal-HUD: "); if (!i) next
       n = split(substr($0, i + 11), a, ","); if (n < 5) next
       fr = a[1] + 0; if (fr <= last) next
