@@ -50,6 +50,8 @@ WHY = {
     "half-merge": "a merge conflict was committed as it was. pick a side and take the markers out",
     "same-name-twice": "the later function replaces the earlier one without a word, and every caller of the earlier one gets "
                        "the other one's answer. pick another name",
+    "long-file": "app/Launcher.swift once grew to 4291 lines with every screen in it. give the new screen or subject its own file "
+                 "in app/ (the build takes app/*.swift, nothing to register)",
 }
 
 # files that must never be half written: settings and records the launcher or the game reads back
@@ -252,6 +254,16 @@ def app_reads(swift, ctl):
     return sorted(found)
 
 
+LONG = 1000
+LONG_OLD = {"app/Features.swift": 1363}   # may only shrink: lower the number after taking something out
+
+
+def long_file(rel, text):
+    """(line number, rule) for a swift file of the app that is longer than it may be."""
+    most = LONG_OLD.get(rel, LONG)
+    return [(most + 1, "long-file")] if re.fullmatch(r"app/[^/]+\.swift", rel) and text.count("\n") > most else []
+
+
 def tracked():
     out = subprocess.run(["git", "ls-files", "*.sh", "*.swift", "*.c", "*.m", "*.py", "*.js", "*.mjs", "*.yml", "*.md", "*.json"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     return [os.path.join(ROOT, p) for p in out.split()]
@@ -292,6 +304,10 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
 READS = (['l.hasPrefix("Wine: ")', 'out.contains("gone=")'], ['l.hasPrefix("name=")', 'l.hasPrefix("==> ")'])   # app-reads-text
 
 
+LENGTHS = [("app/New.swift", LONG + 1, True), ("app/New.swift", LONG, False), ("app/Features.swift", LONG_OLD["app/Features.swift"] + 1, True),
+           ("app/Features.swift", LONG_OLD["app/Features.swift"], False), ("test/new.swift", LONG + 1, False)]   # long-file
+
+
 def selftest():
     bad = 0
     for want, samples in zip((True, False), READS):
@@ -299,14 +315,18 @@ def selftest():
             if bool(app_reads(sample, 'note "Wine: %s" "$n"\necho "name=$n"')) != want:
                 bad += 1
                 print(f"[app-reads-text] should {'be caught' if want else 'be fine'}: {sample}")
+    for rel, n, want in LENGTHS:
+        if bool(long_file(rel, "x\n" * n)) != want:
+            bad += 1
+            print(f"[long-file] should {'be caught' if want else 'be fine'}: {rel} with {n} lines")
     for rule, (catch, leave) in SELFTEST.items():
         for want, samples in ((True, catch), (False, leave)):
             for sample in samples:
                 if (rule in {r for _, r in scan("silverctl.sh", HEAD + sample + "\n")}) != want:
                     bad += 1
                     print(f"[{rule}] should {'be caught' if want else 'be fine'}: {sample}")
-    print(f"selftest: {sum(len(a) + len(b) for a, b in [*SELFTEST.values(), READS])} samples, {bad} wrong")
-    return 1 if bad or {*SELFTEST, "app-reads-text"} != set(WHY) else 0
+    print(f"selftest: {sum(len(a) + len(b) for a, b in [*SELFTEST.values(), READS]) + len(LENGTHS)} samples, {bad} wrong")
+    return 1 if bad or {*SELFTEST, "app-reads-text", "long-file"} != set(WHY) else 0
 
 
 def main(argv):
@@ -327,7 +347,7 @@ def main(argv):
         text = open(path, encoding="utf-8").read()
         lines, rel = text.split("\n"), os.path.relpath(path, ROOT)
         others = set().union(*(d for p, d in defined.items() if p != os.path.abspath(path))) if is_ctl(path) else set()
-        for no, rule in scan(path, text, others) + (app_reads(text, ctl) if path.endswith(".swift") else []):
+        for no, rule in scan(path, text, others) + (app_reads(text, ctl) if path.endswith(".swift") else []) + long_file(rel, text):
             line = lines[no - 1].strip()
             if re.search(r"# lint: ok " + re.escape(rule) + r" \S", line):
                 continue
