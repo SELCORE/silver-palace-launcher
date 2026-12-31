@@ -120,15 +120,18 @@ extension Runner {
 
     /// Nothing is going on that the background status commands could show a change in soon: no task, game, Game
     /// Start, download or shader warm-up, and the official launcher is off or kept paused. Then they run less often.
-    private var atRest: Bool {
-        statusLoaded && !dl.isEmpty && !busy && !fixing && !gameRunning && !wineBusy && !downloading
+    private var atRest: Bool { quiet && !gameRunning && !wineBusy }
+    /// The same with a game open.
+    private var justPlaying: Bool { quiet && gameRunning }
+    private var quiet: Bool {
+        statusLoaded && !dl.isEmpty && !busy && !fixing && !downloading
             && (!launcherRunning || launcherPaused) && !shaderWarming && playRetry == nil
     }
     /// The timer's turn, every 3 s: starts whichever of the two status commands is due. Active they run every 3 s
-    /// (download-status) and 6 s (status) as before, at rest less often (PollPace), and never a second one while
+    /// (download-status) and 6 s (status) as before, at rest and during a game less often (PollPace), and never a second one while
     /// the first is still going (PollGate).
     func pollDue() {
-        let pace = PollPace(atRest: atRest, windowOpen: windowOpen)
+        let pace = PollPace(atRest: atRest, windowOpen: windowOpen, playing: justPlaying)
         if dlGate.begin(every: pace.download) { readDownload() }
         if !busy, statusGate.begin(every: pace.status) {
             run(["status"], quiet: true) { out, _ in

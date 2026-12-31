@@ -129,9 +129,9 @@ pid_file_alive() {
   return 1
 }
 game_pid() { # 게임 창을 가진 프로세스 (Shipping exe, 없으면 맨 위 exe)
-  local p
-  p="$(pgrep -f "$GAME_WINDOW_PAT" 2>/dev/null | head -1 || true)"
-  [ -n "$p" ] || p="$(pgrep -f "$GAME_STARTER_PAT" 2>/dev/null | head -1 || true)"
+  local p=""
+  read -r p < <(exec pgrep -f "$GAME_WINDOW_PAT" 2>/dev/null) || true
+  [ -n "$p" ] || read -r p < <(exec pgrep -f "$GAME_STARTER_PAT" 2>/dev/null) || true
   echo "$p"
 }
 # 게임 프로세스가 뜬 지 몇 초 됐나요 (없으면 0). ps의 etime은 [[일-]시:]분:초예요.

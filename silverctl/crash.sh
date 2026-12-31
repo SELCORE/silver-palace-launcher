@@ -115,7 +115,7 @@ gpu_live_start() { # <게임 pid>
   /usr/bin/log stream --style compact \
     --predicate "processID == $1 AND ((eventMessage CONTAINS \"kIOGPUCommandBuffer\" AND eventMessage CONTAINS \"CallbackError\") OR (subsystem == \"D3DMetal\" AND messageType == fault))" \
     >> "$GPU_LIVE" 2>/dev/null &
-  echo $! > "$GPU_LIVE_PID"
+  { echo $! > "$GPU_LIVE_PID"; } 2>/dev/null || kill $! 2>/dev/null   # 못 적으면 나중에 끌 사람이 없어요
 }
 # 버리는 줄이 GPU_STALL_SECS초 넘게 이어지면 화면이 멈춘 걸로 봐요 (한 번 시간을 넘기고 곧 풀리는 판도 있어서 바로 알리지 않아요).
 # 앱이 띠로 알리고, 판이 끝나면 gpu_crash_scan이 GPU 멈춤 기록을 남겨요.

@@ -91,7 +91,7 @@ extension Runner {
                 guard !r.gameWatchBusy else { return }
                 r.gameWatchBusy = true
                 r.gameWatchQueue.async {
-                    let pids = Screenshot.gamePIDs()
+                    let pids = WineProcess.game()
                     let place = Screenshot.gameWindowPlace(pids)
                     let use = usage.sample(pids)   // 5초마다 재서 CPU는 지난 5초 몫이에요
                     DispatchQueue.main.async {
@@ -219,7 +219,7 @@ extension Runner {
 
     /// The game on the player's Discord profile. Warming up shaders runs the game too, but nobody plays then.
     func syncDiscord() {
-        DiscordPresence.shared.update(playing: gameRunning && !shaderWarming, enabled: DiscordPresence.enabled) { Screenshot.gamePIDs().first }
+        DiscordPresence.shared.update(playing: gameRunning && !shaderWarming, enabled: DiscordPresence.enabled) { WineProcess.game().first }
     }
     func gameStarted() {
         if !shaderWarming { bringGameForward(tries: 45) }

@@ -246,28 +246,12 @@ enum Screenshot {
         NSWorkspace.shared.open(folder)
     }
 
-    /// Process ids of the game (the Shipping exe owns the window; the bootstrap exe only when it is alone).
-    nonisolated static func gamePIDs() -> [pid_t] {
-        for pattern in ["SilverPalaceClient-Win64-Shipping\\.exe", "SilverPalaceClient\\.exe"] {
-            let p = Process(), pipe = Pipe()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-            p.arguments = ["-f", pattern]
-            p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { continue }
-            p.waitUntilExit()
-            let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            let pids = out.split(separator: "\n").compactMap { pid_t($0.trimmingCharacters(in: .whitespaces)) }
-            if !pids.isEmpty { return pids }
-        }
-        return []
-    }
-
     /// The biggest normal-layer window the game owns on screen, and the process that owns it. With anySpace, a game
     /// window of at least 640x360 on another Space (a full-screen game has its own) also counts when none is on screen.
     /// Window owners and bounds need no Screen Recording permission (only window titles do).
     static func gameWindowAndOwner(anySpace: Bool = false) -> (window: CGWindowID, pid: pid_t)? {
         var onScreen: (CGWindowID, pid_t, CGFloat)?, elsewhere: (CGWindowID, pid_t, CGFloat)?
-        for w in gameWindows(gamePIDs()) {
+        for w in gameWindows(WineProcess.game()) {
             let area = w.rect.width * w.rect.height
             if w.onScreen {
                 if area > (onScreen?.2 ?? 0) { onScreen = (w.id, w.pid, area) }
@@ -302,7 +286,7 @@ enum Screenshot {
 
     static func take() {
         let r = Runner.shared
-        guard r.gameRunning || !gamePIDs().isEmpty else { NSSound.beep(); return }
+        guard r.gameRunning || !WineProcess.game().isEmpty else { NSSound.beep(); return }
         guard CGPreflightScreenCaptureAccess() else {
             _ = CGRequestScreenCaptureAccess()
             r.showNotice(String(localized: "스크린샷을 찍으려면 시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 녹음에서 Silver Palace Launcher를 켜 주세요. 켠 뒤에는 런처를 다시 열어야 해요."),
@@ -1261,15 +1245,8 @@ final class GameUsage: @unchecked Sendable {
 /// verifying the game files; the share of the game folder read so far gives a rough percentage.
 enum LauncherIO {
     nonisolated static func bytesRead() -> UInt64 {
-        let p = Process(), pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        p.arguments = ["-f", "SilverPalaceLauncherGlobal\\.exe"]
-        p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return 0 }
-        p.waitUntilExit()
-        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         var total: UInt64 = 0
-        for pid in out.split(separator: "\n").compactMap({ pid_t($0.trimmingCharacters(in: .whitespaces)) }) {
+        for pid in WineProcess.pids(WineProcess.launcher) {
             var info = rusage_info_v2()
             let rc = withUnsafeMutablePointer(to: &info) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }

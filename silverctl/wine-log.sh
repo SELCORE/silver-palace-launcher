@@ -41,6 +41,12 @@ wine_log_parts() { # <로그>
     if [ "$(cat "$1.tail-cur" 2>/dev/null || true)" = a ]; then echo "$b"; echo "$a"; else echo "$a"; echo "$b"; fi
   elif [ -f "$a" ]; then echo "$a"; fi
 }
+wine_log_tail_read() { # <로그>  지금 쓰이는 조각을 REPLY에 (wine_log_parts의 마지막 줄)
+  local a="$1.tail-a" b="$1.tail-b"
+  if [ ! -f "$a" ]; then REPLY="$1"; return 0; fi
+  if [ -f "$b" ]; then first_line "$1.tail-cur"; [ "$REPLY" = a ] || a="$b"; fi
+  REPLY="$a"
+}
 wine_log_files() { wine_log_parts "$1"; echo "$1.tail-cur"; wine_log_parts "$1.virt"; echo "$1.virt.tail-cur"; }   # <로그>  조각과 조각 순서 표시, 메모리 호출 쪽까지
 # 진단 기록 전체(앞부분 + 꼬리 두 조각)를 한 번 훑어 보고서에 넣을 요약을 뽑는 awk. 줄마다 "<꼬리표>\t<줄 세울 값>\t<내용>"으로
 # 찍고, 줄 세우기와 자르기는 digest_part가 해요. macOS awk(BSD)로 돌아가요: printf 인자 안의 비교는 꼭 괄호로 싸요.

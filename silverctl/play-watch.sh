@@ -8,46 +8,51 @@ watch_start() {
   SILVER_UI=0 nohup /bin/bash "$SELF" play-watch >/dev/null 2>&1 &
   return 0
 }
-play_session_close() { # 열린 판을 기록으로 옮겨요
+play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디스크 가득) 열린 채로 두고 1: 다음에 play_close_stale이 다시 해요
   local s="" e=""
   [ -f "$PLAY_OPEN" ] || return 0
   read -r s e < "$PLAY_OPEN" || true
-  if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; fi
-  rm -f "$PLAY_OPEN"
+  if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then
+    { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
+  fi
+  rm -f "$PLAY_OPEN" 2>/dev/null
 }
 play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
+  local st gs=0
   game_mode_stale; notch_stale   # 판이 이미 닫혔어도 봐요
   [ -f "$PLAY_OPEN" ] || return 0
   watch_alive && return 0
   if game_up; then watch_start; else
-    ( st="$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null)"
-      gs=0; [ ! -f "$GPUSTALL_FLAG" ] || gs=1
-      gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
+    st="$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null || true)"   # 판을 닫기 전에 읽어 둬요: 뒤에서 읽으면 그새 파일이 없어져요
+    [ ! -f "$GPUSTALL_FLAG" ] || gs=1
+    if ! play_session_close; then return 0; fi   # 지금은 아무것도 못 적어요. 앱의 상태 확인까지 멈추지 않게 다음에 해요
+    ( gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
       rm -f "$GPUSTALL_FLAG" ) >/dev/null 2>&1 &
-    play_session_close; rm -f "$HUNG_FLAG" "$SHADER_PREP"; gpu_live_stop; game_mode_force_end
+    rm -f "$HUNG_FLAG" "$SHADER_PREP"; gpu_live_stop; game_mode_force_end
   fi
   return 0
 }
-game_log() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것
-  local d f t bt=0 best=""
-  for d in "$(game_dir)/SilverPalace/Saved/Logs" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Logs; do
+game_log_read() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것을 REPLY에. 감시꾼이 3초마다 봐서 프로그램을 띄우지 않아요
+  local d f best=""
+  game_dir_read
+  for d in "$REPLY/SilverPalace/Saved/Logs" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Logs; do
     [ -d "$d" ] || continue
     for f in "$d"/*.log; do
       [ -f "$f" ] || continue
-      t="$(stat -f%m "$f" 2>/dev/null || echo 0)"
-      if [ "$t" -gt "$bt" ]; then bt=$t; best="$f"; fi
+      if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
     done
   done
-  echo "$best"
+  REPLY="$best"
 }
+game_log() { local REPLY; game_log_read; echo "$REPLY"; }
 # 감시꾼이 3초마다 보는 것을 한 번에: 게임 프로세스, 게임 로그가 조용해진 지 몇 초, macOS가 남긴 GPU 오류 줄 (Swift 판: core/Watching.swift)
 look_pid=""; look_log=""; look_quiet=""; look_fault=0; look_ignored=0; look_bytes=0
 watch_look() { # <지금>
-  local CORE_FACTS="" l now="$1" gpu=0
+  local CORE_FACTS="" REPLY l now="$1" gpu=0
   if [ -f "$GPU_LIVE" ] && [ -f "$GPU_LIVE_PID" ]; then gpu=1; fi
   if core_on; then
     core_fact window_pattern "$GAME_WINDOW_PAT"; core_fact starter_pattern "$GAME_STARTER_PAT"
-    core_fact now "$now"; core_fact gpu_live "$gpu"; core_fact game_folder "$(game_dir)"
+    core_fact now "$now"; core_fact gpu_live "$gpu"; game_dir_read; core_fact game_folder "$REPLY"
   fi
   look_pid=""; look_log=""; look_quiet=""; look_gpu_none
   while IFS= read -r l; do
@@ -59,13 +64,15 @@ watch_look() { # <지금>
 }
 look_gpu_none() { look_fault=0; look_ignored=0; look_bytes=0; }
 watch_look_lines() {
-  local lg t="" n=0 fault=0 size=0
-  echo "pid=$(game_pid)"
-  lg="$(game_log)"; if [ -n "$lg" ]; then t=$(( now - $(stat -f%m "$lg" 2>/dev/null || echo 0) )); fi
+  local REPLY lg t="" n=0 fault=0 size=0
+  printf 'pid='; game_pid
+  game_log_read; lg="$REPLY"; if [ -n "$lg" ]; then t=$(( now - $(stat -f%m "$lg" 2>/dev/null || echo 0) )); fi
   echo "log=$lg"; echo "log_quiet=$t"
   if [ "$gpu" = 1 ]; then
-    if LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE" 2>/dev/null; then fault=1; fi
-    n="$(LC_ALL=C grep -ac 'SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    if LC_ALL=C grep -aqE '\[D3DMetal[]:]|SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null; then   # 거의 늘 없어요: 있을 때만 따로 세요
+      if LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE" 2>/dev/null; then fault=1; fi
+      n="$(LC_ALL=C grep -ac 'SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    fi
     size="$(file_size "$GPU_LIVE")"
   fi
   echo "gpu_fault=$fault"; echo "gpu_ignored=$n"; echo "gpu_bytes=$size"
@@ -81,25 +88,33 @@ hang_mark() { # <pid> <cpu> <게임 로그>
   } 2>/dev/null | redact > "$f"
   echo "$(date +%s) $f" > "$HUNG_FLAG"
 }
+play_open_mark() { write_from "$PLAY_OPEN" echo "$start $now" || missed "write down that the game is open"; }   # cmd_play_watch의 start, now. 못 적으면 앞의 것이 남아요
 cmd_play_watch() {
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
-  local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
+  local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
   local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
   local mlow=0
   gls_first=""; gls_n=0   # gpu_live_check
   live_mb="-"; mem_low_n=0   # live_sample, mem_low_check
+  # 무엇이 안 돼도 게임이 꺼질 때까지 남아요: 한 줄 못 적었다고(디스크 가득) 멈추면 게임이 멈춘 걸 아무도 못 보고 플레이 시간도 사라져요
+  set +e
   mkdir -p "$PLAY_DIR"
-  if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
-  echo $$ > "$WATCH_PID"
+  while :; do
+    if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
+    if write_from "$WATCH_PID" echo $$; then break; fi
+    # 이름을 못 적으면 감시꾼이 여럿 붙을 수 있어서 적힐 때까지 기다려요. 열린 판이 있으면 앱의 상태 확인이 곧 다시 불러요
+    if [ -f "$PLAY_OPEN" ] || ! game_up; then return 0; fi
+    sleep 3
+  done
   # 공식 실행기를 거치면 게임 창이 뜨기까지 몇 분 걸려요
   for i in $(seq 120); do game_up && break; sleep 3; done
   if ! game_up; then play_session_close; notch_watch_end; rm -f "$WATCH_PID"; return 0; fi
   now="$(date +%s)"
   [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
-  echo "$start $now" > "$PLAY_OPEN"; hb=$now
+  play_open_mark; hb=$now
   rm -f "$HUNG_FLAG"
   if warm_running; then warm=1; fi   # 셰이더 미리 데우기 판: 플레이 시간과 FPS 기록에 넣지 않아요
   mtl4="$(metal4_active && echo 1 || echo 0)"
@@ -122,7 +137,7 @@ cmd_play_watch() {
     t="$(date +%s)"; watch_look "$t"; pid="$look_pid"; [ -n "$pid" ] || continue
     now=$t   # 판의 끝은 게임을 마지막으로 본 때예요
     if [ $((now - hb)) -ge 30 ]; then
-      echo "$start $now" > "$PLAY_OPEN"; hb=$now
+      play_open_mark; hb=$now
       # 숨긴 공식 실행기는 게임 창이 뜨고 곧 꺼요 (launcher-close-soon). 여기서는 30초마다 다시 봐서, 게임 창이 늦게
       # 떴거나 그 뒤에 새로 뜬 실행기도 끄거나, 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요. 게임은 창이 뜬 뒤에는
       # 실행기 없이도 계속 돌아요.
@@ -170,11 +185,15 @@ cmd_play_watch() {
         wc=$now; ( if gamewin_now; then : > "$GAMEWIN_FLAG"; fi ) & wp=$!
       fi
     fi
-    cpu="$(ps -o %cpu= -p "$pid" 2>/dev/null | tr -d ' ' || true)"; cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
+    # 멈췄는지는 싼 것부터 봐요: 게임 로그가 조용할 때만 CPU를 재고, CPU도 안 쓸 때만 맨 앞 앱을 물어봐요 (test/watch-cost.sh가 세요)
     quiet=1; lg="$look_log"; if [ -n "$look_quiet" ] && [ "$look_quiet" -lt $HANG_QUIET ]; then quiet=0; fi
-    fp="$(front_pid)"
+    cpu=100
+    if [ $quiet = 1 ]; then
+      cpu=""; read -r cpu < <(exec ps -o %cpu= -p "$pid" 2>/dev/null) || true
+      cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
+    fi
     # 게임 창이 뒤에 있으면 일부러 쉬는 걸 수 있어서, 처음 멈춤은 게임이 맨 앞일 때만 세요
-    if [ "$cpu" -lt $HANG_CPU ] && [ $quiet = 1 ] && { [ $hung = 1 ] || [ "$fp" = "$pid" ]; }; then
+    if [ "$cpu" -lt $HANG_CPU ] && { [ $hung = 1 ] || [ "$(front_pid)" = "$pid" ]; }; then
       low=$((low + 1))
     else
       low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; fi
@@ -205,7 +224,7 @@ cmd_play_watch() {
       fi
       read -r fa fl gm t <<< "$hud"; if [[ "$t" =~ ^-?[0-9]+$ ]]; then hfr=$t; fi
       pw="$(sensors_since "$pt")"
-      echo "$(( (now - w0) / 60 )) $(date +%H:%M) $ph $([ "$fp" = "$pid" ] && echo y || echo n) ${mb:-0} $(( (cs - pcs) * 100 / (now - pt) )) $fa $fl $gm $pw" >> "$PERF_SERIES"
+      echo "$(( (now - w0) / 60 )) $(date +%H:%M) $ph $([ "$(front_pid)" = "$pid" ] && echo y || echo n) ${mb:-0} $(( (cs - pcs) * 100 / (now - pt) )) $fa $fl $gm $pw" >> "$PERF_SERIES"
       pcs="$cs"; pt=$now
     fi
     if [ $hung = 1 ] && [ "$(setting auto_quit)" = 1 ] && [ $((now - hung_at)) -ge $HANG_QUIT_AFTER ]; then
@@ -221,7 +240,7 @@ cmd_play_watch() {
   rm -f "$LIVE_FILE" "$SHADER_PREP"
   [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
   if [ $warm = 1 ]; then rm -f "$PLAY_OPEN"; else
-    echo "$start $now" > "$PLAY_OPEN"; play_session_close   # 다시 뜨는지 기다린 시간은 플레이 시간에 넣지 않아요
+    play_open_mark; play_session_close || missed "write down the play time"   # 다시 뜨는지 기다린 시간은 플레이 시간에 넣지 않아요
     fps_history_add
     session_stats_add || true
     # 창까지 켜고 3분 넘게 논 판은 셰이더를 만들어 둔 걸로 봐요 (다음 판은 안내하지 않아요)

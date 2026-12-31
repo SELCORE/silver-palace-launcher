@@ -60,7 +60,7 @@ write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
 # 같은 일이지만 글을 만드는 명령이 도중에 죽어도 안 바꿔요 (파이프로 받으면 반쪽 글이 들어와도 끝난 줄 알아요)
 write_from() { # <파일> <명령...>
   local f="$1" t="$1.tmp.$$"; shift
-  if "$@" > "$t" 2>/dev/null && mv -f "$t" "$f" 2>/dev/null; then return 0; fi
+  if { "$@" > "$t" && mv -f "$t" "$f"; } 2>/dev/null; then return 0; fi
   rm -f "$t" 2>/dev/null; return 1
 }
 trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # <파일> <줄 수>  끝의 몇 줄만 남겨요  # lint: ok swallowed the log stays long, the next trim does it
@@ -127,7 +127,7 @@ download() { # <주소> <파일> <이름> [보낼 머리줄 파일 (베타 코�
   return $rc
 }
 secs_since() { if [ -n "$1" ]; then awk -v a="$1" -v b="$2" 'BEGIN {printf "%.1f", (a - b) / 1000}'; else echo -; fi; }   # <ms> <기준 ms> → 초
-file_size() { local n; n="$(wc -c < "$1" 2>/dev/null | tr -d ' ' || true)"; echo "${n:-0}"; }
+file_size() { local n=""; { read -r n < <(exec wc -c < "$1"); } 2>/dev/null || true; echo "${n:-0}"; }
 flag_since() { local t; t="$(awk '{print $1; exit}' "$1" 2>/dev/null || true)"; [[ "$t" =~ ^[0-9]{1,12}$ ]] && [ "$t" -ge "$2" ]; }   # <표시 파일> <때>
 kb_of() { { du -sk "$@" 2>/dev/null || true; } | awk '{s += $1} END {print s + 0}'; }
 # Finder에서 켠 앱에는 LANG이 없고, 그러면 맥의 df와 lsof가 한글 이름을 ?나 \x..로 바꿔 찍어서 경로가 안 맞아요 (맥 2026-12-22)

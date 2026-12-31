@@ -71,6 +71,13 @@ write_update_finisher() { # <작업 폴더>  바꾸는 스크립트(update-finis
   # 앱 둘을 한 번에 맞바꾸는 도구 (silvercore exchange). 없으면 finish.sh가 이름을 두 번 바꿔요
   rm -f "$1/swap"; cp "$SELF_DIR/silvercore" "$1/swap" 2>/dev/null || missed "take silvercore along for the app swap"
 }
+# 앱이 꺼지길 기다리는 finish.sh를 뒤에 남겨요. 신호를 막은 채로 띄워요: finish.sh가 스스로 막기 전에(뜨는 동안) 로그아웃이 오면
+# 그때 죽어서, 받아 둔 업데이트가 이번에 바뀌지 않았어요 (2026-12-31: 뜨자마자 TERM을 보내면 200번 중 200번 죽었어요)
+finish_later() { # <finish.sh의 인자…>
+  trap '' HUP INT TERM
+  nohup /bin/bash "$UPDATE_DIR/finish.sh" "$@" >/dev/null 2>&1 &
+  trap - HUP INT TERM
+}
 update_usable() { # <앱>  이 맥에서 쓸 수 있는 앱인가요: macOS 버전이 맞고, 안에 든 스크립트가 빠짐없이 읽히나요 (진짜 데이터는 안 봐요)
   local new="$1" min t="$UPDATE_DIR/check" rc=0
   min="$(plist_get "$new" LSMinimumSystemVersion)"
@@ -165,7 +172,7 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
   write_update_finisher "$UPDATE_DIR"
   case "$UA_MODE" in background) relaunch=2 ;; on-quit) relaunch=0 ;; esac
   if [ -n "$UA_PID" ]; then
-    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" "$relaunch" update "$PREV_DIR" "" "$APP_BUNDLE" >/dev/null 2>&1 &
+    finish_later "$UPDATE_DIR" "$UA_APP" "$ver" "$UA_PID" "$relaunch" update "$PREV_DIR" "" "$APP_BUNDLE"
     [ "$relaunch" = 1 ] && note "런처를 껐다가 v%s 으로 다시 열어요." "$ver"
     echo "update-ready=$ver"
   else
@@ -202,7 +209,7 @@ cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>] [--stop-wine | 
   rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"
   write_update_finisher "$UPDATE_DIR"
   if [ -n "$UA_PID" ]; then
-    nohup /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$pv" "$UA_PID" 1 back "$PREV_DIR" "$cur" "$APP_BUNDLE" >/dev/null 2>&1 &
+    finish_later "$UPDATE_DIR" "$UA_APP" "$pv" "$UA_PID" 1 back "$PREV_DIR" "$cur" "$APP_BUNDLE"
     echo "update-ready=$pv"
   else
     /bin/bash "$UPDATE_DIR/finish.sh" "$UPDATE_DIR" "$UA_APP" "$pv" "" 0 back "$PREV_DIR" "$cur" "$APP_BUNDLE"

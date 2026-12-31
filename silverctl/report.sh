@@ -73,7 +73,7 @@ report_tail() { # <제목> <파일> [줄 수]
   tail -n "${3:-40}" "$2" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-400
   printf '```\n'
 }
-newest() { ls -t "$@" 2>/dev/null | head -1 || true; }
+newest() { local f=""; IFS= read -r f < <(exec ls -t "$@" 2>/dev/null) || true; [ -z "$f" ] || echo "$f"; }
 # 보고서 맨 앞에 넣는 짧은 요약. 앱이 GitHub 주소에 넣을 때 긴 보고서는 뒤가 잘려서 (주소 길이 제한), 원인을 찾는 데 가장
 # 쓸모 있는 것만 몇 줄씩 먼저 적어요: 메모리 지킴이 기록(하루 안의 것), 그래픽 점검의 ZERO 줄, 진단 기록에서 가장 많이
 # 되풀이된 줄, 게임 로그와 DXMT 로그의 끝. 전체는 아래 절들에 그대로 있어요.
