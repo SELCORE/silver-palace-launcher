@@ -131,6 +131,8 @@
 #   (silver_message_wait) take as long as they should.
 # - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
 #   ones of the program (silver_dir_lock).
+# - ntdll, kernelbase: a program reads the memory it really uses and how far the swap of macOS can grow, not its address space and the swap
+#   files of the moment (silver_memory_numbers).
 # - ntdll, kernelbase: a program file with broken headers no longer freezes the program that asks for its version, stays in
 #   use until it ends or costs it 2 GB of memory (silver_broken_file).
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
@@ -1737,6 +1739,105 @@ for old, new in edits:
     s = s.replace(old, new)
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
     f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# What a program reads about memory was wrong on macOS in two places. The memory it uses itself (PagefileUsage) was the size of
+# its whole address space, hundreds of GB with Rosetta and the graphics memory in it; it is what it wrote to, in memory or
+# compressed or swapped, as Wine says on Linux. And the page file was as large as the swap files macOS had made so far, so a
+# program saw almost no room behind the free memory. macOS makes more of them when it needs them, as Windows does with a page
+# file it manages itself: say how far that can go, at most as much as the Mac has memory and half of the free disk.
+# Also every Wine left out PrivateUsage, the program that asked for it read what was there before.
+silver_memory_numbers() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-memory-numbers v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+files = {
+'ntdll/unix/process.c': (
+("""        pvmi->VirtualSize = info.resident_size + info.virtual_size;
+        pvmi->PagefileUsage = info.virtual_size;
+        pvmi->WorkingSetSize = info.resident_size;
+        pvmi->PeakWorkingSetSize = info.resident_size_max;
+    }
+""", """        pvmi->VirtualSize = info.resident_size + info.virtual_size;
+        pvmi->PagefileUsage = info.virtual_size;
+        pvmi->WorkingSetSize = info.resident_size;
+        pvmi->PeakWorkingSetSize = info.resident_size_max;
+    }
+#ifdef TASK_VM_INFO  /* """ + where + """ */
+    {
+        static ULONG64 peak;  /* two threads at once: either value is right */
+        task_vm_info_data_t vm;
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+
+        if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count ) == KERN_SUCCESS)
+        {
+            pvmi->PagefileUsage = vm.internal + vm.compressed;
+            if (peak < pvmi->PagefileUsage) peak = pvmi->PagefileUsage;
+            pvmi->PeakPagefileUsage = peak;
+        }
+    }
+#endif
+"""),
+),
+'ntdll/unix/system.c': (
+("""# include <mach/vm_map.h>
+""", """# include <mach/vm_map.h>
+# include <sys/mount.h>  /* """ + mark + """ */
+"""),
+("""                totalswap = swap.xsu_total;
+                freeswap = swap.xsu_avail;
+            }
+""", """                totalswap = swap.xsu_total;
+                freeswap = swap.xsu_avail;
+#ifdef __APPLE__  /* """ + where + """ */
+                {
+                    struct statfs disk;
+                    unsigned long long more;
+
+                    if (!statfs( "/System/Volumes/VM", &disk ) || !statfs( "/private/var/vm", &disk ))
+                    {
+                        more = (unsigned long long)disk.f_bavail * disk.f_bsize / 2;
+                        if (more > totalram) more = totalram;
+                        totalswap += more;
+                        freeswap += more;
+                    }
+                }
+#endif
+            }
+"""),
+),
+'kernelbase/debug.c': (
+("""    pmc->PeakPagefileUsage = vmc.PeakPagefileUsage;
+    return TRUE;
+""", """    pmc->PeakPagefileUsage = vmc.PeakPagefileUsage;
+    if (count >= sizeof(*pmc) + sizeof(SIZE_T))  /* """ + where + """ */
+    {
+        /* PROCESS_MEMORY_COUNTERS_EX, which our psapi.h doesn't have: PrivateUsage comes next */
+        pmc->cb = sizeof(*pmc) + sizeof(SIZE_T);
+        *(SIZE_T *)(pmc + 1) = vmc.PagefileUsage;
+    }
+    return TRUE;
+"""),
+),
+}
+texts = {}
+for name in files:
+    with open(sys.argv[1] + '/' + name, encoding='utf-8') as f:
+        texts[name] = f.read()
+if all(mark in s for s in texts.values()):
+    print('already ' + mark)
+    sys.exit(0)
+for name, edits in files.items():
+    for old, new in edits:
+        if texts[name].count(old) != 1:
+            sys.exit('ERROR: %s: %r is not where silver_memory_numbers expects it' % (name, old.strip().splitlines()[0]))
+        texts[name] = texts[name].replace(old, new)
+for name, s in texts.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
 print('applied ' + mark)
 PY
 }
@@ -3699,6 +3800,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
 silver_error_twice dlls|msvcp140, concrt140, msvcr100-120: a c++ error that is thrown again in another thread (std::exception_ptr, tasks) is destroyed once, not twice, and std::future and assigning it no longer leak it
 silver_joystick_id dlls/dinput/joystick_hid.c|dinput: a controller that comes back is the same one as before for DirectInput programs, not a new one without its settings
 silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
