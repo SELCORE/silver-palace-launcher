@@ -59,8 +59,11 @@ MEM_LOW_CHECKS=3   # 이만큼 (LIVE_EVERY초마다) 이어지면
 mem_low_watched() { # 이 판을 볼까요: 상한이 도움이 될 수 있는데 꺼져 있는 판만
   [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 && [ "$(setting vram_cap)" != 1 ] && vram_cap_fits
 }
+MAC_MB=""
+mac_mb_once() { [ -n "$MAC_MB" ] || MAC_MB="$(mac_memory_mb)"; }   # 감시꾼은 10초마다 봐요: 맥의 메모리는 안 바뀌니 한 번만 물어요
 mem_low_check() { # <지금> <게임 MB|->  0 = 표시를 남겼어요 (이 판은 그만 봐요). 이어진 횟수는 전역 mem_low_n
-  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( $(mac_memory_mb) / 2 )) ] && [ "$(mem_pressure)" -ge 2 ]; then
+  mac_mb_once
+  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( MAC_MB / 2 )) ] && [ "$(mem_pressure)" -ge 2 ]; then
     mem_low_n=$((mem_low_n + 1))
   else mem_low_n=0; fi
   [ "$mem_low_n" -ge $MEM_LOW_CHECKS ] || return 1
@@ -76,7 +79,8 @@ mem_big_measured() { # 이 숫자를 잰 것과 같은 맥인가요
   [ "$mac" -ge 20480 ] && [ "$mac" -le 28672 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64
 }
 mem_big_check() { # <지금> <게임 MB|->  0 = 표시를 남겼어요 (이 판은 그만 봐요). 이어진 횟수는 전역 mem_big_n
-  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( $(mac_memory_mb) * MEM_BIG_PCT / 100 )) ] && { mem_big_measured || [ "$(mem_pressure)" -ge 2 ]; }; then
+  mac_mb_once
+  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( MAC_MB * MEM_BIG_PCT / 100 )) ] && { mem_big_measured || [ "$(mem_pressure)" -ge 2 ]; }; then
     mem_big_n=$((mem_big_n + 1))
   else mem_big_n=0; fi
   [ "$mem_big_n" -ge $MEM_BIG_CHECKS ] || return 1
