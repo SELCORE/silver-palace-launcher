@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, pad-check, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost and watch-cost count the processes with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -166,6 +166,9 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: ./test/heavy-apps.sh
+      - name: Which controllers are connected, and how (app/PadInfo.swift with made up hardware)
+        if: ${{ !cancelled() }}
+        run: ./test/pad-check.sh
       - name: The log's copy button never copies what it couldn't mask (app/LogCopy.swift with the real silverctl and broken ones)
         if: ${{ !cancelled() }}
         run: ./test/log-copy.sh

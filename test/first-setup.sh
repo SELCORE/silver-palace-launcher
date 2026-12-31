@@ -2,7 +2,7 @@
 # The first screen of the app: one press has to be enough, and it has to fit in every language. Then the
 # windows of Game Start and crashes: each comes once. And the bar with the download card goes through its states.
 # And the one update button: what it runs, in which order, and that the app goes on after it was replaced and opened again.
-# And the log window with its copy button. And every tab of Settings.
+# And the log window with its copy button. And every tab of Settings. And the controller check, with made up controllers.
 # The app's own code with a fake silverctl.sh, own settings, nothing opens on the screen. Needs swiftc, so only a mac runs it.
 #   test/first-setup.sh [folder for the pictures]
 set -uo pipefail
@@ -55,5 +55,5 @@ rm -f "$SILVER_HOME/quit"; "$A/MacOS/FirstSetup" update || bad=1
 if [ -f "$SILVER_HOME/quit" ]; then echo "  ok   the app quit for the new launcher"; else echo "  FAIL the app didn't quit for the new launcher"; bad=1; fi
 cp "$A/Info.plist" "$T/old.plist"; sed -i '' 's|<string>0</string>|<string>1</string>|' "$A/Info.plist"; echo "update_result=ok 1" > "$SILVER_HOME/result"   # what the swap does
 "$A/MacOS/FirstSetup" update-rest || bad=1; cp "$T/old.plist" "$A/Info.plist"
-for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" update-card "$SHOTS/update-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; for o in 0 1; do SILVER_TEST_UNFOLD=$o "$A/MacOS/FirstSetup" settings "$SHOTS/settings-$l" -AppleLanguages "($l)" || bad=1; done; done
+for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" update-card "$SHOTS/update-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" pads "$SHOTS/pads-$l" -AppleLanguages "($l)" || bad=1; for o in 0 1; do SILVER_TEST_UNFOLD=$o "$A/MacOS/FirstSetup" settings "$SHOTS/settings-$l" -AppleLanguages "($l)" || bad=1; done; done
 exit $bad

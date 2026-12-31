@@ -550,7 +550,7 @@
 "4K 모니터에서 게임이 8K로 그려져요" = "Di monitor 4K game dirender di 8K";
 "설정 > 그래픽에서 ‘Retina 해상도’를 꺼 주세요. 0.3.21부터는 macOS 화면 배율이 1배면 저절로 꺼져요." = "Matikan \"Resolusi Retina\" di Pengaturan > Grafis. Sejak 0.3.21 fitur ini mati sendiri saat skala layar macOS 1x.";
 "컨트롤러를 못 알아보거나 버튼 안내가 패드와 키보드로 계속 바뀌어요" = "Kontroler tidak terdeteksi, atau petunjuk tombol terus berganti antara kontroler dan keyboard";
-"설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요." = "Periksa di Pengaturan > Lanjutan > Wine bahwa runtime-nya sp11 atau lebih baru, lalu sambungkan ulang kontroler. Jika masih terjadi, kirim laporan.";
+"설정 > 게임 > 컨트롤러 > 컨트롤러 확인에서 맥이 컨트롤러를 알아보는지 먼저 봐 주세요. 설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요." = "Periksa dulu di Pengaturan > Game > Kontroler > Periksa kontroler apakah Mac mengenali kontroler. Periksa di Pengaturan > Lanjutan > Wine bahwa runtime-nya sp11 atau lebih baru, lalu sambungkan ulang kontroler. Jika masih terjadi, kirim laporan.";
 "듀얼센스인데 Xbox 버튼(Y A X)이 보여요" = "Pakai DualSense tapi yang muncul tombol Xbox (Y A X)";
 "설정 > 게임 > 컨트롤러 > 버튼 그림에서 PlayStation을 골라 주세요. 게임이 꺼져 있을 때 바뀌어요." = "Pilih PlayStation di Pengaturan > Game > Kontroler > Ikon tombol. Berlaku saat game ditutup.";
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "Di chat, huruf Korea baru muncul setelah menekan Spasi";
@@ -1230,3 +1230,15 @@
 "MetalFX 업스케일러를 먼저 켜 주세요." = "Nyalakan upscaler MetalFX dulu.";
 "예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Tidak semua file dari lingkungan Windows lama bisa dipindahkan. File-nya masih ada. Periksa ruang penyimpanan lalu tekan “Perbaiki otomatis”: %@";
 "Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Beberapa proses Wine belum berhenti. Coba lagi sebentar lagi, dan jika masih gagal, mulai ulang Mac.";
+"컨트롤러 확인…" = "Periksa kontroler…";
+"컨트롤러 확인" = "Periksa kontroler";
+"버튼을 누르고 스틱을 움직여 보세요. 눌러 본 버튼에는 초록 테두리가 남아요." = "Tekan tombol dan gerakkan stik. Tombol yang sudah dicoba tetap bergaris hijau.";
+"맥에 연결은 됐지만 macOS가 버튼을 읽지 못해요. 게임에서는 될 수도 있어요." = "Tersambung ke Mac, tetapi macOS tidak bisa membaca tombolnya. Mungkin tetap berfungsi di game.";
+"컨트롤러를 찾는 중이에요." = "Mencari kontroler.";
+"맥이 보는 모습이에요. 여기서 잘 돼도 게임에서는 안 될 수 있어요. 게임에서만 안 되면 문제 보고를 보내 주세요." = "Ini yang dilihat Mac kamu. Walau semuanya berfungsi di sini, di game bisa saja tidak. Jika hanya bermasalah di game, kirim laporan masalah.";
+"연결된 컨트롤러가 없어요" = "Tidak ada kontroler yang tersambung";
+"USB로 꽂거나 Bluetooth 설정에서 연결하면 바로 여기에 나타나요." = "Colokkan lewat USB atau sambungkan di pengaturan Bluetooth, lalu langsung muncul di sini.";
+"Bluetooth 설정 열기" = "Buka Pengaturan Bluetooth";
+"블루투스" = "Bluetooth";
+"연결 방식 모름" = "Koneksi tidak diketahui";
+"게임을 끈 뒤에 열 수 있어요" = "Bisa dibuka setelah game ditutup";
