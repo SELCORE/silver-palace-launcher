@@ -15,10 +15,24 @@ enum MemLow {
     }
     /// The game's memory in MB when there is something to say. cap: the setting vram_cap, nil while it isn't read yet.
     static func due(_ status: String?, cap: String?, seen: Double, shown: Double, muted: Bool, now: Double) -> (at: Double, mb: Int64)? {
-        guard !muted, cap == "0", let low = parse(status), low.at > seen,
+        cap == "0" ? news(status, seen: seen, shown: shown, muted: muted, now: now) : nil
+    }
+    static func news(_ status: String?, seen: Double, shown: Double, muted: Bool, now: Double) -> (at: Double, mb: Int64)? {
+        guard !muted, let low = parse(status), low.at > seen,
               low.at <= now + 60, now - low.at < staleAfter else { return nil }
         // a clock that was set back (shown in the future) doesn't keep it quiet
         if shown > 0, now >= shown, now - shown < quietFor { return nil }
         return low
+    }
+}
+
+/// When to suggest a restart because the game itself got very big (status mem_big, same form as mem_low). As quiet as MemLow,
+/// and only while that same game still runs: after it there is nothing to restart.
+enum MemBig {
+    static let staleAfter: TimeInterval = 600
+    static func due(_ status: String?, gameSince: Double?, seen: Double, shown: Double, muted: Bool, now: Double) -> (at: Double, mb: Int64)? {
+        guard let gameSince, let big = MemLow.news(status, seen: seen, shown: shown, muted: muted, now: now),
+              big.at >= gameSince, now - big.at < staleAfter else { return nil }
+        return big
     }
 }

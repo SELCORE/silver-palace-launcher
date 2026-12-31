@@ -153,4 +153,18 @@ extension Runner {
                             body: String(localized: "다른 앱을 닫아 보세요. 런처를 열면 그래픽 메모리를 줄이는 설정을 켤 수 있어요."))
         }
     }
+    /// 게임이 멈칫거리기 쉬운 크기까지 커졌으면 껐다 켜라고 한 번 알려요. 게임을 끄는 단추는 두지 않아요: 싸우는 중일 수도 있어서
+    /// 언제 끌지는 사용자가 골라요. 게임이 꺼지면 창도 거둬요 (gameEnded).
+    func noteMemBig(_ s: [String: String]) {
+        let d = UserDefaults.standard, now = Date().timeIntervalSince1970
+        guard gameRunning, !shaderWarming, !gpuStalled, notice == nil,
+              let big = MemBig.due(s["mem_big"], gameSince: Double(s["play_open"] ?? ""), seen: d.double(forKey: "memBigSeen"),
+                                   shown: d.double(forKey: "memBigShown"), muted: d.bool(forKey: "memBigMuted"), now: now) else { return }
+        d.set(big.at, forKey: "memBigSeen"); d.set(now, forKey: "memBigShown")
+        let text = String(localized: "게임이 쓰는 메모리가 \(Fmt.memory(big.mb * 1_048_576))까지 늘었어요. 이쯤부터 가끔 1초 가까이 멈칫할 수 있어요. 쉬어 갈 때 게임을 껐다가 다시 켜면 메모리가 줄어요.")
+        logLine(text)
+        restartHint = text
+        showNotice(text, actions: [(title: String(localized: "다시 알리지 않기"), run: { d.set(true, forKey: "memBigMuted") })])
+        if GameAlerts.enabled { GameAlerts.post("mem-big", title: String(localized: "쉬어 갈 때 게임을 껐다 켜 보세요"), body: text) }
+    }
 }

@@ -38,7 +38,7 @@ extension Runner {
         cancelPlayRetry()
         playAttempt(0)
     }
-    /// 게임시작 전에 한 번만 알려 줄 것들 (macOS 27보다 낮음, 메모리 16GB보다 적음, 기본 브라우저가 사파리). 없으면 nil.
+    /// 게임시작 전에 한 번만 알려 줄 것들 (macOS 27보다 낮음, 메모리 16GB보다 적음, 기본 브라우저가 사파리, 메모리를 많이 쓰는 앱). 없으면 nil.
     /// macOS와 메모리는 처음 설정 화면(Setup.swift)에서 이미 보여 줬으면 빠져요.
     func firstPlayNotice() -> (text: String, fixes: [(title: String, run: () -> Void)], seen: () -> Void)? {
         let d = UserDefaults.standard
@@ -50,11 +50,25 @@ extension Runner {
             texts.append(BrowserNotice.text)
             fixes.append((title: String(localized: "기본 브라우저 설정 열기"), run: { BrowserNotice.openSettings() }))
         }
+        let heavy = heavyApps(), names = heavy.map { "\($0.name) (\(Fmt.memory(Int64($0.bytes))))" }.joined(separator: ", ")
+        let tellHeavy = HeavyApps.worthAWindow(heavy, told: d.stringArray(forKey: "heavyAppsTold") ?? [], shown: d.double(forKey: "heavyAppsShown"),
+                                               muted: d.bool(forKey: "heavyAppsMuted"), now: Date().timeIntervalSince1970)
+        if tellHeavy {
+            texts.append(String(localized: "메모리를 많이 쓰는 앱이 켜져 있어요: \(names). 게임이 쓸 메모리가 모자라면 끊기거나 멈칫할 수 있어요. 안 쓰는 앱은 닫고 시작하는 게 좋아요."))
+            fixes.append((title: String(localized: "다시 알리지 않기"), run: { d.set(true, forKey: "heavyAppsMuted") }))
+        } else if !heavy.isEmpty { logLine(String(localized: "메모리를 많이 쓰는 앱: \(names)")) }   // 창은 앱마다 한 번, 그 뒤에는 기록에만
         if texts.isEmpty { return nil }
         return (texts.joined(separator: "\n\n"), fixes, {
             MacNotice.markSeen()
             if safari { d.set(true, forKey: "safariAck") }
+            if tellHeavy {
+                d.set(Array(Set((d.stringArray(forKey: "heavyAppsTold") ?? []) + heavy.map(\.id))).sorted(), forKey: "heavyAppsTold")
+                d.set(Date().timeIntervalSince1970, forKey: "heavyAppsShown")
+            }
         })
+    }
+    private func heavyApps() -> [HeavyApps.Use] {
+        HeavyApps.crowding(otherApps(), mac: ProcessInfo.processInfo.physicalMemory)
     }
     /// 최근 2주 GPU 멈춤 가운데 지난번에 고른 뒤의 것, MetalFX나 Metal 4를 켠 판만 (status gpu_hangs "<때>:<MetalFX>:<Metal 4>,…")
     /// 같은 Wine과 같은 설정으로는 한 번만 물어요.
@@ -254,6 +268,10 @@ extension Runner {
         w.miniaturize(nil)
     }
     func gameEnded() {
+        if let hint = restartHint {   // 이미 껐으니 껐다 켜라는 말은 필요 없어요
+            restartHint = nil
+            if notice == hint { notice = nil; noticeActions = [] }
+        }
         if shaderWarming { return }   // 셰이더 미리 데우기가 닫은 게임이에요: 런처를 끄거나 창을 바꾸지 않아요
         switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
         case "quit": NSApp.terminate(nil)

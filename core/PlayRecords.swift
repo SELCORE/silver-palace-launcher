@@ -28,6 +28,8 @@ struct PlayRecords {
     var memoryQuit: Text { words(2, of: (folder / "mem-quit").record) }
     /// "<when> <game MB>": this Mac's memory ran nearly full while the last game was played.
     var memoryLow: Text { (folder / "mem-low").firstLine ?? "" }
+    /// "<when> <game MB>": the last game grew to a size where it tends to stutter.
+    var memoryBig: Text { (folder / "mem-big").firstLine ?? "" }
     var gpuCrash: Text { words(3, of: (folder / "gpu-crash").record) }
     var gpuHangs: Text {
         .joined(recent("gpu-hangs", since: now - 14 * Self.day).map { .joined([$0[0], $0[1], $0[2]], by: ":") }, by: ",")
