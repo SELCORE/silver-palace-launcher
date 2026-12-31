@@ -103,6 +103,7 @@ perf_begin() { # 새 판: 앞 판 기록(3분 넘게 적힌 것)은 .prev로 남
   {
     echo "# $(date '+%Y-%m-%d %H:%M %z') engine=$(engine_current) dx=$(setting dx) metalfx=$(setting metalfx) metal_hud=$(setting metal_hud) retina=$(setting retina) runtime=$(runtime_active) game=$(game_version) display=${SILVER_DISPLAY:-unknown} d3dmetal=$(cat "$ENGINE_DIR/d3dmetal/VERSION" 2>/dev/null || echo -) safe=${SILVER_SAFE:-0}"
     echo "# in game: $(game_gfx_summary)"
+    echo "# performance mode: $(perf_mode_lines | tr '\n' ' ')"
   } 2>/dev/null > "$PERF_SERIES" || true
 }
 # 판 하나의 요약 (보고서용): 단계마다 몇 분, 게임 메모리 평균과 최고, CPU 평균, 그리고 게임이 맨 앞이고 Metal HUD가 켜져

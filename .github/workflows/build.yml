@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, update-wine, watching, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, perf-mode, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, update-wine, watching, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost counts the processes a command starts with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -164,6 +164,9 @@ jobs:
       - name: Recommended settings really turn off ray tracing, fsr frame gen and own env vars (temp folders)
         if: ${{ !cancelled() }}
         run: ./test/recommended.sh
+      - name: One performance setting for graphics, battery, features and Wine, never changed before it is picked (temp folders)
+        if: ${{ !cancelled() }}
+        run: ./test/perf-mode.sh
       - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
         if: ${{ !cancelled() }}
         run: ./test/game-mode.sh

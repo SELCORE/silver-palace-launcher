@@ -50,7 +50,7 @@ macos_major_read() { macos_load; local M="${MACOS_V%%.*}"; if [[ "$M" =~ ^[0-9]+
 on_battery() { grep -q "'Battery Power'" < <(pmset -g batt 2>/dev/null); }   # 파이프로 받으면 grep -q가 먼저 끝나서 pmset이 SIGPIPE로 실패할 수 있어요
 # 맥 사양 진단 (처음 켜는 사람용, 설정 > 그래픽에서도): 칩, 메모리, GPU 코어, 팬 없는 에어인지, 배터리, 화면을 읽고 어울리는 설정을
 # 골라 줘요. 읽기만 하다가 --apply면 그 값을 한 번에 넣어요. 계정 정지 위험이 있는 실험 설정(tpshell, 레이 트레이싱, 프레임 생성,
-# MetalFX)은 고르지 않아요. 찍는 줄: spec_*=, tier=low|mid|high, rec_<설정>=<값> (preset은 게임 그래픽 프리셋)
+# MetalFX)은 고르지 않아요. 찍는 줄: spec_*=, tier=low|mid|high, rec_<설정>=<값> (preset은 게임 그래픽 프리셋, perf는 이 값들이 뜻하는 성능 설정)
 AIR_MODELS=" MacBookAir10,1 Mac14,2 Mac14,15 Mac15,12 Mac15,13 Mac16,12 Mac16,13 "   # M1-M4 에어 (모두 팬이 없어요)
 mac_air() { # 이 맥이 Apple Silicon 맥북 에어인가요. 모르는 모델 번호는 system_profiler의 모델 이름으로 한 번 보고 적어 둬요
   local m c="$APP_HOME/.mac-air" v=""
@@ -119,7 +119,7 @@ cmd_mac_check() { # [--apply]
   echo "spec_macos=$(macos_version)"; echo "spec_air=$air"; echo "spec_battery=$bat"
   echo "spec_display=${SILVER_DISPLAY:-}"; echo "spec_refresh=${SILVER_REFRESH:-}"; echo "spec_free_gb=$(( ${free:-0} / 1073741824 ))"
   echo "tier=$tier"
-  echo "rec_preset=$preset"; echo "rec_retina=$retina"; echo "rec_vram_cap=$vcap"; echo "rec_runtime_flavor=$flavor"
+  echo "rec_preset=$preset"; if [ "$flavor" = lite ]; then echo "rec_perf=low"; else echo "rec_perf=$preset"; fi; echo "rec_retina=$retina"; echo "rec_vram_cap=$vcap"; echo "rec_runtime_flavor=$flavor"
   echo "rec_power_preset=$bat"; echo "rec_bg_fps=$bgf"; echo "rec_metal4=0"; echo "rec_display_auto=1"; echo "rec_mem_guard=1"
   echo "rec_off=$(recommended_off_now)"
   [ $apply = 1 ] || return 0
