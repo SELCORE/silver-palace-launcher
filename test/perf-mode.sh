@@ -69,6 +69,9 @@ ok "from low-spec to balanced: asks for the normal Wine" "$(grep -c '^runtime_su
 ok "from low-spec to balanced: the switches are back, the new resolution stays" "$(fn 'echo $(setting metalfx)$(setting metal_hud)$(setting launcher_close)') $(tr -d '\r' < "$U" | grep -c 'ResolutionSizeX=1280')" "110 1"
 fresh game wine; put metalfx=1; pick low > /dev/null; pick low > /dev/null; fn 'cmd_low_spec off' > /dev/null
 ok "low-spec twice, then back to before: all of it" "$(fn 'setting metalfx') $(val FrameRateLimit) $(val sg.ShadowQuality)" "1 144.000000 3"
+fresh game wine; pick low > /dev/null; levels 90 2 2; pick low > /dev/null
+ok "low-spec again after a change in the game: that one is backed up" "$(is) $(grep -rl 'FrameRateLimit=90' "$SILVER_HOME/backups" | wc -l | tr -d ' ')" "custom low wine 1"
+n="$(ls "$SILVER_HOME/backups" | wc -l)"; pick low > /dev/null; ok "and a press without a change backs nothing up" "$(ls "$SILVER_HOME/backups" | wc -l)" "$n"
 fresh game wine; pick quiet > /dev/null; levels 60 0 1; ok "changed in the game's menu: near the one that was picked" "$(is)" "custom quiet graphics"
 fresh game wine; put runtime_flavor=arm64; pick quiet > /dev/null; ok "arm64 Wine: quiet is not low-spec" "$(is)" "quiet quiet"
 out="$(pick low)"; ok "arm64 Wine: low-spec leaves the Wine alone" "$(grep -c runtime_suggest <<< "$out") $(is)" "0 low low"
@@ -91,9 +94,14 @@ fresh game wine; pick quiet > /dev/null; for d in "1920x1080@1 60" "1512x982@2 1
 ok "quiet stays 60 on a 120 Hz screen, the resolution follows" "$(is) $(val FrameRateLimit) $(val ResolutionSizeX)" "quiet quiet 60.000000 1512"
 
 echo "== recommended settings land on one of the four"
-for mac in "8 8 low" "16 10 quiet" "24 16 balanced" "48 40 performance"; do read -r mem gpu want <<< "$mac"; fresh; put metalfx=0
+for mac in "8 8 low" "16 10 quiet" "24 16 balanced" "48 40 performance"; do read -r mem gpu want <<< "$mac"; fresh; put metalfx=1
   out="$(fn "mac_memory_mb() { echo $((mem * 1024)); }; ioreg() { echo '\"gpu-core-count\" = $gpu'; }; mac_air() { return 1; }; cmd_mac_check --apply")"
   ok "$mem GB, $gpu GPU cores" "$(sed -n 's/^rec_perf=//p' <<< "$out") $(is)" "$want $want $want"; done
+eight() { fn 'mac_memory_mb() { echo 8192; }; mac_air() { return 1; }; cmd_mac_check '"$1"; }
+fresh game wine; put metalfx=1 raytracing=1; out="$(eight --apply)"; put runtime_flavor=lite
+ok "8 GB with a game: low-spec, asks for its Wine" "$(grep -c '^runtime_suggest=lite' <<< "$out") $(sed -n 's/^preset=//p' <<< "$out") $(is)" "1 quiet low low"
+ok "nothing more to turn off" "$(eight '' | sed -n 's/^rec_off=//p')" ""
+eight --apply > /dev/null; fn 'cmd_low_spec off' > /dev/null; ok "twice, then back: graphics and MetalFX as before, ray tracing stays off" "$(val FrameRateLimit) $(fn 'echo $(setting metalfx)$(setting raytracing)')" "144.000000 10"
 
 echo "== broken on purpose"
 fresh game wine; put metalfx=1; before="$(whole)"; for m in quiet balanced performance low none x '"a b"'; do out="$(GAME=1 pick "$m")"; grep -q '^오류: ' <<< "$out" || echo "    no error for $m"; done

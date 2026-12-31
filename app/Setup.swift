@@ -348,6 +348,7 @@ struct MacCheckSheet: View {
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 성능 설정(게임 그래픽은 게임이 꺼져 있을 때 바꾸고 전 설정은 백업해요), Retina, 그래픽 메모리 상한, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성과 직접 넣은 환경 변수는 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if r.macSpec["rec_perf"] == "low" { Text("이 맥에는 저사양을 추천해서 MetalFX도 꺼요. 성능 설정에서 전 설정으로 돌아갈 수 있어요.").font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let env = r.settings["env_vars"], !env.isEmpty {   // 지우면 되돌릴 수 없어서 복사해 둘 수 있게 보여 줘요
                 Text("지워질 환경 변수 (필요하면 복사해 두세요)").font(.system(size: 12)).foregroundStyle(Ink.waiting)
                 Text(verbatim: env).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
@@ -358,7 +359,7 @@ struct MacCheckSheet: View {
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("추천 설정 넣기") { r.applyMacCheck(); dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(r.macSpec.isEmpty || r.busy || r.gameRunning)
+                    .disabled(r.macSpec.isEmpty || r.perfBlocked(PerfMode(rawValue: r.macSpec["rec_perf"] ?? "")))
             }
         }
         .padding(20)

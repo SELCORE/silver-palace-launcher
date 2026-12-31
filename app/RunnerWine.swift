@@ -10,7 +10,7 @@ extension Runner {
     func tryWarm() {
         // Only with the game fully there ("done"): a half-finished download left behind would keep the launcher busy
         // and Game Start greyed out.
-        guard windowOpen, !warmBlocked, playRetry == nil, canPlay, !launcherRunning, dlState == "done", settings["launcher_warm"] != "0",
+        guard windowOpen, !warmBlocked, !updatingAll, playRetry == nil, canPlay, !launcherRunning, dlState == "done", settings["launcher_warm"] != "0",
               !(runtimeUpdate && !runtimeUpdateTried), warmTried.timeIntervalSinceNow < -60 else { return }
         warmTried = Date()
         run(["launcher-warm", String(ProcessInfo.processInfo.processIdentifier)], quiet: true) { _, _ in self.poll() }

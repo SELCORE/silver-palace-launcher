@@ -104,11 +104,11 @@ low_spec_settings_back() { # 저사양이 바꿔 둔 설정만 켜기 전 값으
   return $bad
 }
 cmd_low_spec() { # <on|off>
-  local kv k v b="" bad=0
+  local kv k v b="" bad=0 again=0
   game_up && die "게임을 끈 뒤에 바꿔 주세요."
   case "${1:-}" in
     on)
-      if [ ! -f "$LOW_SPEC_SAVED" ]; then
+      if [ -f "$LOW_SPEC_SAVED" ]; then again=1; else
         mkdir -p "$APP_HOME"
         {
           for kv in $LOW_SPEC_SET; do k="${kv%%=*}"; echo "$k=$(setting "$k")"; done
@@ -125,7 +125,9 @@ cmd_low_spec() { # <on|off>
       if [ ! -f "$(gus_file)" ]; then cmd_set start_preset quiet >/dev/null
       elif [ -n "$(setting start_preset)" ]; then cmd_set start_preset "" >/dev/null; fi
       for kv in $LOW_SPEC_SET; do cmd_set "${kv%%=*}" "${kv#*=}" >/dev/null; done
-      if ( preset_write quiet ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=quiet"; else echo "preset=skipped"; fi
+      # 이미 켜져 있었으면 그 뒤에 게임에서 바꾼 그래픽은 어디에도 없어요: 덮기 전에 떠 둬요
+      if [ $again = 1 ] && [ -f "$(gus_file)" ] && [ "$(perf_preset_of "$(preset_lines_of "$(gus_file)")")" = quiet ]; then again=0; fi
+      if ( [ $again = 0 ] || config_backup auto; preset_write quiet ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=quiet"; else echo "preset=skipped"; fi
       if lite_ready && ! runtime_custom && [ "$(setting runtime_flavor)" = standard ]; then echo "runtime_suggest=lite"; fi   # 직접 깐 Wine은 안 바꿔요
       echo "low_spec=on" ;;
     off)

@@ -1174,6 +1174,7 @@
 "게임이 쓰는 메모리가 %@까지 늘었어요. 이쯤부터 가끔 1초 가까이 멈칫할 수 있어요. 쉬어 갈 때 게임을 껐다가 다시 켜면 메모리가 줄어요." = "Das Spiel belegt inzwischen %@ Speicher. Ab hier kann es ab und zu bis zu einer Sekunde hängen. Wenn du es in der nächsten Pause beendest und neu startest, sinkt der Verbrauch wieder.";
 "쉬어 갈 때 게임을 껐다 켜 보세요" = "Starte das Spiel in der nächsten Pause neu";
 "꺼지는 것: %@" = "Wird ausgeschaltet: %@";
+"이 맥에는 저사양을 추천해서 MetalFX도 꺼요. 성능 설정에서 전 설정으로 돌아갈 수 있어요." = "Für diesen Mac wird ‚Schwache Hardware‘ empfohlen, deshalb wird auch MetalFX ausgeschaltet. Unter ‚Leistungsmodus‘ kommst du zu den vorherigen Einstellungen zurück.";
 "지워질 환경 변수 (필요하면 복사해 두세요)" = "Umgebungsvariablen, die gelöscht werden (bei Bedarf vorher kopieren)";
 "정보" = "Info";
 "오픈 소스 라이선스" = "Open-Source-Lizenzen";

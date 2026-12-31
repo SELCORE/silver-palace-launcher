@@ -65,8 +65,15 @@ extension Runner {
     func loadPerf() {
         run(["perf-mode"], quiet: true) { out, _ in self.perf = PerfState(Runner.parse(out)) ?? self.perf }
     }
+    /// Not while something else is being changed. Another kind of Wine can't go in while the game downloads either.
+    func perfBlocked(_ m: PerfMode? = nil) -> Bool {
+        if busy || gameRunning || updatingAll || updateHolds || movingElsewhere { return true }
+        guard downloading, wineReady, status["runtime_lite"] == "1", !arm64Wine, let m else { return false }
+        return (m == .low) != (status["runtime_flavor"] == "lite")
+    }
     /// Wine is swapped here when silverctl asks for the other kind, because it has to be downloaded.
     func setPerf(_ m: PerfMode?, quiet: Bool = false) {
+        guard !perfBlocked(m) else { return }
         run(["perf-mode", m?.rawValue ?? "none"], quiet: quiet) { out, ok in
             let said = Runner.parse(out)
             guard ok, let now = PerfState(said) else { self.refresh(); self.loadPerf(); return }
@@ -77,6 +84,7 @@ extension Runner {
     }
     /// Back to exactly what was set before low-spec, the game's own settings files included.
     func leaveLowSpec() {
+        guard !perfBlocked(.balanced) else { return }
         run(["low-spec", "off"]) { out, ok in
             if ok { self.showNotice(String(localized: "저사양을 고르기 전 설정으로 돌렸어요.")); self.swapWine(Runner.parse(out)) }
         }
@@ -95,7 +103,7 @@ struct PerfRows: View {
 
     var body: some View {
         HStack(spacing: 8) { ForEach(PerfMode.allCases, id: \.self) { button($0) } }
-            .disabled(r.busy || r.gameRunning || r.perf == nil)
+            .disabled(r.perfBlocked() || r.perf == nil)
             .help(r.gameRunning ? "게임을 끈 뒤에 바꿀 수 있어요" : "")
         if let p = r.perf { said(p) }
         FoldRows("따로 고르기", summary: summary, notes: [
@@ -139,7 +147,7 @@ struct PerfRows: View {
         let picked = r.perf?.mode == m
         let b = Button { r.setPerf(m) } label: {
             Text(verbatim: m.name).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-        }.controlSize(.large).accessibilityAddTraits(picked ? .isSelected : [])
+        }.controlSize(.large).disabled(r.perfBlocked(m)).accessibilityAddTraits(picked ? .isSelected : [])
         // the system draws a prominent button gray while another window is in front, so the picked one gets an edge of its own
         if picked { b.buttonStyle(.borderedProminent).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 2)) } else { b.buttonStyle(.bordered) }
     }
@@ -151,7 +159,7 @@ struct PerfRows: View {
         }
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if p.canGoBack {
-            Button("저사양을 고르기 전 설정으로 돌아가기") { r.leaveLowSpec() }.disabled(r.busy || r.gameRunning)
+            Button("저사양을 고르기 전 설정으로 돌아가기") { r.leaveLowSpec() }.disabled(r.perfBlocked(.balanced))
         }
     }
     private var summary: String {
