@@ -50,6 +50,7 @@ notch_begin() { # 게임시작이 해상도를 맞추고 Wine을 켜기 전에 �
   rm -f "$NOTCH_SAID"
   nohup "$b" hold "$NOTCH_PID" </dev/null > "$NOTCH_SAID" 2>/dev/null &
   echo $! > "$NOTCH_PID"
+  disown 2>/dev/null || true   # 같은 실행에서 도로 끄면 bash가 "Terminated: 15" 줄을 찍어요 (맥)
   for i in $(seq 50); do [ ! -s "$NOTCH_SAID" ] || break; sleep 0.1; done
   if ! notch_size; then notch_end; note "화면을 노치 아래로 맞추지 못해서 원래 화면으로 켜요."; return 0; fi
   echo "${NOTCH_FULL:-}" > "$NOTCH_FULL_SIZE"
