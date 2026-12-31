@@ -133,7 +133,7 @@ ok "not called hung, so nothing quits the game" "$(cat "$D/hung")" game_hung=0
 ok "how it ended is in it" "$(after)" "the game ended while it stood still"
 R="$(ls "$L"/incidents/*.txt)"; ok "the report shows where" "$(grep -c '^1x GameThread 100%: NtWaitForSingleObject' "$R")" 2
 ok "near the top too (GitHub links are cut)" "$(grep -n -m1 '^1x GameThread' "$R" | cut -d: -f1 | awk '{ print ($1 < 60) }')" 1
-ok "no login key in the report" "$(grep -rc 'abcDEF' "$R")" 0
+ok "no login key in the report" "$(grep -c 'abcDEF' "$R")" 0
 at back; ok "the picture comes back: noted, no report" "$(recs auto) $(incs freeze) $(after)" "1 0 the picture came back after about N s"
 ok "and the mark is gone" "$(grep -c picture-still "$D/then")" 0
 at blip; ok "a short stop is nothing" "$(recs '')" 0

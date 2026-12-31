@@ -180,7 +180,7 @@ cmd_play_watch() {
     if [ "$cpu" -lt $HANG_CPU ] && [ $quiet = 1 ] && { [ $hung = 1 ] || [ "$fp" = "$pid" ]; }; then
       low=$((low + 1))
     else
-      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; [ $fz_still != 0 ] || freeze_over "the game went on"; fi
+      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; [ $fz_still != 0 ] || ! kill -0 "$pid" 2>/dev/null || freeze_over "the game went on"; fi   # 방금 꺼졌으면 CPU를 못 읽어서 여기로 와요
     fi
     if [ $hung = 0 ] && [ $low -ge $HANG_CHECKS ]; then
       hung=1; hung_at=$now; hang_mark "$pid" "$cpu" "$lg"
