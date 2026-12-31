@@ -315,6 +315,7 @@ extension Runner {
             tellOnce("gpu", text, actions)
         }
         noteMemLow(s)
+        noteMemBig(s)
         // 게임이 튕겼으면 (macOS 크래시 보고서나 UE 크래시 폴더) 한 번 알려요. 멈춘 순간의 보고서는 런처가 이미 떠 뒀어요
         if let t = Double(s["crash"] ?? ""), t > UserDefaults.standard.double(forKey: "crashSeen") {
             UserDefaults.standard.set(t, forKey: "crashSeen")

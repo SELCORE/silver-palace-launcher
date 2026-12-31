@@ -116,7 +116,7 @@ damage() { # <round>
     my ($seed, $now, $home) = @ARGV; srand($seed);
     my @w = ($now, $now - 3, $now - 20, $now - 45, $now - 500, $now - 4000, $now - 90000, $now - 86400 * 13, $now - 86400 * 15, 0, 1, 1, 0, 60, 118, 45.5, "-", "-1", "007", "ok", "bad", "building", "settled",
              "gpu", "raytracing", "x", "1.", ".5", "1.2.3", "12abc", "1e3", "a=b", "\xed\x95\x9c", "\xff\xfe", "\$(id)", "*", "%s", "\\n");
-    my @files = qw(open hung gpu-stall auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends shader-prep live sessions.log fps-history);
+    my @files = qw(open hung gpu-stall auto-quit mem-quit mem-low mem-big gpu-crash gpu-hangs crash crash-cause bad-ends shader-prep live sessions.log fps-history);
     my $line = sub { my $n = int(rand(10)); my $s = join((rand() < .9 ? " " : "\t"), map { $w[int(rand(@w))] } 1 .. $n); $s = " $s" if rand() < .05; $s .= " " if rand() < .05; $s .= "\r" if rand() < .03; $s };
     my $good = sub { my ($f) = @_; my $t = $w[int(rand(8))];
       return "$t building 1000 " . int(rand(500)) . " -5 1" if $f eq "shader-prep"; return "$t 118 3500 71 65" if $f eq "live";
@@ -130,7 +130,7 @@ damage() { # <round>
       open(my $o, ">", "$home/$f") or die; print $o $s; close $o;
     }' "$1" "$(date +%s)" "$H"
 }
-home; for f in open auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends sessions.log fps-history; do printf '%s 5 \xff\xfe 3\n\xff\n%s %s 60\n' "$((NOW - 9000))" "$((NOW - 8000))" "$((NOW - 7000))" > "$P/$f"; done; cp "$P/crash" "$H/.safe-result"; same "bytes that are not text in every record"
+home; for f in open auto-quit mem-quit mem-low mem-big gpu-crash gpu-hangs crash crash-cause bad-ends sessions.log fps-history; do printf '%s 5 \xff\xfe 3\n\xff\n%s %s 60\n' "$((NOW - 9000))" "$((NOW - 8000))" "$((NOW - 7000))" > "$P/$f"; done; cp "$P/crash" "$H/.safe-result"; same "bytes that are not text in every record"
 SILVER_CORE=shell /bin/bash "$CTL" status > "$T/out" 2>/dev/null; if grep -aq '^playtime_total=[1-9]' "$T/out"; then good; else bad "playtime is gone when one record is damaged"; fi
 # a record that was cut off before its line end, and the next one written right behind it
 home; for f in open gpu-hangs crash-cause bad-ends sessions.log; do printf '%s%s gpu 1\n' "$((NOW - 40))" "$((NOW - 20))" > "$P/$f"; done; printf '%s %s%s\n' "$((NOW - 40))" "$((NOW - 30))" "$((NOW - 20))" >> "$P/sessions.log"; same "two times that ran together"

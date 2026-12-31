@@ -162,6 +162,10 @@ jobs:
       - name: The mac runs out of memory while playing, the notice comes once (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/mem-low.sh
+      - name: Other apps that use a lot of memory, and when to say so (app/HeavyApps.swift, a fake app that holds 500 MB)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/heavy-apps.sh
       - name: The log's copy button never copies what it couldn't mask (app/LogCopy.swift with the real silverctl and broken ones)
         if: ${{ !cancelled() }}
         run: ./test/log-copy.sh

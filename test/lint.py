@@ -394,7 +394,7 @@ def app_reads(swift, ctl):
 
 
 LONG = 1000
-LONG_OLD = {"app/Features.swift": 1363}   # may only shrink: lower the number after taking something out
+LONG_OLD = {"app/Features.swift": 1326}   # may only shrink: lower the number after taking something out
 
 
 def long_file(rel, text):

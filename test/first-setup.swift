@@ -86,6 +86,26 @@ import SwiftUI
         ok("first game start: a window only if this mac needs one", (p.window != nil) == (first > 0) && p.started == (first == 0), "\(p)")
         p = pressPlay(); ok("closed it without 'start anyway': the next press starts the game", p.window == nil && p.started, "\(p)")
 
+        func app(_ name: String) -> HeavyApps.Use { .init(id: name, name: name, bytes: ProcessInfo.processInfo.physicalMemory) }
+        r.otherApps = { [app("Hog")] }
+        p = pressPlay(); ok("another app fills the memory: named, not started yet", p.window?.contains("Hog (") == true && !p.started, "\(p)")
+        let was = r.log.count
+        p = pressPlay(); ok("the next press starts the game, only a line in the log", p.window == nil && p.started && r.log.suffix(r.log.count - was).contains("Hog ("), "\(p)")
+        r.otherApps = { [app("Hog2")] }; p = pressPlay(); ok("another one right after: no second window today", p.window == nil && p.started, "\(p)")
+        d.set(1.0, forKey: "heavyAppsShown"); r.otherApps = { [app("Hog3")] }; r.play(); ok("days later: told about the new one", r.notice?.contains("Hog3") == true)
+        r.noticeActions.first { $0.title == String(localized: "다시 알리지 않기") }?.run(); _ = close(); d.set(1.0, forKey: "heavyAppsShown")
+        r.otherApps = { [app("Hog4")] }; p = pressPlay(); ok("don't tell me again: never again", p.window == nil && p.started, "\(p)")
+        r.otherApps = { [] }
+
+        let playing = base + "game_running=1\nplay_open=\(now - 600)\n"
+        fresh(base); d.set(false, forKey: GameAlerts.enabledKey); ok("the game got very big: told while it runs", next(playing + "mem_big=\(now - 20) 18000\n") != nil)
+        ok("not twice", next(playing + "mem_big=\(now - 20) 18000\n") == nil)
+        fresh(base); ok("the game is over already: nothing", next(base + "mem_big=\(now - 20) 18000\n") == nil)
+        fresh(base); d.set(false, forKey: GameAlerts.enabledKey)
+        put("status", playing + "mem_big=\(now - 10) 18000\n"); var back = false; r.refresh { back = true }; wait(10) { back }; wait(0.3)
+        let hint = r.notice != nil; put("status", base); back = false; r.refresh { back = true }; wait(10) { back }; wait(0.3)
+        ok("the window goes away with the game", hint && r.notice == nil, "\(hint), \(r.notice ?? "none")"); _ = close()
+
         ok("crash of unknown cause: told", next(base + "crash_cause=\(now - 90) game\n") != nil)
         let lines = r.log.count
         ok("the next crash: only a line in the log", next(base + "crash_cause=\(now - 60) wine\n") == nil && r.log.count > lines)
@@ -253,6 +273,7 @@ import SwiftUI
         NSApplication.shared.setActivationPolicy(.accessory)
         defer { d.removePersistentDomain(forName: id) }
         let r = Runner.shared, args = CommandLine.arguments
+        r.otherApps = { [] }   // what runs on this mac is not part of the test
         if args[1] == "shot" {
             fresh(); r.macCheck(); wait(5) { !r.macSpec.isEmpty }
             let room = ContentView.heroHeight + ContentView.barHeight - 24

@@ -241,6 +241,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Crash record (macOS crash report or Unreal crash folder at the end of a game): $(if [ -n "$cr" ]; then echo "last at ${crt:-?}, see $(basename "$cr")"; else echo never; fi)"
     echo "- Memory guard: $(if [ -n "$mq" ]; then echo "last quit a game with no window at ${mqt:-?}, see $(basename "$mq")"; else echo "never quit a game"; fi)"
     if [ -s "$MEMLOW_FLAG" ]; then echo "- Mac memory ran low while playing (last game): $(awk 'NR == 1 { print $1 }' "$MEMLOW_FLAG" | { read -r t; date -r "$t" '+%H:%M:%S' 2>/dev/null || echo "$t"; }), game $(awk 'NR == 1 { print $2 }' "$MEMLOW_FLAG") MB"; fi
+    if [ -s "$MEMBIG_FLAG" ]; then echo "- The game got very big (last game): $(awk 'NR == 1 { print $1 }' "$MEMBIG_FLAG" | { read -r t; date -r "$t" '+%H:%M:%S' 2>/dev/null || echo "$t"; }), $(awk 'NR == 1 { print $2 }' "$MEMBIG_FLAG") MB"; fi
     echo "- Memory now: $(cmd_memory --short | grep -E '^(guard|mac_mb|pressure|wine_procs|wine_mb|game_mb)=' | tr '\n' ' ')"
     echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
     perf_report

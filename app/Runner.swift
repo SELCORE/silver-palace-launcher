@@ -28,6 +28,8 @@ final class Runner: ObservableObject {
         didSet { if notice == nil, !waitingNotices.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated { Runner.shared.nextNotice() } } } }
     }
     private var waitingNotices: [(text: String, actions: [(title: String, run: () -> Void)])] = []
+    var otherApps = { HeavyApps.running(except: [Bundle.main.bundlePath, AppChannel.home.path, AppChannel.home.resolvingSymlinksInPath().path]) }   // 시험에서는 바꿔 끼워요
+    var restartHint: String?               // 게임을 껐다 켜라는 알림 (noteMemBig). 게임이 꺼지면 거둬요
     @Published var noticeActions: [(title: String, run: () -> Void)] = []
     /// 공식 실행기가 뒤에서 받는 상태 (download-status)
     @Published var dl: [String: String] = [:]
