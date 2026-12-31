@@ -415,7 +415,6 @@
 "그래픽 파일 다시 넣기" = "Volviendo a poner los archivos gráficos";
 "게임 패치 자동 확인" = "Buscar parches del juego automáticamente";
 "패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요." = "Búsqueda automática: con la ventana del lanzador cerrada y solo el icono en la barra de menús, cada 6 horas con el cargador conectado el lanzador oficial se abre un momento sin ventana y descarga un parche si lo hay.";
-"그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요." = "Ajustes gráficos cambiados. Se aplican la próxima vez que inicies el juego. Los ajustes anteriores están guardados.";
 "게임 설정을 %@ 백업으로 되돌렸어요." = "Ajustes del juego restaurados desde la copia %@.";
 "바꾸기 전 자동" = "automática, antes de un cambio";
 "배터리 전환 전" = "antes de pasar a batería";
@@ -441,7 +440,6 @@
 "저사양" = "Equipos modestos";
 "저사양 Wine은 아직 준비 중이에요." = "El Wine para equipos modestos aún no está listo.";
 "runtime_flavor는 standard, lite, arm64" = "runtime_flavor debe ser standard, lite o arm64";
-"저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "La versión para equipos modestos quita las partes que el juego usa menos y es más ligera en Mac menos potentes. Al cambiar, Wine se reemplaza en su sitio cuando el juego y el lanzador oficial están cerrados, y puedes volver a Estándar cuando quieras.";
 "종류" = "Tipo";
 "게임 언어도 같이 바꾸기" = "Cambiar también el idioma del juego";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Pone el idioma de los textos del juego igual que el del lanzador. Cambia con el juego cerrado; las voces no cambian.";
@@ -556,7 +554,6 @@
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "En el chat, el coreano solo aparece después de pulsar Espacio";
 "아직 고치는 중이에요. 엔터를 누르기 전에 스페이스를 한 번 누르면 마지막 글자까지 들어가요." = "Aún se está corrigiendo. Pulsa Espacio una vez antes de Intro y la última letra también entra.";
 "메모리가 16GB보다 적은데 끊기거나 꺼져요" = "Menos de 16 GB de memoria, y el juego va a tirones o se cierra";
-"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 고급 > Wine에서 저사양을 골라 보세요." = "El juego recomienda 16 GB o más. Cierra otras apps mientras juegas y prueba Equipos modestos en Configuración > Avanzado > Wine.";
 "보고하기 전에: 자주 묻는 문제" = "Antes de informar: problemas frecuentes";
 "디스코드 열기" = "Abrir Discord";
 "커뮤니티" = "Comunidad";
@@ -662,9 +659,6 @@
 "MetalFX(DLSS)를 켠 채 높은 그래픽 설정에서 멈췄다는 보고도 있어요. 그래도 멈추면 MetalFX를 끄고 게임 안 안티에일리어싱을 TSR이나 FSR로 바꿔 보세요." = "También hay informes de bloqueos con MetalFX (DLSS) activado y ajustes gráficos altos. Si sigue bloqueándose, desactiva MetalFX y elige TSR o FSR como antialiasing en el juego.";
 "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요." = "Bajar los ajustes gráficos del juego (resolución, calidad de la niebla y la iluminación volumétricas) puede ayudar. Enviar un informe del problema ayuda a encontrar la causa.";
 "기본은 꺼져 있어요. 켜면 D3DMetal 4가 DX12를 Metal 4 방식으로 그리는데, 지금까지 확인된 GPU 멈춤은 모두 이때였어요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요." = "Desactivado por defecto. Al activarlo, D3DMetal 4 dibuja DX12 con Metal 4; todos los bloqueos de GPU confirmados hasta ahora ocurrieron así. Un cambio hecho durante el juego se aplica desde el próximo inicio.";
-"저사양 호환을 켰어요. 게임 그래픽도 ‘조용히’로 바꿨어요." = "Modo de equipos modestos activado. Los gráficos del juego también quedaron en Silencioso.";
-"저사양 호환을 켰어요. 게임 그래픽은 게임을 한 번 켰다 끈 뒤에 ‘조용히’로 바꿀 수 있어요." = "Modo de equipos modestos activado. Los gráficos podrán pasar a Silencioso después de abrir y cerrar el juego una vez.";
-"저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요." = "Modo de equipos modestos desactivado. Se restauró tu configuración anterior.";
 "지금 로그인된 계정을 저장했어요." = "Se guardó la cuenta con la que iniciaste sesión.";
 "계정을 바꿨어요. 게임시작을 눌러 확인해 보세요." = "Cuenta cambiada. Pulsa Iniciar juego para comprobarlo.";
 "셰이더 캐시를 저장할 곳" = "Dónde guardar la caché de shaders";
@@ -672,8 +666,6 @@
 "이 런처에서 내보낸 셰이더 캐시 파일 (.tar.gz)" = "Un archivo de caché de shaders exportado desde este launcher (.tar.gz)";
 "셰이더 캐시를 가져왔어요. 다음 게임시작부터 쓰여요." = "Caché de shaders importada. Se usará desde el próximo inicio del juego.";
 "환경 변수를 저장하지 못했어요." = "No se pudieron guardar las variables de entorno.";
-"저사양 호환" = "Modo para equipos modestos";
-"저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요." = "El modo para equipos modestos activa de una vez lo primero que conviene probar cuando las cinemáticas se congelan o los gráficos fallan: desactiva Metal 4, MetalFX, el trazado de rayos y la generación de fotogramas FSR, reduce la memoria gráfica, pone los gráficos en Silencioso y usa el Wine ligero si está listo. Al desactivarlo vuelve tu configuración anterior.";
 "런처가 게임이나 공식 실행기를 못 찾을 때 직접 고르거나 다시 찾아요." = "Si el launcher no encuentra el juego o el launcher oficial, elígelos tú o búscalos de nuevo.";
 "지금 캐시" = "Caché actual";
 "백업" = "Copia de seguridad";
@@ -896,9 +888,6 @@
 "bg_fps는 auto, 0, 15, 20, 30, 45, 60" = "bg_fps debe ser auto, 0, 15, 20, 30, 45 o 60";
 "검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요." = "La comprobación solo lee: el ejecutable del juego, la carpeta de datos, archivos de 0 bytes, piezas de descarga sin terminar y el espacio libre.";
 "겉으로 보이는 문제는 없어요. 그래도 게임이 튕기거나 화면이 깨지면 공식 실행기의 복구로 파일을 하나하나 검사해서 깨진 것만 다시 받을 수 있어요." = "No hay problemas visibles. Si el juego sigue cerrándose o la imagen se rompe, la reparación del lanzador oficial revisa cada archivo y vuelve a descargar solo los dañados.";
-"게임 그래픽 ‘균형’" = "Gráficos «Equilibrado»";
-"게임 그래픽 ‘성능’" = "Gráficos «Rendimiento»";
-"게임 그래픽 ‘조용히’" = "Gráficos «Silencioso»";
 "게임 데이터 폴더를 찾는 중" = "Buscando la carpeta de datos del juego";
 "게임 데이터(Paks) 폴더가 없거나 비어 있어요" = "La carpeta de datos del juego (Paks) no existe o está vacía";
 "게임 실행 파일이 없어요" = "Falta el ejecutable del juego";
@@ -947,7 +936,6 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "Te avisaremos otra vez cuando termine el mantenimiento y se descargue la actualización.";
 "추천 설정 넣기" = "Aplicar ajustes recomendados";
 "추천: %@" = "Recomendado: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Elige valores según el chip, la memoria, los núcleos de GPU y si el Mac tiene ventilador. Al aplicarlos cambian el preajuste gráfico (solo con el juego cerrado; se guarda copia de los ajustes anteriores), Retina, el límite de memoria gráfica, el ajuste de batería y los FPS con el juego oculto. Se desactivan el trazado de rayos, la generación de fotogramas FSR, tus variables de entorno y el modo de equipos modestos. El motor, DirectX, MetalFX, el proxy y tpshell quedan como están.";
 "크기가 0인 게임 데이터 파일: %@" = "Archivos de datos de 0 bytes: %@";
 "크기가 0인 파일을 찾는 중" = "Buscando archivos de 0 bytes";
 "팬 없는 맥북 에어" = "MacBook Air sin ventilador";
@@ -1242,3 +1230,28 @@
 "블루투스" = "Bluetooth";
 "연결 방식 모름" = "Conexión desconocida";
 "게임을 끈 뒤에 열 수 있어요" = "Puedes abrirlo después de cerrar el juego";
+
+/* the one performance setting */
+"성능 설정" = "Modo de rendimiento";
+"60 FPS, 낮은 품질. 팬 소리가 작아요." = "60 FPS, calidad baja. Los ventiladores hacen poco ruido.";
+"60 FPS, 중간 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "60 FPS, calidad media. Con batería pasa a «Silencioso» al iniciar.";
+"120 FPS, 높은 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "120 FPS, calidad alta. Con batería pasa a «Silencioso» al iniciar.";
+"60 FPS, 낮은 품질. 무거운 기능을 끄고 저사양 Wine을 써요." = "60 FPS, calidad baja. Sin las funciones pesadas y con el Wine para equipos modestos.";
+"게임 안 그래픽" = "Gráficos dentro del juego";
+"배터리 설정" = "Ajuste de batería";
+"직접 맞춘 설정이에요." = "Tienes tu propia combinación de ajustes.";
+"하나를 고르면 그 설정으로 바꾸고, 지금 게임 그래픽은 백업해 둬요." = "Al elegir uno se aplica y se guarda copia de tus gráficos actuales.";
+"‘%@’에서 바뀐 것: %@" = "Cambiado respecto a «%@»: %@";
+"성능 설정을 ‘%@’로 바꿨어요. 다음 게임시작부터 적용돼요." = "El modo de rendimiento ahora es «%@». Se aplica desde el próximo inicio del juego.";
+"저사양을 고르기 전 설정으로 돌렸어요." = "Han vuelto los ajustes de antes de «Equipos modestos».";
+"따로 고르기" = "Elegir por separado";
+"저사양 Wine은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이에요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 언제든 기본으로 돌아갈 수 있어요." = "El Wine para equipos modestos es una versión más ligera sin las partes que el juego casi no usa. Al cambiar, Wine se reemplaza cuando el juego y el lanzador oficial están cerrados, y puedes volver a Estándar cuando quieras.";
+"아직 고르지 않았어요. 게임이 정한 그래픽으로 켜져요." = "Aún no has elegido. El juego usa sus propios gráficos.";
+"지금은 배터리라서 ‘조용히’로 켜져요." = "Estás con batería, así que por ahora el juego inicia en «Silencioso».";
+"저사양을 고르기 전 설정으로 돌아가기" = "Volver a los ajustes de antes de «Equipos modestos»";
+"저사양은 ‘조용히’에 더해 Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성을 끄고, 그래픽 메모리를 줄이고, 저사양 Wine으로 바꿔요. 컷신에서 멈추거나 그래픽이 깨질 때 먼저 골라 보세요. 다른 것을 고르면 그 기능은 쓰던 대로 돌아가요." = "«Equipos modestos» es «Silencioso» y además apaga Metal 4, MetalFX, el trazado de rayos y la generación de fotogramas FSR, usa menos memoria gráfica y el Wine para equipos modestos. Pruébalo primero si las escenas se congelan o los gráficos se rompen. Al elegir otro, esas funciones vuelven a como las tenías.";
+"컷신에서 멈추거나 그래픽이 깨지면 성능 설정에서 ‘저사양’을 먼저 골라 보세요." = "Si las escenas se congelan o los gráficos se rompen, prueba primero «Equipos modestos» en el modo de rendimiento.";
+"성능 설정 ‘%@’" = "modo de rendimiento «%@»";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 성능 설정(게임 그래픽은 게임이 꺼져 있을 때 바꾸고 전 설정은 백업해요), Retina, 그래픽 메모리 상한, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성과 직접 넣은 환경 변수는 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Elige valores según el chip, la memoria, los núcleos de GPU y si el Mac tiene ventilador. Al aplicarlos cambian el modo de rendimiento (los gráficos solo con el juego cerrado; se guarda copia de los ajustes anteriores), Retina, el límite de memoria gráfica y los FPS con el juego oculto. Se desactivan el trazado de rayos, la generación de fotogramas FSR y tus variables de entorno. El motor, DirectX, MetalFX, el proxy y tpshell quedan como están.";
+"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 그래픽에서 성능 설정을 저사양으로 골라 보세요." = "El juego recomienda 16 GB o más. Cierra otras apps mientras juegas y pon el modo de rendimiento en Equipos modestos en Configuración > Gráficos.";
+"성능 설정은 quiet, balanced, performance, low 가운데 하나예요." = "El modo de rendimiento es quiet, balanced, performance o low.";

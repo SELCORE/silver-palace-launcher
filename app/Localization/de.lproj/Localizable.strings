@@ -415,7 +415,6 @@
 "그래픽 파일 다시 넣기" = "Grafikdateien neu einsetzen";
 "게임 패치 자동 확인" = "Automatisch nach Spiel-Patches suchen";
 "패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요." = "Automatische Patch-Suche: Wenn das Launcher-Fenster geschlossen ist und nur das Symbol in der Menüleiste bleibt, startet der offizielle Launcher am Netzteil alle 6 Stunden kurz ohne Fenster und lädt einen Patch, falls es einen gibt.";
-"그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요." = "Grafikeinstellungen geändert. Sie gelten beim nächsten Spielstart. Die vorherigen Einstellungen sind gesichert.";
 "게임 설정을 %@ 백업으로 되돌렸어요." = "Spieleinstellungen auf die Sicherung %@ zurückgesetzt.";
 "바꾸기 전 자동" = "automatisch, vor einer Änderung";
 "배터리 전환 전" = "vor dem Wechsel auf Akku";
@@ -441,7 +440,6 @@
 "저사양" = "Schwache Hardware";
 "저사양 Wine은 아직 준비 중이에요." = "Wine für schwache Hardware ist noch nicht fertig.";
 "runtime_flavor는 standard, lite, arm64" = "runtime_flavor muss standard, lite oder arm64 sein";
-"저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "Die Version für schwache Hardware lässt Teile weg, die das Spiel kaum nutzt, und läuft auf schwächeren Macs leichter. Beim Wechsel wird Wine an Ort und Stelle ersetzt, sobald Spiel und offizieller Launcher geschlossen sind; du kannst jederzeit zu Standard zurück.";
 "종류" = "Art";
 "게임 언어도 같이 바꾸기" = "Spielsprache mitändern";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Stellt die Textsprache des Spiels auf die Sprache des Launchers. Die Änderung erfolgt bei geschlossenem Spiel; die Sprachausgabe bleibt gleich.";
@@ -556,7 +554,6 @@
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "Im Chat erscheint Koreanisch erst nach der Leertaste";
 "아직 고치는 중이에요. 엔터를 누르기 전에 스페이스를 한 번 누르면 마지막 글자까지 들어가요." = "Wird noch behoben. Drück vor Enter einmal die Leertaste, dann kommt auch der letzte Buchstabe mit.";
 "메모리가 16GB보다 적은데 끊기거나 꺼져요" = "Weniger als 16 GB Speicher, und das Spiel ruckelt oder beendet sich";
-"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 고급 > Wine에서 저사양을 골라 보세요." = "Das Spiel empfiehlt 16 GB oder mehr. Schließe beim Spielen andere Apps und probiere Schwache Hardware unter Einstellungen > Erweitert > Wine.";
 "보고하기 전에: 자주 묻는 문제" = "Vor dem Melden: häufige Probleme";
 "디스코드 열기" = "Discord öffnen";
 "커뮤니티" = "Community";
@@ -662,9 +659,6 @@
 "MetalFX(DLSS)를 켠 채 높은 그래픽 설정에서 멈췄다는 보고도 있어요. 그래도 멈추면 MetalFX를 끄고 게임 안 안티에일리어싱을 TSR이나 FSR로 바꿔 보세요." = "Es gibt auch Berichte über Hänger mit eingeschaltetem MetalFX (DLSS) und hohen Grafikeinstellungen. Wenn es weiter hängt, schalte MetalFX aus und wähle im Spiel TSR oder FSR als Kantenglättung.";
 "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요." = "Niedrigere Grafikeinstellungen im Spiel (Auflösung, Qualität von volumetrischem Nebel und Licht) können helfen. Ein Problembericht hilft, die Ursache zu finden.";
 "기본은 꺼져 있어요. 켜면 D3DMetal 4가 DX12를 Metal 4 방식으로 그리는데, 지금까지 확인된 GPU 멈춤은 모두 이때였어요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요." = "Standardmäßig aus. Eingeschaltet zeichnet D3DMetal 4 DX12 mit Metal 4; alle bisher bestätigten GPU-Hänger traten dabei auf. Eine Änderung während des Spiels gilt ab dem nächsten Spielstart.";
-"저사양 호환을 켰어요. 게임 그래픽도 ‘조용히’로 바꿨어요." = "Low-Spec-Modus ist an. Die Spielgrafik steht jetzt auch auf Leise.";
-"저사양 호환을 켰어요. 게임 그래픽은 게임을 한 번 켰다 끈 뒤에 ‘조용히’로 바꿀 수 있어요." = "Low-Spec-Modus ist an. Die Spielgrafik kann auf Leise wechseln, sobald du das Spiel einmal gestartet und beendet hast.";
-"저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요." = "Low-Spec-Modus ist aus. Deine vorherigen Einstellungen sind zurück.";
 "지금 로그인된 계정을 저장했어요." = "Das angemeldete Konto wurde gespeichert.";
 "계정을 바꿨어요. 게임시작을 눌러 확인해 보세요." = "Konto gewechselt. Drück auf Spiel starten, um es zu prüfen.";
 "셰이더 캐시를 저장할 곳" = "Speicherort für den Shader-Cache";
@@ -672,8 +666,6 @@
 "이 런처에서 내보낸 셰이더 캐시 파일 (.tar.gz)" = "Eine Shader-Cache-Datei, die dieser Launcher exportiert hat (.tar.gz)";
 "셰이더 캐시를 가져왔어요. 다음 게임시작부터 쓰여요." = "Shader-Cache importiert. Er wird ab dem nächsten Spielstart genutzt.";
 "환경 변수를 저장하지 못했어요." = "Umgebungsvariablen konnten nicht gespeichert werden.";
-"저사양 호환" = "Low-Spec-Modus";
-"저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요." = "Der Low-Spec-Modus schaltet auf einmal ein, was du zuerst probieren solltest, wenn Zwischensequenzen hängen oder die Grafik kaputtgeht: Metal 4, MetalFX, Raytracing und FSR-Framegenerierung aus, weniger Grafikspeicher, Spielgrafik auf Leise und, falls bereit, das schlanke Wine. Ausschalten stellt deine vorherigen Einstellungen wieder her.";
 "런처가 게임이나 공식 실행기를 못 찾을 때 직접 고르거나 다시 찾아요." = "Findet der Launcher das Spiel oder den offiziellen Launcher nicht, wähle sie selbst aus oder suche erneut.";
 "지금 캐시" = "Aktueller Cache";
 "백업" = "Sichern";
@@ -896,9 +888,6 @@
 "bg_fps는 auto, 0, 15, 20, 30, 45, 60" = "bg_fps muss auto, 0, 15, 20, 30, 45 oder 60 sein";
 "검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요." = "Die Prüfung liest nur: Spieldatei, Spieldatenordner, Dateien mit 0 Byte, unfertige Download-Teile und freier Speicher.";
 "겉으로 보이는 문제는 없어요. 그래도 게임이 튕기거나 화면이 깨지면 공식 실행기의 복구로 파일을 하나하나 검사해서 깨진 것만 다시 받을 수 있어요." = "Keine sichtbaren Probleme. Wenn das Spiel trotzdem abstürzt oder das Bild kaputt ist, prüft die Reparatur im offiziellen Launcher jede Datei und lädt nur die defekten neu.";
-"게임 그래픽 ‘균형’" = "Spielgrafik „Ausgewogen“";
-"게임 그래픽 ‘성능’" = "Spielgrafik „Leistung“";
-"게임 그래픽 ‘조용히’" = "Spielgrafik „Leise“";
 "게임 데이터 폴더를 찾는 중" = "Spieldatenordner wird gesucht";
 "게임 데이터(Paks) 폴더가 없거나 비어 있어요" = "Der Spieldatenordner (Paks) fehlt oder ist leer";
 "게임 실행 파일이 없어요" = "Die Spieldatei fehlt";
@@ -947,7 +936,6 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "Du bekommst wieder Bescheid, wenn die Wartung vorbei und das Update geladen ist.";
 "추천 설정 넣기" = "Empfohlene Einstellungen setzen";
 "추천: %@" = "Empfohlen: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Wählt Werte passend zu Chip, Speicher, Zahl der GPU-Kerne und ob der Mac einen Lüfter hat. Beim Setzen ändern sich Grafik-Voreinstellung (nur bei geschlossenem Spiel; die alten Einstellungen werden gesichert), Retina, Grafikspeicher-Grenze, Akku-Einstellung und FPS bei verdecktem Spiel. Raytracing, FSR-Frame-Generierung, eigene Umgebungsvariablen und der Low-Spec-Modus werden ausgeschaltet. Engine, DirectX, MetalFX, Proxy und tpshell bleiben, wie sie sind.";
 "크기가 0인 게임 데이터 파일: %@" = "Spieldaten mit 0 Byte: %@";
 "크기가 0인 파일을 찾는 중" = "Dateien mit 0 Byte werden gesucht";
 "팬 없는 맥북 에어" = "lüfterloses MacBook Air";
@@ -1242,3 +1230,28 @@
 "블루투스" = "Bluetooth";
 "연결 방식 모름" = "Verbindung unbekannt";
 "게임을 끈 뒤에 열 수 있어요" = "Du kannst das öffnen, nachdem du das Spiel beendet hast";
+
+/* the one performance setting */
+"성능 설정" = "Leistungsmodus";
+"60 FPS, 낮은 품질. 팬 소리가 작아요." = "60 FPS, niedrige Qualität. Die Lüfter bleiben leise.";
+"60 FPS, 중간 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "60 FPS, mittlere Qualität. Beim Start im Akkubetrieb gilt ‚Leise‘.";
+"120 FPS, 높은 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "120 FPS, hohe Qualität. Beim Start im Akkubetrieb gilt ‚Leise‘.";
+"60 FPS, 낮은 품질. 무거운 기능을 끄고 저사양 Wine을 써요." = "60 FPS, niedrige Qualität. Aufwendige Funktionen aus, dazu das Low-Spec-Wine.";
+"게임 안 그래픽" = "Grafik im Spiel";
+"배터리 설정" = "Akku-Einstellung";
+"직접 맞춘 설정이에요." = "Du hast eine eigene Mischung eingestellt.";
+"하나를 고르면 그 설정으로 바꾸고, 지금 게임 그래픽은 백업해 둬요." = "Wählst du einen Modus, wird er übernommen und deine jetzige Spielgrafik gesichert.";
+"‘%@’에서 바뀐 것: %@" = "Geändert gegenüber ‚%@‘: %@";
+"성능 설정을 ‘%@’로 바꿨어요. 다음 게임시작부터 적용돼요." = "Der Leistungsmodus ist jetzt ‚%@‘. Er gilt ab dem nächsten Spielstart.";
+"저사양을 고르기 전 설정으로 돌렸어요." = "Deine Einstellungen von vor ‚Schwache Hardware‘ sind zurück.";
+"따로 고르기" = "Einzeln wählen";
+"저사양 Wine은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이에요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 언제든 기본으로 돌아갈 수 있어요." = "Das Low-Spec-Wine ist eine leichtere Version ohne Teile, die das Spiel kaum nutzt. Beim Wechsel wird Wine an Ort und Stelle ersetzt, sobald Spiel und offizieller Launcher geschlossen sind; du kannst jederzeit zu Standard zurück.";
+"아직 고르지 않았어요. 게임이 정한 그래픽으로 켜져요." = "Noch nichts gewählt. Das Spiel nimmt seine eigenen Grafikeinstellungen.";
+"지금은 배터리라서 ‘조용히’로 켜져요." = "Du bist im Akkubetrieb, darum startet das Spiel gerade mit ‚Leise‘.";
+"저사양을 고르기 전 설정으로 돌아가기" = "Zurück zu den Einstellungen vor ‚Schwache Hardware‘";
+"저사양은 ‘조용히’에 더해 Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성을 끄고, 그래픽 메모리를 줄이고, 저사양 Wine으로 바꿔요. 컷신에서 멈추거나 그래픽이 깨질 때 먼저 골라 보세요. 다른 것을 고르면 그 기능은 쓰던 대로 돌아가요." = "‚Schwache Hardware‘ ist ‚Leise‘ und schaltet zusätzlich Metal 4, MetalFX, Raytracing und FSR-Frame-Generierung aus, nutzt weniger Grafikspeicher und das Low-Spec-Wine. Probier es zuerst, wenn Zwischensequenzen hängen oder die Grafik kaputtgeht. Wählst du etwas anderes, sind diese Funktionen wieder so wie vorher.";
+"컷신에서 멈추거나 그래픽이 깨지면 성능 설정에서 ‘저사양’을 먼저 골라 보세요." = "Wenn Zwischensequenzen hängen oder die Grafik kaputtgeht, probier im Leistungsmodus zuerst ‚Schwache Hardware‘.";
+"성능 설정 ‘%@’" = "Leistungsmodus ‚%@‘";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 성능 설정(게임 그래픽은 게임이 꺼져 있을 때 바꾸고 전 설정은 백업해요), Retina, 그래픽 메모리 상한, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성과 직접 넣은 환경 변수는 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Wählt Werte passend zu Chip, Speicher, Zahl der GPU-Kerne und ob der Mac einen Lüfter hat. Beim Setzen ändern sich Leistungsmodus (Spielgrafik nur bei geschlossenem Spiel; die alten Einstellungen werden gesichert), Retina, Grafikspeicher-Grenze und FPS bei verdecktem Spiel. Raytracing, FSR-Frame-Generierung und eigene Umgebungsvariablen werden ausgeschaltet. Engine, DirectX, MetalFX, Proxy und tpshell bleiben, wie sie sind.";
+"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 그래픽에서 성능 설정을 저사양으로 골라 보세요." = "Das Spiel empfiehlt 16 GB oder mehr. Schließe beim Spielen andere Apps und stell den Leistungsmodus unter Einstellungen > Grafik auf Schwache Hardware.";
+"성능 설정은 quiet, balanced, performance, low 가운데 하나예요." = "Der Leistungsmodus ist quiet, balanced, performance oder low.";

@@ -415,7 +415,6 @@
 "그래픽 파일 다시 넣기" = "Memasang ulang file grafis";
 "게임 패치 자동 확인" = "Periksa patch game otomatis";
 "패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요." = "Pemeriksaan patch otomatis: saat jendela launcher ditutup dan hanya ikon di bilah menu yang tersisa, setiap 6 jam saat terhubung ke listrik, launcher resmi dibuka sebentar tanpa jendela dan mengunduh patch jika ada.";
-"그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요." = "Pengaturan grafis diubah. Berlaku saat game dibuka berikutnya. Pengaturan sebelumnya sudah dicadangkan.";
 "게임 설정을 %@ 백업으로 되돌렸어요." = "Pengaturan game dikembalikan ke cadangan %@.";
 "바꾸기 전 자동" = "otomatis, sebelum perubahan";
 "배터리 전환 전" = "sebelum beralih ke baterai";
@@ -441,7 +440,6 @@
 "저사양" = "Spesifikasi rendah";
 "저사양 Wine은 아직 준비 중이에요." = "Wine spesifikasi rendah belum siap.";
 "runtime_flavor는 standard, lite, arm64" = "runtime_flavor harus standard, lite, atau arm64";
-"저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "Versi spesifikasi rendah membuang bagian yang jarang dipakai game sehingga lebih ringan di Mac berspesifikasi rendah. Saat beralih, Wine diganti di tempat setelah game dan launcher resmi ditutup, dan Anda bisa kembali ke Standar kapan saja.";
 "종류" = "Jenis";
 "게임 언어도 같이 바꾸기" = "Ubah juga bahasa game";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Menyamakan bahasa teks di dalam game dengan bahasa launcher. Berubah saat game ditutup; suara tetap sama.";
@@ -556,7 +554,6 @@
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "Di chat, huruf Korea baru muncul setelah menekan Spasi";
 "아직 고치는 중이에요. 엔터를 누르기 전에 스페이스를 한 번 누르면 마지막 글자까지 들어가요." = "Masih diperbaiki. Tekan Spasi sekali sebelum Enter agar huruf terakhir ikut masuk.";
 "메모리가 16GB보다 적은데 끊기거나 꺼져요" = "Memori kurang dari 16 GB, dan game patah-patah atau tertutup";
-"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 고급 > Wine에서 저사양을 골라 보세요." = "Game merekomendasikan 16 GB atau lebih. Tutup aplikasi lain saat bermain, dan coba Spesifikasi rendah di Pengaturan > Lanjutan > Wine.";
 "보고하기 전에: 자주 묻는 문제" = "Sebelum melapor: masalah umum";
 "디스코드 열기" = "Buka Discord";
 "커뮤니티" = "Komunitas";
@@ -662,9 +659,6 @@
 "MetalFX(DLSS)를 켠 채 높은 그래픽 설정에서 멈췄다는 보고도 있어요. 그래도 멈추면 MetalFX를 끄고 게임 안 안티에일리어싱을 TSR이나 FSR로 바꿔 보세요." = "Ada juga laporan macet saat MetalFX (DLSS) menyala dengan pengaturan grafis tinggi. Jika masih macet, matikan MetalFX dan pilih TSR atau FSR sebagai anti-aliasing di game.";
 "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요." = "Menurunkan pengaturan grafis di game (resolusi, kualitas kabut dan pencahayaan volumetrik) dapat membantu. Mengirim laporan masalah membantu menemukan penyebabnya.";
 "기본은 꺼져 있어요. 켜면 D3DMetal 4가 DX12를 Metal 4 방식으로 그리는데, 지금까지 확인된 GPU 멈춤은 모두 이때였어요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요." = "Mati secara bawaan. Jika dinyalakan, D3DMetal 4 menggambar DX12 dengan Metal 4; semua GPU macet yang terkonfirmasi sejauh ini terjadi dengan cara ini. Perubahan saat bermain berlaku mulai game dibuka berikutnya.";
-"저사양 호환을 켰어요. 게임 그래픽도 ‘조용히’로 바꿨어요." = "Mode spesifikasi rendah aktif. Grafis game juga diubah ke Senyap.";
-"저사양 호환을 켰어요. 게임 그래픽은 게임을 한 번 켰다 끈 뒤에 ‘조용히’로 바꿀 수 있어요." = "Mode spesifikasi rendah aktif. Grafis game bisa diubah ke Senyap setelah game dibuka dan ditutup sekali.";
-"저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요." = "Mode spesifikasi rendah mati. Pengaturan sebelumnya dikembalikan.";
 "지금 로그인된 계정을 저장했어요." = "Akun yang sedang login sudah disimpan.";
 "계정을 바꿨어요. 게임시작을 눌러 확인해 보세요." = "Akun sudah diganti. Tekan Mulai Game untuk memeriksa.";
 "셰이더 캐시를 저장할 곳" = "Lokasi menyimpan cache shader";
@@ -672,8 +666,6 @@
 "이 런처에서 내보낸 셰이더 캐시 파일 (.tar.gz)" = "File cache shader yang diekspor dari launcher ini (.tar.gz)";
 "셰이더 캐시를 가져왔어요. 다음 게임시작부터 쓰여요." = "Cache shader sudah diimpor. Dipakai mulai Mulai Game berikutnya.";
 "환경 변수를 저장하지 못했어요." = "Variabel lingkungan tidak bisa disimpan.";
-"저사양 호환" = "Mode spesifikasi rendah";
-"저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요." = "Mode spesifikasi rendah langsung menyalakan hal yang sebaiknya dicoba dulu saat cutscene macet atau grafis rusak: mematikan Metal 4, MetalFX, ray tracing, dan FSR frame generation, mengurangi memori grafis, grafis game ke Senyap, dan Wine ringan bila sudah siap. Mematikannya mengembalikan pengaturan sebelumnya.";
 "런처가 게임이나 공식 실행기를 못 찾을 때 직접 고르거나 다시 찾아요." = "Jika launcher tidak menemukan game atau launcher resmi, pilih sendiri atau cari lagi.";
 "지금 캐시" = "Cache saat ini";
 "백업" = "Cadangkan";
@@ -896,9 +888,6 @@
 "bg_fps는 auto, 0, 15, 20, 30, 45, 60" = "bg_fps harus auto, 0, 15, 20, 30, 45, atau 60";
 "검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요." = "Pemeriksaan hanya membaca: file game, folder data game, file berukuran 0, potongan unduhan yang belum selesai, dan ruang kosong.";
 "겉으로 보이는 문제는 없어요. 그래도 게임이 튕기거나 화면이 깨지면 공식 실행기의 복구로 파일을 하나하나 검사해서 깨진 것만 다시 받을 수 있어요." = "Tidak ada masalah yang terlihat. Jika game masih keluar sendiri atau gambar rusak, perbaikan di launcher resmi memeriksa setiap file dan hanya mengunduh ulang yang rusak.";
-"게임 그래픽 ‘균형’" = "Grafis game “Seimbang”";
-"게임 그래픽 ‘성능’" = "Grafis game “Performa”";
-"게임 그래픽 ‘조용히’" = "Grafis game “Senyap”";
 "게임 데이터 폴더를 찾는 중" = "Mencari folder data game";
 "게임 데이터(Paks) 폴더가 없거나 비어 있어요" = "Folder data game (Paks) tidak ada atau kosong";
 "게임 실행 파일이 없어요" = "File game tidak ada";
@@ -947,7 +936,6 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "Kamu akan diberi tahu lagi saat pemeliharaan selesai dan pembaruan sudah diunduh.";
 "추천 설정 넣기" = "Pasang pengaturan yang disarankan";
 "추천: %@" = "Disarankan: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Memilih nilai yang cocok dengan chip, memori, jumlah inti GPU, dan ada tidaknya kipas. Saat dipasang, preset grafis game (hanya saat game tertutup; pengaturan lama dicadangkan), Retina, batas memori grafis, pengaturan baterai, dan FPS saat tersembunyi berubah. Ray tracing, pembuatan frame FSR, variabel lingkunganmu, dan mode spesifikasi rendah dimatikan. Mesin, DirectX, MetalFX, proksi, dan tpshell tetap seperti semula.";
 "크기가 0인 게임 데이터 파일: %@" = "File data game berukuran 0: %@";
 "크기가 0인 파일을 찾는 중" = "Mencari file berukuran 0";
 "팬 없는 맥북 에어" = "MacBook Air tanpa kipas";
@@ -1242,3 +1230,28 @@
 "블루투스" = "Bluetooth";
 "연결 방식 모름" = "Koneksi tidak diketahui";
 "게임을 끈 뒤에 열 수 있어요" = "Bisa dibuka setelah game ditutup";
+
+/* the one performance setting */
+"성능 설정" = "Mode performa";
+"60 FPS, 낮은 품질. 팬 소리가 작아요." = "60 FPS, kualitas rendah. Suara kipas pelan.";
+"60 FPS, 중간 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "60 FPS, kualitas sedang. Pindah ke ‘Senyap’ saat dibuka dengan baterai.";
+"120 FPS, 높은 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "120 FPS, kualitas tinggi. Pindah ke ‘Senyap’ saat dibuka dengan baterai.";
+"60 FPS, 낮은 품질. 무거운 기능을 끄고 저사양 Wine을 써요." = "60 FPS, kualitas rendah. Fitur berat dimatikan dan memakai Wine spek rendah.";
+"게임 안 그래픽" = "Grafis di dalam game";
+"배터리 설정" = "Pengaturan baterai";
+"직접 맞춘 설정이에요." = "Kamu memakai campuran pengaturan sendiri.";
+"하나를 고르면 그 설정으로 바꾸고, 지금 게임 그래픽은 백업해 둬요." = "Kalau memilih satu, pengaturannya diganti dan grafis game sekarang dicadangkan.";
+"‘%@’에서 바뀐 것: %@" = "Yang berubah dari ‘%@’: %@";
+"성능 설정을 ‘%@’로 바꿨어요. 다음 게임시작부터 적용돼요." = "Mode performa sekarang ‘%@’. Berlaku mulai game dibuka berikutnya.";
+"저사양을 고르기 전 설정으로 돌렸어요." = "Pengaturan sebelum ‘Spesifikasi rendah’ sudah kembali.";
+"따로 고르기" = "Pilih sendiri-sendiri";
+"저사양 Wine은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이에요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 언제든 기본으로 돌아갈 수 있어요." = "Wine spek rendah adalah versi ringan tanpa bagian yang jarang dipakai game. Saat diganti, Wine ditukar di tempat setelah game dan launcher resmi ditutup, dan kamu bisa kembali ke Standar kapan saja.";
+"아직 고르지 않았어요. 게임이 정한 그래픽으로 켜져요." = "Belum ada yang dipilih. Game memakai grafisnya sendiri.";
+"지금은 배터리라서 ‘조용히’로 켜져요." = "Sedang memakai baterai, jadi untuk sekarang game dibuka dengan ‘Senyap’.";
+"저사양을 고르기 전 설정으로 돌아가기" = "Kembali ke pengaturan sebelum ‘Spesifikasi rendah’";
+"저사양은 ‘조용히’에 더해 Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성을 끄고, 그래픽 메모리를 줄이고, 저사양 Wine으로 바꿔요. 컷신에서 멈추거나 그래픽이 깨질 때 먼저 골라 보세요. 다른 것을 고르면 그 기능은 쓰던 대로 돌아가요." = "‘Spesifikasi rendah’ sama dengan ‘Senyap’, ditambah Metal 4, MetalFX, ray tracing, dan pembuatan frame FSR dimatikan, memori grafis dikurangi, dan Wine spek rendah dipakai. Coba ini dulu kalau cutscene macet atau grafis rusak. Kalau memilih yang lain, fitur itu kembali seperti sebelumnya.";
+"컷신에서 멈추거나 그래픽이 깨지면 성능 설정에서 ‘저사양’을 먼저 골라 보세요." = "Kalau cutscene macet atau grafis rusak, coba dulu ‘Spesifikasi rendah’ di mode performa.";
+"성능 설정 ‘%@’" = "mode performa ‘%@’";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 성능 설정(게임 그래픽은 게임이 꺼져 있을 때 바꾸고 전 설정은 백업해요), Retina, 그래픽 메모리 상한, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성과 직접 넣은 환경 변수는 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Memilih nilai yang cocok dengan chip, memori, jumlah inti GPU, dan ada tidaknya kipas. Saat dipasang, mode performa (grafis game hanya saat game tertutup; pengaturan lama dicadangkan), Retina, batas memori grafis, dan FPS saat tersembunyi berubah. Ray tracing, pembuatan frame FSR, dan variabel lingkunganmu dimatikan. Mesin, DirectX, MetalFX, proksi, dan tpshell tetap seperti semula.";
+"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 그래픽에서 성능 설정을 저사양으로 골라 보세요." = "Game merekomendasikan 16 GB atau lebih. Tutup aplikasi lain saat bermain, dan atur mode performa ke Spesifikasi rendah di Pengaturan > Grafis.";
+"성능 설정은 quiet, balanced, performance, low 가운데 하나예요." = "Mode performa adalah quiet, balanced, performance, atau low.";

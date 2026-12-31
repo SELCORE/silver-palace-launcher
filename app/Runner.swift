@@ -97,6 +97,7 @@ final class Runner: ObservableObject {
     var lastOnAC: Bool?
 
     // MARK: 맥 사양 진단과 추천 설정
+    @Published var perf: PerfState?   // the performance setting, once Settings asked for it (PerfMode.swift)
     @Published var macSpec: [String: String] = [:]
 
     // MARK: 공식 실행기 미리 켜 두기
@@ -226,6 +227,7 @@ final class Runner: ObservableObject {
                         self.refresh()
                     }
                     then?(buf.text, code == 0)
+                    if self.perf != nil, let c = args.first, Self.changesPerf.contains(c) { self.loadPerf() }
                 }
             } }
         }

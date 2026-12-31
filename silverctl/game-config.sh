@@ -86,7 +86,7 @@ cmd_preset() { # <quiet|balanced|performance>
   [ -z "$(setting start_preset)" ] || cmd_set start_preset "" >/dev/null   # 처음 설정에서 고른 프리셋은 이제 안 써요
   echo "preset=$p"
 }
-# 저사양 호환 (고급 탭 단추 하나): 게임이 멈추거나 그래픽이 깨질 때 먼저 해 볼 값을 한꺼번에 켜요. 켜기 전 값은 low-spec.saved에
+# 저사양 모드 (고급 탭 단추 하나): 게임이 멈추거나 그래픽이 깨질 때 먼저 해 볼 값을 한꺼번에 켜요. 켜기 전 값은 low-spec.saved에
 # 적어 두고 off로 그대로 돌려요. 게임 그래픽은 ‘조용히’ 프리셋 (그 전 게임 설정은 수동 백업으로 떠 둬요). 저사양 Wine으로
 # 바꾸는 건 내려받기가 있어서 앱이 따로 해요 (runtime_suggest=lite).
 LOW_SPEC_SAVED="$APP_HOME/low-spec.saved"
@@ -95,6 +95,13 @@ setting_back() { # <이름> <값>  적어 둔 값으로 돌려요. 지금 못 �
   if ( cmd_set "$1" "$2" ) >/dev/null 2>&1 </dev/null; then return 0; fi
   missed "set $1 back to '$2'"
   ( cmd_set "$1" "$(setting "$1")" ) >/dev/null 2>&1 </dev/null   # 쓸 수는 있나요
+}
+low_spec_settings_back() { # 저사양이 바꿔 둔 설정만 켜기 전 값으로 (게임 그래픽과 Wine 종류는 빼고). 하나라도 못 쓰면 1, 기록은 부른 쪽이 지워요
+  local k v bad=0
+  while IFS='=' read -r k v; do
+    case " $LOW_SPEC_SET " in *" $k="*) setting_back "$k" "$v" || bad=1 ;; esac
+  done < "$LOW_SPEC_SAVED"
+  return $bad
 }
 cmd_low_spec() { # <on|off>
   local kv k v b="" bad=0
@@ -114,7 +121,9 @@ cmd_low_spec() { # <on|off>
         # FSR 다리가 Engine.ini에 넣은 값의 기록도 떠 둬요: 끌 때 Engine.ini를 백업으로 되돌리면 그 값도 돌아와서 기록이 다시 맞아요
         rm -f "$APP_HOME/low-spec.fsrmark"; [ ! -f "$FSR_FG_MARK" ] || cp -p "$FSR_FG_MARK" "$APP_HOME/low-spec.fsrmark" || { rm -f "$LOW_SPEC_SAVED"; die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"; }
       fi
-      [ -z "$(setting start_preset)" ] || cmd_set start_preset "" >/dev/null   # 처음 설정에서 고른 프리셋이 ‘조용히’를 덮지 않게
+      # 처음 설정에서 고른 프리셋이 ‘조용히’를 덮지 않게. 게임 설정 파일이 아직 없으면 생긴 뒤에 ‘조용히’를 넣어요
+      if [ ! -f "$(gus_file)" ]; then cmd_set start_preset quiet >/dev/null
+      elif [ -n "$(setting start_preset)" ]; then cmd_set start_preset "" >/dev/null; fi
       for kv in $LOW_SPEC_SET; do cmd_set "${kv%%=*}" "${kv#*=}" >/dev/null; done
       if ( preset_write quiet ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=quiet"; else echo "preset=skipped"; fi
       if lite_ready && ! runtime_custom && [ "$(setting runtime_flavor)" = standard ]; then echo "runtime_suggest=lite"; fi   # 직접 깐 Wine은 안 바꿔요
@@ -130,11 +139,11 @@ cmd_low_spec() { # <on|off>
               missed "put the game settings $v back after low spec"
               [ -z "$(find "$BACKUP_DIR/$v" -type f -print 2>/dev/null)" ] || bad=1   # 백업을 지웠으면 돌아갈 데가 없어요
             fi ;;
-          start_preset) [ -z "$v" ] || setting_back start_preset "$v" || bad=1 ;;
+          start_preset) [ "$v" = "$(setting start_preset)" ] || setting_back start_preset "$v" || bad=1 ;;
           runtime_flavor) runtime_custom || [ "$v" = "$(setting runtime_flavor)" ] || echo "runtime_suggest=$v" ;;
-          *) case " $LOW_SPEC_SET " in *" $k="*) setting_back "$k" "$v" || bad=1 ;; esac ;;
         esac
       done < "$LOW_SPEC_SAVED"
+      low_spec_settings_back || bad=1
       [ $bad = 0 ] || die "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)."   # 켜기 전 값의 기록은 둬요: 다시 누르면 이어서 돌려요
       rm -f "$LOW_SPEC_SAVED" "$APP_HOME/low-spec.fsrmark"
       echo "low_spec=off" ;;

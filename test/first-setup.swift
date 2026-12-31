@@ -435,6 +435,24 @@ import SwiftUI
                 v.cacheDisplay(in: v.bounds, to: pic); w.close()
                 try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab)\(all ? "-open" : "").png"))
             }
+            if !all {   // the performance setting when it isn't simply one of the four
+                func perf(_ name: String, _ said: String, _ lit: Bool, _ good: (PerfState) -> Bool) {
+                    put("perf", said); r.perf = nil; r.loadPerf(); wait(10) { r.perf != nil }
+                    ok("\(lang) performance setting, \(name)", r.perf.map(good) ?? false, "\(String(describing: r.perf))")
+                    let w = panel(.graphics), v = w.contentView!, pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                    v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                    var colored = 0   // the picked button is the only thing with a color up there, also in a window that isn't in front
+                    for y in 0..<pic.pixelsHigh / 2 { for x in pic.pixelsWide / 4..<pic.pixelsWide {
+                        if let c = pic.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), max(c.redComponent, c.greenComponent, c.blueComponent) - min(c.redComponent, c.greenComponent, c.blueComponent) > 0.3 { colored += 1 }
+                    } }
+                    ok("\(lang) performance setting, \(name): \(lit ? "the picked button is seen" : "no button looks picked")", lit ? colored > 300 : colored < 30, "\(colored)")
+                    try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-perf-\(name).png"))
+                }
+                perf("own", "perf_mode=custom\nperf_near=balanced\nperf_diff=graphics battery raytracing\n", false) { $0.mode == nil && $0.near == .balanced && $0.differs.count == 3 && $0.ownMix != nil }
+                perf("low", "perf_mode=low\nperf_back=1\nperf_pending=1\n", true) { $0.mode == .low && $0.canGoBack && $0.isPending && $0.ownMix == nil }
+                perf("none", "perf_mode=none\n", false) { $0.mode == nil && $0.nothingPicked && $0.ownMix == nil }
+                try? FileManager.default.removeItem(atPath: home + "/perf"); r.loadPerf()
+            }
             if lang == "en" && !all {
                 clicks()
                 let calm = scroll(.graphics), found = scroll(.game), wineOK = scroll(.advanced)

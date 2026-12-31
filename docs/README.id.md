@@ -91,7 +91,7 @@ Tab sehari-hari:
 
 Tab **Untuk pemecahan masalah** (biasanya tidak perlu diubah):
 
-- **Lanjutan**: Mode spesifikasi rendah, tutup otomatis game yang macet, log diagnostik, perbaiki launcher, laporkan masalah, pemeriksaan, Wine (standar/ringan), cari game, cache shader, variabel lingkungan dan proxy, mulai game dan launcher resmi, Mode Game macOS, batas memori grafis di Mac 16 GB, hapus log otomatis, copot launcher
+- **Lanjutan**: tutup otomatis game yang macet, log diagnostik, perbaiki launcher, laporkan masalah, pemeriksaan, Wine (standar/ringan), cari game, cache shader, variabel lingkungan dan proxy, mulai game dan launcher resmi, Mode Game macOS, batas memori grafis di Mac 16 GB, hapus log otomatis, copot launcher
 - **Eksperimental**: fitur yang belum banyak diuji atau bisa membuat akun diblokir: kompatibilitas tpshell, Metal 4, ray tracing, frame generation FSR lewat MetalFX, Wine arm64 (tanpa Rosetta), ganti akun. Nyalakan hanya kalau kamu tahu fungsinya.
 
 ## Fitur praktis
@@ -123,6 +123,6 @@ Launcher mengecek versi baru saat dibuka dan setiap 30 menit. Kalau **Pengaturan
 - Kalau layar game hitam atau terlihat macet, klik jendela game supaya ada di depan. Kalau tertutup jendela lain, game berhenti menggambar.
 - **Lanjutan > Pemeriksaan > Periksa Semua** hanya memeriksa Wine, lingkungan Windows, file game, ruang kosong, launcher resmi, dan koneksi internet, lalu menampilkan tombol perbaikan kalau ada.
 - Kalau belum beres, coba **Lanjutan > Perbaiki Launcher**. Ini menutup proses Wine yang tersisa dan menyiapkan ulang Wine, lingkungan Windows, dan file grafis (tanpa menyentuh file game).
-- Kalau game macet di cutscene atau grafisnya rusak, nyalakan **Lanjutan > Mode spesifikasi rendah**.
+- Kalau game macet di cutscene atau grafisnya rusak, nyalakan **Grafis > Mode performa > Spesifikasi rendah**.
 - Kalau masih bermasalah, kirim lewat **Laporkan masalah…** laporan berbahasa Inggris tanpa data pribadi sebagai issue GitHub. Deskripsinya boleh pakai bahasa Indonesia. Kalau semuanya lancar, kabari kami lewat **Berjalan: bagikan hasil Mac saya**.
 - Pertanyaan umum ada di [FAQ](FAQ.id.md), detail teknis (baris perintah, build, runtime Wine) ada di [README bahasa Inggris](../README.md).

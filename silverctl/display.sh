@@ -5,7 +5,8 @@
 # SILVER_REFRESH(Hz)로 넘겨요. 게임시작 때 주 화면이 지난번과 다르면 (외장 모니터를 꽂거나 뺐을 때):
 #   - 떠나는 화면에서 쓰던 게임 해상도와 프레임 제한을 그 화면 몫으로 적어 두고
 #   - 이 화면에서 쓴 적이 있으면 그 값을, 처음이면 이 화면의 꽉 찬 해상도(Retina 모드면 두 배)를 GameUserSettings.ini에 넣어요.
-#     프레임 제한은 떠나는 화면의 Hz와 같았을 때만 (화면에 맞춰 두었던 것) 새 화면의 Hz로 바꿔요.
+#     프레임 제한은 떠나는 화면의 Hz와 같았을 때만 (화면에 맞춰 두었던 것) 새 화면의 Hz로 바꿔요. 성능 설정에서 고른 그래픽 그대로면
+#     프레임 제한은 어느 화면에서나 그 설정의 값이에요: 60Hz 모니터에서 고른 ‘조용히’가 맥북 화면에서 120 FPS가 되지 않게.
 # 같은 화면이면 아무것도 바꾸지 않고 지금 값만 그 화면 몫으로 적어요 (게임 안에서 고른 해상도가 그대로 남아요). 처음 한 번은 적기만 해요.
 DISPLAY_RES="$APP_HOME/display-res"     # 화면마다 한 줄: "<화면> <가로x세로> <프레임 제한> <Hz>"
 DISPLAY_LAST="$APP_HOME/.display-last"  # 지난 게임시작의 화면
@@ -64,6 +65,7 @@ display_fit() { # 부른 쪽의 auto, full(노치 아래로 줄이기 전의 화
     rw=$tw; rh=$th; rfps=$fps
     if [[ "${lhz:-0}" =~ ^[0-9]+$ ]] && [ "${lhz:-0}" -gt 0 ] && [ "$fps" = "$lhz" ] && [ "$hz" -gt 0 ]; then rfps=$hz; fi
   fi
+  if [ $tmp = 0 ] && [ "$(perf_graphics)" != other ]; then rfps="$fps"; fi
   if [ $tmp = 1 ]; then keep=-; [ -z "$rec" ] || keep="$rfps"; rfps="$fps"
   else [[ "$rfps" =~ ^[0-9]+$ ]] || rfps="$fps"; keep="$rfps"; fi
   [[ "$rw" =~ ^[0-9]+$ ]] && [[ "$rh" =~ ^[0-9]+$ ]] && [ "$rw" -ge 640 ] && [ "$rh" -ge 360 ] || { echo "$k" > "$DISPLAY_LAST"; return 0; }

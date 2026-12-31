@@ -117,7 +117,7 @@ arm64_settings() { # <바꾸기 전 Wine: none|arm64|x86_64>
   fi
   [ -f "$ARM64_SETTINGS" ] || return 0
   if [ "$1" = arm64 ]; then
-    # 저사양 호환을 쓰는(쓰던) 중이면 그쪽이 맞춘 값은 건드리지 않아요
+    # 저사양 모드을 쓰는(쓰던) 중이면 그쪽이 맞춘 값은 건드리지 않아요
     ! grep -qx low_spec=1 "$ARM64_SETTINGS" || low=1
     while IFS='=' read -r k v; do
       case " $ARM64_SETTING_KEYS " in *" $k "*) ;; *) continue ;; esac

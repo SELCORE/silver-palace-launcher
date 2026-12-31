@@ -415,7 +415,6 @@
 "그래픽 파일 다시 넣기" = "Putting the graphics files back";
 "게임 패치 자동 확인" = "Check for game patches automatically";
 "패치 자동 확인: 런처 창을 닫고 메뉴 막대에만 있을 때 6시간마다, 전원이 연결되어 있으면 공식 실행기를 창 없이 잠깐 켜서 패치가 있으면 받아요." = "Automatic patch check: while the launcher window is closed and only the menu bar icon is left, every 6 hours on power adapter the official launcher opens briefly without a window and downloads a patch if there is one.";
-"그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요." = "Graphics settings changed. They apply the next time the game starts. The previous settings are backed up.";
 "게임 설정을 %@ 백업으로 되돌렸어요." = "Game settings rolled back to the %@ backup.";
 "바꾸기 전 자동" = "auto, before a change";
 "배터리 전환 전" = "before battery switch";
@@ -441,7 +440,6 @@
 "저사양" = "Low-spec";
 "저사양 Wine은 아직 준비 중이에요." = "Low-spec Wine isn't ready yet.";
 "runtime_flavor는 standard, lite, arm64" = "runtime_flavor must be standard, lite or arm64";
-"저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요." = "Low-spec is a lighter build with the parts the game uses least taken out, so it runs lighter on lower-end Macs. Switching replaces Wine in place once the game and the official launcher are closed, and you can go back to Standard at any time.";
 "종류" = "Type";
 "게임 언어도 같이 바꾸기" = "Change the game language too";
 "게임 안 글자 언어를 런처 언어에 맞춰요. 게임이 꺼져 있을 때 바뀌고, 음성은 그대로예요." = "Sets the game's text language to the launcher's language. It changes while the game is closed; voice stays as it is.";
@@ -556,7 +554,6 @@
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "In chat, Korean letters only show after pressing Space";
 "아직 고치는 중이에요. 엔터를 누르기 전에 스페이스를 한 번 누르면 마지막 글자까지 들어가요." = "Still being fixed. Press Space once before Enter and the last letter goes in too.";
 "메모리가 16GB보다 적은데 끊기거나 꺼져요" = "Less than 16 GB of memory, and the game stutters or quits";
-"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 고급 > Wine에서 저사양을 골라 보세요." = "The game recommends 16 GB or more. Close other apps while playing, and try Low-spec in Settings > Advanced > Wine.";
 "보고하기 전에: 자주 묻는 문제" = "Before you report: common problems";
 "디스코드 열기" = "Open Discord";
 "커뮤니티" = "Community";
@@ -662,9 +659,6 @@
 "MetalFX(DLSS)를 켠 채 높은 그래픽 설정에서 멈췄다는 보고도 있어요. 그래도 멈추면 MetalFX를 끄고 게임 안 안티에일리어싱을 TSR이나 FSR로 바꿔 보세요." = "There are also reports of hangs with MetalFX (DLSS) on and high graphics settings. If it still hangs, turn MetalFX off and set the in-game anti-aliasing to TSR or FSR.";
 "게임 안 그래픽 설정(해상도, 볼류메트릭 안개와 조명 품질)을 낮추면 나아질 수 있어요. 문제 보고를 보내 주면 원인을 찾는 데 도움이 돼요." = "Lowering the in-game graphics settings (resolution, volumetric fog and lighting quality) may help. Sending a problem report helps find the cause.";
 "기본은 꺼져 있어요. 켜면 D3DMetal 4가 DX12를 Metal 4 방식으로 그리는데, 지금까지 확인된 GPU 멈춤은 모두 이때였어요. 게임 중에 바꾸면 다음 게임시작부터 적용돼요." = "Off by default. When on, D3DMetal 4 draws DX12 with Metal 4; every GPU hang confirmed so far happened that way. A change made while the game runs applies from the next Play.";
-"저사양 호환을 켰어요. 게임 그래픽도 ‘조용히’로 바꿨어요." = "Low-spec mode is on. Game graphics are set to Quiet too.";
-"저사양 호환을 켰어요. 게임 그래픽은 게임을 한 번 켰다 끈 뒤에 ‘조용히’로 바꿀 수 있어요." = "Low-spec mode is on. Game graphics can switch to Quiet after you start and quit the game once.";
-"저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요." = "Low-spec mode is off. Your previous settings are back.";
 "지금 로그인된 계정을 저장했어요." = "Saved the account you're logged in with.";
 "계정을 바꿨어요. 게임시작을 눌러 확인해 보세요." = "Account switched. Press Game Start to check it.";
 "셰이더 캐시를 저장할 곳" = "Where to save the shader cache";
@@ -672,8 +666,6 @@
 "이 런처에서 내보낸 셰이더 캐시 파일 (.tar.gz)" = "A shader cache file exported from this launcher (.tar.gz)";
 "셰이더 캐시를 가져왔어요. 다음 게임시작부터 쓰여요." = "Shader cache imported. It's used from the next Game Start.";
 "환경 변수를 저장하지 못했어요." = "Couldn't save the environment variables.";
-"저사양 호환" = "Low-spec mode";
-"저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요." = "Low-spec mode turns on, in one go, what to try first when cutscenes freeze or graphics break: Metal 4, MetalFX, ray tracing and FSR frame generation off, lower graphics memory, game graphics on Quiet, and the low-spec Wine when it's ready. Turning it off brings back your previous settings.";
 "런처가 게임이나 공식 실행기를 못 찾을 때 직접 고르거나 다시 찾아요." = "If the launcher can't find the game or the official launcher, pick them yourself or search again.";
 "지금 캐시" = "Current cache";
 "백업" = "Back up";
@@ -896,9 +888,6 @@
 "bg_fps는 auto, 0, 15, 20, 30, 45, 60" = "bg_fps must be auto, 0, 15, 20, 30, 45 or 60";
 "검사는 읽기만 해요: 게임 실행 파일, 게임 데이터 폴더, 크기가 0인 파일, 받다 만 조각, 남은 자리를 봐요." = "The check only reads: it looks at the game executable, the game data folder, zero-byte files, unfinished download pieces and free space.";
 "겉으로 보이는 문제는 없어요. 그래도 게임이 튕기거나 화면이 깨지면 공식 실행기의 복구로 파일을 하나하나 검사해서 깨진 것만 다시 받을 수 있어요." = "No visible problems. If the game still crashes or the picture breaks, the official launcher's repair checks every file and downloads only the broken ones again.";
-"게임 그래픽 ‘균형’" = "Game graphics “Balanced”";
-"게임 그래픽 ‘성능’" = "Game graphics “Performance”";
-"게임 그래픽 ‘조용히’" = "Game graphics “Quiet”";
 "게임 데이터 폴더를 찾는 중" = "Looking for the game data folder";
 "게임 데이터(Paks) 폴더가 없거나 비어 있어요" = "The game data (Paks) folder is missing or empty";
 "게임 실행 파일이 없어요" = "The game executable is missing";
@@ -947,7 +936,6 @@
 "점검이 끝나고 업데이트를 다 받으면 다시 알려 줄게요." = "You'll be told again once maintenance is over and the update is downloaded.";
 "추천 설정 넣기" = "Apply recommended settings";
 "추천: %@" = "Recommended: %@";
-"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Picks values that suit the chip, memory, GPU core count and whether the Mac has a fan. Applying changes the game graphics preset (only while the game is off; the old settings are backed up), Retina, the graphics memory cap, the battery setting and the FPS when hidden. Ray tracing, FSR frame generation, your own environment variables and low-spec mode are turned off. The engine, DirectX, MetalFX, proxy and tpshell stay as they are.";
 "크기가 0인 게임 데이터 파일: %@" = "Zero-byte game data files: %@";
 "크기가 0인 파일을 찾는 중" = "Looking for zero-byte files";
 "팬 없는 맥북 에어" = "fanless MacBook Air";
@@ -1242,3 +1230,28 @@
 "블루투스" = "Bluetooth";
 "연결 방식 모름" = "Connection unknown";
 "게임을 끈 뒤에 열 수 있어요" = "You can open this after quitting the game";
+
+/* the one performance setting */
+"성능 설정" = "Performance mode";
+"60 FPS, 낮은 품질. 팬 소리가 작아요." = "60 FPS, low quality. The fans stay quiet.";
+"60 FPS, 중간 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "60 FPS, medium quality. Switches to ‘Quiet’ when you start on battery.";
+"120 FPS, 높은 품질. 배터리로 켜면 ‘조용히’로 바꿔요." = "120 FPS, high quality. Switches to ‘Quiet’ when you start on battery.";
+"60 FPS, 낮은 품질. 무거운 기능을 끄고 저사양 Wine을 써요." = "60 FPS, low quality. Heavy features off, with the low-spec Wine.";
+"게임 안 그래픽" = "In-game graphics";
+"배터리 설정" = "Battery setting";
+"직접 맞춘 설정이에요." = "You have your own mix of settings.";
+"하나를 고르면 그 설정으로 바꾸고, 지금 게임 그래픽은 백업해 둬요." = "Picking one switches to it and backs up your current game graphics.";
+"‘%@’에서 바뀐 것: %@" = "Changed from ‘%@’: %@";
+"성능 설정을 ‘%@’로 바꿨어요. 다음 게임시작부터 적용돼요." = "Performance mode is now ‘%@’. It applies from the next Game Start.";
+"저사양을 고르기 전 설정으로 돌렸어요." = "Your settings from before Low-spec are back.";
+"따로 고르기" = "Choose separately";
+"저사양 Wine은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이에요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 언제든 기본으로 돌아갈 수 있어요." = "The low-spec Wine is a lighter build without the parts the game rarely uses. Switching replaces Wine in place once the game and the official launcher are closed, and you can go back to Standard at any time.";
+"아직 고르지 않았어요. 게임이 정한 그래픽으로 켜져요." = "Nothing picked yet. The game uses its own graphics settings.";
+"지금은 배터리라서 ‘조용히’로 켜져요." = "You're on battery, so the game starts on ‘Quiet’ for now.";
+"저사양을 고르기 전 설정으로 돌아가기" = "Go back to the settings before Low-spec";
+"저사양은 ‘조용히’에 더해 Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성을 끄고, 그래픽 메모리를 줄이고, 저사양 Wine으로 바꿔요. 컷신에서 멈추거나 그래픽이 깨질 때 먼저 골라 보세요. 다른 것을 고르면 그 기능은 쓰던 대로 돌아가요." = "Low-spec is ‘Quiet’ plus Metal 4, MetalFX, ray tracing and FSR frame generation off, less graphics memory, and the low-spec Wine. Try it first when cutscenes freeze or graphics break. Picking another one puts those features back the way you had them.";
+"컷신에서 멈추거나 그래픽이 깨지면 성능 설정에서 ‘저사양’을 먼저 골라 보세요." = "If cutscenes freeze or graphics break, try ‘Low-spec’ in Performance mode first.";
+"성능 설정 ‘%@’" = "performance mode ‘%@’";
+"칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 성능 설정(게임 그래픽은 게임이 꺼져 있을 때 바꾸고 전 설정은 백업해요), Retina, 그래픽 메모리 상한, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성과 직접 넣은 환경 변수는 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요." = "Picks values that suit your chip, memory, GPU core count and whether the Mac has a fan. Applying changes the performance mode (game graphics only while the game is closed, with a backup of the old settings), Retina, the graphics memory cap and FPS while hidden. Ray tracing, FSR frame generation and your own environment variables are turned off. The engine, DirectX, MetalFX, proxy and tpshell stay as they are.";
+"게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 그래픽에서 성능 설정을 저사양으로 골라 보세요." = "The game recommends 16 GB or more. Close other apps while you play, and try setting Performance mode to Low-spec in Settings > Graphics.";
+"성능 설정은 quiet, balanced, performance, low 가운데 하나예요." = "The performance mode is one of quiet, balanced, performance or low.";
