@@ -7,7 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'for p in $(cat "$T"/*/pids 2>/dev/null); do kill -KILL "$p" 2>/dev/null; done; [ -n "${KEEP:-}" ] || rm -rf "$T"' EXIT
-export T RUN=$$ PATH="$T/bin:$PATH"; mkdir -p "$T/bin"
+export T RUN=$$ TMPDIR="$T/tmp" PATH="$T/bin:$PATH"; mkdir -p "$T/bin" "$T/tmp"
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\ncase "$1" in -f%%z) shift; exec /usr/bin/stat -c %%s "$@" ;; -f%%m) shift; exec /usr/bin/stat -c %%Y "$@" ;; esac; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"
   printf '#!/bin/bash\nd="${@: -2:1}"; o="${@: -1}"; mkdir -p "$(dirname "$o")"; rm -rf "$o"; cp -R "$d" "$o"\n' > "$T/bin/ditto"   # a folder in place of the zip
@@ -61,7 +61,8 @@ chmod +x "$T/bin/"*
 cat > "$T/run.sh" <<'X'
 . "$T/lib.sh"
 N="${SILVER_HOME%/home}"; N="${N##*/}"; GAME_PAT="^FakeGame-$N-$RUN-x"; GAME_WINDOW_PAT="$GAME_PAT"; GAME_STARTER_PAT="$GAME_PAT"; LAUNCHER_PAT="NoLauncher-$RUN-x"
-LIVE_EVERY=2; HANG_CPU="${HANG:-0}"; FREEZE_LIMIT="${LIMIT:-20}"; sleep() { case "$1" in 3|5) command sleep 0.5 ;; *) command sleep "$1" ;; esac; }   # the watcher sleeps 3 s a round
+LIVE_EVERY=2; HANG_CPU="${HANG:-0}"; FREEZE_LIMIT="${LIMIT:-20}"; sleep() { case "$1" in 3|5) /bin/sleep 0.5 ;; *) /bin/sleep "$1" ;; esac; }
+# the watcher sleeps 3 s a round. not "command sleep": in a function run with & the mac's bash 3.2 becomes that sleep and the rest is never done
 front_pid() { if [ -e "$SILVER_HOME/behind" ]; then echo 1; else game_pid; fi; }
 wine_pids_lsof() { cat "$SILVER_HOME/ours" 2>/dev/null || true; }
 wine_running() { [ -e "$SILVER_HOME/again" ] || game_up; }; spwin() { :; }; gamewin_now() { return 1; }; mem_guard_check() { return 1; }; wine_mem_sample() { echo "1 1 1 1"; }; wine_orphans_kill() { :; }
@@ -107,6 +108,8 @@ rm "$L"/freeze-*; ok "the game is gone meanwhile" "$(fn 'freeze_save "$(freeze_n
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do touch -t 2601010$((100 + i)) "$L/freeze-old$i.txt" 2>/dev/null; done; fn 'freeze_save "$(freeze_name auto)" t 99999999' > /dev/null; ok "only the newest ten stay" "$(ls "$L"/freeze-*.txt | wc -l | tr -d ' ')" 10
 printf '#!/bin/bash\nexit 1\n' > "$T/bin/mktemp"; chmod +x "$T/bin/mktemp"; ok "no room for it: says it didn't work, no half file" "$(fn 'freeze_save "$LOG_DIR/freeze-x.txt" t 1 || echo rc=$?')$(ls "$L/freeze-x.txt" 2>/dev/null)" "rc=1"; rm "$T/bin/mktemp"
 printf '#!/bin/bash\nhead -c 100\nexit 1\n' > "$T/bin/sed"; chmod +x "$T/bin/sed"; ok "masking breaks: nothing is written" "$(fn 'freeze_save "$LOG_DIR/freeze-x.txt" t 1 || echo rc=$?')$(ls "$L/freeze-x.txt" 2>/dev/null)" "rc=1"; rm "$T/bin/sed"
+printf '#!/bin/bash\nexit 1\n' > "$T/bin/sed"; chmod +x "$T/bin/sed"; rm -f "$L"/freeze-*; o="$(fn 'freeze_save "$LOG_DIR/freeze-x.txt" t 1; echo not here')"; rm "$T/bin/sed"
+ok "the same as the first record ever: what wasn't masked yet is gone too" "$(ls -d "${TMPDIR:-/tmp}"/silver-freeze.* 2>/dev/null | wc -l | tr -d ' ')$(ls "$P")$(echo "$o" | grep -c 'not here')" 00
 kill $g $a $b 2>/dev/null
 
 echo "== the whole watcher"

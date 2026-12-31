@@ -100,8 +100,8 @@ freeze_save() { # <저장할 파일> <까닭 (영어)> <게임 pid> [그림이 �
   freeze_text > "$d/all" 2>/dev/null || rc=1
   LC_ALL=C redact < "$d/all" > "$d/out" || rc=1   # 가리지 못했으면 남기지 않아요
   [ $rc != 0 ] || write_from "$f" cat "$d/out" || rc=1
-  ls -1t "$LOG_DIR"/freeze-*.txt 2>/dev/null | tail -n +$((FREEZE_KEEP + 1)) | while IFS= read -r old; do rm -f "$old"; done
-  rm -rf "$d"; rm -f "$FREEZE_BUSY"
+  rm -rf "$d"; rm -f "$FREEZE_BUSY"   # 가리기 전 것이 있는 폴더라, 못 남겼을 때도 꼭 지워요
+  if [ $rc = 0 ]; then ls -1t "$LOG_DIR"/freeze-*.txt 2>/dev/null | tail -n +$((FREEZE_KEEP + 1)) | while IFS= read -r old; do rm -f "$old"; done; fi
   return $rc
 }
 freeze_name() { echo "$LOG_DIR/freeze-$(date +%Y%m%d-%H%M%S)-$1.txt"; }   # <낱말>
