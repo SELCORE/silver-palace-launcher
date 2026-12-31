@@ -330,6 +330,9 @@ def scan(path, text, elsewhere=frozenset(), dead=frozenset()):
             add(m.start(), "bash-3.2")
     for m in re.finditer(NOT_ON_MAC, code, re.M):
         add(m.end(), "not-on-mac")
+    if path.endswith(".sh"):    # the text as it is: tests write such a function into the script they run
+        for m in re.finditer(r"\b(\w+)\(\)\s*\{[^\n]*\bcommand \1\b", text):
+            found.add((text.count("\n", 0, m.start()) + 1, "command-self"))
     if ctl:
         for pos, rule in hidden_errors(code, set(dead) or dying([code])):
             add(pos, rule)
@@ -353,8 +356,6 @@ def scan(path, text, elsewhere=frozenset(), dead=frozenset()):
             add(m.start(), "endless-wait")
         for m in re.finditer(r"(?<!LC_ALL=C )\btr\s+-d\s+'[^'\n]*\\r[^'\n]*'", code):
             add(m.start(), "tr-bytes")
-        for m in re.finditer(r"\b(\w+)\(\)\s*\{[^\n]*\bcommand \1\b", code):
-            add(m.start(), "command-self")
         for m in re.finditer(r"\bpgrep\s+-\w*f\s+['\"]\(?SilverPalace", code):
             add(m.start(), "name-in-arguments")
         for m in re.finditer(r"\bkill\s+(?:-\w+\s+)?\"?\$\((?:cat\b|<)", code):
