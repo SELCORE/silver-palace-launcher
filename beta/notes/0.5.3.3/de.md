@@ -1,0 +1,5 @@
+- Drei Fehler mit eingeschaltetem „Spiel unterhalb der Notch anzeigen“ sind behoben.
+- Wenn du das Spiel beendet und gleich wieder gestartet hast, konnte der Bildschirm während des Starts auf die volle Höhe zurückspringen.
+- Manchmal wurde die Auflösung des Spiels nicht an die Höhe unterhalb der Notch angepasst.
+- Wenn das Spiel nach einem Update neu startete, konnte die Auflösung nicht zum Bildschirm passen.
+- Wenn das Bild mit der Notch-Einstellung falsch aussieht, sag uns Bescheid.
