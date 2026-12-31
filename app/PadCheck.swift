@@ -37,8 +37,10 @@ final class PadCheck: ObservableObject {
         func gestures(_ state: GCControllerElement.SystemGestureState) { for b in buttons { b.input.preferredSystemGestureState = state } }
     }
     private var sources: [ObjectIdentifier: Source] = [:]
-    private var timer: Timer?, ticks = 0
-    private var waiting: [String: Int] = [:]
+    private var timer: Timer?
+    // times, not ticks: on a busy Mac the timer comes far less often than it was asked to
+    private var began = Date(), looked = Date()
+    private var waiting: [String: Date] = [:]   // since when this hardware is there without its buttons
     private let controllers: () -> [GCController], hardware: () -> [PadHardware]
 
     init(controllers: @escaping () -> [GCController] = GCController.controllers, hardware: @escaping () -> [PadHardware] = PadHardware.connected) {
@@ -48,7 +50,7 @@ final class PadCheck: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        ticks = 0; looking = true; look()
+        began = Date(); looking = true; look()
         let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common); timer = t
     }
@@ -60,13 +62,13 @@ final class PadCheck: ObservableObject {
     private func leave(_ s: Source) { s.controller.physicalInputProfile.valueDidChangeHandler = nil; s.gestures(.enabled) }
 
     private func tick() {
-        ticks += 1
-        if ticks % 30 == 0 { look() }
+        if abs(looked.timeIntervalSinceNow) >= 1 { look() }
         draw()
     }
 
     /// Once a second: what came and what went.
     func look() {
+        looked = Date()
         let now = controllers(), ids = now.map(ObjectIdentifier.init)
         for (id, s) in sources where !ids.contains(id) { leave(s); sources[id] = nil }
         for c in now where sources[ObjectIdentifier(c)] == nil {
@@ -84,10 +86,10 @@ final class PadCheck: ObservableObject {
             }, sticks: s.sticks.map { Stick(id: $0.id, name: $0.input.localizedName ?? $0.id) })
             pad.link = link; next.append(pad)
         }
-        // a controller that was just connected shows up in the hardware first: only after three looks it counts as not readable
-        waiting = Dictionary(uniqueKeysWithValues: found.rest.map { ($0.place, (waiting[$0.place] ?? 0) + 1) })
-        let dumb = found.rest.filter { waiting[$0.place, default: 0] > 3 }
-        let wait = next.isEmpty && dumb.isEmpty && (ticks < 60 || !found.rest.isEmpty)
+        // a controller that was just connected shows up in the hardware first: only after three seconds it counts as not readable
+        waiting = Dictionary(uniqueKeysWithValues: found.rest.map { ($0.place, waiting[$0.place] ?? looked) })
+        let dumb = found.rest.filter { looked.timeIntervalSince(waiting[$0.place] ?? looked) >= 3 }
+        let wait = next.isEmpty && dumb.isEmpty && (looked.timeIntervalSince(began) < 2 || !found.rest.isEmpty)
         if pads != next { pads = next }
         if unread != dumb { unread = dumb }
         if looking != wait { looking = wait }
