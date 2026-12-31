@@ -1,7 +1,9 @@
 /* Silver Wine test: does a connected pad stop a game's main thread? The main thread does what a game does each
- * frame (messages, XInputGetState for 4 pads, XInputSetState with a changing rumble), another thread
+ * frame (messages, XInputGetState for 4 pads, XInputSetState with a changing rumble). Another thread
  * looks how long the last frame has been going, and sends a key every 50 ms to see that keys still arrive.
- *   wine sp-padfreeze.exe [seconds] [rumble 0|1] */
+ * Uses sp-fakepad.c; SP_FAKEPAD_RUMBLE_MS=600000 is a pad that never answers (silver_pad_rumble).
+ *   wine sp-padfreeze.exe [seconds] [rumble 0|1]
+ * "STUCK in set" = XInputSetState doesn't come back. Exit code 1 = the main thread stood still or keys got lost. */
 #include <windows.h>
 #include <dbt.h>
 #include <stdio.h>
@@ -59,7 +61,9 @@ int main(int argc, char **argv)
         if (rumble) { step = 2; v[0] = v[1] = (frames / 6 & 1) * 20000; for (i = 0; i < 4; i++) set(i, v); }
         step = 3; Sleep(8);
     }
+    if (rumble) { v[0] = v[1] = 1234; for (i = 0; i < 4; i++) set(i, v); v[0] = v[1] = 0; for (i = 0; i < 4; i++) set(i, v); }
     stop = 1; WaitForSingleObject(t, 3000);
+    if (rumble) Sleep(300);  /* the last rumble, off, has to arrive */
     printf("pads %lx frames %ld worst %ld ms stuck %ld keys %ld/%ld changes %ld wm_input %ld pad reports %lu\n", seen, frames, worst, stuck, keys, sent, changes, packets, moved);
     return stuck || worst > 500 || keys < sent / 2;
 }

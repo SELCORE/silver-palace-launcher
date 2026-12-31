@@ -6,6 +6,7 @@
  * remove and the new pad's add reach winebus back to back.
  * With $SP_FAKEPAD_MOVE=1 the left stick of every pad moves about every millisecond, so reads get data.
  * $SP_FAKEPAD_RUMBLE_MS=<n> lets every rumble take n ms, like a pad on Bluetooth that answers slowly.
+ * $SP_FAKEPAD_RUMBLE_LOG=<file> gets a line "<low> <high>" for every rumble that arrived.
  * $SP_FAKEPAD_ID=<hex product> changes the product id (default 028e; Series X on Bluetooth is 0b13).
  * Use it on a copy of the Wine folder with a throwaway prefix, never on the installed one.
  * Linux: copy the real library to libSDL2-real.so in an empty folder, then there
@@ -32,7 +33,10 @@ static int number(const char *name, int base, int other)
 static int SDLCALL rumble(void *user, Uint16 low, Uint16 high)
 {
     int ms = number("SP_FAKEPAD_RUMBLE_MS", 10, 0);
-    (void)user; (void)low; (void)high;
+    const char *path = getenv("SP_FAKEPAD_RUMBLE_LOG");
+    FILE *f = path ? fopen(path, "a") : NULL;
+    (void)user;
+    if (f) { fprintf(f, "%u %u\n", low, high); fclose(f); }
     if (ms) SDL_Delay(ms);
     return 0;
 }

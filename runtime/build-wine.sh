@@ -68,6 +68,8 @@
 #   between controller and keyboard (silver_pad_deadzone, since sp11).
 #   A controller connected after the game started is found too: xinput tells the game's windows again once
 #   it has opened the pad (silver_pad_notify, issue #21; WINE_SILVER_PAD_NOTIFY=0 turns it off).
+#   A controller's rumble is sent from a thread of its own. The game used to wait for it on its main thread, so
+#   a controller that never answered stopped the whole game (silver_pad_rumble; WINE_SILVER_PAD_RUMBLE=0 turns it off).
 #   After two or more controllers left at the same time, the next one to connect works again; winebus had
 #   damaged its device list (silver_bus_unlink).
 #   A controller that goes away gives up its own slot; with four connected Wine reached past its list, and
@@ -3646,6 +3648,7 @@ silver_tzpoll dlls/ntdll/unix|ntdll: once the official launcher has started the 
 silver_yield dlls/ntdll/unix|ntdll: a thread that yields in a tight loop for WINE_SILVER_YIELD_SPIN_US (default 500) sleeps WINE_SILVER_YIELD_SLEEP_US (default 50, 0 = off) per yield until it does other work
 silver_pad_sdl dlls/winebus.sys|winebus: while SDL runs, DualSense and DualShock 4 go through SDL (XInput pads), not raw HID only (WineBus\Devices\054C Hidraw=1 undoes it)
 silver_pad_deadzone dlls/winebus.sys|winebus: SDL game controllers get a small stick and trigger dead zone and send no report when nothing changed (WINE_SILVER_PAD_DEADZONE, 0 = off)
+silver_pad_rumble dlls/winebus.sys|winebus: a controller's rumble is sent from a thread of its own, so a controller that answers slowly or not at all doesn't stop the game (WINE_SILVER_PAD_RUMBLE=0 turns it off)
 silver_bus_unlink dlls/winebus.sys|winebus: a device that went away is taken off the device list only once, so a controller connected after two or more left at the same time is started again
 silver_bus_name dlls/winebus.sys|winebus: every controller device gets a new name, so a controller that comes back very quickly does not fail on the name of the old one
 silver_xinput_name dlls/winexinput.sys|winexinput: the same for the two devices made for a controller
@@ -3975,6 +3978,157 @@ if '#include <string.h>' not in src:   # memcpy, memcmp
 for old, new in edits:
     if src.count(old) != 1:
         sys.exit('ERROR: dlls/winebus.sys/bus_sdl.c is not as expected (silver-pad-deadzone): ' + old.splitlines()[0].strip())
+    src = src.replace(old, new)
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(src)
+print('applied ' + mark)
+PY
+}
+
+# XInputSetState waits until the pad has taken the rumble: the request goes to winebus, and SDL_JoystickRumble()
+# only comes back when the system has passed it on, a Bluetooth pad can take its time there. A game calls it on
+# its main thread. With sp-padfreeze.c and a fake pad whose rumble takes 20 ms the frames took 12 ms instead
+# of 8, and with a rumble that never comes back the main thread stood still for good, holding xinput's lock
+# of the pad (sp16 and sp17 alike). Now one thread sends the rumbles and the request ends at once. Only the
+# newest rumble of a pad counts, so a slow pad can't pile them up. The pad is looked up by its id under SDL's own
+# lock, it may be gone by then. WINE_SILVER_PAD_RUMBLE=0 is the old way.
+silver_pad_rumble() { # <dlls/winebus.sys>
+  python3 -I - "$1/bus_sdl.c" <<'PY'
+import sys
+mark = 'silver-pad-rumble v1'
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    src = f.read()
+if mark in src:
+    print('already ' + mark)
+    sys.exit(0)
+helper = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + r""":
+ * a thread of its own sends the rumbles, the program doesn't wait for the controller */
+struct silver_rumble
+{
+    SDL_JoystickID id;
+    BOOL wanted;
+    USHORT rumble, buzz, left, right;
+    UINT duration_ms;
+};
+static struct silver_rumble silver_rumbles[16];  /* the newest one of each controller */
+static pthread_mutex_t silver_rumble_cs = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t silver_rumble_cond = PTHREAD_COND_INITIALIZER;
+static SDL_Joystick *(*pSDL_JoystickFromInstanceID)(SDL_JoystickID id);
+static void (*pSDL_LockJoysticks)(void);
+static void (*pSDL_UnlockJoysticks)(void);
+
+static void silver_rumble_now(SDL_Joystick *joystick, const struct silver_rumble *r)
+{
+    pSDL_JoystickRumble(joystick, r->rumble, r->buzz, r->duration_ms);
+    if (pSDL_JoystickRumbleTriggers) pSDL_JoystickRumbleTriggers(joystick, r->left, r->right, r->duration_ms);
+}
+
+static void *silver_rumble_thread(void *arg)
+{
+    unsigned int i, next = 0;
+
+    pthread_mutex_lock(&silver_rumble_cs);
+    for (;;)
+    {
+        struct silver_rumble todo;
+        SDL_Joystick *joystick;
+
+        for (i = 0; i < ARRAY_SIZE(silver_rumbles); i++)  /* in turn, so that no controller waits for good */
+            if (silver_rumbles[(next + i) % ARRAY_SIZE(silver_rumbles)].wanted) break;
+        if (i == ARRAY_SIZE(silver_rumbles))
+        {
+            pthread_cond_wait(&silver_rumble_cond, &silver_rumble_cs);
+            continue;
+        }
+        i = (next + i) % ARRAY_SIZE(silver_rumbles);
+        next = i + 1;
+        todo = silver_rumbles[i];
+        silver_rumbles[i].wanted = FALSE;
+        pthread_mutex_unlock(&silver_rumble_cs);
+
+        pSDL_LockJoysticks();  /* it can't be closed meanwhile */
+        if ((joystick = pSDL_JoystickFromInstanceID(todo.id))) silver_rumble_now(joystick, &todo);
+        pSDL_UnlockJoysticks();
+
+        pthread_mutex_lock(&silver_rumble_cs);
+    }
+    return NULL;
+}
+
+static void silver_rumble_start(void)
+{
+    const char *env = getenv("WINE_SILVER_PAD_RUMBLE");
+    sigset_t all, old;
+    pthread_t thread;
+
+    if (env && !strcmp(env, "0")) return;
+    pSDL_JoystickFromInstanceID = dlsym(sdl_handle, "SDL_JoystickFromInstanceID");
+    pSDL_LockJoysticks = dlsym(sdl_handle, "SDL_LockJoysticks");
+    pSDL_UnlockJoysticks = dlsym(sdl_handle, "SDL_UnlockJoysticks");
+    if (!pSDL_JoystickRumble || !pSDL_JoystickFromInstanceID || !pSDL_LockJoysticks || !pSDL_UnlockJoysticks) return;
+
+    sigfillset(&all);  /* Wine's signals are not for this thread */
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    if (!pthread_create(&thread, NULL, silver_rumble_thread, NULL))
+    {
+        pthread_detach(thread);
+        silver_rumble_on = TRUE;
+    }
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
+
+static void silver_rumble_send(struct sdl_device *impl, UINT duration_ms, USHORT rumble, USHORT buzz, USHORT left, USHORT right)
+{
+    struct silver_rumble new = {impl->id, TRUE, rumble, buzz, left, right, duration_ms};
+    unsigned int i, slot = ARRAY_SIZE(silver_rumbles);
+
+    if (silver_rumble_on)
+    {
+        pthread_mutex_lock(&silver_rumble_cs);
+        for (i = 0; i < ARRAY_SIZE(silver_rumbles); i++)
+        {
+            if (silver_rumbles[i].wanted && silver_rumbles[i].id == impl->id) break;
+            if (!silver_rumbles[i].wanted && slot == ARRAY_SIZE(silver_rumbles)) slot = i;
+        }
+        if (i == ARRAY_SIZE(silver_rumbles)) i = slot;
+        if (i < ARRAY_SIZE(silver_rumbles)) silver_rumbles[i] = new;
+        pthread_cond_signal(&silver_rumble_cond);
+        pthread_mutex_unlock(&silver_rumble_cs);
+    }
+    else silver_rumble_now(impl->sdl_joystick, &new);
+}
+
+"""
+edits = [
+    ('#include <pthread.h>\n', '#include <pthread.h>\n#include <signal.h>  /* ' + mark + ' */\n'),
+    ('static void *sdl_handle = NULL;\n', 'static void *sdl_handle = NULL;\nstatic BOOL silver_rumble_on;  /* ' + mark + ' */\n'),
+    ('static NTSTATUS sdl_device_haptics_start(struct unix_device *iface, UINT duration_ms,\n',
+     helper + 'static NTSTATUS sdl_device_haptics_start(struct unix_device *iface, UINT duration_ms,\n'),
+    ("""    {
+        pSDL_JoystickRumble(impl->sdl_joystick, rumble_intensity, buzz_intensity, duration_ms);
+        if (pSDL_JoystickRumbleTriggers)
+            pSDL_JoystickRumbleTriggers(impl->sdl_joystick, left_intensity, right_intensity, duration_ms);
+    }
+""", """        silver_rumble_send(impl, duration_ms, rumble_intensity, buzz_intensity, left_intensity, right_intensity);
+"""),
+    ("""    {
+        pSDL_JoystickRumble(impl->sdl_joystick, 0, 0, 0);
+        if (pSDL_JoystickRumbleTriggers)
+            pSDL_JoystickRumbleTriggers(impl->sdl_joystick, 0, 0, 0);
+    }
+""", """        silver_rumble_send(impl, 0, 0, 0, 0, 0);
+"""),
+    ("""    pSDL_JoystickEventState(SDL_ENABLE);
+    pSDL_GameControllerEventState(SDL_ENABLE);
+""", """    pSDL_JoystickEventState(SDL_ENABLE);
+    pSDL_GameControllerEventState(SDL_ENABLE);
+    silver_rumble_start();
+"""),
+]
+for old, new in edits:
+    if src.count(old) != 1:
+        sys.exit('ERROR: dlls/winebus.sys/bus_sdl.c is not as expected (silver-pad-rumble): ' + old.strip().splitlines()[0])
     src = src.replace(old, new)
 with open(path, 'w', encoding='utf-8') as f:
     f.write(src)
