@@ -29,6 +29,13 @@ int main( void )
     MEMORYSTATUSEX all = { sizeof(all) };
     char *p;
 
+    /* a program that knows only the old, shorter answer gets no more than that, and one that asks for less gets nothing */
+    memset( &full, 0x55, sizeof(full) );
+    CHECK( GetProcessMemoryInfo( GetCurrentProcess(), (void *)&full, sizeof(PROCESS_MEMORY_COUNTERS) ), "short answer, error %lu\n", GetLastError() );
+    CHECK( full.PrivateUsage == (SIZE_T)0x5555555555555555ull, "the short answer writes past its end\n" );
+    CHECK( !GetProcessMemoryInfo( GetCurrentProcess(), (void *)&full, sizeof(PROCESS_MEMORY_COUNTERS) - 1 ) &&
+           GetLastError() == ERROR_INSUFFICIENT_BUFFER, "too small a buffer, error %lu\n", GetLastError() );
+
     CHECK( GlobalMemoryStatusEx( &all ), "GlobalMemoryStatusEx, error %lu\n", GetLastError() );
     printf( "Mac or PC: %llu MB, %llu free, page file with it %llu MB, %llu free\n", MB( all.ullTotalPhys ), MB( all.ullAvailPhys ),
             MB( all.ullTotalPageFile ), MB( all.ullAvailPageFile ) );
