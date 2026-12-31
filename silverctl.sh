@@ -27,7 +27,7 @@
 #                                        멈춰 둬요 (CPU를 쓰지 않아요). 그 앱이 꺼지면 실행기도 꺼요
 #   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>] [--prepare|--background|--on-quit]
 #                                        런처 업데이트 (GitHub 릴리스, 미리 받아 두기, 창 없이 다시 열기, 앱을 끌 때 바꾸기)
-#                                        self-update, self-rollback, install-runtime, runtime-rollback에 --stop-wine을 주면 바꾸기 직전에
+#                                        이것과 self-rollback, install-runtime, runtime-rollback에 --stop-wine을 주면 바꾸기 직전에
 #                                        남은 Wine과 공식 실행기를 끄고, --stop-game이면 게임까지 꺼요 (받는 중이면 안 꺼요)
 #   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
