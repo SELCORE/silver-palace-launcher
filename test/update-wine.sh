@@ -67,7 +67,7 @@ fresh() {
   make_app "$HOME/Applications" 0.4.5; make_app "$C/previous.noindex" 0.4.4; make_wine "$W" old
   mkdir -p "$G" "$P/drive_c/windows/system32"; echo g > "$G/SilverPalaceClient.exe"; echo dll > "$P/drive_c/windows/system32/kernel32.dll"; echo 'WINE REGISTRY Version 2' | tee "$P/system.reg" > "$P/user.reg"
   printf 'manual=1\ngame=%s\nlauncher=%s\n' "$G/SilverPalaceClient.exe" "$G/SilverPalaceLauncherGlobal.exe" > "$A/exes.conf"
-  # shellcheck disable=SC2046
+  # shellcheck disable=SC2046,SC2183  # stat prints two numbers
   S="$(printf '/tmp/.wine-%s/server-%x-%x' "$(id -u)" $(stat -L -f '%d %i' "$P"))"; mkdir -p "$S"
 }
 prog() { ( cd "$P/drive_c" && exec -a "$1" sleep 300 ) 7< "$W/share/wine/nls/locale.nls" 8> "$S/lock" & PIDS="$PIDS $!"; echo $! | tee -a "$T/pids" >> "$T/mine"; disown $!; sleep 0.1; }   # <command line>
@@ -88,7 +88,7 @@ still() { local p n=0; for p in $PIDS; do case "$(ps -o stat= -p "$p" 2>/dev/nul
 ver() { sed -n 's/^CFBundleShortVersionString=//p' "$APP/Contents/Info.plist"; }
 wine() { cat "$W/.silver-runtime"; }
 each() { # <what is open> <option or ""> <went in|refused> <closed|open>
-  local new=$([ "$3" = "went in" ] && echo yes || echo no)
+  local new=no; [ "$3" != "went in" ] || new=yes
   open "$1"; ctl self-update --app "$APP" $2;   ok "$1, launcher update $2" "$(ver) $(still)" "$([ $new = yes ] && echo 0.4.6 || echo 0.4.5) $4"
   open "$1"; ctl self-rollback --app "$APP" $2; ok "$1, launcher back $2" "$(ver) $(still)" "$([ $new = yes ] && echo 0.4.4 || echo 0.4.5) $4"
   open "$1"; ctl install-runtime $2 --from "$T/new.tar.xz"; ok "$1, new Wine $2" "$(wine) $(still)" "$([ $new = yes ] && echo new || echo old) $4"
