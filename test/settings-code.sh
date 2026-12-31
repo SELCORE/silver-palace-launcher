@@ -61,9 +61,25 @@ done
 echo "== putting the game's values in"
 for i in $(seq 1 25); do
   V="$(perl -e 'srand($ARGV[0]); my @k = qw(FrameRateLimit bUseVSync sg.ShadowQuality sg.TextureQuality sg.FoliageQuality); print join("\n", map { "g.$k[rand @k]=" . (qw(60 True 3 -1))[rand 4] } 1 .. 1 + rand(6))' $i)"
-  for core in $SIDES; do ini $i > "$INI"; run $core profile_put_game "$INI" "$V"; echo "end $?" >> "$INI"; cp "$INI" "$T/i.$core"; done
+  for core in $SIDES; do ini $i > "$INI"; run $core game_values_put "$INI" "$V"; echo "end $?" >> "$INI"; cp "$INI" "$T/i.$core"; done
   for core in $SIDES; do if cmp -s "$T/i.shell" "$T/i.$core"; then ok; else is "values $i, $core" "$(diff "$T/i.shell" "$T/i.$core" | head -5)" ""; fi; done
 done
+
+echo "== graphics presets"
+for i in $(seq 1 12); do for p in quiet balanced performance; do
+  for core in $SIDES; do ini $i > "$INI"; run $core cmd_preset $p > "$T/i.$core" 2>&1; echo "end $?" >> "$T/i.$core"; cat "$INI" >> "$T/i.$core"; done
+  for core in $SIDES; do if cmp -s "$T/i.shell" "$T/i.$core"; then ok; else is "$p $i, $core" "$(diff "$T/i.shell" "$T/i.$core" | head -5)" ""; fi; done
+done; done
+for core in $SIDES; do
+  printf '[/Script/Engine.GameUserSettings]\r\nFrameRateLimit=144.000000\r\nbUseVSync=True\r\n[ScalabilityGroups]\r\nsg.ShadowQuality=0\r\nsg.AntiAliasingQuality=1\r\n' > "$INI"; cp "$INI" "$T/before"
+  run $core cmd_preset balanced > /dev/null; is "$core: balanced" "$(tr -d '\r' < "$INI" | tr '\n' ' ')" "[/Script/Engine.GameUserSettings] FrameRateLimit=60.000000 bUseVSync=True [ScalabilityGroups] sg.ShadowQuality=2 sg.AntiAliasingQuality=1 sg.ViewDistanceQuality=2 sg.GlobalIlluminationQuality=2 sg.ReflectionQuality=2 sg.PostProcessQuality=2 sg.EffectsQuality=2 sg.FoliageQuality=2 sg.ShadingQuality=2 sg.LandscapeQuality=2 sg.TextureQuality=3 "
+  mkdir -p "$H/backups/b/Config/WindowsClient"; cp "$T/before" "$H/backups/b/Config/WindowsClient/GameUserSettings.ini"; run $core preset_restore b
+  is "$core: what the player had is back, the rest stays" "$(tr -d '\r' < "$INI" | sed -n '2p;5p;7p' | tr '\n' ' ')" "FrameRateLimit=144.000000 sg.ShadowQuality=0 sg.ViewDistanceQuality=2 "
+  : > "$H/backups/b/Config/WindowsClient/GameUserSettings.ini"; cp "$INI" "$T/x"; run $core preset_restore b; is "$core: an empty backup changes nothing" "$? $(cmp "$INI" "$T/x" && echo same)" "0 same"
+  chmod 500 "$(dirname "$INI")"; [ "$(id -u)" = 0 ] || { run $core cmd_preset quiet > /dev/null 2>&1; is "$core: no write, no change" "$? $(cmp "$INI" "$T/x" && echo same)" "1 same"; }; chmod 700 "$(dirname "$INI")"
+done
+
+echo "== loading one"
 for core in $SIDES; do
   printf 'engine=dxmt\n' > "$H/settings.conf"; printf '[ScalabilityGroups]\nsg.ShadowQuality=0\n' > "$INI"; rm -rf "$H/backups"
   is "$core: loading a code" "$(run $core cmd_profile import "$(printf 'v=1\ndx=12\nvram_cap=nonsense\nretina=1\ng.sg.ShadowQuality=3\ng.FrameRateLimit=60\n' | code_of)" 2>&1 | tr '\n' ' ')" "profile_applied=4 profile_skipped=1 "

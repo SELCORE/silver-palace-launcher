@@ -59,13 +59,22 @@ preset_write() { # <프리셋>
   local f vals fps q t
   f="$(gus_file)"; vals="$(preset_values "$1")"; read -r fps q t <<< "$vals"
   [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
-  ini_all "$f" preset_put "$fps" "$q" "$t" || die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$f"
+  game_values_put "$f" "$(preset_lines "$fps" "$q" "$t")" || die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$f"   # lint: ok dies-in-or only with SILVER_CORE=only, for tests
 }
-preset_put() { # <프레임 제한> <품질 단계> <텍스처 단계> <설정 파일>
+preset_lines() { # <프레임 제한> <품질 단계> <텍스처 단계>
   local g
-  ini_set "$4" /Script/Engine.GameUserSettings FrameRateLimit "$1.000000" || return 1
-  for g in $PRESET_SG; do ini_set "$4" ScalabilityGroups "sg.${g}Quality" "$2" || return 1; done
-  ini_set "$4" ScalabilityGroups sg.TextureQuality "$3"
+  echo "g.FrameRateLimit=$1.000000"
+  for g in $PRESET_SG; do echo "g.sg.${g}Quality=$2"; done
+  echo "g.sg.TextureQuality=$3"
+}
+game_values_put() { # <GameUserSettings.ini> <g.키=값 줄들>  여러 값을 한 번에 써요: 다 쓰거나, 하나도 안 바꿔요 (Swift 판: core/SharedSettings.swift)
+  local CORE_FACTS=""
+  if core_on; then core_fact file "$1"; core_fact values "$2"; if core_do put-game-values; then return 0; fi; fi
+  ini_all "$1" game_values_set "$2"
+}
+game_values_set() { # <g.키=값 줄들> <설정 파일>
+  local kv k
+  while IFS= read -r kv; do k="${kv%%=*}"; k="${k#g.}"; ini_set "$2" "$(profile_gus_sec "$k")" "$k" "${kv#*=}" || return 1; done <<< "$1"
 }
 cmd_preset() { # <quiet|balanced|performance>
   local p="${1:?프리셋}"
@@ -139,15 +148,14 @@ preset_restore() { # <백업 id>
   [ -f "$b" ] && [ -f "$f" ] || return 1
   game_up && return 1
   ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
-  ini_all "$f" preset_from "$b"
+  b="$(preset_lines_of "$b")"
+  [ -z "$b" ] || game_values_put "$f" "$b"
 }
-preset_from() { # <백업한 설정 파일> <설정 파일>
+preset_lines_of() { # <백업한 설정 파일>  거기 있는 값만
   local g v
-  v="$(ini_get "$1" /Script/Engine.GameUserSettings FrameRateLimit)"
-  [ -z "$v" ] || ini_set "$2" /Script/Engine.GameUserSettings FrameRateLimit "$v" || return 1
+  v="$(ini_get "$1" /Script/Engine.GameUserSettings FrameRateLimit)"; [ -z "$v" ] || echo "g.FrameRateLimit=$v"
   for g in $PRESET_SG Texture; do
-    v="$(ini_get "$1" ScalabilityGroups "sg.${g}Quality")"
-    [ -z "$v" ] || ini_set "$2" ScalabilityGroups "sg.${g}Quality" "$v" || return 1
+    v="$(ini_get "$1" ScalabilityGroups "sg.${g}Quality")"; [ -z "$v" ] || echo "g.sg.${g}Quality=$v"
   done
 }
 config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요

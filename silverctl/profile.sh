@@ -51,11 +51,6 @@ profile_items() {   # profile_decode의 code를 봐요. 못 쓸 코드면 "!<까
     index(keys, " " k " ") && v ~ /^[A-Za-z0-9.]+$/ { print; next }
     k ~ /^g\./ && index(gus, " " substr(k, 3) " ") && (v ~ /^-?[0-9]+$/ || v ~ /^-?[0-9]+\.[0-9]+$/ || v == "True" || v == "False") { print; next }'
 }
-profile_put_game() { # <GameUserSettings.ini> <g.키=값 줄들>
-  local kv k
-  if core_on; then CORE_FACTS=""; core_fact file "$1"; core_fact values "$2"; if core_do put-game-values; then return 0; fi; fi
-  while IFS= read -r kv; do k="${kv%%=*}"; k="${k#g.}"; ini_set "$1" "$(profile_gus_sec "$k")" "$k" "${kv#*=}" || return 1; done <<< "$2"
-}
 cmd_profile() { # export | show <코드> | import <코드>
   local k v kv lines game f n=0 skip=0 chip mem macos saved
   case "${1:-}" in
@@ -73,7 +68,7 @@ cmd_profile() { # export | show <코드> | import <코드>
       if [ -n "$game" ]; then
         f="$(gus_file)"; k="$(grep -c . <<< "$game")"
         if [ -f "$f" ]; then config_backup manual >/dev/null; fi
-        if [ -f "$f" ] && profile_put_game "$f" "$game"; then n=$k; else skip=$k; fi
+        if [ -f "$f" ] && game_values_put "$f" "$game"; then n=$k; else skip=$k; fi
       fi
       while IFS= read -r kv; do
         k="${kv%%=*}"; v="${kv#*=}"
