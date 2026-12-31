@@ -1,10 +1,11 @@
 # shellcheck shell=bash
 # runtime: installing, swapping and rolling back Wine itself
 
-cmd_install_runtime() { # [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
-  local from="" tmp rc=0 cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz" ok=0
+cmd_install_runtime() { # [--stop-wine|--stop-game] [--from <tar.xz>]   Wine을 실버 와인 최신판으로 바꿔요 (--from: 직접 빌드한 꾸러미)
+  local stop="" from="" tmp rc=0 cached="$CACHE_DIR/$RUNTIME_NAME.tar.xz" ok=0
+  case "${1:-}" in --stop-wine|--stop-game) stop="${1#--stop-}"; shift ;; esac
   if [ "${1:-}" = --from ]; then from="${2:-}"; [ -f "$from" ] || die "런타임 파일이 없어요: %s" "$from"; fi
-  runtime_change_ready
+  runtime_change_ready "$stop"
   mkdir -p "$APP_HOME" "$CACHE_DIR"
   # 새 런타임은 데이터 폴더 안에서 풀어요. 데이터 폴더를 외장 디스크로 옮겼어도 마지막에 한 번에 바꿔 끼울 수 있어요.
   runtime_new_clear
@@ -261,8 +262,11 @@ runtime_settle() { # [go]  끊긴 Wine 바꾸기가 있으면 마저 끝내요 (
   rm -f "$SILVER_DIED"
   [ "$held" = 1 ] || change_end
 }
-runtime_change_ready() { # Wine을 바꾸기 전에: 비었는지 보고, 끊긴 바꾸기를 먼저 끝내요 (안 그러면 그 기록과 남겨 둔 멀쩡한 Wine을 덮어써요)
-  wine_idle || die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
+runtime_change_ready() { # [wine|game: 무엇까지 꺼도 되나요, wine_may_stop]  Wine을 바꾸기 전에: 비었는지 보고, 끊긴 바꾸기를 먼저 끝내요 (안 그러면 그 기록과 남겨 둔 멀쩡한 Wine을 덮어써요)
+  if ! wine_idle; then
+    wine_may_stop "${1:-}" || die "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요."
+    wine_stop_used
+  fi
   runtime_settle go
   if ! prefix_arm64; then prefix_restored; fi   # 끝내지 못한 바꾸기가 비켜 둔 arm64 환경: 남겨 두면 끊겼을 때 다른 Wine 밑에 들어가요
 }
@@ -354,11 +358,12 @@ prev_runtime_read() { # 되돌릴 수 있는 이전 Wine 이름 (없으면 빈�
 }
 prev_runtime() { local REPLY; prev_runtime_read || return 1; echo "$REPLY"; }
 runtime_held() { local REPLY; [ -f "$RUNTIME_HOLD" ] || return 1; first_line "$RUNTIME_HOLD"; [ "$REPLY" = "$RUNTIME_NAME" ]; }
-cmd_runtime_rollback() { # [--check]
-  local pv cur was ok=0
+cmd_runtime_rollback() { # [--check | --stop-wine | --stop-game]
+  local pv cur was ok=0 stop=""
   if [ "${1:-}" = --check ]; then echo "runtime_rollback=$(prev_runtime || true)"; return 0; fi
+  case "${1:-}" in --stop-wine|--stop-game) stop="${1#--stop-}" ;; esac
   RUNTIME_KEEP=1; was="$(runtime_active)"
-  runtime_change_ready
+  runtime_change_ready "$stop"
   cur="$(runtime_active)"
   if [ "$cur" != "$was" ]; then echo "runtime_rolled=$cur"; return 0; fi   # 끊긴 바꾸기를 끝내면서 이미 돌아갔어요
   pv="$(prev_runtime)" || die "되돌릴 이전 Wine이 없어요."

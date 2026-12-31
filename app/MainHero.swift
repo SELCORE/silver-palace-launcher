@@ -216,7 +216,7 @@ extension ContentView {
                     } else {
                         Text("새 런처 v\(v)이 있어요 (지금 v\(r.appVersion))").font(.system(size: 12, weight: .medium))
                     }
-                    Button("업데이트") { r.startUpdate() }.disabled(r.maintenanceBlocked || r.gameRunning)
+                    Button("업데이트") { r.updateNow() }.disabled(r.updateBlocked)
                     Button("변경 사항 보기") { r.showUpdate = true }
                     Button("나중에") { r.dismissUpdate() }.buttonStyle(.link).tint(.white.opacity(0.8))
                 }

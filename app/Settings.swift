@@ -226,7 +226,7 @@ struct SettingsPanel: View {
                     HStack {
                         Text(verbatim: "v\(r.appVersion)").foregroundStyle(.secondary)
                         if let v = r.newVersion {
-                            Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.maintenanceBlocked)
+                            Button("v\(v) 으로 업데이트") { r.showUpdate = true }.disabled(r.updateBlocked)
                         } else {
                             Button("지금 확인") { r.checkUpdate(force: true) }.disabled(r.busy)
                         }
@@ -620,7 +620,7 @@ struct SettingsPanel: View {
                     FoldRows("이전 버전으로 되돌리기", startOpen: r.status["runtime_held"] == "1", notes: ["Wine도 바꾸기 전 판을 하나 남겨 둬서 업데이트 뒤에 문제가 생기면 되돌릴 수 있어요 (Wine 하나만큼 자리를 더 써요. 정리에서 지울 수 있어요)."]) {
                         if let pv = r.rollbackVersion {
                             Button("v\(pv)로 되돌리기…") { askRollback = true }
-                                .disabled(r.maintenanceBlocked)
+                                .disabled(r.updateBlocked)
                                 .confirmationDialog("v\(pv)로 되돌릴까요?", isPresented: $askRollback) {
                                     Button("되돌리기") { r.rollback() }
                                     Button("취소", role: .cancel) {}
@@ -630,7 +630,7 @@ struct SettingsPanel: View {
                         }
                         if let n = r.runtimeRollbackName {
                             Button("Wine을 \(n)(으)로 되돌리기…") { askWineRollback = true }
-                                .disabled(r.maintenanceBlocked)
+                                .disabled(r.updateBlocked)
                                 .confirmationDialog("Wine을 \(n)(으)로 되돌릴까요?", isPresented: $askWineRollback) {
                                     Button("되돌리기") { r.rollbackRuntime() }
                                     Button("취소", role: .cancel) {}
@@ -677,7 +677,7 @@ struct SettingsPanel: View {
                             Text("새 실버 와인이 있어요: \(r.runtimeLatest)").foregroundStyle(Ink.waiting)
                                 .lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Button("지금 바꾸기") { r.updateRuntime() }.disabled(r.maintenanceBlocked)
+                            Button("지금 바꾸기") { r.updateRuntimeNow() }.disabled(r.updateBlocked)
                         }
                     } else if r.runtimeCustom {
                         Text("직접 깐 Wine이에요. 런처가 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
@@ -700,7 +700,7 @@ struct SettingsPanel: View {
                     }
                     HStack {
                         if r.runtimeOK && !r.runtimeUpdate {
-                            Button("실버 와인 다시 깔기") { r.updateRuntime() }.disabled(r.maintenanceBlocked)
+                            Button("실버 와인 다시 깔기") { r.updateRuntimeNow() }.disabled(r.updateBlocked)
                         }
                         if !r.wineReady { Button("Wine 준비하기") { r.run(["setup"]) }.disabled(r.busy) }
                         Menu("도구") {
