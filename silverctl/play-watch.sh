@@ -65,7 +65,7 @@ watch_look() { # <지금>
 look_gpu_none() { look_fault=0; look_ignored=0; look_bytes=0; }
 watch_look_lines() {
   local REPLY lg t="" n=0 fault=0 size=0
-  printf 'pid='; game_pid
+  echo "pid=$(game_pid)"
   game_log_read; lg="$REPLY"; if [ -n "$lg" ]; then t=$(( now - $(stat -f%m "$lg" 2>/dev/null || echo 0) )); fi
   echo "log=$lg"; echo "log_quiet=$t"
   if [ "$gpu" = 1 ]; then
