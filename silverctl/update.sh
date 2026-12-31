@@ -69,7 +69,7 @@ cmd_check_update() { # [--app <앱>]
 write_update_finisher() { # <작업 폴더>  바꾸는 스크립트(update-finish.sh)는 복사해 둬요: 앱이 바뀌는 동안에도 끝까지 돌게
   cp "$SELF_DIR/update-finish.sh" "$1/finish.sh" 2>/dev/null || die "런처 파일 일부가 없어요. 런처를 다시 설치해 주세요."
   # 앱 둘을 한 번에 맞바꾸는 도구 (silvercore exchange). 없으면 finish.sh가 이름을 두 번 바꿔요
-  rm -f "$1/swap"; cp "$SELF_DIR/silvercore" "$1/swap" 2>/dev/null || true
+  rm -f "$1/swap"; cp "$SELF_DIR/silvercore" "$1/swap" 2>/dev/null || missed "take silvercore along for the app swap"
 }
 update_usable() { # <앱>  이 맥에서 쓸 수 있는 앱인가요: macOS 버전이 맞고, 안에 든 스크립트가 빠짐없이 읽히나요 (진짜 데이터는 안 봐요)
   local new="$1" min t="$UPDATE_DIR/check" rc=0
@@ -80,12 +80,13 @@ update_usable() { # <앱>  이 맥에서 쓸 수 있는 앱인가요: macOS 버�
   rm -rf "$t"; return $rc
 }
 update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확인해서 UA_APP, UA_PID에 둬요
-  UA_APP="" UA_PID="" UA_MODE=""
+  UA_APP="" UA_PID="" UA_MODE="" UA_STOP=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --app) UA_APP="${2:-}"; shift 2 ;;
       --wait-pid) UA_PID="${2:-}"; shift 2 ;;
       --prepare|--background|--on-quit) UA_MODE="${1#--}"; shift ;;
+      --stop-wine|--stop-game) UA_STOP="${1#--stop-}"; shift ;;
       *) die "모르는 옵션이에요: %s" "$1" ;;
     esac
   done
@@ -101,9 +102,13 @@ update_args() { # self-update/self-rollback의 --app, --wait-pid를 읽고 확�
   # 새로 깐 앱을 처음 켜면 macOS가 잠깐(맥에서 0.25초) 그 앱에 못 쓰게 해서, 바로 포기하지 않고 3초까지 기다려 봐요
   local i; for i in $(seq 15); do [ -w "$UA_APP" ] && break; sleep 0.2; done
   [ -w "$(dirname "$UA_APP")" ] && [ -w "$UA_APP" ] || die "런처가 있는 폴더에 쓸 수 없어요. 릴리스 페이지에서 직접 받아 주세요."
-  [ "$UA_MODE" = prepare ] && return 0   # 받아 두기만 할 때는 게임이 켜져 있어도 돼요
-  wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
   return 0
+}
+# 새 런처를 다 받아 검사한 다음, 바꾸기 직전에 Wine을 비워요: 받지 못했는데 게임이나 실행기만 꺼지지 않게
+update_wine_free() {
+  if wine_idle; then return 0; fi
+  wine_may_stop "$UA_STOP" || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."
+  wine_stop_used
 }
 update_prepared() { # <버전>: 받아서 검사해 둔 새 런처(update/new.noindex)가 그 버전이고 서명이 멀쩡하면 참
   local new="$UPDATE_DIR/new.noindex/$APP_BUNDLE"
@@ -133,7 +138,7 @@ update_fetch() { # <버전> <sha256> <주소> <지금 버전>: 새 런처를 받
   update_usable "$new" || die "새 런처가 이 맥에서 돌지 않아서 바꾸지 않았어요."
   echo "$ver" > "$UPDATE_DIR/ready"
 }
-cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background | --on-quit]
+cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background | --on-quit] [--stop-wine | --stop-game]
   local cur info ver sha url relaunch=1
   update_args "$@"
   cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
@@ -154,6 +159,7 @@ cmd_self_update() { # --app <앱> [--wait-pid <pid>] [--prepare | --background |
     update_prepared "$ver" || update_fetch "$ver" "$sha" "$url" "$cur"
     if [ "$UA_MODE" = prepare ]; then echo "update-prepared=$ver"; return 0; fi
   fi
+  update_wine_free
   rm -f "$UPDATE_DIR/cancel"
   prev_adopt   # 예전 자리에 남은 게 나중에 새것을 덮지 않게
   write_update_finisher "$UPDATE_DIR"
@@ -174,7 +180,7 @@ prev_adopt() {
   [ -d "$PREV_OLD/$APP_BUNDLE" ] || return 0
   if mv "$PREV_OLD" "$tmp" 2>/dev/null; then
     if rm -rf "$PREV_DIR" 2>/dev/null && mv "$tmp" "$PREV_DIR" 2>/dev/null; then return 0; fi
-    mv "$tmp" "$PREV_OLD" 2>/dev/null || true
+    mv "$tmp" "$PREV_OLD" 2>/dev/null || missed "put the previous launcher back"
   fi
   [ ! -d "$PREV_OLD/$APP_BUNDLE" ] || PREV_DIR="$PREV_OLD"
 }
@@ -183,15 +189,15 @@ prev_version() {
   [ -f "$pa/Contents/Info.plist" ] && [ "$(plist_get "$pa" CFBundleIdentifier)" = "$LAUNCHER_ID" ] || return 1
   plist_get "$pa" CFBundleShortVersionString
 }
-cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>]
+cmd_self_rollback() { # --check | --app <앱> [--wait-pid <pid>] [--stop-wine | --stop-game]
   local pv cur pa
   prev_adopt; pa="$PREV_DIR/$APP_BUNDLE"
   if [ "${1:-}" = --check ]; then echo "rollback=$(prev_version || echo none)"; return 0; fi
   update_args "$@"
-  [ "$UA_MODE" != prepare ] || wine_idle || die "게임과 공식 실행기를 끈 뒤에 업데이트해 주세요."   # --prepare는 Wine 확인을 건너뛰어서
   pv="$(prev_version)" || die "되돌릴 이전 런처가 없어요."
   codesign --verify --deep --strict "$pa" 2>/dev/null || die "이전 런처의 코드 서명이 깨져 있어요."
   cur="$(plist_get "$UA_APP" CFBundleShortVersionString)"
+  update_wine_free
   say "v%s로 되돌려요 (지금 v%s)" "$pv" "$cur"
   rm -rf "$UPDATE_DIR"; mkdir -p "$UPDATE_DIR"
   write_update_finisher "$UPDATE_DIR"

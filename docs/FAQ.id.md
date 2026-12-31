@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · **Bahasa Indonesia**
 
-Cari sesuai masalahmu. Tiap jawaban berisi penyebab, cara memperbaiki, dan pengaturan yang dipakai (launcher 0.5.0). Buka pengaturan lewat tombol **Pengaturan** di layar utama atau ⌘,. Ada tujuh tab: **Umum**, **Grafis**, **Game**, dan **Ruang** untuk sehari-hari, lalu **Pemecahan masalah**, **Lanjutan**, dan **Eksperimental** untuk mengatasi masalah. Bingung mulai dari mana? Tekan **Pemecahan masalah > Perbaiki otomatis**, lalu **Periksa saja**. Kalau masih gagal, laporkan masalahnya atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
+Cari sesuai masalahmu. Tiap jawaban berisi penyebab, cara memperbaiki, dan pengaturan yang dipakai (launcher 0.5.0). Buka pengaturan lewat tombol **Pengaturan** di layar utama atau ⌘,. Ada tujuh tab: **Umum**, **Grafis**, **Game**, dan **Ruang** untuk sehari-hari, lalu **Pemecahan masalah**, **Lanjutan**, dan **Eksperimental** untuk mengatasi masalah. Pengaturan yang jarang dipakai dilipat jadi satu baris, klik untuk membukanya. Bingung mulai dari mana? Tekan **Pemecahan masalah > Perbaiki otomatis**, lalu **Periksa saja**. Kalau masih gagal, laporkan masalahnya atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Sebelum mulai](#sebelum-mulai) (9)
 - [Instalasi dan unduhan](#instalasi-dan-unduhan) (18)
@@ -35,7 +35,7 @@ Untuk memperkecil risiko, jangan sentuh tab **Eksperimental**. Ray tracing, Meta
 
 - **Chip**: hanya Apple Silicon (M1 atau lebih baru). Mac Intel tidak bisa.
 - **macOS**: disarankan 27. Dari 26.6 ke atas game juga sudah terbukti bisa dibuka. Di 26.2 dan 15.5 jendela game tidak pernah muncul. Untuk 26.3 sampai 26.5 belum ada laporan. Launcher-nya sendiri bisa dibuka mulai macOS 14.
-- **Memori**: disarankan 16 GB atau lebih. Belum ada laporan untuk 8 GB, sepertinya akan sangat pas-pasan.
+- **Memori**: minimal 16 GB. Dengan 8 GB game ini sulit dimainkan: di M2 8 GB, ada yang hanya mendapat sekitar 1 sampai 10 FPS, padahal **Mode spesifikasi rendah** sudah aktif dan grafis paling rendah.
 - **Ruang kosong**: sekitar 124 GB untuk unduhan pertama, ditambah beberapa GB untuk Wine dan lingkungan Windows.
 - **Rosetta 2**: wajib.
 
@@ -199,7 +199,7 @@ Ruang kosong salah dibaca untuk lokasi di disk eksternal. Sudah diperbaiki di Si
 Launcher kehilangan lokasi game. Sebelum mengunduh ulang, coba berurutan. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Kalau memakai disk eksternal, pastikan sudah terhubung
-- Tekan **Lanjutan > Mencari game > Cari lagi** (selama launcher terbuka, ia juga mencari sendiri tiap 30 detik)
+- Tekan **Game > Mencari game > Cari lagi** (selama launcher terbuka, ia juga mencari sendiri tiap 30 detik)
 - Di tempat yang sama, pilih program game dengan **Pilih file eksekusi secara manual**
 - Kalau folder game ada di tempat lain, pakai **Game > Impor folder game…**
 
@@ -225,7 +225,7 @@ Kalau tetap gagal, unduh dmg sendiri dan ganti aplikasi di folder Aplikasi. Game
 
 ### 30. Versi baru bermasalah. Bisa kembali?
 
-Bisa, versi sebelum pembaruan disimpan. Tekan tombol kembali di bagian pembaruan launcher pada tab **Umum**. Kalau belum pernah memperbarui lewat aplikasi, tombolnya tidak ada. Setelah itu, laporkan apa yang salah supaya bisa diperbaiki.
+Bisa, versi sebelum pembaruan disimpan. Tekan tombol dengan nomor versinya di **Pemecahan masalah > Kembali ke versi sebelumnya**. Kalau belum pernah memperbarui lewat aplikasi, tombolnya tidak ada. Setelah itu, laporkan apa yang salah supaya bisa diperbaiki.
 
 ### 31. Bagaimana patch game dipasang?
 
@@ -491,7 +491,7 @@ Matikan **Resolusi Retina (lebih tajam tetapi lebih berat)**. Kalau skala layar 
 
 ### 75. Notch MacBook menutupi bagian atas game
 
-Layar penuh juga memakai area di samping notch. Launcher belum punya pengaturan supaya gambar hanya di bawahnya. Kalau mengganggu, pakai mode jendela di game.
+Layar penuh juga memakai area di samping notch. Nyalakan **Grafis > Layar > Tampilkan game di bawah notch** di pengaturan lalu buka ulang game. Bagian di samping notch tetap hitam selama bermain, dan layar kembali seperti semula saat game ditutup. Tombol ini hanya muncul di Mac yang punya notch.
 
 ### 76. Bisa memakai ray tracing?
 

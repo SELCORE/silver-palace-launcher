@@ -30,7 +30,8 @@
 "새 런처 v%@이 있어요 (지금 v%@)" = "Launcher v%1$@ is available (you have v%2$@)";
 "새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "Launcher v%@ is downloaded. It installs itself when you close the window or quit the launcher.";
 "업데이트" = "Update";
-"게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Close the game and the official launcher before updating";
+"게임이 켜져 있어요. 계속하면 게임을 끄고 진행해요. 저장하지 않은 진행은 사라져요." = "The game is running. If you continue, the launcher quits the game first. Progress you haven't saved is lost.";
+"게임 끄고 계속" = "Quit Game and Continue";
 "받아서 바꾸고 런처를 다시 열어요" = "Downloads it, replaces this launcher and reopens it";
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Hide Launcher";
@@ -1203,3 +1204,16 @@
 "디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "While the game runs and the Discord app is open, your profile shows that you're playing Silver Palace";
 "복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Copied. Your user name, email and login keys are hidden.";
 "복사하지 못했어요. 다시 눌러 보세요." = "Couldn't copy the log. Try pressing it again.";
+"노치 아래에 게임 표시" = "Show the game below the notch";
+"노치 아래에 게임 표시: 게임하는 동안만 화면을 노치 아래 높이로 바꿔서 노치가 게임을 가리지 않아요. 노치 양옆은 검게 비고 게임 화면 높이가 조금 줄어요. 게임이 끝나면 원래대로 돌아와요. 공식 실행기를 새로 켜야 해서 게임시작이 조금 더 걸려요. 다음 게임시작부터 적용돼요." = "Show the game below the notch: While you play, the display switches to the height below the notch, so the notch doesn't cover the game. The strips beside the notch stay black and the game is a little shorter. Everything returns to normal when the game ends. Play takes a little longer to start, because the official launcher has to be opened again. Applies from the next Play.";
+"공식 실행기가 아직 켜져 있어서 이번에는 노치 아래로 맞추지 않았어요." = "The official launcher is still open, so the game isn't moved below the notch this time.";
+"화면을 노치 아래로 맞추지 못해서 원래 화면으로 켜요." = "Couldn't switch the screen to the height below the notch, starting on the normal screen.";
+"펼쳐짐" = "Expanded";
+"접힘" = "Collapsed";
+"세부 설정" = "More options";
+"백업과 옮기기" = "Back up and move";
+"계정이 정지될 수 있어요." = "Your account could get banned.";
+"게임이 멈출 수 있어요." = "The game could freeze.";
+"MetalFX 업스케일러를 먼저 켜 주세요." = "Turn on the MetalFX upscaler first.";
+"예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Couldn't bring over every file from the old Windows environment. The files are still there. Check your disk space and press Fix Automatically: %@";
+"Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Some Wine processes didn't quit. Try again in a moment, and if that doesn't help, restart your Mac.";

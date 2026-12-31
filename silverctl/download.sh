@@ -80,7 +80,7 @@ dl_sample() {
   [ "${DL_PEEK:-0}" != 1 ] || return 0
   [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
   # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
-  write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true
+  write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true   # lint: ok swallowed a sample, the next one comes in seconds
 }
 dl_held() { [ -f "$DL_HELD" ] && [ -d "$DLS_dl" ] && pid_file_runs "$DL_GOV_PID" dl-govern; }
 cmd_download_status() {
@@ -129,7 +129,7 @@ dl_busy() {
 # 받는 걸 본 뒤에만 살펴요. 평소에 게임 폴더를 매번 훑지 않게요.
 dl_apply_note() { # <없어진 때> <마지막으로 본 때>  (앱과 숨김 지기가 같이 써서 바꿔치기로 적어요)
   mkdir -p "$CACHE_DIR" 2>/dev/null || true
-  echo "$1 $2" | write_file "$DL_APPLY" || true
+  echo "$1 $2" | write_file "$DL_APPLY" || true   # lint: ok swallowed a sample, the next one comes in seconds
 }
 dl_applying() { # <게임 폴더> <지금>
   local gone="" seen="" now="$2"

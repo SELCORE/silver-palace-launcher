@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · **Deutsch** · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
+Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Selten gebrauchte Einstellungen sind zu einer Zeile zusammengeklappt, ein Klick öffnet sie. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Bevor du anfängst](#bevor-du-anfängst) (9)
 - [Installation und Download](#installation-und-download) (18)
@@ -35,7 +35,7 @@ Um das Risiko klein zu halten, lass den Tab **Experimentell** in Ruhe. Raytracin
 
 - **Chip**: nur Apple Chip (M1 oder neuer). Intel-Macs gehen nicht.
 - **macOS**: 27 wird empfohlen. Auch ab 26.6 startet das Spiel nachweislich. Unter 26.2 und 15.5 erschien nie ein Spielfenster. Zu 26.3 bis 26.5 gibt es noch keine Berichte. Der Launcher selbst öffnet sich ab macOS 14.
-- **Arbeitsspeicher**: 16 GB oder mehr empfohlen. Zu 8 GB gibt es keine Berichte, das wird vermutlich sehr knapp.
+- **Arbeitsspeicher**: 16 GB sind das Minimum. Mit 8 GB ist das Spiel kaum spielbar: Auf einem M2 mit 8 GB waren es laut einem Bericht nur etwa 1 bis 10 FPS, trotz **Low-Spec-Modus** und niedrigster Grafik.
 - **Freier Speicher**: etwa 124 GB für den ersten Download, dazu ein paar GB für Wine und die Windows-Umgebung.
 - **Rosetta 2**: erforderlich.
 
@@ -199,7 +199,7 @@ Der freie Speicher wurde bei Pfaden auf externen Platten falsch gelesen. Behoben
 Der Launcher weiß nicht mehr, wo das Spiel liegt. Probier das der Reihe nach, bevor du neu lädst. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Bei einer externen Platte: prüf, ob sie angeschlossen ist
-- Drück **Erweitert > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
+- Drück **Spiel > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
 - Wähl an derselben Stelle mit **Ausführbare Dateien manuell wählen** die Programmdatei des Spiels
 - Liegt der Spielordner woanders, nimm **Spiel > Spielordner importieren …**
 
@@ -225,7 +225,7 @@ Wenn das nicht hilft, lade die DMG selbst und ersetz die App in „Programme“.
 
 ### 30. Die neue Version macht Probleme. Kann ich zurück?
 
-Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf zum Zurückgehen im Bereich für Launcher-Updates im Tab **Allgemein**. Hast du noch nie in der App aktualisiert, gibt es den Knopf nicht. Melde danach, was nicht stimmte, damit es behoben werden kann.
+Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf mit der Version unter **Fehlerbehebung > Zurück zu einer früheren Version**. Hast du noch nie in der App aktualisiert, gibt es den Knopf nicht. Melde danach, was nicht stimmte, damit es behoben werden kann.
 
 ### 31. Wie werden Spiel-Patches installiert?
 
@@ -491,7 +491,7 @@ Schalte **Retina-Auflösung (schärfer, aber aufwendiger)** aus. Bei macOS-Skali
 
 ### 75. Die Notch des MacBooks verdeckt den oberen Rand
 
-Das Vollbild nutzt auch den Bereich neben der Notch. Eine Einstellung, die das Bild darunter hält, hat der Launcher noch nicht. Stört es dich, nimm im Spiel den Fenstermodus.
+Das Vollbild nutzt auch den Bereich neben der Notch. Schalte in den Einstellungen **Grafik > Anzeige > Spiel unterhalb der Notch anzeigen** ein und starte das Spiel neu. Die Streifen neben der Notch bleiben beim Spielen schwarz, nach dem Spiel ist der Bildschirm wieder normal. Den Schalter siehst du nur auf Macs mit Notch.
 
 ### 76. Kann ich Raytracing nutzen?
 

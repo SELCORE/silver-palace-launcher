@@ -29,7 +29,7 @@ cmd_get_translator() { # --accept   올려 둔 GPTK 4.0 압축에서 Apple 번�
   gptk_unpack 4
   l="$tmp/x/redist/lib"
   if ! { crossarch_in "$l" && crossarch_take "$l"; }; then rm -rf "$tmp"; die "Apple 번역기를 가져오지 못했어요."; fi
-  cp "$lic" "$CROSSARCH/License.rtf" 2>/dev/null || true
+  cp "$lic" "$CROSSARCH/License.rtf" 2>/dev/null || missed "keep Apple's license next to its translator"
   rm -rf "$tmp"
   first_line "$CROSSARCH/VERSION"; echo "crossarch=$REPLY"
 }
@@ -93,10 +93,10 @@ translator_apply() {
   if ! wine_running; then
     if ! translator_put; then warn "번역기를 바꾸지 못했어요. 저장 공간을 확인해 주세요."
     elif translator_apple; then
-      if translator_runs; then cp "$CROSSARCH/VERSION" "$TRANSLATOR_TRIED" 2>/dev/null || true
+      if translator_runs; then cp "$CROSSARCH/VERSION" "$TRANSLATOR_TRIED" 2>/dev/null || missed "remember that Apple's translator works"
       else
         prefix_stop
-        ( cmd_set arm64_apple 0 ) >/dev/null 2>&1 || true
+        ( cmd_set arm64_apple 0 ) >/dev/null 2>&1 || missed "turn Apple's translator off in the settings"
         SILVER_OVERRIDE="arm64_apple=0 ${SILVER_OVERRIDE:-}" translator_put || true   # 설정 파일에 못 썼어도 지금은 FEX로
         warn "Apple 번역기로 프로그램이 켜지지 않아서 기본 번역기로 되돌렸어요."
       fi

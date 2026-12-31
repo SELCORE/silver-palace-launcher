@@ -41,10 +41,11 @@ cmd_play() { # [--safe] [--official|--launcher|--direct]
   fi
   disk_low_warn
   ( crash_prune ) >/dev/null 2>&1 || true
+  if ! game_up; then notch_begin || true; fi   # 해상도 맞추기보다 먼저
   if ! game_up; then   # 그래픽이나 언어를 못 바꿔도 게임은 켜요
-    ( start_preset_apply ) || true
-    power_preset || true
-    ( display_auto_apply ) || true
+    ( start_preset_apply ) 2>/dev/null || missed "apply the preset picked at setup"
+    power_preset
+    ( display_auto_apply ) || missed "fit the game resolution to this display"
     game_settings_apply dx rt_off hdr_off game_lang pad_icons web_gpu fsr_fg rec
   fi
   local mode="${1:---auto}" exe args=() log
@@ -97,7 +98,7 @@ start_follow() { # <기록 파일> <시작한 때 ms>  spwin이 하는 말(표�
       rm -f "$START_OUTCOME"; tw="${tw#-}"; tc="${tc#-}"; tg="${tg#-}"; tgw="${tgw#-}"; return 0
     fi
     # 하다 멈췄으면 들은 데까지는 기록에 있어요: 그것부터 다시 읽고 나머지를 이어 들어요
-    if [ -s "$1" ]; then mv "$1" "$1.part"; start_follow_lines "$1" "$2" < <(cat "$1.part" -); rm -f "$1.part"; return 0; fi
+    if [ -s "$1" ] && mv "$1" "$1.part"; then start_follow_lines "$1" "$2" < <(cat "$1.part" -); rm -f "$1.part"; return 0; fi
   fi
   start_follow_lines "$1" "$2"
 }
@@ -123,14 +124,14 @@ cmd_play_official() {
   t0="$(now_ms)"
   mkdir -p "$LOG_DIR"; log="$LOG_DIR/play-$(date +%Y%m%d-%H%M%S).log"
   # 켜는 동안에는 숨김 지기가 미리 켜 둔 실행기를 멈추거나 끄지 않아요
-  echo $$ > "$PLAY_STARTING"; trap '_rc=$?; rm -f "$PLAY_STARTING"; silver_report $_rc' EXIT
+  echo $$ > "$PLAY_STARTING"; trap '_rc=$?; notch_leave; rm -f "$PLAY_STARTING"; silver_report $_rc' EXIT
   mkdir -p "$PLAY_DIR"; rm -f "$GAMEWIN_FLAG"   # 이번 판에서 게임 창을 봤다는 표시 (메모리 지킴이가 봐요)
   say "게임을 켜는 중"
   # 바꾼 설정을 아직 모르는 실행기(MetalFX 같은 환경 값)는 껐다가 새로 켜요 (게임을 받는 중이면 그대로 두고 다음에 해요).
   # 화면 배율이 바뀌어 Retina 모드가 달라졌을 때도요. 그때는 Wine 데스크톱도 새 값으로 켜지게 Wine이 다 꺼질 때까지 기다려요.
   local rs=0; if retina_stale; then rs=1; fi
   if { [ -f "$LAUNCHER_STALE" ] || [ "$rs" = 1 ]; } && launcher_up && ! launcher_downloading; then
-    cmd_launcher_quit >/dev/null 2>&1 || true
+    cmd_launcher_quit >/dev/null 2>&1 || missed "quit the official launcher before a start"
     for i in $(seq 20); do launcher_up || break; sleep 0.5; done
     if [ "$rs" = 1 ]; then for i in $(seq 20); do wine_running || break; sleep 0.5; done; fi
   fi

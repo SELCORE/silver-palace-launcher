@@ -78,40 +78,37 @@ extension Runner {
 }
 
 /// 설정: 스냅샷 목록과 만들기·되돌리기·지우기
-struct SnapshotSection: View {
+struct SnapshotRows: View {
     @ObservedObject var r: Runner
     @State private var restore: SnapshotItem?
 
     var body: some View {
-        Section {
-            if r.snapshots.isEmpty { Text("아직 스냅샷이 없어요.").foregroundStyle(.secondary) }
-            ForEach(r.snapshots) { s in
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: s.title)
-                        Text(verbatim: s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
-                    Spacer()
-                    Button("되돌리기…") { restore = s }.disabled(!s.usable)
-                        .help(s.usable ? "" : "지금 깔린 Wine과 맞지 않아서 되돌릴 수 없어요")
-                    Button("삭제", role: .destructive) { r.deleteSnapshot(s.id) }
-                }
-            }
-            Button("지금 스냅샷 만들기") { r.makeSnapshot() }.disabled(!r.wineReady)
-        } header: {
-            Text("Windows 환경 스냅샷")
-        } footer: {
-            FoldNote(lines: ["게임 업데이트를 받기 전과 Wine을 바꾸기 전에 저절로 떠 둬요. 업데이트 뒤에 게임이 켜지지 않으면 그때로 되돌려 볼 수 있어요.",
+        FoldRows("Windows 환경 스냅샷", summary: r.snapshots.isEmpty ? "" : String(r.snapshots.count), notes: ["게임 업데이트를 받기 전과 Wine을 바꾸기 전에 저절로 떠 둬요. 업데이트 뒤에 게임이 켜지지 않으면 그때로 되돌려 볼 수 있어요.",
                              "들어가는 것: 게임용 Windows 폴더, 레지스트리, 런처 설정, 게임 그래픽 설정. 게임 파일과 셰이더 캐시는 넣지 않고 되돌려도 그대로예요. 되돌린 뒤 게임이 로그인을 다시 하라고 할 수 있어요.",
-                             "바뀐 부분만 자리를 써요. 저절로 뜬 것은 최근 것 몇 개만 남기고 지우고, 직접 만든 것은 지울 때까지 남아요."])
-        }
-        .disabled(r.maintenanceBlocked || r.gameRunning)
-        .onAppear { r.loadSnapshots() }
-        .alert("이 스냅샷으로 되돌릴까요?", isPresented: Binding(get: { restore != nil }, set: { if !$0 { restore = nil } }), presenting: restore) { s in
-            Button("되돌리기") { r.restoreSnapshot(s.id) }
-            Button("취소", role: .cancel) {}
-        } message: { s in
-            Text(verbatim: s.title + " · " + s.detail + "\n\n" + String(localized: "Windows 환경과 설정만 그때로 돌아가요. 게임 파일은 그대로 둬서 다시 받지 않아도 돼요. 지금 상태도 스냅샷으로 남겨요."))
+                             "바뀐 부분만 자리를 써요. 저절로 뜬 것은 최근 것 몇 개만 남기고 지우고, 직접 만든 것은 지울 때까지 남아요."]) {
+            Group {
+                if r.snapshots.isEmpty { Text("아직 스냅샷이 없어요.").foregroundStyle(.secondary) }
+                ForEach(r.snapshots) { s in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: s.title)
+                            Text(verbatim: s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer()
+                        Button("되돌리기…") { restore = s }.disabled(!s.usable)
+                            .help(s.usable ? "" : "지금 깔린 Wine과 맞지 않아서 되돌릴 수 없어요")
+                        Button("삭제", role: .destructive) { r.deleteSnapshot(s.id) }
+                    }
+                }
+                Button("지금 스냅샷 만들기") { r.makeSnapshot() }.disabled(!r.wineReady)
+                    .alert("이 스냅샷으로 되돌릴까요?", isPresented: Binding(get: { restore != nil }, set: { if !$0 { restore = nil } }), presenting: restore) { s in
+                        Button("되돌리기") { r.restoreSnapshot(s.id) }
+                        Button("취소", role: .cancel) {}
+                    } message: { s in
+                        Text(verbatim: s.title + " · " + s.detail + "\n\n" + String(localized: "Windows 환경과 설정만 그때로 돌아가요. 게임 파일은 그대로 둬서 다시 받지 않아도 돼요. 지금 상태도 스냅샷으로 남겨요."))
+                    }
+            }
+            .disabled(r.maintenanceBlocked || r.gameRunning)
         }
     }
 }

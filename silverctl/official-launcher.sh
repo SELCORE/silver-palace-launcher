@@ -33,6 +33,16 @@ cmd_launcher_quit() { # [--warm]  --warm: 미리 켜 둔 실행기만 꺼요 (�
   launcher_stop
   note "공식 실행기를 껐어요."
 }
+# 실행기가 물려받는 값이 바뀌었어요: 쓰는 중이면 다음 게임시작 때, 아니면 지금 꺼요. 꺼지지 않았어도 다음에 새로 켜요
+launcher_renew() {
+  launcher_up || return 0
+  if ! launcher_in_use; then
+    cmd_launcher_quit >/dev/null 2>&1 || missed "quit the official launcher after a setting changed"
+    PROC_AT=-9   # 끄기 전에 본 목록 말고 지금을 봐요
+    launcher_ours || return 0
+  fi
+  touch "$LAUNCHER_STALE"
+}
 # 공식 실행기(와 숨김 지기)만 꺼요. 게임 프로세스는 명령줄이 실행기 이름과 겹쳐도 건드리지 않아요 (launcher_pids).
 launcher_stop() {
   pid_file_kill "$KEEPER_PID" launcher-keeper
@@ -122,8 +132,23 @@ wine_idle() {
     for i in $(seq 30); do wine_running || break; sleep 0.5; done
   elif ! game_up && ! launcher_up; then   # 방금 끝난 일의 wineserver는 3초쯤 더 떠 있어요: 게임도 실행기도 없는데 끄라고 하지 않게 기다려요
     for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
+    if leftover_wine; then wine_end; wine_running || wine_orphans_kill; fi   # 그래도 남아 있으면 아무도 안 쓰는 Wine이에요: 사용자에게 끄라고 하지 않고 꺼요
   fi
   ! wine_running
+}
+# 업데이트와 되돌리기가 바꾸기 직전에 봐요: wine_idle이 못 비운 Wine을 꺼도 되나요?
+#   "": 저절로 하는 업데이트. 쓰는 중인 건 끄지 않아요
+#   wine: 사용자가 단추를 눌렀어요. 열어 둔 공식 실행기 창과 winecfg 같은 도구도 꺼요
+#   game: 게임을 꺼도 된다고 앱에서 확인받았어요
+wine_may_stop() { # <""|wine|game>
+  [ -n "$1" ] || return 1
+  PROC_AT=-9   # 조금 전에 본 목록 말고 지금을 봐요
+  if game_up || play_starting; then [ "$1" = game ]; fi
+}
+# 그 Wine을 꺼요. 받거나 푸는 중인 게임 파일은 도중에 끊으면 처음부터 다시 받을 수 있어서 누가 눌러도 끊지 않아요
+wine_stop_used() {
+  if launcher_downloading; then die "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요."; fi
+  cmd_stop
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
@@ -209,7 +234,7 @@ game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없�
     runtime_settle   # 확인이 남은 Wine 위에 실행기를 켜 두면 게임시작도 확인을 못 해요
     rm -f "$PAUSED_FLAG"
     say "공식 실행기를 뒤에서 켜요"
-    ( snap_auto ) >/dev/null 2>&1 || true   # 실행기가 게임을 패치하기 전에 Windows 폴더와 설정을 떠 둬요
+    ( snap_auto ) >/dev/null 2>&1 || missed "take the automatic snapshot"   # 실행기가 게임을 패치하기 전에 Windows 폴더와 설정을 떠 둬요
     apply_settings
     # 뒤에 남는 셸이 이 스크립트의 출력을 물려받으면 안 돼요: 진단 기록을 켜면 그 셸이 실행기가 꺼질 때까지 남아서(기록을
     # 받아 적느라), 출력이 닫히기를 기다리는 앱에서 '패치 확인'과 '다운로드'가 "공식 실행기를 뒤에서 켜요"에서 멈춰 있었어요

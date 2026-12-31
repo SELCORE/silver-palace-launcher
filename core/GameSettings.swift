@@ -38,7 +38,15 @@ struct IniFile {
     /// Changes the key where it is, or adds it at the end of its section, or the section at the end of the file. nil takes the
     /// key out. A second line with the same key goes.
     mutating func set(_ key: Text, in section: Text, to value: Text?) throws {
+        change(key, in: section, to: value)
+        try save()
+    }
+    func save() throws {
         guard !isUnreadable else { throw Path.Failed(path: file) }   // writing it would lose the rest
+        guard file.replace(with: Text(lines.flatMap { $0.bytes + [.newline] })) else { throw Path.Failed(path: file) }
+    }
+    /// The same, not written yet.
+    mutating func change(_ key: Text, in section: Text, to value: Text?) {
         let end: Text = lines.contains { $0.hasSuffix("\r") } ? "\r" : ""
         var isInside = false, missing = value.map { key + "=" + $0 + end }, out: [Text] = []
         func add() { if let line = missing { out.append(line); missing = nil } }
@@ -53,7 +61,6 @@ struct IniFile {
         if !isInside, missing != nil { out.append("[" + section + "]" + end) }
         add()
         lines = out
-        guard file.replace(with: Text(out.flatMap { $0.bytes + [.newline] })) else { throw Path.Failed(path: file) }
     }
 }
 private extension Text {

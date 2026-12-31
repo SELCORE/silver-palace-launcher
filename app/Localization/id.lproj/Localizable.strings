@@ -30,7 +30,8 @@
 "새 런처 v%@이 있어요 (지금 v%@)" = "Launcher v%1$@ tersedia (saat ini v%2$@)";
 "새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "Peluncur v%@ sudah diunduh. Akan terpasang sendiri saat kamu menutup jendela atau keluar dari peluncur.";
 "업데이트" = "Perbarui";
-"게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Tutup game dan launcher resmi sebelum memperbarui";
+"게임이 켜져 있어요. 계속하면 게임을 끄고 진행해요. 저장하지 않은 진행은 사라져요." = "Game sedang berjalan. Jika dilanjutkan, game akan ditutup dulu. Progres yang belum disimpan akan hilang.";
+"게임 끄고 계속" = "Tutup Game dan Lanjutkan";
 "받아서 바꾸고 런처를 다시 열어요" = "Mengunduh, mengganti, lalu membuka ulang launcher";
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Sembunyikan launcher";
@@ -1203,3 +1204,16 @@
 "디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Selama game berjalan dan aplikasi Discord terbuka, profil Anda menunjukkan Anda sedang bermain Silver Palace";
 "복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Disalin. Nama pengguna, email, dan kunci login disembunyikan.";
 "복사하지 못했어요. 다시 눌러 보세요." = "Log tidak bisa disalin. Coba tekan lagi.";
+"노치 아래에 게임 표시" = "Tampilkan game di bawah notch";
+"노치 아래에 게임 표시: 게임하는 동안만 화면을 노치 아래 높이로 바꿔서 노치가 게임을 가리지 않아요. 노치 양옆은 검게 비고 게임 화면 높이가 조금 줄어요. 게임이 끝나면 원래대로 돌아와요. 공식 실행기를 새로 켜야 해서 게임시작이 조금 더 걸려요. 다음 게임시작부터 적용돼요." = "Tampilkan game di bawah notch: Selama bermain, layar beralih ke tinggi di bawah notch, sehingga notch tidak menutupi game. Bagian di samping notch tetap hitam dan layar game sedikit lebih pendek. Semuanya kembali seperti semula saat game ditutup. Game sedikit lebih lama terbuka karena launcher resmi harus dibuka ulang. Berlaku mulai permainan berikutnya.";
+"공식 실행기가 아직 켜져 있어서 이번에는 노치 아래로 맞추지 않았어요." = "Launcher resmi masih terbuka, jadi kali ini game tidak dipindah ke bawah notch.";
+"화면을 노치 아래로 맞추지 못해서 원래 화면으로 켜요." = "Layar tidak bisa diubah ke tinggi di bawah notch, game dibuka di layar biasa.";
+"펼쳐짐" = "Terbuka";
+"접힘" = "Tertutup";
+"세부 설정" = "Opsi lainnya";
+"백업과 옮기기" = "Cadangkan dan pindahkan";
+"계정이 정지될 수 있어요." = "Akunmu bisa diblokir.";
+"게임이 멈출 수 있어요." = "Game bisa macet.";
+"MetalFX 업스케일러를 먼저 켜 주세요." = "Nyalakan upscaler MetalFX dulu.";
+"예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Tidak semua file dari lingkungan Windows lama bisa dipindahkan. File-nya masih ada. Periksa ruang penyimpanan lalu tekan “Perbaiki otomatis”: %@";
+"Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Beberapa proses Wine belum berhenti. Coba lagi sebentar lagi, dan jika masih gagal, mulai ulang Mac.";

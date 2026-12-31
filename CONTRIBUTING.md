@@ -63,7 +63,7 @@ the app keeps its data (wine, the windows environment, the game) in `~/Library/A
 
 ## where stuff is
 
-- `app/Launcher.swift`, `app/Features.swift`, `app/Setup.swift`, `app/Language.swift` - the swiftui app: main window, settings, report window, first-run setup, language picker
+- `app/*.swift` - the swiftui app, one file per screen or subject. `Launcher.swift` is only the start. main window: `MainWindow.swift`, `MainHero.swift` (upper part), `MainBar.swift` (bar at the bottom). other windows: `Settings.swift`, `Setup.swift` (first run), `LogWindow.swift`, `Features.swift` (report, update notes, storage). `Runner.swift` runs `silverctl.sh` and holds the state (`ToolOutput.swift` reads what it prints), `Runner*.swift` is what it does by subject (play, install, update ...). `Style.swift` has the shared colours and buttons
 - `silverctl.sh` - does the actual work (wine, setup, download, play, diagnostics). the app runs it and reads its `key=value` lines. most features can be tried from terminal, see [command line](README.md#command-line). the code itself is in `silverctl/`, one file per job (`runtime.sh` changes wine, `prefix.sh` is the windows environment, `play.sh` starts the game, `change.sh` keeps two changes from running at once ...). a new file has to be in the `SILVER_PARTS` list, `test/parts.sh` checks that
 - `update-finish.sh` - swaps the app after it quits, and puts the old one back if the new one can't start
 - `app/spwin.c`, `app/spgfx.c` - windows helpers built with mingw-w64 that run inside wine (hide the official launcher window, graphics check-up)

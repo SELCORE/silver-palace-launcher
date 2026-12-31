@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · **Français** · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Cherche ton problème. Chaque réponse donne la cause, la solution et le réglage concerné (lanceur 0.5.0). Ouvre les réglages avec le bouton **Réglages** de l'écran principal ou ⌘,. Il y a sept onglets : **Général**, **Graphismes**, **Jeu** et **Stockage** pour tous les jours, **Dépannage**, **Avancé** et **Expérimental** pour le dépannage. Tu ne sais pas par où commencer ? Appuie sur **Dépannage > Réparer automatiquement**, puis sur **Vérifier seulement**. Si ça ne suffit pas, signale le problème ou demande sur [Discord](https://discord.gg/y9mxJv2ctT).
+Cherche ton problème. Chaque réponse donne la cause, la solution et le réglage concerné (lanceur 0.5.0). Ouvre les réglages avec le bouton **Réglages** de l'écran principal ou ⌘,. Il y a sept onglets : **Général**, **Graphismes**, **Jeu** et **Stockage** pour tous les jours, **Dépannage**, **Avancé** et **Expérimental** pour le dépannage. Les réglages peu utilisés sont repliés sur une ligne, clique dessus pour les ouvrir. Tu ne sais pas par où commencer ? Appuie sur **Dépannage > Réparer automatiquement**, puis sur **Vérifier seulement**. Si ça ne suffit pas, signale le problème ou demande sur [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Avant de commencer](#avant-de-commencer) (9)
 - [Installation et téléchargement](#installation-et-téléchargement) (18)
@@ -35,7 +35,7 @@ Pour limiter le risque, ne touche pas à l'onglet **Expérimental**. Le ray trac
 
 - **Puce** : Apple Silicon uniquement (M1 ou plus récent). Les Mac Intel ne marchent pas.
 - **macOS** : 27 est recommandé. Le jeu démarre aussi à partir de 26.6, c'est confirmé. Sous 26.2 et 15.5, la fenêtre du jeu n'est jamais apparue. Aucun retour pour 26.3 à 26.5. Le lanceur lui-même s'ouvre à partir de macOS 14.
-- **Mémoire** : 16 Go ou plus recommandés. Aucun retour avec 8 Go, ce sera sûrement très juste.
+- **Mémoire** : 16 Go minimum. Avec 8 Go, le jeu est difficilement jouable : sur un M2 avec 8 Go, quelqu'un n'a eu qu'environ 1 à 10 FPS, même avec **Mode basse config** activé et les graphismes au plus bas.
 - **Espace libre** : environ 124 Go pour le premier téléchargement, plus quelques Go pour Wine et l'environnement Windows.
 - **Rosetta 2** : indispensable.
 
@@ -199,7 +199,7 @@ L'espace libre était mal lu pour les chemins de disques externes. C'est corrig�
 Le lanceur ne sait plus où est le jeu. Avant de retélécharger, essaie dans cet ordre. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Avec un disque externe, vérifie qu'il est branché
-- Appuie sur **Avancé > Trouver le jeu > Rechercher à nouveau** (il cherche aussi tout seul toutes les 30 secondes tant qu'il est ouvert)
+- Appuie sur **Jeu > Trouver le jeu > Rechercher à nouveau** (il cherche aussi tout seul toutes les 30 secondes tant qu'il est ouvert)
 - Au même endroit, choisis le programme du jeu avec **Choisir les exécutables manuellement**
 - Si le dossier du jeu est ailleurs, utilise **Jeu > Importer un dossier du jeu…**
 
@@ -225,7 +225,7 @@ Toujours rien ? Télécharge le dmg et remplace l'app dans Applications. Ton jeu
 
 ### 30. La nouvelle version pose problème. Je peux revenir en arrière ?
 
-Oui, la version d'avant la mise à jour est conservée. Appuie sur le bouton de retour dans la partie mise à jour du lanceur de l'onglet **Général**. Si tu n'as jamais fait de mise à jour depuis l'app, le bouton n'apparaît pas. Ensuite, signale ce qui n'allait pas pour qu'on puisse le corriger.
+Oui, la version d'avant la mise à jour est conservée. Appuie sur le bouton avec la version dans **Dépannage > Revenir à une version précédente**. Si tu n'as jamais fait de mise à jour depuis l'app, le bouton n'apparaît pas. Ensuite, signale ce qui n'allait pas pour qu'on puisse le corriger.
 
 ### 31. Comment s'installent les patchs du jeu ?
 
@@ -491,7 +491,7 @@ Désactive **Résolution Retina (plus net mais plus lourd)**. Quand l'échelle d
 
 ### 75. L'encoche du MacBook cache le haut du jeu
 
-Le plein écran utilise aussi l'espace autour de l'encoche. Le lanceur n'a pas encore de réglage pour garder l'image en dessous. Si ça te gêne, passe le jeu en mode fenêtré.
+Le plein écran utilise aussi l'espace autour de l'encoche. Active **Graphismes > Affichage > Afficher le jeu sous l'encoche** dans les réglages et relance le jeu. Les bandes à côté de l'encoche restent noires pendant que tu joues, et l'écran redevient normal quand le jeu se ferme. L'option n'apparaît que sur les Mac avec une encoche.
 
 ### 76. Je peux utiliser le ray tracing ?
 

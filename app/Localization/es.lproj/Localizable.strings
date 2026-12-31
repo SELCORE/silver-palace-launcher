@@ -30,7 +30,8 @@
 "새 런처 v%@이 있어요 (지금 v%@)" = "Ya está disponible el lanzador v%1$@ (tienes la v%2$@)";
 "새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "El lanzador v%@ ya está descargado. Se instala solo al cerrar la ventana o salir del lanzador.";
 "업데이트" = "Actualizar";
-"게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Cierra el juego y el lanzador oficial antes de actualizar";
+"게임이 켜져 있어요. 계속하면 게임을 끄고 진행해요. 저장하지 않은 진행은 사라져요." = "El juego está abierto. Si continúas, primero se cerrará. Se perderá el progreso que no hayas guardado.";
+"게임 끄고 계속" = "Cerrar el juego y continuar";
 "받아서 바꾸고 런처를 다시 열어요" = "La descarga, reemplaza el lanzador y lo vuelve a abrir";
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Ocultar lanzador";
@@ -1203,3 +1204,16 @@
 "디스코드 앱이 켜져 있으면 게임하는 동안 프로필에 실버 팰리스를 하고 있다고 보여 줘요" = "Mientras el juego está abierto y la app de Discord también, tu perfil muestra que juegas a Silver Palace";
 "복사했어요. 사용자 이름, 이메일, 로그인 키는 가렸어요." = "Copiado. Tu nombre de usuario, correo y claves de inicio de sesión están ocultos.";
 "복사하지 못했어요. 다시 눌러 보세요." = "No se pudo copiar el registro. Pulsa otra vez.";
+"노치 아래에 게임 표시" = "Mostrar el juego debajo del notch";
+"노치 아래에 게임 표시: 게임하는 동안만 화면을 노치 아래 높이로 바꿔서 노치가 게임을 가리지 않아요. 노치 양옆은 검게 비고 게임 화면 높이가 조금 줄어요. 게임이 끝나면 원래대로 돌아와요. 공식 실행기를 새로 켜야 해서 게임시작이 조금 더 걸려요. 다음 게임시작부터 적용돼요." = "Mostrar el juego debajo del notch: Mientras juegas, la pantalla cambia a la altura que queda debajo del notch, así el notch no tapa el juego. Las franjas a los lados del notch quedan en negro y la imagen del juego es un poco más baja. Todo vuelve a la normalidad al cerrar el juego. El juego tarda un poco más en abrirse, porque hay que volver a abrir el lanzador oficial. Se aplica la próxima vez que inicies el juego.";
+"공식 실행기가 아직 켜져 있어서 이번에는 노치 아래로 맞추지 않았어요." = "El lanzador oficial sigue abierto, así que esta vez el juego no se coloca debajo del notch.";
+"화면을 노치 아래로 맞추지 못해서 원래 화면으로 켜요." = "No se pudo cambiar la pantalla a la altura debajo del notch, el juego se abre en la pantalla normal.";
+"펼쳐짐" = "Desplegado";
+"접힘" = "Plegado";
+"세부 설정" = "Más opciones";
+"백업과 옮기기" = "Copiar y mover";
+"계정이 정지될 수 있어요." = "Podrían suspender tu cuenta.";
+"게임이 멈출 수 있어요." = "El juego puede congelarse.";
+"MetalFX 업스케일러를 먼저 켜 주세요." = "Activa primero el escalador MetalFX.";
+"예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "No se pudieron pasar todos los archivos del entorno de Windows anterior. Los archivos siguen ahí. Comprueba el espacio en disco y pulsa «Arreglar automáticamente»: %@";
+"Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Algunos procesos de Wine no se cerraron. Inténtalo de nuevo en un momento y, si no funciona, reinicia el Mac.";

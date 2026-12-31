@@ -30,7 +30,7 @@ cmd_status() {
   if [ -d "$INSTALLER_DIR" ] && installer_any; then inst="$(installer_find)"; fi
   if wine_running; then
     local DL_PEEK=1   # 받는 중인지는 보기만 해요 (dl_sample)
-    if launcher_releasable; then wine=idle; else wine=busy; fi
+    if launcher_releasable || leftover_wine; then wine=idle; else wine=busy; fi
   elif procs_named && [ -n "$(wine_orphans)" ]; then wine=leftover; fi
   if shader_warm_due; then due=1; fi
   if warm_running; then warm=1; fi
@@ -105,7 +105,7 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   if [ -f "$GPUCRASH_FLAG" ]; then read -r gct gcm gc4 _ < "$GPUCRASH_FLAG" || true; fi
   echo "gpu_crash=${gct:+$gct $gcm $gc4}"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"
   # 최근 2주 GPU 멈춤 "<때>:<MetalFX>:<Metal 4>,..." (앱이 두 번째 멈춤 뒤 게임시작 때 끄자고 물어봐요)
-  v=""; if [ -f "$GPU_HANGS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$GPU_HANGS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && length($1) <= 12 && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
   echo "gpu_hangs=$v"
   v=""; if [ -f "$METAL4_RESET" ]; then read -r v l _ < "$METAL4_RESET" 2>/dev/null || true; [ "$l" = 1 ] || v=""; fi
   echo "metal4_reset=$v"   # "<때>": 켜 두었던 Metal 4를 한 번 끈 때 (없으면 빈칸). 파일은 "<때> <1|0>" 한 줄이에요
@@ -113,10 +113,10 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   if [ -f "$CRASH_FLAG" ]; then read -r crt _ < "$CRASH_FLAG" || true; fi
   echo "crash=${crt}"   # "<때>": 마지막으로 크래시 기록이 남은 판
   # "<때> <원인>": 지난 판이 꺼진 원인 (앱이 한 번 알리고 고치는 단추를 보여요). 2주 지난 건 내보내지 않아요
-  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && length($1) <= 12 && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
   echo "crash_cause=$v"
   # 최근 24시간에 잘못 끝난 판 "<때>:<원인>:<안전 0/1>,..." (보통 판에서 되풀이되면 앱이 안전 모드를 권해요)
-  v=""; if [ -f "$BAD_ENDS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$BAD_ENDS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && length($1) <= 12 && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
   echo "bad_ends=$v"
   if [ -f "$SAFE_RUN" ] && [ "$gup" = 1 ]; then echo "safe_run=1"; else echo "safe_run=0"; fi   # 지금 켜진 게임이 안전 모드예요
   v=""; if [ -f "$SAFE_RESULT" ]; then v="$(LC_ALL=C awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"; fi
@@ -153,10 +153,11 @@ game_version_read() {
   v="${v//$'\r'/}"; REPLY="${v//$'\n'/}"
 }
 game_version() { local REPLY; game_version_read; printf '%s' "$REPLY"; }
-# 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 winecfg나 터미널 같은 Wine 도구도 쓰지 않을 때
+# 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 winecfg나 터미널 같은 Wine 도구, 설치 프로그램도 쓰지 않을 때.
+# 다시 켜질 게임을 기다리는 중이거나 다른 명령이 Wine을 바꾸는 중이어도 아니에요. wine_idle이 이걸 보고 꺼요
 leftover_wine() {
-  wine_running && ! game_up && ! launcher_up && ! play_starting \
-    && ! pgrep -if '(winecfg|regedit|cmd|wineboot|winetricks|explorer /desktop|control|taskmgr)(\.exe)?( |$)' >/dev/null 2>&1
+  wine_running && ! game_up && ! launcher_up && ! play_starting && ! watch_alive && ! change_live && ! prefix_making \
+    && ! pgrep -if '(winecfg|regedit|cmd|wineboot|winetricks|explorer /desktop|control|taskmgr)(\.exe)?( |$)|(setup|install)[^/\\]*\.exe' >/dev/null 2>&1
 }
 cmd_diagnose() {
   local g="" l="" v free need st net

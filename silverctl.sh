@@ -29,6 +29,8 @@
 #                                        멈춰 둬요 (CPU를 쓰지 않아요). 그 앱이 꺼지면 실행기도 꺼요
 #   ./silverctl.sh check-update --app <앱> | self-update --app <앱> [--wait-pid <pid>] [--prepare|--background|--on-quit]
 #                                        런처 업데이트 (GitHub 릴리스, 미리 받아 두기, 창 없이 다시 열기, 앱을 끌 때 바꾸기)
+#                                        이것과 self-rollback, install-runtime, runtime-rollback에 --stop-wine을 주면 바꾸기 직전에
+#                                        남은 Wine과 공식 실행기를 끄고, --stop-game이면 게임까지 꺼요 (받는 중이면 안 꺼요)
 #   ./silverctl.sh self-rollback --check | --app <앱> [--wait-pid <pid>]   업데이트 전 런처로 되돌려요
 #   ./silverctl.sh playtime              플레이 시간 (모두, 오늘, 최근 7일)
 #   ./silverctl.sh report [--app <앱>]   문제 보고서(영어, 개인 정보 가림)를 logs/report-*.txt로 만들어요
@@ -71,6 +73,7 @@
 #       bg_fps(auto/0/15/20/30/45/60, 기본 30. 게임 창이 안 보일 때(가려짐, 최소화, 다른 데스크톱, 화면 잠금) 1초에 그리는 프레임 상한.
 #              실버 와인의 WINE_SILVER_HIDDEN_FPS로 넘겨요. auto는 Wine 기본값(기본 60, 저사양 30), 0은 끔)
 #       display_auto(0/1, 기본 1. 게임을 켤 때 주 화면이 바뀌었으면 게임 해상도를 그 화면에 맞추고, 화면마다 마지막 해상도를 기억해요)
+#       notch_fit(0/1, 기본 0. 노치가 있는 맥북에서 게임하는 동안만 화면을 노치 아래 높이로 바꿔요. 다음 게임시작부터예요)
 #       rec_mode(0/1, 녹화 모드: 켜 둔 동안 게임을 켤 때 Metal HUD를 보이게 하고(rec_hud 0/1, 기본 1) 프레임을 rec_fps(off/30/60/120, 기본 60)로 묶어요.
 #                끄면 프레임 제한은 원래 값으로 돌아가요. 커서 숨기기와 알림 끄기는 앱이 해요)
 #       wine_log(0/1/2, 진단 기록: 게임을 켤 때 Wine과 DXMT가 하는 일을 실행기 로그에 적어요. 2는 1과 같아요. 느려져요)
@@ -86,7 +89,7 @@ unset WINEPREFIX WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEFSYNC CX_ROOT CX
 SELF="${BASH_SOURCE[0]}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR=. ;; esac
 SILVER_PARTS="config base core settings mac wine process change prefix translator runtime snapshots engine install play-state official-launcher
-  download play game-config display game-mode play-watch memory perf crash shaders wine-log status report
+  download play game-config display notch game-mode play-watch memory perf crash shaders wine-log status report
   storage accounts profile move-home find-game update beta recovery"
 for part in $SILVER_PARTS; do
   if [ ! -r "$SELF_DIR/silverctl/$part.sh" ]; then

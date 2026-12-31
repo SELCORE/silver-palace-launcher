@@ -1,7 +1,7 @@
 #!/bin/bash
 # The first screen of the app: one press has to be enough, and it has to fit in every language. Then the
 # windows of Game Start and crashes: each comes once. And the bar with the download card goes through its states.
-# And the log window with its copy button.
+# And the log window with its copy button. And every tab of Settings.
 # The app's own code with a fake silverctl.sh, own settings, nothing opens on the screen. Needs swiftc, so only a mac runs it.
 #   test/first-setup.sh [folder for the pictures]
 set -uo pipefail
@@ -45,5 +45,5 @@ export SILVER_HOME="$T/home"
 bad=0
 "$A/MacOS/FirstSetup" flow || bad=1
 "$A/MacOS/FirstSetup" download -AppleLanguages "(en)" || bad=1
-for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; done
+for l in app/Localization/*.lproj; do l="$(basename "$l" .lproj)"; "$A/MacOS/FirstSetup" shot "$SHOTS/$l.png" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" bar "$SHOTS/download-$l" -AppleLanguages "($l)" || bad=1; "$A/MacOS/FirstSetup" log "$SHOTS/log-$l" -AppleLanguages "($l)" || bad=1; for o in 0 1; do SILVER_TEST_UNFOLD=$o "$A/MacOS/FirstSetup" settings "$SHOTS/settings-$l" -AppleLanguages "($l)" || bad=1; done; done
 exit $bad

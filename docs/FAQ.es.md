@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · **Español** · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Busca tu problema. Cada respuesta explica la causa, la solución y el ajuste que toca (lanzador 0.5.0). Abre los ajustes con el botón **Configuración** de la pantalla principal o con ⌘,. Hay siete pestañas: **General**, **Gráficos**, **Juego** y **Espacio** para el día a día, y **Solución de problemas**, **Avanzado** y **Experimental** para resolver problemas. ¿No sabes por dónde empezar? Pulsa **Solución de problemas > Arreglar automáticamente** y luego **Solo revisar**. Si no se arregla, informa del problema o pregunta en [Discord](https://discord.gg/y9mxJv2ctT).
+Busca tu problema. Cada respuesta explica la causa, la solución y el ajuste que toca (lanzador 0.5.0). Abre los ajustes con el botón **Configuración** de la pantalla principal o con ⌘,. Hay siete pestañas: **General**, **Gráficos**, **Juego** y **Espacio** para el día a día, y **Solución de problemas**, **Avanzado** y **Experimental** para resolver problemas. Los ajustes poco usados están plegados en una línea, haz clic para abrirlos. ¿No sabes por dónde empezar? Pulsa **Solución de problemas > Arreglar automáticamente** y luego **Solo revisar**. Si no se arregla, informa del problema o pregunta en [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Antes de empezar](#antes-de-empezar) (9)
 - [Instalación y descarga](#instalación-y-descarga) (18)
@@ -35,7 +35,7 @@ Para bajar el riesgo, no toques la pestaña **Experimental**. El trazado de rayo
 
 - **Chip**: solo Apple Silicon (M1 o posterior). Los Mac con Intel no sirven.
 - **macOS**: se recomienda la 27. También está confirmado que el juego arranca desde la 26.6. En 26.2 y 15.5 la ventana del juego nunca apareció. De la 26.3 a la 26.5 aún no hay informes. El lanzador en sí se abre desde macOS 14.
-- **Memoria**: se recomiendan 16 GB o más. No hay informes con 8 GB, seguramente irá muy justo.
+- **Memoria**: el mínimo son 16 GB. Con 8 GB es muy difícil jugar: en un M2 con 8 GB, alguien obtuvo solo entre 1 y 10 FPS, incluso con **Modo para equipos modestos** activado y los gráficos al mínimo.
 - **Espacio libre**: unos 124 GB para la primera descarga, más unos GB para Wine y el entorno de Windows.
 - **Rosetta 2**: imprescindible.
 
@@ -199,7 +199,7 @@ Leía mal el espacio libre en rutas de discos externos. Está arreglado en Silve
 El lanzador ha perdido la pista de dónde está el juego. Antes de descargar de nuevo, prueba en este orden. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Si usas un disco externo, comprueba que esté conectado
-- Pulsa **Avanzado > Buscar el juego > Buscar de nuevo** (con el lanzador abierto también busca solo cada 30 segundos)
+- Pulsa **Juego > Buscar el juego > Buscar de nuevo** (con el lanzador abierto también busca solo cada 30 segundos)
 - En el mismo sitio, elige el programa del juego con **Elegir ejecutables manualmente**
 - Si la carpeta del juego está en otro lado, usa **Juego > Importar carpeta del juego…**
 
@@ -225,7 +225,7 @@ Si nada funciona, descarga tú el dmg y sustituye la app en Aplicaciones. El jue
 
 ### 30. La versión nueva va mal. ¿Puedo volver a la anterior?
 
-Sí, se guarda la versión anterior a la actualización. Pulsa el botón para volver en la parte de actualización del lanzador, en la pestaña **General**. Si nunca has actualizado desde la app, el botón no aparece. Después cuéntanos qué iba mal para poder arreglarlo.
+Sí, se guarda la versión anterior a la actualización. Pulsa el botón con la versión en **Solución de problemas > Volver a una versión anterior**. Si nunca has actualizado desde la app, el botón no aparece. Después cuéntanos qué iba mal para poder arreglarlo.
 
 ### 31. ¿Cómo se instalan los parches del juego?
 
@@ -491,7 +491,7 @@ Desactiva **Resolución Retina (más nítida pero más exigente)**. Si la escala
 
 ### 75. El notch del MacBook tapa la parte de arriba
 
-La pantalla completa usa también la zona junto al notch. El lanzador aún no tiene un ajuste para dejar la imagen por debajo. Si te molesta, usa el modo ventana en el juego.
+La pantalla completa usa también la zona junto al notch. Activa **Gráficos > Pantalla > Mostrar el juego debajo del notch** en los ajustes y reinicia el juego. Las franjas junto al notch quedan en negro mientras juegas, y la pantalla vuelve a la normalidad al cerrar el juego. La opción solo aparece en los Mac con notch.
 
 ### 76. ¿Puedo usar el trazado de rayos?
 

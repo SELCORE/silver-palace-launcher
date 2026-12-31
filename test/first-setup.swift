@@ -8,6 +8,8 @@ import SwiftUI
 ///   FirstSetup download             FirstSetup bar <start of the file names>
 /// And the log window: what its copy button copies, and a picture of it.
 ///   FirstSetup log <start of the file names>
+/// And every tab of Settings in one tall picture each, with how far it scrolls.
+///   FirstSetup settings <start of the file names>
 @main struct FirstSetupTest {
     @MainActor static var failed = 0
     @MainActor static func ok(_ name: String, _ good: Bool, _ got: String = "") { print(good ? "  ok   \(name)" : "  FAIL \(name) \(got)"); if !good { failed += 1 } }
@@ -120,6 +122,52 @@ import SwiftUI
         ok("came in by itself: no window", close() == nil)
     }
 
+    final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
+    final class Hits { var n = 0 }
+    /// Opens and closes a folded group the way a person does. A plain button of the same style goes first: only a way of
+    /// clicking that works on it says anything about the folded line.
+    @MainActor static func clicks() {
+        func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+        func high(_ w: NSWindow) -> Int { Int(scrolls(w.contentView!).compactMap { $0.documentView?.frame.height }.max() ?? 0) }
+        func open<V: View>(_ rows: V) -> NSWindow {
+            let v = NSHostingView(rootView: Form { Section { rows } }.formStyle(.grouped)); v.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+            let w = KeyWindow(contentRect: NSRect(x: -20000, y: -20000, width: 600, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentView = v; w.orderFrontRegardless(); v.layoutSubtreeIfNeeded(); wait(0.6)
+            return w
+        }
+        func mouse(_ w: NSWindow, _ y: CGFloat) {
+            func e(_ t: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: t, location: NSPoint(x: 300, y: 400 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            NSApp.postEvent(e(.leftMouseUp), atStart: false)   // a view that tracks the mouse itself waits for this one
+            w.sendEvent(e(.leftMouseDown)); w.sendEvent(e(.leftMouseUp)); wait(0.5)
+            while NSApp.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) != nil {}
+        }
+        /// what VoiceOver does
+        func press(_ w: NSWindow) {
+            func find(_ x: Any, _ deep: Int) -> NSAccessibilityProtocol? {
+                guard deep < 30, let x = x as? NSAccessibilityProtocol else { return nil }
+                if x.accessibilityRole() == .button { return x }
+                for c in x.accessibilityChildren() ?? [] { if let b = find(c, deep + 1) { return b } }
+                return nil
+            }
+            _ = find(w.contentView!, 0)?.accessibilityPerformPress(); wait(0.5)
+        }
+        let hits = Hits(), control = open(Button { hits.n += 1 } label: { HStack { Text(verbatim: "x"); Spacer() }.contentShape(Rectangle()) }.buttonStyle(.plain))
+        var ways: [(String, (NSWindow) -> Void)] = []
+        if let y = stride(from: CGFloat(16), through: 72, by: 8).first(where: { mouse(control, $0); return hits.n > 0 }) { ways.append(("a click", { mouse($0, y) })) }
+        hits.n = 0; press(control); if hits.n > 0 { ways.append(("VoiceOver's press", press)) }
+        control.close()
+        ok("a plain button can be clicked in this test", !ways.isEmpty)
+        for (name, go) in ways {
+            let w = open(FoldRows("녹화") { ForEach(0..<5, id: \.self) { Text(verbatim: "\($0)") } }), shut = high(w)
+            go(w); let far = high(w); ok("\(name) on a folded line opens it", far > shut + 100, "\(shut) high, then \(far)")
+            go(w); ok("\(name) again folds it", high(w) == shut, "\(high(w)) instead of \(shut)")
+            w.close()
+        }
+    }
+
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.accessory)
         defer { d.removePersistentDomain(forName: id) }
@@ -178,6 +226,44 @@ import SwiftUI
             }
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
+        if args[1] == "settings" {
+            let lang = AppLanguage.current.rawValue, all = ProcessInfo.processInfo.environment["SILVER_TEST_UNFOLD"] == "1"
+            let ready = none + wine + "game=/x/SilverPalaceClient.exe\nlauncher=/x/Launcher.exe\nruntime_lite=1\nd3dmetal_major=4\n"
+            let usual = "engine=d3dmetal\ndx=auto\nbg_fps=30\ndl_limit=0\nshader_warm=ask\npad_icons=game\nlog_keep_days=0\nlog_max_gb=0\n"
+            func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+            /// how far a view with a Form in it scrolls
+            func high(_ v: NSView) -> Int { Int(scrolls(v).compactMap { $0.documentView?.frame.height }.max() ?? 0) }
+            func open<V: View>(_ view: V, _ size: NSSize) -> NSWindow {
+                let v = NSHostingView(rootView: view); v.frame = NSRect(origin: .zero, size: size)
+                let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.6)
+                return w
+            }
+            func panel(_ tab: SettingsTab, height: CGFloat = 440) -> NSWindow {
+                open(SettingsPanel(r: r, motionBackground: .constant(false), close: {}, height: height, tab: .constant(tab)), NSSize(width: 780, height: height))
+            }
+            func scroll(_ tab: SettingsTab) -> Int { let w = panel(tab); defer { w.close() }; return high(w.contentView!) }
+            fresh(ready, settings: usual)
+            ok("\(lang) settings: what silverctl said got here", !r.game.isEmpty && r.settings["dx"] == "auto", "\(r.status.count) status and \(r.settings.count) settings lines")
+            for tab in SettingsTab.allCases {
+                let far = scroll(tab)
+                ok("\(lang) settings, \(tab): \(far) high\(all ? " with everything open" : "")", far > 0)
+                let w = panel(tab, height: CGFloat(max(440, far + 60))), v = w.contentView!
+                let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab)\(all ? "-open" : "").png"))
+            }
+            if lang == "en" && !all {
+                clicks()
+                let calm = scroll(.graphics), found = scroll(.game), wineOK = scroll(.advanced)
+                fresh(ready, settings: usual.replacingOccurrences(of: "=d3dmetal", with: "=dxmt")); ok("DXMT picked: the engine is open right away", scroll(.graphics) > calm + 100)
+                fresh(ready.replacingOccurrences(of: "d3dmetal=4.0\n", with: ""), settings: usual); ok("no D3DMetal: the engine with its download button is open", scroll(.graphics) > calm + 100)
+                fresh(none + wine + "launcher=/x/Launcher.exe\n", settings: usual); ok("no game: everything that finds one is open", scroll(.game) > found + 60)
+                fresh(ready + "runtime_update=1\n", settings: usual); ok("a new Wine is there: Wine is open", scroll(.advanced) > wineOK + 100)
+                fresh(ready, settings: ""); ok("no settings at all: every tab still opens", SettingsTab.allCases.allSatisfy { scroll($0) > 0 })
+            }
+            d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
+        }
         if args[1] == "bar" {
             fresh()
             let states: [(String, () -> Void)] = [
@@ -185,7 +271,7 @@ import SwiftUI
                 ("unpacking", { downloading("installing", tenths: 300) }), ("stalled", { downloading("stalled") }), ("scheduled", { downloading("scheduled") })]
             for (name, go) in states {
                 go()
-                // the card is 330 wide with 12 on both sides, and has room for two lines (statusCard in Launcher.swift)
+                // the card is 330 wide with 12 on both sides, and has room for two lines (statusCard in MainBar.swift)
                 let font = NSFont.systemFont(ofSize: 11), room: CGFloat = 330 - 24
                 let box = (r.downloadDetail as NSString).boundingRect(with: CGSize(width: room, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
                 ok("\(AppLanguage.current.rawValue) \(name): fits the card", box.height < 3 * 13, "\(Int(box.height)) high: \(r.downloadDetail)")

@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · **Português (Brasil)** · [Bahasa Indonesia](FAQ.id.md)
 
-Procure o seu problema. Cada resposta traz a causa, a solução e o ajuste certo (launcher 0.5.0). Abra os ajustes com o botão **Ajustes** na tela principal ou com ⌘,. São sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, e **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Não sabe por onde começar? Aperte **Solução de problemas > Corrigir automaticamente** e depois **Só verificar**. Se não resolver, relate o problema ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
+Procure o seu problema. Cada resposta traz a causa, a solução e o ajuste certo (launcher 0.5.0). Abra os ajustes com o botão **Ajustes** na tela principal ou com ⌘,. São sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, e **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Os ajustes pouco usados ficam recolhidos em uma linha, clique para abrir. Não sabe por onde começar? Aperte **Solução de problemas > Corrigir automaticamente** e depois **Só verificar**. Se não resolver, relate o problema ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Antes de começar](#antes-de-começar) (9)
 - [Instalação e download](#instalação-e-download) (18)
@@ -35,7 +35,7 @@ Para diminuir o risco, não mexa na aba **Experimental**. Ray tracing, MetalFX p
 
 - **Chip**: só Apple Silicon (M1 ou mais novo). Macs com Intel não funcionam.
 - **macOS**: o 27 é o recomendado. Também está confirmado que o jogo abre do 26.6 em diante. No 26.2 e no 15.5 a janela do jogo nunca apareceu. Do 26.3 ao 26.5 ainda não há relatos. O launcher em si abre a partir do macOS 14.
-- **Memória**: 16 GB ou mais é o recomendado. Não há relatos com 8 GB, deve ficar bem apertado.
+- **Memória**: o mínimo é 16 GB. Com 8 GB é muito difícil jogar: em um M2 com 8 GB, uma pessoa teve só cerca de 1 a 10 FPS, mesmo com **Modo para Macs mais fracos** ligado e os gráficos no mínimo.
 - **Espaço livre**: cerca de 124 GB para o primeiro download, mais alguns GB para o Wine e o ambiente Windows.
 - **Rosetta 2**: obrigatório.
 
@@ -199,7 +199,7 @@ O espaço livre era lido errado em caminhos de discos externos. Foi corrigido no
 O launcher perdeu o lugar onde o jogo está. Antes de baixar de novo, tente nesta ordem. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Se usa disco externo, confira se está conectado
-- Aperte **Avançado > Encontrar o jogo > Procurar novamente** (com o launcher aberto ele também procura sozinho a cada 30 segundos)
+- Aperte **Jogo > Encontrar o jogo > Procurar novamente** (com o launcher aberto ele também procura sozinho a cada 30 segundos)
 - No mesmo lugar, escolha o programa do jogo com **Escolher executáveis manualmente**
 - Se a pasta do jogo está em outro lugar, use **Jogo > Importar pasta do jogo…**
 
@@ -225,7 +225,7 @@ Se nada disso ajudar, baixe o dmg e substitua o app no Aplicativos. O jogo e os 
 
 ### 30. A versão nova está com problema. Posso voltar?
 
-Pode, a versão de antes da atualização fica guardada. Aperte o botão de voltar na parte de atualização do launcher, na aba **Geral**. Se você nunca atualizou pelo app, o botão não aparece. Depois conte o que estava errado para a gente corrigir.
+Pode, a versão de antes da atualização fica guardada. Aperte o botão com a versão em **Solução de problemas > Voltar para uma versão anterior**. Se você nunca atualizou pelo app, o botão não aparece. Depois conte o que estava errado para a gente corrigir.
 
 ### 31. Como os patches do jogo são instalados?
 
@@ -491,7 +491,7 @@ Desligue **Resolução Retina (mais nítida, porém mais pesada)**. Quando a esc
 
 ### 75. O notch do MacBook cobre o topo do jogo
 
-A tela cheia também usa a área ao lado do notch. O launcher ainda não tem um ajuste para deixar a imagem abaixo dele. Se incomodar, use o modo janela no jogo.
+A tela cheia também usa a área ao lado do notch. Ligue **Gráficos > Tela > Mostrar o jogo abaixo do notch** nos ajustes e reinicie o jogo. As faixas ao lado do notch ficam pretas enquanto você joga, e a tela volta ao normal quando o jogo fecha. A opção só aparece em Macs com notch.
 
 ### 76. Dá para usar ray tracing?
 

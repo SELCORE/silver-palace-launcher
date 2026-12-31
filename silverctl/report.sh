@@ -5,7 +5,7 @@
 # 언리얼 엔진이 묻는 방식에 답하는지를 찍어요. "ZERO"로 시작하는 줄이 문제예요. 창을 띄우지 않고 아무것도 바꾸지 않아요.
 # 스스로 25초 안에 끝나고, 여기서도 40초까지만 기다려요. 결과는 logs/gfx-probe-*.txt에 남고 문제 보고에 들어가요.
 gfx_probe_exe() { res_exe spgfx.exe; }
-gfx_probe_run() { w "$1" 2>&1 | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+gfx_probe_run() { w "$1" 2>&1 | LC_ALL=C tr -d '\r'; return "${PIPESTATUS[0]}"; }
 cmd_gfx_probe() {
   local e f rc=0 p lw
   e="$(gfx_probe_exe)" || die "그래픽 점검 파일(spgfx.exe)이 없어요."
@@ -70,7 +70,7 @@ exes_on_disk() {
 report_tail() { # <제목> <파일> [줄 수]
   [ -n "$2" ] && [ -f "$2" ] || return 0
   printf '\n### %s (%s)\n```\n' "$1" "$(basename "$2")"
-  tail -n "${3:-40}" "$2" | tr -d '\r' | LC_ALL=C cut -c1-400
+  tail -n "${3:-40}" "$2" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-400
   printf '```\n'
 }
 newest() { ls -t "$@" 2>/dev/null | head -1 || true; }
@@ -130,8 +130,8 @@ report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 �
       t { if ($0 ~ /^Game process /) print; else buf[++bn] = $0 }
       END { flush() }' | LC_ALL=C cut -c1-150 || true
   fi
-  if [ -n "$gl" ] && [ -f "$gl" ]; then echo "Game log, last lines:"; tail -n 6 "$gl" | tr -d '\r' | LC_ALL=C cut -c1-170; fi
-  if [ -n "$dl" ] && [ -f "$dl" ]; then echo "DXMT log, last lines:"; tail -n 4 "$dl" | tr -d '\r' | LC_ALL=C cut -c1-170; fi
+  if [ -n "$gl" ] && [ -f "$gl" ]; then echo "Game log, last lines:"; tail -n 6 "$gl" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-170; fi
+  if [ -n "$dl" ] && [ -f "$dl" ]; then echo "DXMT log, last lines:"; tail -n 4 "$dl" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-170; fi
   echo '```'
 }
 # 문제 보고는 공개 이슈로 가요: 환경 변수는 이름만, 프록시는 있는지만 적어요 (값에 토큰이나 비밀번호가 있을 수 있어요)
@@ -172,7 +172,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   if [ -z "$inc" ] && ! game_up && [ -x "$WINE_DIR/bin/wine" ] && [ -d "$DRIVE_C" ] && gfx_probe_exe >/dev/null; then
     if [ -z "$gfx" ] || [ -n "$(find "$gfx" -mmin +1440 2>/dev/null)" ] ||
        ! head -n 1 "$gfx" | grep -F "engine=$(engine_current) runtime=$(runtime_active) " >/dev/null; then
-      ( cmd_gfx_probe ) >/dev/null 2>&1 || true
+      ( cmd_gfx_probe ) >/dev/null 2>&1 || missed "run the graphics check for the report"
     fi
   fi
   gfx="$(newest "$LOG_DIR"/gfx-probe-*.txt)"; ll="$(newest "$LOG_DIR"/launcher-*.log)"
@@ -205,6 +205,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Data folder: $([ -L "$APP_HOME" ] && echo "moved ($(fs_type "$(home_real)"))" || echo default)"
     echo "- Settings: $(report_settings | tr '\n' ' ')"
     echo "- Main display: ${SILVER_DISPLAY:-unknown} (points@scale), Wine Retina mode: $(retina_yn)"
+    echo "- Below the notch: notch_fit=$(setting notch_fit), $(b="$(notch_bin)" && timed 5 "$b" info 2>/dev/null || echo "can't tell"), switched now: $(notch_on && echo yes || echo no)"
     echo "- Default browser (game login opens there): ${SILVER_BROWSER:-unknown}"
     echo
     echo "### State"
@@ -226,6 +227,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl"
     if [ -s "$mg" ]; then report_tail "macOS GPU errors, last 45 min (kernel AGX lines and the game's Metal errors; counts first)" "$mg" 60; fi
     report_tail "Setup history (making the Windows environment)" "$SETUP_LOG" 60
+    report_tail "Steps that failed while the launcher went on" "$SOFT_ERRORS" 25
     report_tail "Hang report" "$hung" 30
     report_tail "GPU hang report" "$gc" 100
     report_tail "Crash record" "$cr" 80
@@ -239,7 +241,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     if [ -z "$dg" ] || [ "$dlog" != "$ll" ]; then report_tail "Official launcher log" "$ll" 20; fi   # 진단 기록이면 아래 요약이 대신해요
     # 실버 와인이 스스로 남기는 줄 (silver-dxmt-vram: 그래픽 메모리 값, silver-tzpoll: …). 게임은 공식 실행기의 자식이라
     # 이 줄들은 실행기 로그에 찍혀요. 로그 끝에 없을 수 있어서 따로 뽑아요 (같은 줄은 한 번만, 12줄까지).
-    sl="$(grep -aE 'silver-[a-z-]+:' "$dlog" 2>/dev/null | tr -d '\r' | LC_ALL=C cut -c1-300 | awk '!seen[$0]++ && ++n <= 12' || true)"
+    sl="$(grep -aE 'silver-[a-z-]+:' "$dlog" 2>/dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-300 | awk '!seen[$0]++ && ++n <= 12' || true)"
     if [ -n "$sl" ]; then printf '\n### Silver Wine notes in the official launcher log\n```\n%s\n```\n' "$sl"; fi
     report_tail "Game log" "$gl" 60
     report_tail "FSR frame generation -> MetalFX bridge log (fsr_metalfx)" "$LOG_DIR/fsrmfx.log" 30
@@ -253,7 +255,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     if [ -n "$gfx" ] && [ -f "$gfx" ]; then report_tail "Graphics check-up (./silverctl.sh gfx-probe)" "$gfx" 120; fi
     if [ -n "$dg" ]; then
       printf '\n### Diagnostic log (%s)\n```\n%s\n```\n' "$(basename "$dlog")" "$dg"
-      printf '\n### Diagnostic log, first lines\n```\n'; head -n 40 "$dlog" | tr -d '\r' | LC_ALL=C cut -c1-220; printf '```\n'
+      printf '\n### Diagnostic log, first lines\n```\n'; head -n 40 "$dlog" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-220; printf '```\n'
     fi
     report_tail "DXMT log" "$dl" 30
     report_tail "DXMT DXGI log" "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)" 20
@@ -268,7 +270,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
 INCIDENT_DIR="$LOG_DIR/incidents"
 INCIDENT_KEEP=10
 incident_capture() { # <종류>
-  ( cmd_report --incident "$1" ) >/dev/null 2>&1 || true
+  ( cmd_report --incident "$1" ) >/dev/null 2>&1 || missed "save a report of the $1"
 }
 incidents_prune() {
   local z
@@ -352,11 +354,11 @@ report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래
   crash="$(ue_crash_globs | while IFS= read -r p; do echo "$(stat -f%m "$p" 2>/dev/null || echo 0) $p"; done | sort -rn | head -n 1 | cut -d' ' -f2-)"
   while :; do
     rm -rf "${d:?}/report"; mkdir -p "$d/report/logs"
-    cp "$f" "$d/report/report.txt"
+    cp "$f" "$d/report/report.txt" || { rm -rf "$d"; return 1; }
     report_zip_add "$6"; report_zip_add "$7"
     while IFS= read -r p; do report_zip_add "$p"; done < <(ls -t "$LOG_DIR"/launcher-*.log 2>/dev/null | head -n 2; ls -t "$LOG_DIR"/play-*.log 2>/dev/null | head -n 3)
     [ -z "$8" ] || report_zip_add "$8" "game-$(basename "$8")"
-    report_zip_add "$LOG_DIR/fsrmfx.log"
+    report_zip_add "$LOG_DIR/fsrmfx.log"; report_zip_add "$SOFT_ERRORS"
     report_zip_add "$2"; report_zip_add "$3"; report_zip_add "$4"; report_zip_add "$5"
     report_zip_add "$9"; report_zip_add "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)"
     report_zip_add "$PERF_SERIES" perf-series.txt; report_zip_add "$PERF_SERIES.prev" perf-series-before.txt

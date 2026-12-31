@@ -97,7 +97,7 @@ installer_probe() {
     if { [ $rc = 0 ] || [ $rc = 63 ]; } && [ "${total:-0}" -gt 0 ] && [[ "$url" == https://* ]]; then
       PROBE_URL="$url"; PROBE_TOTAL="$total"; break
     fi
-    echo "installer_probe ${try}: curl rc=$rc $(tr -d '\r' < "$err" | head -1)"
+    echo "installer_probe ${try}: curl rc=$rc $(LC_ALL=C tr -d '\r' < "$err" | head -1)"
   done
   rm -f "$hdr" "$err"
 }
@@ -126,7 +126,7 @@ cmd_get_installer() {
   download "$final" "$part" "공식 설치 파일" || { rm -f "$part"; die "공식 설치 파일을 받지 못했어요."; }
   [ "$(stat -f%z "$part" 2>/dev/null || echo 0)" = "$total" ] || { rm -f "$part"; die "받은 설치 파일의 크기가 맞지 않아요."; }
   [ "$(head -c2 "$part")" = MZ ] || { rm -f "$part"; die "받은 파일이 Windows 설치 파일이 아니에요."; }
-  mv -f "$part" "$INSTALLER_DIR/$name"
+  mv -f "$part" "$INSTALLER_DIR/$name" || die "공식 설치 파일을 받지 못했어요."
   INSTALLER_GOT="$INSTALLER_DIR/$name"; echo "installer=$INSTALLER_GOT"
 }
 # 다운로드 단추: 공식 실행기가 없으면 설치 파일(받아 둔 것이 있으면 그것, 없으면 공식 사이트에서 받아요)로 설치하고,
@@ -174,7 +174,7 @@ first_download_press() {
     # 누르기 전부터 창이 떠 있으면(사용자가 열어 둔 설치 경로 창) 누르지 않고 실행기를 보여 줘요 (result=dialog)
     # 사양 알림(444x290)은 언제 떴든 0.5 0.83을 눌러 닫고 이어 가요. 설치 경로 창에는 0.83을 쓰면 안 돼요 (바로 위가 ‘지금 검색하기’)
     r="$(SPWIN_NOTE_SIZE="$DEVICE_NOTE_SIZE" SPWIN_NOTE_AT="${DIALOG_OK_AT[*]}" SPWIN_DIALOG_SIZE=544x354 SPWIN_SKIP_IF_DIALOG=1 SPWIN_EVERY_MS=20000 SPWIN_MAX_CLICKS=2 SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" \
-        w "$e" /start "${START_AT[@]}" "${FIRST_DL_OK_AT[@]}" "$FIRST_DL_WAIT" "$(winpath "$dl")" 2>/dev/null | tr -d '\r' | tee -a "$log" | awk -F= '$1=="result" {print $2}')" || true   # spwin은 download(4), dialog(6)도 0이 아닌 코드로 끝나요 (set -e)
+        w "$e" /start "${START_AT[@]}" "${FIRST_DL_OK_AT[@]}" "$FIRST_DL_WAIT" "$(winpath "$dl")" 2>/dev/null | LC_ALL=C tr -d '\r' | tee -a "$log" | awk -F= '$1=="result" {print $2}')" || true   # spwin은 download(4), dialog(6)도 0이 아닌 코드로 끝나요 (set -e)
   fi
   if [ "$r" = download ]; then say "공식 실행기가 게임을 받기 시작했어요"; echo "first_download=ok"; return 0; fi
   # 실행기 창(과 누른 뒤에 뜬 창)을 보여 줘요. 사용자가 거기서 마저 진행해요
@@ -327,7 +327,7 @@ cmd_setup() { # [--accept-d3dmetal]  --accept-d3dmetal: 사용자가 앱에서 A
   SETUP_STEP="wine download"; [ -x "$WINE_DIR/bin/wine" ] || cmd_install_runtime
   SETUP_STEP="windows environment"; cmd_init_prefix
   SETUP_STEP="graphics"
-  if ! d3dmetal_have && [ -n "$(gptk_find)" ]; then cmd_gptk_import || warn "D3DMetal을 가져오지 못했어요."; fi
+  if ! d3dmetal_have && [ -n "$(gptk_find)" ]; then ( cmd_gptk_import ) 2>/dev/null || { missed "import D3DMetal during setup"; warn "D3DMetal을 가져오지 못했어요."; }; fi
   [ "${1:-}" != --accept-d3dmetal ] || d3dmetal_fetch
   engine_settle
   note "엔진: %s" "$(engine_current)"
