@@ -123,11 +123,13 @@ c_never() { mk never; game never; fn 'cmd_play_watch # play-watch' > "$D/out" & 
 c_cpu() { mk cpu; game cpu; HANG=50 fn 'cmd_play_watch # play-watch' > "$D/out" & W=$!; till '[ "$(incs hang)" = 1 ]'; over; }        # the same, and it uses no CPU
 c_quit() { play quit; sleep 2; over; }
 c_again() { play again; sleep 4; touch "$SILVER_HOME/again"; kill -KILL $G; sleep 1; game again; sleep 9; ls "$P" > "$D/then"; rm "$SILVER_HOME/again"; over; }   # restarts itself, frame numbers start over
+c_hangagain() { mk hangagain; game hangagain; HANG=50 fn 'cmd_play_watch # play-watch' > "$D/out" & W=$!; till '[ "$(recs hang)" = 1 ]'; till '[ ! -e "$P/freeze-busy" ]'; touch "$SILVER_HOME/again"; kill -KILL $G; sleep 1; game hangagain; till '[ -n "$(after | grep restarted)" ]'; after > "$D/then"; rm "$SILVER_HOME/again"; over; }   # the old rule found it, then the game restarted itself
+c_next() { play next hangs; rm "$SILVER_HOME/draws"; till '[ -e "$P/freeze-busy" ]'; kill -KILL $G; sleep 6; [ -e "$P/freeze-busy" ] && [ ! -e "$P/watch.pid" ] && echo free > "$D/then"; : > "$P/gamewin"; wait $W; ls "$P" > "$D/later"; }   # the next game starts while the last record is still being made
 c_stop() { play stop; rm "$SILVER_HOME/draws"; till '[ -e "$P/picture-still" ]'; s=$SECONDS; fn 'wine_pids_lsof() { game_pid; }; cmd_stop' > "$D/stop"; echo $((SECONDS - s)) > "$D/took"; over; }
 c_stophang() { play stophang hangs; rm "$SILVER_HOME/draws"; till '[ -e "$P/picture-still" ]'; s=$SECONDS; fn 'wine_pids_lsof() { game_pid; }; cmd_stop' > "$D/stop"; echo $((SECONDS - s)) > "$D/took"; over; }
 c_stopfine() { play stopfine; fn 'wine_pids_lsof() { game_pid; }; cmd_stop' > "$D/stop"; over; }
 c_report() { play report; fn 'gfx_probe_exe() { false; }; cmd_report' > "$D/report"; over; }
-CASES="froze back blip behind looked never cpu quit again stop stophang stopfine report"
+CASES="froze back blip behind looked never cpu quit again hangagain next stop stophang stopfine report"
 for c in $CASES; do ( c_$c ) 2>/dev/null & done; wait
 at() { mk "$1"; }
 at froze; ok "frozen: one record, one report" "$(recs auto) $(incs freeze)" "1 1"
@@ -146,6 +148,9 @@ at never; ok "no HUD lines ever: nothing" "$(recs '')" 0
 at cpu; ok "no HUD lines, no CPU, silent log: the old rule finds it, one record, one report" "$(recs hang) $(incs hang) $(after)" "1 1 the game ended while it stood still"
 at quit; ok "a normal end" "$(recs '') $(incs freeze)" "0 0"
 at again; ok "the game restarts itself: its pictures count from the start" "$(recs '') $(grep -c picture-still "$D/then")" "0 0"
+at hangagain; ok "found by the old rule, then restarted: the record says so" "$(cat "$D/then")" "the game restarted itself"
+at next; ok "a slow record doesn't keep the next game without a watcher" "$(cat "$D/then" 2>/dev/null)" free
+ok "and its window mark isn't thrown away" "$(grep -c gamewin "$D/later")" 1
 at stop; ok "force quit right after it froze: recorded first" "$(recs stop) $(grep -c '멈춘 곳을 기록' "$D/stop") $([ "$(cat "$D/took")" -le 15 ] && echo quick)" "1 1 quick"
 at stophang; ok "sample hangs: the game still gets quit" "$(grep -c '멈춘 곳을 기록' "$D/stop")$(grep -c '모두 껐어요' "$D/stop") $([ "$(cat "$D/took")" -le 25 ] && echo quick)" "11 quick"
 at stopfine; ok "force quit of a game that runs: no wait" "$(recs '') $(grep -c '멈춘 곳을 기록' "$D/stop")" "0 0"

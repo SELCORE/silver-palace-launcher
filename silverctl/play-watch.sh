@@ -151,7 +151,7 @@ cmd_play_watch() {
       # 앞 게임의 멈춤 표시와 기준값을 새 게임에 쓰지 않아요
       if [ -n "$glp" ] && ! kill -0 "$glp" 2>/dev/null; then
         [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
-        [ $fz_still = 0 ] || freeze_over "the game restarted itself"
+        if [ $fz_still != 0 ] || [ -n "$fz_file" ]; then freeze_over "the game restarted itself"; fi
         fz_seen=0; hud_rebase; lfr=-1; hfr=-1
         pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"; look_gpu_none
         play_restart_note "game restarted itself (pid $glp -> $pid)"
@@ -254,10 +254,11 @@ cmd_play_watch() {
     if [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_warm_mark 2>/dev/null || true; fi
   fi
   gpu_live_stop
-  if freeze_end; then frozen=1; fi
-  rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG"
+  [ -z "$fz_file" ] || frozen=1
+  rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG" "$FREEZE_STILL"
   if [ $bg = 1 ]; then launcher_bg 0; fi
   rm -f "$WATCH_PID"
+  freeze_end   # 여기부터는 다음 판의 감시꾼이 이미 붙었을 수 있어요: 뜨는 중인 기록을 1분까지 기다리는 동안 새 판이 감시 없이 돌지 않게
   gpu_crash_scan "$start" "$mfx" "$mtl4" wait || true
   crash_scan "$start" wait || true
   if [ $warm = 0 ]; then session_verdict "$start" "$gstall" || true; fi

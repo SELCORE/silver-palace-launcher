@@ -137,12 +137,9 @@ freeze_over() { # <그 뒤 어떻게 됐나>
   rm -f "$FREEZE_STILL"; fz_still=0
   freeze_after "$fz_file" "$1"; fz_file=""
 }
-freeze_end() { # 판이 끝났어요. 멈춘 채로 끝났으면 0
-  local bad=1
+freeze_end() { # 판이 끝났어요. 표시 파일은 다음 판 것일 수 있어서 건드리지 않아요
   if [ -n "$fz_job" ]; then wait "$fz_job" 2>/dev/null || true; fi
-  if [ -n "$fz_file" ]; then bad=0; freeze_over "the game ended while it stood still"; fi
-  rm -f "$FREEZE_STILL" "$FREEZE_BUSY"
-  return $bad
+  freeze_after "$fz_file" "the game ended while it stood still"
 }
 # 강제 종료를 누른 때: 멈춘 게임인데 아직 못 떴으면 끄기 전에 짧게 떠요. 끄는 걸 10초 넘게 붙잡지 않아요
 freeze_before_stop() {
