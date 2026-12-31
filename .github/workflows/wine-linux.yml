@@ -4,7 +4,7 @@ name: wine-linux
 on:
   push:
     branches: ["**"]
-    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/ci-refused*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
+    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/ci-refused*", "runtime/test/ci-padfreeze*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
   workflow_dispatch:
 permissions:
   contents: read
