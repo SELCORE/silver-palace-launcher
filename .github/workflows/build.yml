@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, parts, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost and watch-cost count the processes with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -124,6 +124,9 @@ jobs:
       - name: An update closes leftover Wine by itself, a game only when the player said so (temp folders, fake wine, fake app)
         if: ${{ !cancelled() }}
         run: ./test/update-wine.sh
+      - name: The one update button goes on after the launcher replaced itself, and never twice (app/UpdateAll.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/update-all.sh
       - name: The app goes back by itself after two starts that never got ready (app/StartGuard.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/start-guard.sh

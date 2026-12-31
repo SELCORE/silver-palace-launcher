@@ -40,15 +40,13 @@ extension ContentView {
     }
 
     @ViewBuilder var launcherLinks: some View {
+        Button("모두 업데이트") { r.updateEverything() }.disabled(r.updateAllBlocked)
+            .help(r.downloading ? "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요." : "런처, Wine, 게임을 차례로 업데이트해요. 런처가 바뀌면 다시 열고 이어서 해요.")
         if r.launcherRunning {
             Button(r.launcherShown ? "실행기 숨기기" : "실행기 보기") { r.launcherWindow(!r.launcherShown) }
                 .help("확인이 필요할 때 공식 실행기 창을 잠깐 띄워요")
             Button("실행기 끄기") { r.launcherQuit() }
                 .help(r.downloading ? "받는 중에 끄면 다음에 이어받아요" : "공식 실행기를 꺼요")
-        } else {
-            Button("게임 업데이트 확인") { r.gameUpdate() }
-                .disabled(r.busy || r.launcher.isEmpty || r.gameRunning)
-                .help("공식 실행기를 창 없이 띄워 패치가 있으면 받아요. 받을 게 없으면 5분 뒤에 저절로 꺼져요")
         }
     }
     @ViewBuilder var otherLinks: some View {

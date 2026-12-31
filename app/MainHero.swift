@@ -208,7 +208,8 @@ extension ContentView {
                     Button("그만") { r.cancelPlayRetry() }.buttonStyle(.link).tint(.white.opacity(0.8))
                 }
             }
-            if let v = r.newVersion {
+            UpdateAllCard(r: r)
+            if let v = r.newVersion, r.updateAll == nil {
                 banner {
                     Image(systemName: "arrow.down.circle.fill")
                     if r.preparedUpdate == v && r.autoUpdateOn && !r.autoUpdateStuck(v) {
@@ -216,7 +217,8 @@ extension ContentView {
                     } else {
                         Text("새 런처 v\(v)이 있어요 (지금 v\(r.appVersion))").font(.system(size: 12, weight: .medium))
                     }
-                    Button("업데이트") { r.updateNow() }.disabled(r.updateBlocked)
+                    Button("업데이트") { r.updateEverything() }.disabled(r.updateAllBlocked)
+                        .help("런처, Wine, 게임을 차례로 업데이트해요. 런처가 바뀌면 다시 열고 이어서 해요.")
                     Button("변경 사항 보기") { r.showUpdate = true }
                     Button("나중에") { r.dismissUpdate() }.buttonStyle(.link).tint(.white.opacity(0.8))
                 }

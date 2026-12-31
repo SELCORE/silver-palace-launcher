@@ -6,12 +6,14 @@ import SwiftUI
     static func main() {
         var failed = 0
         func ok(_ name: String, _ good: Bool, _ got: String = "") { print(good ? "  ok   \(name)" : "  FAIL \(name) \(got)"); if !good { failed += 1 } }
-        func lines(_ w: [CGFloat], _ room: CGFloat) -> [Range<Int>] { WrapRow.lines(w, room: room, spacing: 10) }
+        func lines(_ w: [CGFloat], _ room: CGFloat) -> [[Int]] { WrapRow.lines(w, room: room, spacing: 10) }
         ok("nothing", lines([], 100) == [])
-        ok("all in one line", lines([20, 20, 20], 80) == [0..<3])
-        ok("the third doesn't fit", lines([20, 20, 21], 79) == [0..<2, 2..<3])
-        ok("one wider than the room gets its own line", lines([20, 200, 20], 100) == [0..<1, 1..<2, 2..<3])
-        ok("no limit", lines([500, 500], .infinity) == [0..<2])
+        ok("all in one line", lines([20, 20, 20], 80) == [[0, 1, 2]])
+        ok("the third doesn't fit", lines([20, 20, 21], 79) == [[0, 1], [2]])
+        ok("one wider than the room gets its own line", lines([90, 200, 90], 100) == [[0], [1], [2]])
+        ok("no limit", lines([500, 500], .infinity) == [[0, 1]])
+        ok("a later one fills a gap when that saves a line", lines([50, 60, 30, 30], 100) == [[0, 2], [1, 3]])
+        ok("order stays when it saves nothing", lines([50, 60, 20], 100) == [[0], [1, 2]])
 
         // 960 wide, minus the padding, the card, the two buttons and the gaps between them (bottomBar in MainBar.swift)
         let room: CGFloat = 960 - 44 - 330 - 300 - 40, bar: CGFloat = 124
@@ -32,7 +34,7 @@ import SwiftUI
                      "공식 실행기가 뒤에서 하고 있어요. 다 되면 ‘게임시작’을 누를 수 있어요.", "처음부터 다시 받지 않고, 받던 곳부터 이어서 받아요.",
                      "기다리지 않으려면 ‘지금 받기’를 누르세요."]
         let other = ["종료", "문제 해결", "커뮤니티", "기록"]
-        let sets = [["게임 업데이트 확인"] + other, ["실행기 숨기기", "실행기 끄기"] + other, ["실행기 보기", "실행기 끄기"] + other]
+        let sets = [["모두 업데이트"] + other, ["모두 업데이트", "실행기 숨기기", "실행기 끄기"] + other, ["모두 업데이트", "실행기 보기", "실행기 끄기"] + other]
         let dirs = (try? FileManager.default.contentsOfDirectory(atPath: "app/Localization"))?.filter { $0.hasSuffix(".lproj") }.sorted() ?? []
         ok("12 languages found", dirs.count == 12, "\(dirs.count)")
         for d in dirs {

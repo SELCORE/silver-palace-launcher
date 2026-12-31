@@ -29,7 +29,7 @@ extension Runner {
     /// nothing to get). With the window open the pre-started launcher already checks.
     func tryPatchCheck() {
         let d = UserDefaults.standard
-        guard !windowOpen, let closed = windowClosedAt, closed.timeIntervalSinceNow < -60,
+        guard !windowOpen, !updatingAll, let closed = windowClosedAt, closed.timeIntervalSinceNow < -60,
               d.object(forKey: Self.patchCheckKey) as? Bool ?? true, canPlay, !launcherRunning,
               dlState == "done", !wineBusy, Power.onAC,
               Date().timeIntervalSince1970 - d.double(forKey: "lastPatchCheck") > (maintWatching ? Self.maintPatchCheckInterval : Self.patchCheckInterval) else { return }
@@ -92,7 +92,8 @@ extension Runner {
     /// The buttons that put in this version's Silver Wine.
     func updateRuntimeNow() { closingWine { self.updateRuntime(stop: $0) } }
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
-    func updateRuntime(auto: Bool = false, stop: [String] = ["--stop-wine"], then: ((Bool) -> Void)? = nil) {
+    /// tell: false when the update card says how it went.
+    func updateRuntime(auto: Bool = false, stop: [String] = ["--stop-wine"], tell: Bool = true, then: ((Bool) -> Void)? = nil) {
         let expected = runtimeLatest
         run(["install-runtime"] + (auto ? [] : stop)) { out, ok in
             // 실행기가 막 켜지던 참이라 못 바꿨으면(12/20 베타 앱): 자동 시도는 알리지 않고 다음 새로고침 때 한 번 더 해요
@@ -109,7 +110,7 @@ extension Runner {
             let text = ok ? String(localized: "Wine을 새 실버 와인으로 바꿨어요: \(latest)")
                           : why ?? String(localized: "새 Wine을 받지 못했어요. 설정 > 고급에서 다시 해 볼 수 있어요.")
             // 저절로 바꾼 건 잘 됐으면 기록에만 남겨요. 안 됐으면 그 판에 한 번만 알려요 (켤 때마다 다시 해 보거든요)
-            if !auto { self.showNotice(text) } else {
+            if !tell { self.logLine(text) } else if !auto { self.showNotice(text) } else {
                 self.logLine(text)
                 if !ok {
                     if AskOnce.first("wineUpdate", expected) { self.showNotice(text) } else { self.lastError = nil; self.lastErrorKey = nil }

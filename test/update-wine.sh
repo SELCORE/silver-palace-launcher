@@ -48,7 +48,7 @@ make_app() { # <folder> <version>
 make_wine() { # <folder> <name>  like Wine: -k ends its server, and the programs go with it
   mkdir -p "$1/bin" "$1/lib/wine/x86_64-windows" "$1/share/wine/nls"; echo nls > "$1/share/wine/nls/locale.nls"; echo "$2" > "$1/.silver-runtime"; echo dxmt > "$1/.silver-engine"; echo x > "$1/.silver-custom"
   printf 'name=%s\narch=x86_64\n' "$2" > "$1/.silver-wine"
-  printf '#!/bin/bash\ncase "$1" in --version) echo wine-fake ;; esac\nexit 0\n' > "$1/bin/wine"
+  printf '#!/bin/bash\ncase "$1" in --version) echo wine-fake ;; *) echo "$*" >> "$T/ran" ;; esac\nexit 0\n' > "$1/bin/wine"
   cat > "$1/bin/wineserver" <<'X'
 #!/bin/bash
 case "$1" in
@@ -63,7 +63,7 @@ make_wine "$T/p/wine" new; tar -cJf "$T/new.tar.xz" -C "$T/p" wine
 make_app "$T/rel" 0.4.6; tar -cf "$T/fake/zip" -C "$T/rel" "$NAME"
 printf '{"tag_name":"v0.4.6","assets":[{"name":"SilverPalaceLauncher.zip","digest":"sha256:%s","browser_download_url":"https://github.com/SELCORE/silver-palace-launcher/releases/download/v0.4.6/SilverPalaceLauncher.zip"}]}' "$(sha "$T/fake/zip")" > "$T/fake/json"
 fresh() {
-  [ -z "$PIDS" ] || kill -KILL $PIDS 2>/dev/null; PIDS=""; unserve; rm -rf "$C" "${A:?}" "$A".changing* "$T/offline" "$T/stuck" "$T/asked"; : > "$T/pids"
+  [ -z "$PIDS" ] || kill -KILL $PIDS 2>/dev/null; PIDS=""; unserve; rm -rf "$C" "${A:?}" "$A".changing* "$T/offline" "$T/stuck" "$T/asked" "$T/ran"; : > "$T/pids"
   make_app "$HOME/Applications" 0.4.5; make_app "$C/previous.noindex" 0.4.4; make_wine "$W" old
   mkdir -p "$G" "$P/drive_c/windows/system32"; echo g > "$G/SilverPalaceClient.exe"; echo dll > "$P/drive_c/windows/system32/kernel32.dll"; echo 'WINE REGISTRY Version 2' | tee "$P/system.reg" > "$P/user.reg"
   printf 'manual=1\ngame=%s\nlauncher=%s\n' "$G/SilverPalaceClient.exe" "$G/SilverPalaceLauncherGlobal.exe" > "$A/exes.conf"
@@ -79,6 +79,7 @@ open() { # <what is still open>
     window) prog "$OFFICIAL"; : > "$A/.launcher-shown" ;;
     tool) prog 'C:\windows\system32\winecfg.exe' ;;
     setup) prog 'C:\users\me\Downloads\SilverPalace_Setup.exe' ;;
+    waiting) prog "$OFFICIAL"; echo x > "$G/SilverPalaceLauncherGlobal.exe" ;;
     game) prog "$OFFICIAL"; prog "$GAME" ;;
     download) prog "$OFFICIAL"; : > "$A/.launcher-shown"; mkdir -p "$G/Downloading/1_2"; echo part > "$G/Downloading/1_2/a.zip.001" ;;
   esac
@@ -110,6 +111,13 @@ if section "broken on purpose"; then
   fresh; mkdir -p "$T/CrossOver/bin"; prog "$T/CrossOver/bin/wineserver"; ctl self-update --app "$APP" --stop-game; ok "another program's Wine isn't ours to close" "$(ver) $(still)" "0.4.6 open"
   fresh; prog "$SERVER"; ( exec -a "bash silverctl.sh play-watch" sleep 300 ) & w=$!; mkdir -p "$A/playtime"; echo $w > "$A/playtime/watch.pid"
   ctl self-update --app "$APP"; ok "a game that restarts itself is waited for" "$(ver) $(still)" "0.4.5 open"; kill $w
+fi
+if section "looking for a game patch"; then
+  asked() { if grep -q 'SilverPalaceLauncherGlobal.exe' "$T/ran" 2>/dev/null; then echo "started $(still)"; else echo "not started $(still)"; fi; }
+  open waiting; ctl game-update --check; sleep 1; ok "the one that waits for Game Start is closed and a new one looks" "$(asked)" "started closed"
+  open waiting; ctl game-update; sleep 1; ok "without --check it stays" "$(asked)" "not started open"
+  open waiting; : > "$A/.launcher-shown"; ctl game-update --check; sleep 1; ok "a window the player looks at stays" "$(asked)" "not started open"
+  open waiting; : > "$T/offline"; SILVER_UI=1 ctl game-update --check; rc=$?; ok "no internet: said so, not called up to date" "$rc $(grep -c '^오류: .*인터넷' "$T/out") $(asked)" "1 1 not started open"
 fi
 if section "what the app is told"; then
   open left; ctl status; ok "what is left over doesn't keep an update waiting" "$(grep '^wine_busy=' "$T/out")" "wine_busy=0"

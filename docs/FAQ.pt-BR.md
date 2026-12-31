@@ -229,7 +229,7 @@ Pode, a versão de antes da atualização fica guardada. Aperte o botão com a v
 
 ### 31. Como os patches do jogo são instalados?
 
-Aperte **Jogar**. O launcher oficial procura um patch e baixa. Quando terminar, aperte **Jogar** de novo. Para olhar antes, aperte **Verificar atualizações do jogo** na tela principal.
+Aperte **Jogar**. O launcher oficial procura um patch e baixa. Quando terminar, aperte **Jogar** de novo. Para olhar antes, aperte **Atualizar tudo** na tela principal.
 
 Com **Avançado > Início do jogo e launcher oficial > Procurar patches do jogo automaticamente** ligado (padrão), ele também verifica e baixa a cada 6 horas enquanto a janela está fechada, o launcher está na barra de menus e o Mac está na tomada.
 

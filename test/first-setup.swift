@@ -6,6 +6,8 @@ import SwiftUI
 ///   FirstSetup shot <file.png>      FirstSetup flow
 /// And the bar at the bottom while the game downloads: what it says, and a picture of every state.
 ///   FirstSetup download             FirstSetup bar <start of the file names>
+/// And the one update button: what it runs, then the app that opens after the launcher was replaced, and its card in a picture.
+///   FirstSetup update             FirstSetup update-rest             FirstSetup update-card <start of the file names>
 /// And the log window: what its copy button copies, and a picture of it.
 ///   FirstSetup log <start of the file names>
 /// And every tab of Settings in one tall picture each, with how far it scrolls.
@@ -122,6 +124,85 @@ import SwiftUI
         ok("came in by itself: no window", close() == nil)
     }
 
+    static let playable = none + wine + "game=/x/SilverPalaceClient.exe\nlauncher=/x/Launcher.exe\nruntime_latest=silver-wine-sp99\n"
+    /// what silverctl was asked to change, in order
+    static func changed() -> [String] {
+        ((try? String(contentsOfFile: home + "/did", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).compactMap { l in
+            let w = l.split(separator: " ").map(String.init)
+            guard ["check-update", "self-update", "install-runtime", "game-update", "download-resume", "play", "launcher-warm"].contains(w[0]) else { return nil }
+            return ([w[0]] + w.dropFirst().filter { $0.hasPrefix("--stop") || $0 == "--check" }).joined(separator: " ")
+        }
+    }
+    @MainActor static func download(_ state: String, launcher: String = "running") {
+        put("download-status", "state=\(state)\nbytes=1\ngb=0.0\nlauncher=\(launcher)\nwindow=hidden\n"); let r = Runner.shared
+        r.poll(); wait(5) { r.dlState == state && r.dl["launcher"] == launcher }; wait(0.4)
+    }
+    /// a mac where everything was there already, and what the update check will say
+    @MainActor static func before(_ check: String, status: String = "", state: String = "done") {
+        for f in ["fail-launcher", "result", "check-update"] { try? FileManager.default.removeItem(atPath: home + "/" + f) }
+        let r = Runner.shared
+        if check != "unknown" { put("check-update", "current=0\nupdate=\(check)\n") }
+        r.updateAll = nil; r.newVersion = nil; r.lastError = nil; r.runtimeUpdateTried = true   // else Wine goes in by itself before the press
+        fresh(playable + status, settings: "engine=d3dmetal\nlauncher_warm=0\n"); _ = close(); download(state, launcher: "off"); put("did", "")
+    }
+    @MainActor static func card() -> String { let r = Runner.shared; return UpdateAll.Part.allCases.map { "\(r.updateAll?[$0] ?? .waiting)" }.joined(separator: " | ") + " did \(changed())" }
+    /// the minute without a download is over
+    @MainActor static func minuteOver() {
+        let r = Runner.shared; wait(8) { r.gameUpdateWatch != nil && !r.busy }
+        var g = GameUpdateWatch(now: Date().addingTimeInterval(-70)); _ = g.saw(state: "done", launcherUp: true, now: Date().addingTimeInterval(-70)); r.gameUpdateWatch = g
+        download("done")
+    }
+    @MainActor static func update(_ r: Runner) {
+        before("none"); r.updateEverything(); r.updateEverything(); minuteOver()
+        ok("nothing new: all three were looked at, once", changed() == ["check-update", "game-update --check"] && r.updateAll?.active == false && r.updateAll?.failed == false && r.updateAll?.changed == false, card())
+
+        before("none", status: "runtime_update=1\n"); r.updateEverything(); wait(8) { r.updateAll?.game == .working && !r.busy }
+        ok("a new Wine: first Wine, then the game", changed() == ["check-update", "install-runtime --stop-wine", "game-update --check"] && r.updateAll?.wine == .updated("sp99"), card())
+        ok("no window about it", close() == nil); download("downloading")
+        ok("the patch comes: the card says so", r.updateAll?.game == .downloading && r.updateAll?.active == false, card()); download("done")
+        ok("and when it's all there", r.updateAll?.game == .updated(""), card())
+
+        before("none", status: "runtime_update=1\n"); put("fail", ""); r.updateEverything(); minuteOver()
+        ok("Wine fails: its line says why, the game still had its turn", r.updateAll?.wine == .failed("no network") && r.updateAll?.game == .newest, card())
+        ok("no second message for the same thing", close() == nil && r.lastError == nil)
+
+        before("unknown", status: "runtime_update=1\n"); r.updateEverything(); minuteOver()
+        ok("github doesn't answer: Wine and the game go on", r.updateAll?.failed == true && r.updateAll?.wine == .updated("sp99") && r.updateAll?.game == .newest, card())
+
+        before("1"); put("fail-launcher", ""); r.updateEverything(); minuteOver()
+        ok("the new launcher is broken: the same", r.updateAll?.launcher == .failed("bad signature") && r.updateAll?.game == .newest && r.lastError == nil, card())
+
+        before("1"); d.set("1", forKey: "skippedUpdate"); r.updateEverything(); minuteOver()
+        ok("a launcher the player went back from stays out", !changed().contains("self-update --stop-wine") && r.updateAll?.failed == false, card())
+
+        before("none", state: "paused"); r.updateEverything(); wait(8) { r.updateAll?.active == false }
+        ok("a patch that was cut off goes on", changed() == ["check-update", "download-resume"] && r.updateAll?.game == .downloading, card())
+
+        before("none", status: "game_running=1\nrunning=1\nruntime_update=1\n"); r.updateEverything(); wait(8) { r.notice != nil }
+        let go = r.noticeActions.first; ok("a game is running: asks first", close() != nil && changed() == ["check-update"] && r.updateAll == nil, card())
+        go?.run(); wait(8) { r.updateAll?.active == false }
+        ok("allowed: closes it for the update", changed().contains("install-runtime --stop-game"), card())
+        before("none", status: "game_running=1\nrunning=1\n"); r.updateEverything(); wait(8) { r.updateAll?.active == false }
+        ok("nothing to put in: the game isn't touched", close() == nil && changed() == ["check-update"], card())
+
+        before("none"); r.updateEverything(); wait(8) { r.updateAll?.game == .working && !r.busy }; MacNotice.markSeen(); d.set(true, forKey: "safariAck")
+        ok("Game Start is free while it looks for a patch", r.canPlay); r.play(); wait(5) { changed().contains("play") }
+        ok("and ends the looking", changed().last == "play" && r.updateAll?.active == false, card()); wait(5) { !r.busy }; r.cancelPlayRetry(); _ = close()
+
+        before("1", status: "runtime_update=1\n"); d.set(true, forKey: "autoPlay")
+        if failed > 0 { exit(1) }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in put("quit", "") }
+        r.updateEverything(); wait(10); print("  FAIL still here: \(card())"); exit(1)
+    }
+    /// The app that opens after the swap: same settings, next version.
+    @MainActor static func updateRest(_ r: Runner) {
+        ok("before the restart: only the launcher", changed() == ["check-update", "self-update --stop-wine"], "\(changed())")
+        put("did", ""); r.start(); wait(10) { r.updateAll?.game == .working && !r.busy }
+        ok("goes on with Wine and the game by itself", changed() == ["install-runtime --stop-wine", "game-update --check"] && r.updateAll?.launcher == .updated("1") && r.updateAll?.wine == .updated("sp99"), card())
+        ok("no window, and the game doesn't start although it starts with the launcher", close() == nil && !changed().contains("play"))
+        minuteOver(); ok("done, and nothing is left for the next start", r.updateAll?.active == false && UpdateAll.saved() == nil && d.object(forKey: UpdateAll.key) == nil, card())
+    }
+
     final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
     final class Hits { var n = 0 }
     /// Opens and closes a folded group the way a person does. A plain button of the same style goes first: only a way of
@@ -203,6 +284,28 @@ import SwiftUI
             says("unpacking", "Unpacking game files", "Unpacking into the game folder · 30.0 GB left", "Installing…")
             print(failed == 0 ? "all good" : "\(failed) failed")
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
+        }
+        if args[1] == "update" { update(r) }
+        if args[1] == "update-rest" { updateRest(r); d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1) }
+        if args[1] == "update-card" {
+            fresh(playable); let lang = AppLanguage.current.rawValue
+            var going = UpdateAll(); going[.launcher] = .updated("0.5.4"); going[.wine] = .working
+            var over = UpdateAll(); over[.launcher] = .failed(String(localized: "업데이트를 확인하지 못했어요. 잠시 뒤에 다시 해 보세요."))
+            over[.wine] = .skipped(String(localized: "Wine을 되돌려 둔 상태예요. 이 런처 판의 새 Wine으로 알아서 바꾸지 않아요."))
+            over[.game] = .failed(L10n.lookup("인터넷에 닿지 않아서 게임 업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요."))
+            for (name, u) in [("going", going), ("over", over)] {
+                r.updateAll = u
+                let high = NSHostingView(rootView: UpdateAllCard(r: r)).fittingSize.height
+                ok("\(lang): the update card, \(name): \(Int(high)) high", high > 60 && high < 180)
+                let v = NSHostingView(rootView: bar().hero.foregroundStyle(.white).background(Color(red: 0.3, green: 0.3, blue: 0.42)).environment(\.colorScheme, .dark))
+                v.frame = NSRect(x: 0, y: 0, width: ContentView.width, height: ContentView.heroHeight)
+                let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.3)
+                let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-" + name + ".png"))
+            }
+            r.updateAll = nil; d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
         if args[1] == "log" {
             fresh(); let board = NSPasteboard(name: .init(id)), lang = AppLanguage.current.rawValue

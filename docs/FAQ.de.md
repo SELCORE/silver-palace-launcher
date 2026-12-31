@@ -229,7 +229,7 @@ Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf mit der Version
 
 ### 31. Wie werden Spiel-Patches installiert?
 
-Drück **Spielen**. Der offizielle Launcher sucht nach einem Patch und lädt ihn. Wenn er fertig ist, drück noch einmal **Spielen**. Vorher nachsehen kannst du mit **Nach Spielupdates suchen** im Hauptfenster.
+Drück **Spielen**. Der offizielle Launcher sucht nach einem Patch und lädt ihn. Wenn er fertig ist, drück noch einmal **Spielen**. Vorher nachsehen kannst du mit **Alles aktualisieren** im Hauptfenster.
 
 Ist **Erweitert > Spielstart und offizieller Launcher > Automatisch nach Spiel-Patches suchen** an (Standard), wird auch alle 6 Stunden geprüft und geladen, solange das Fenster zu ist, der Launcher in der Menüleiste läuft und das Netzteil angeschlossen ist.
 

@@ -67,6 +67,9 @@ final class Runner: ObservableObject {
     let preparedBefore = UserDefaults.standard.string(forKey: "autoUpdatePrepared")
     @Published var preparedUpdate: String? // 받아서 검사까지 해 둔 새 버전 (바꾸기만 하면 돼요)
     var preparingUpdate = false
+    /// The one update button: what each part came to (RunnerUpdateAll.swift). Written down at every change, so the app that opens after a launcher update goes on.
+    @Published var updateAll: UpdateAll? { didSet { UpdateAll.save(updateAll) } }
+    var gameUpdateWatch: GameUpdateWatch?
     var updating = false           // 새 런처로 바꾸려고 앱을 끄는 중 (끌 때 또 바꾸지 않게)
     var poweringOff = false        // 로그아웃·재시동·시스템 종료로 꺼지는 중 (그때는 바꾸지 않아요)
     /// Reopened without a window after a menu bar update (--silver-background): the first window is closed again
@@ -169,6 +172,7 @@ final class Runner: ObservableObject {
     /// 아무 일도 없을 때는 덜 자주 봐요 (pollDue).
     func start() {
         guard timer == nil else { return }
+        loadUpdateAll()
         refresh(); readUpdateResult { self.checkUpdate() }; poll()   // 되돌린 결과를 읽은 뒤에 확인해요 (되돌린 버전을 다시 깔지 않게)
         run(["logs-prune"], quiet: true)   // 오래된 로그와 보고서 지우기 (설정 > 고급)
         checkRollback()   // 멈춤 알림의 ‘되돌리기’ 단추가 써요

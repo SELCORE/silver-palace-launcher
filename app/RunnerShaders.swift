@@ -39,7 +39,7 @@ extension Runner {
     /// and nothing else runs, so it never starts the game behind the user's back unless they chose auto.
     func tryShaderWarm() {
         let mode = settings["shader_warm"] ?? "ask"
-        guard status["shader_warm_due"] == "1", playedGames > 0, mode != "off", !shaderWarmAsked, windowOpen, canPlay, !wineBusy,
+        guard status["shader_warm_due"] == "1", playedGames > 0, mode != "off", !shaderWarmAsked, windowOpen, canPlay, !updatingAll, !wineBusy,
               playRetry == nil, dlState == "done", notice == nil, newVersion == nil else { return }
         shaderWarmAsked = true
         if mode == "auto" { if Power.onAC { startShaderWarm() }; return }   // 배터리면 묻지 않고, 다음에 런처를 켤 때 다시 봐요

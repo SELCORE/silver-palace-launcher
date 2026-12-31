@@ -229,7 +229,7 @@ Yes, the version before the last update is kept. Press the button with the versi
 
 ### 31. How do I get game patches?
 
-Press **Play**. The official launcher checks for a patch and downloads it if there is one. When it's done, press **Play** again. To check ahead of time press **Check for Game Updates** on the main screen.
+Press **Play**. The official launcher checks for a patch and downloads it if there is one. When it's done, press **Play** again. To check ahead of time press **Update All** on the main screen.
 
 With **Advanced > Game Start and Official Launcher > Check for game patches automatically** on (default), it also checks every 6 hours while the window is closed, the launcher is in the menu bar and the Mac is plugged in.
 

@@ -229,7 +229,7 @@ Sí, se guarda la versión anterior a la actualización. Pulsa el botón con la 
 
 ### 31. ¿Cómo se instalan los parches del juego?
 
-Pulsa **Jugar**. El lanzador oficial busca un parche y lo descarga. Cuando termine, pulsa **Jugar** otra vez. Para mirarlo antes, pulsa **Buscar actualizaciones del juego** en la pantalla principal.
+Pulsa **Jugar**. El lanzador oficial busca un parche y lo descarga. Cuando termine, pulsa **Jugar** otra vez. Para mirarlo antes, pulsa **Actualizar todo** en la pantalla principal.
 
 Con **Avanzado > Inicio del juego y lanzador oficial > Buscar parches del juego automáticamente** activado (por defecto), también busca y descarga cada 6 horas si la ventana está cerrada, el lanzador sigue en la barra de menús y el Mac está enchufado.
 
