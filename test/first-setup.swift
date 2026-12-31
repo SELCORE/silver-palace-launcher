@@ -160,10 +160,10 @@ import SwiftUI
         hits.n = 0; press(control); if hits.n > 0 { ways.append(("VoiceOver's press", press)) }
         control.close()
         ok("a plain button can be clicked in this test", !ways.isEmpty)
-        for (name, go) in ways {
+        for (name, go) in ways {   // it opens and folds with an animation: on a busy mac it takes more than the half second after a click
             let w = open(FoldRows("녹화") { ForEach(0..<5, id: \.self) { Text(verbatim: "\($0)") } }), shut = high(w)
-            go(w); let far = high(w); ok("\(name) on a folded line opens it", far > shut + 100, "\(shut) high, then \(far)")
-            go(w); ok("\(name) again folds it", high(w) == shut, "\(high(w)) instead of \(shut)")
+            go(w); wait(5) { high(w) > shut + 100 }; let far = high(w); ok("\(name) on a folded line opens it", far > shut + 100, "\(shut) high, then \(far)")
+            go(w); wait(5) { high(w) == shut }; ok("\(name) again folds it", high(w) == shut, "\(high(w)) instead of \(shut)")
             w.close()
         }
     }
