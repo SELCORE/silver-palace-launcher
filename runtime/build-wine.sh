@@ -27,6 +27,8 @@
 #                              the anti-cheat may treat it as tampering: use it only if needed.
 # Silver Wine's own: winemac.drv hands a hidden, minimized, covered or off-Space window at most
 #   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
+#   The first frame after that waits for a gap of WINE_SILVER_RETURN_GAP ms (default 150, 0 = off), so
+#   AMD's frame generation does not go on at the hidden speed for 10-18 s (silver_return_gap).
 #   winemac.drv's Retina mode takes the display mode Wine started in and the same mode at another
 #   refresh rate (60 Hz <-> 120 Hz) for one, so the desktop keeps its size (silver_retina_refresh).
 #   The hidden official launcher has no Dock icon unless one of its windows is on screen
@@ -3739,6 +3741,7 @@ PY
 IFS= read -r -d '' SILVER_EDITS <<'EOF' || true
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
+silver_return_gap dlls/winemac.drv|winemac.drv: frame generation is at full speed at once when a hidden game window can be seen again
 silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
 silver_launcher_dock dlls/winemac.drv|winemac.drv: the official launcher has a Dock icon only while one of its windows is on screen (WINE_SILVER_LAUNCHER_DOCK=1 turns it off)
 silver_fullscreen_dock dlls/winemac.drv|winemac.drv: while a full-screen window is on screen the app hides the Dock and the menu bar, so the screen edges do not bring them up (WINE_SILVER_FULLSCREEN_DOCK=1 turns it off)
@@ -6996,6 +6999,103 @@ once('d3dmetal_objc.m', r'^([ \t]*)- \(id<CAMetalDrawable>\) nextDrawable\n\1\{\
 for name, s in src.items():
     with open(d + '/' + name, 'w', encoding='utf-8') as f:
         f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Coming back to the game after a few seconds in another app it ran at ~35 FPS and needed 10-18 s to
+# get back to 60 and more, with the GPU half idle. AMD's frame generation spaces its frames by the
+# average of the last 10 real frames and the game waits for those frames, so an average filled while
+# the hidden-window cap held the game (silver_hidden_pacing) keeps the game slow and only shrinks a
+# little with each frame. It throws the average away after a gap of more than 0.1 s, so the first
+# frame after the window can be seen again is held until such a gap is there.
+# WINE_SILVER_RETURN_GAP=<ms> (default 150, at most 1000, 0 = off). Test: runtime/test/return-gap.sh.
+silver_return_gap() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/d3dmetal_objc.m'
+mark = 'silver-return-gap v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-return-gap' in s:
+    sys.exit('ERROR: dlls/winemac.drv/d3dmetal_objc.m has another silver-return-gap: run fetch for a new tree')
+
+def once(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/winemac.drv/d3dmetal_objc.m: silver-hidden-pacing v1 is not the way silver-return-gap expects')
+    s = s.replace(old, new)
+
+once('static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last)\n{\n', """\
+/* %s: frame generation that spaces its frames by the average of the last ones stays slow for
+ * 10-18 s after the window was hidden, because the game waits for the frames it spaces. AMD's forgets
+ * the average after a gap of more than 0.1 s: the least time between the last hidden frame and the
+ * first one that can be seen. WINE_SILVER_RETURN_GAP in ms, 0 turns it off. */
+static uint64_t silver_return_gap(void)
+{
+    static uint64_t cached = UINT64_MAX;
+    uint64_t gap = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+
+    if (gap == UINT64_MAX)
+    {
+        const char *s = getenv("WINE_SILVER_RETURN_GAP");
+        long ms = s && *s ? strtol(s, NULL, 10) : 150;
+
+        gap = ms > 0 && ms <= 1000 ? ms * 1000000ull : 0;
+        __atomic_store_n(&cached, gap, __ATOMIC_RELAXED);
+    }
+    return gap;
+}
+
+static BOOL silver_layer_hidden(CAMetalLayer *layer)
+{
+    id delegate = layer.delegate;
+    NSWindow *window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
+
+    return [window isKindOfClass:[WineWindow class]] && ![(WineWindow *)window silverPresentShown];
+}
+
+/* held: frames in a row that waited for the cap. 3 are enough to slow the average down. */
+static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last, unsigned int *held)
+{
+""" % mark)
+once('    uint64_t interval = silver_hidden_interval(), prev, now, due;\n    id delegate;\n    NSWindow *window;\n',
+     '    uint64_t interval = silver_hidden_interval(), prev, now, due;\n'
+     '    unsigned int waited = __atomic_load_n(held, __ATOMIC_RELAXED);\n')
+once("""\
+    if (prev && now < due)
+    {
+        delegate = layer.delegate;
+        window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
+        if ([window isKindOfClass:[WineWindow class]] && ![(WineWindow *)window silverPresentShown])
+        {
+""", """\
+    if (prev && (now < due || waited))
+    {
+        if (!silver_layer_hidden(layer))
+        {
+            if (waited >= 3)
+            {
+                due = prev + silver_return_gap();
+                while (now < due)
+                {
+                    silver_wait(due - now);
+                    now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                }
+            }
+            if (waited) __atomic_store_n(held, 0, __ATOMIC_RELAXED);
+        }
+        else if (now < due)
+        {
+            if (waited < 3) __atomic_store_n(held, waited + 1, __ATOMIC_RELAXED);
+""")
+once('for silver_pace_hidden */\n', 'for silver_pace_hidden */\n    unsigned int silverHeld;  /* ' + mark + ' */\n')
+once('silver_pace_hidden(self, &silverLastNext);', 'silver_pace_hidden(self, &silverLastNext, &silverHeld);')
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
 print('applied ' + mark)
 PY
 }
