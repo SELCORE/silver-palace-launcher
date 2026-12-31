@@ -1,0 +1,32 @@
+msvcrt: _aligned_malloc and _aligned_realloc of nearly the whole address space fail. The size wrapped around and they gave out a few bytes.
+
+Taken from Wine 11.21.
+
+--- a/dlls/msvcrt/heap.c
++++ b/dlls/msvcrt/heap.c
+@@ -580,6 +580,12 @@
+     if (alignment < sizeof(void *))
+         alignment = sizeof(void *);
+ 
++    if (size > (size_t)-1 - alignment - sizeof(void *))
++    {
++        *_errno() = ENOMEM;
++        return NULL;
++    }
++
+     /* allocate enough space for void pointer and alignment */
+     temp = malloc(size + alignment + sizeof(void *));
+ 
+@@ -669,6 +675,12 @@
+     }
+     old_size -= old_padding;
+ 
++    if (size > (size_t)-1 - alignment - sizeof(void *))
++    {
++        *_errno() = ENOMEM;
++        return NULL;
++    }
++
+     temp = realloc(*saved, size + alignment + sizeof(void *));
+ 
+     if (!temp)

@@ -1,0 +1,48 @@
+user32: what EndDialog got arrives in full, it was cut to 32 bits in 64-bit programs.
+
+Taken from Wine 11.21.
+
+--- a/dlls/user32/controls.h
++++ b/dlls/user32/controls.h
+@@ -65,7 +65,7 @@
+     HWND    (*get_win_handle)(HWND);
+     WNDPROC (*alloc_winproc)(WNDPROC,BOOL);
+     struct tagDIALOGINFO *(*get_dialog_info)(HWND,BOOL);
+-    INT     (*dialog_box_loop)(HWND,HWND);
++    INT_PTR (*dialog_box_loop)(HWND,HWND);
+ };
+ 
+ extern struct wow_handlers16 wow_handlers;
+@@ -143,14 +143,14 @@
+     HMENU     hMenu;       /* Dialog menu */
+     UINT      xBaseUnit;   /* Dialog units (depends on the font) */
+     UINT      yBaseUnit;
+-    INT       idResult;    /* EndDialog() result / default pushbutton ID */
++    INT_PTR   idResult;    /* EndDialog() result / default pushbutton ID */
+     UINT      flags;       /* EndDialog() called for this dialog */
+ } DIALOGINFO;
+ 
+ #define DF_END  0x0001
+ 
+ extern DIALOGINFO *DIALOG_get_info( HWND hwnd, BOOL create );
+-extern INT DIALOG_DoDialogBox( HWND hwnd, HWND owner );
++extern INT_PTR DIALOG_DoDialogBox( HWND hwnd, HWND owner );
+ 
+ HRGN set_control_clipping( HDC hdc, const RECT *rect );
+ 
+--- a/dlls/user32/dialog.c
++++ b/dlls/user32/dialog.c
+@@ -776,11 +776,11 @@
+ /***********************************************************************
+  *           DIALOG_DoDialogBox
+  */
+-INT DIALOG_DoDialogBox( HWND hwnd, HWND owner )
++INT_PTR DIALOG_DoDialogBox( HWND hwnd, HWND owner )
+ {
+     DIALOGINFO * dlgInfo;
+     MSG msg;
+-    INT retval;
++    INT_PTR retval;
+     BOOL bFirstEmpty;
+ 
+     if (!(dlgInfo = DIALOG_get_info( hwnd, FALSE ))) return -1;

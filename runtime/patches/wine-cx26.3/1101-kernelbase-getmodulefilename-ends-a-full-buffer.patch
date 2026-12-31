@@ -1,0 +1,14 @@
+kernelbase: GetModuleFileName ends the string when the buffer is too small for the path. It left it open, a program with a path longer than its buffer read on behind it.
+
+Taken from Wine 11.21.
+
+--- a/dlls/kernelbase/loader.c
++++ b/dlls/kernelbase/loader.c
+@@ -313,6 +313,7 @@
+     name.MaximumLength = min( size, UNICODE_STRING_MAX_CHARS ) * sizeof(WCHAR);
+     status = LdrGetDllFullName( module, &name );
+     if (!status || status == STATUS_BUFFER_TOO_SMALL) len = name.Length / sizeof(WCHAR);
++    if (status == STATUS_BUFFER_TOO_SMALL && size) filename[size - 1] = 0;  /* a full buffer has no end yet */
+     SetLastError( RtlNtStatusToDosError( status ));
+ done:
+     TRACE( "%s\n", debugstr_wn(filename, len) );

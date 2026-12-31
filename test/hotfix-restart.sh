@@ -14,7 +14,7 @@ if [ "$(uname)" != Darwin ]; then   # mac's stat -f and find -mtime -20s
   chmod +x "$T/bin/stat" "$T/bin/find"
 fi
 # the "play" a restart runs only leaves a note
-{ grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}"; echo 'if [ "${1:-}" = play ]; then echo played >> "$SILVER_HOME/played"; fi'
+{ ./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}"; echo 'if [ "${1:-}" = play ]; then echo played >> "$SILVER_HOME/played"; fi'
   echo 'again() { if update_restart_maybe 1000; then sleep 1; echo again; else echo no; fi; }'; } > "$T/lib.sh"
 
 # <saved folder> <seconds it downloads> <seconds it runs after that> <exit code> [writes Version.txt after this many seconds]

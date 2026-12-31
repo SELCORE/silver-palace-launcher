@@ -1,0 +1,30 @@
+dxmt: Order the work of two draws or dispatches on one counter.
+from github.com/athei/dxmt 1659103 by Alexander Theißen
+
+A UAV's counter has no tracker of its own, its order is that of the records. A
+shader that only counts, or reads the records and counts, did not count as one
+that writes them. So nothing kept two such dispatches in order, and the second
+one could take its numbers from the counter before the first one did.
+
+Take a shader that counts for one that writes the records. Two such dispatches
+have a barrier between them now, and so has one and a later read of the records.
+Two render passes with such pixel shaders are no longer merged if the later one
+reads the records. Two that only count can still be merged, and then nothing
+orders their draws.
+
+https://github.com/athei/mach9/issues/596
+
+diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
+index 31dc02f..d3f6d45 100644
+--- a/src/dxmt/dxmt_context.cpp
++++ b/src/dxmt/dxmt_context.cpp
+@@ -377,6 +377,9 @@ ArgumentEncodingContext::encodeShaderResources(
+       // for a resource with neither usage.
+       bool write = (arg.Flags >> 10) & 2, read = !write || ((arg.Flags >> 10) & 1);
+       int access_flags =  ((arg.Flags >> 10) & 3) | ResourceAccess::UAV;
++      // the counter has no tracker, its order is that of the records
++      if (arg.Flags & MTL_SM50_SHADER_ARGUMENT_UAV_COUNTER)
++        access_flags |= ResourceAccess::Write;
+ 
+       if (arg.Flags & MTL_SM50_SHADER_ARGUMENT_BUFFER) {
+         if (uav.buffer.ptr()) {

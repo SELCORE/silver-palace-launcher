@@ -26,6 +26,7 @@ make_app() { # <folder> <version>
   local a="$1/$NAME"; rm -rf "$a"; mkdir -p "$a/Contents/MacOS" "$a/Contents/Resources"
   cp "$T/a.out" "$a/Contents/MacOS/launcher"; head -c 3000000 /dev/urandom > "$a/Contents/Resources/blob"
   printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.selcore.silverpalace-launcher</string><key>CFBundleExecutable</key><string>launcher</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>' "$2" > "$a/Contents/Info.plist"
+  printf '#!/bin/bash\nexit 0\n' > "$a/Contents/Resources/silverctl.sh"   # the updater runs its help before it takes a new app
   codesign -f -s - "$a" 2>/dev/null
 }
 release() { # <version>: what the fake GitHub calls the latest release
@@ -49,17 +50,18 @@ case "$url" in
      esac ;;
 esac
 SHIM
-printf '#!/bin/bash\necho "$*" >> "$FAKE/opened"\n' > "$T/bin/open"; chmod +x "$T/bin/"*
+# a good app reads its result first thing after it opens (the updater waits for that, test/update-back.sh has the bad ones)
+export UP; printf '#!/bin/bash\necho "$*" >> "$FAKE/opened"; mv "$UP/result" "$FAKE/result" 2>/dev/null; exit 0\n' > "$T/bin/open"; chmod +x "$T/bin/"*
 
 ctl() { /bin/bash "$CTL" "$@" 2>&1; }
 ver() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo gone; }
 whole() { codesign --verify --deep --strict "$APP" 2>/dev/null && echo yes || echo no; }
-result() { ctl update-result | sed -n 's/^update_result=//p'; }
+result() { local r; r="$(ctl update-result | sed -n 's/^update_result=//p')"; [ -n "$r" ] || r="$(cat "$FAKE/result" 2>/dev/null)"; rm -f "$FAKE/result"; echo "$r"; }
 downloads() { wc -l < "$FAKE/downloads" 2>/dev/null | tr -d ' ' || echo 0; }
 start_app() { "$APP/Contents/MacOS/launcher" & P=$!; PIDS="$PIDS $P"; disown; }
 fresh() { # installed 0.4.5, GitHub has 0.4.6 (or $1)
   chmod -R u+w "$HOME" 2>/dev/null; rm -rf "$HOME/Library/Caches"/io.github* "$HOME/Applications"/.[!.]*; make_app "$HOME/Applications" 0.4.5
-  release "${1:-0.4.6}"; : > "$FAKE/mode"; : > "$FAKE/downloads"; : > "$FAKE/opened"
+  release "${1:-0.4.6}"; rm -f "$FAKE/result"; : > "$FAKE/mode"; : > "$FAKE/downloads"; : > "$FAKE/opened"
 }
 prepare() { ctl self-update --app "$APP" --prepare; }
 finishers() { pgrep -f "$UP/finish.sh" | wc -l | tr -d ' '; }
@@ -91,7 +93,7 @@ ok "downloaded once" "$(downloads)" 1; ok "app untouched" "$(ver)" 0.4.5
 start_app; ctl self-update --app "$APP" --wait-pid $P --on-quit >/dev/null; ok "waits for the app" "$(ver)" 0.4.5
 kill $P; settle; ok "swapped on quit" "$(ver) $(whole)" "0.4.6 yes"; ok "not reopened" "$(cat "$FAKE/opened")" ""; ok "result" "$(result)" "ok 0.4.6"
 fresh; prepare >/dev/null; start_app; ctl self-update --app "$APP" --wait-pid $P --background >/dev/null; kill $P; settle
-ok "background swap" "$(ver) $(whole)" "0.4.6 yes"; ok "reopened without a window" "$(cat "$FAKE/opened")" "-g -j $APP --args --silver-background"
+ok "background swap" "$(ver) $(whole)" "0.4.6 yes"; ok "reopened without a window" "$(cat "$FAKE/opened")" "-W -g -j $APP --args --silver-background"
 
 echo "== launcher opened again while the swap waits ($ROUNDS rounds)"
 n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; prepare >/dev/null; start_app; a=$P
@@ -122,7 +124,7 @@ for m in offline cut wrong; do fresh; echo $m > "$FAKE/mode"; ok "$m: nothing pr
 fresh; echo slow > "$FAKE/mode"; /bin/bash "$CTL" self-update --app "$APP" --prepare >/dev/null 2>&1 & k=$!; sleep 2; kill -9 $k; wait $k 2>/dev/null; pkill -9 -P $k 2>/dev/null
 ctl self-update --app "$APP" --on-quit >/dev/null; ok "killed mid download: app untouched" "$(ver) $(whole)" "0.4.5 yes"
 : > "$FAKE/mode"; ok "killed mid download: works later" "$(prepare | tail -1)" "update-prepared=0.4.6"
-echo x >> "$UP/new/$NAME/Contents/Resources/blob"; ctl self-update --app "$APP" --on-quit >/dev/null; ok "damaged prepared app is not used" "$(ver)" 0.4.5
+echo x >> "$UP/new.noindex/$NAME/Contents/Resources/blob"; ctl self-update --app "$APP" --on-quit >/dev/null; ok "damaged prepared app is not used" "$(ver)" 0.4.5
 ok "damaged one is fetched again" "$(prepare | tail -1) $(downloads)" "update-prepared=0.4.6 3"
 
 echo "== two downloads at once ($ROUNDS rounds)"
@@ -145,5 +147,24 @@ else echo "  skipped: no disk image"; fi
 echo "== rollback"
 prepare >/dev/null; ctl self-update --app "$APP" --on-quit >/dev/null; ok "updated" "$(ver)" 0.4.6
 ctl self-rollback --app "$APP" >/dev/null; ok "back" "$(ver) $(whole) $(result)" "0.4.5 yes back 0.4.5 0.4.6"
+
+echo "== the kept launcher stays out of Spotlight (.noindex), also one that 0.5.0 and older left in previous/"
+C="${UP%/update}"
+kept() { ctl self-rollback --check | sed -n 's/^rollback=//p'; }
+old_place() { rm -rf "$C/previous"; make_app "$C/previous" "$1"; }
+seen() { find "$C" "$HOME/Applications" -name '*.app' -prune 2>/dev/null | grep -v '\.noindex/' | sed "s|$HOME/||" | tr '\n' ' '; }
+fresh; prepare >/dev/null; ok "a waiting update can't be found" "$(seen)" "Applications/$NAME "
+ctl self-update --app "$APP" --on-quit >/dev/null; ok "after an update: one app to find, old one kept" "$(seen)$(kept)" "Applications/$NAME 0.4.5"
+fresh; old_place 0.4.4; ok "old place: found and moved" "$(kept) $(seen)" "0.4.4 Applications/$NAME "
+ctl self-rollback --app "$APP" >/dev/null; ok "old place: goes back" "$(ver) $(whole) $(result) $(kept)" "0.4.4 yes back 0.4.4 0.4.5 none"
+fresh; old_place 0.4.4; start_app; ctl self-rollback --app "$APP" --wait-pid $P >/dev/null; kill $P; settle; ok "old place: goes back when the app quits" "$(ver) $(whole)" "0.4.4 yes"
+fresh; make_app "$C/previous.noindex" 0.4.3; old_place 0.4.4; ok "both places: the old one is newer, it wins" "$(kept) $(seen)" "0.4.4 Applications/$NAME "
+fresh; old_place 0.4.3; prepare >/dev/null; ctl self-update --app "$APP" --on-quit >/dev/null; ok "update over an old place keeps the right one" "$(kept) $(seen)" "0.4.5 Applications/$NAME "
+fresh; mkdir -p "$C/previous"; make_app "$C/previous.noindex" 0.4.4; ok "empty old folder changes nothing" "$(kept)" 0.4.4
+fresh; old_place 0.4.4; echo x >> "$C/previous/$NAME/Contents/Resources/blob"; ctl self-rollback --app "$APP" >/dev/null; ok "damaged one in the old place: app untouched" "$(ver) $(whole)" "0.4.5 yes"
+fresh; old_place 0.4.4; chmod a-w "$C"; ok "can't be moved: still found" "$(kept)" 0.4.4
+ctl self-rollback --app "$APP" >/dev/null; chmod u+w "$C"; ok "can't be moved: app is whole" "$(whole)" yes
+n=0; for ((round = 0; round < ROUNDS; round++)); do fresh; old_place 0.4.4; k=(); for _ in 1 2 3 4; do kept >/dev/null & k+=("$!"); done; wait "${k[@]}" 2>/dev/null; [ "$(kept) $(seen)" = "0.4.4 Applications/$NAME " ] && n=$((n + 1)); done
+ok "four checks at once never lose it" $n "$ROUNDS"
 
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

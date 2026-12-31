@@ -76,7 +76,7 @@ Yes. Copy the game folder to the Mac (external disk or similar) and pick it with
 
 ### 8. Can I keep CrossOver or Whisky installed?
 
-Sure. This launcher has its own Wine and its own Windows environment, and **Force Quit** only stops this launcher's processes. It won't find a game you installed in another app by itself though. Use **Game > Import Game Folder…** to bring it over.
+Sure. This launcher has its own Wine and its own Windows environment, and **Force Quit** only stops this launcher's processes. If you already downloaded the game there, **Game > Find a Downloaded Game…** finds it and brings it over. It looks on external disks too.
 
 ### 9. Where are the files stored?
 
@@ -92,8 +92,8 @@ Wine, the Windows environment, the game, settings and logs are all in one folder
 
 - Get `SilverPalaceLauncher.dmg` from the [releases page](https://github.com/SELCORE/silver-palace-launcher/releases/latest), open it and drag the app into **Applications**.
 - Open it from Applications. If macOS blocks it, see the next question.
-- Pick a language and **Quick setup (recommended)**.
-- Press the big button at the bottom right, step by step: **Set Up** → **Download** → **Download Game** → **Play**. Its name is always the next thing to do.
+- Press **Install** once. It uses the recommended settings for your Mac and downloads everything, the game too. Pressing it also accepts Apple's D3DMetal license, which you can read right below the button.
+- Accept the game company's terms and log in yourself when asked. When the button says **Play**, you're ready to play.
 
 There's a guide with pictures in [Start here](START.en.md).
 
@@ -107,9 +107,9 @@ The app isn't notarized, so macOS blocks it once. That's normal.
 
 If it says the app is damaged, delete it and download a fresh dmg from the releases page.
 
-### 12. Quick setup or custom setup?
+### 12. Do I need the custom setup?
 
-Pick **Quick setup (recommended)**. It starts right away with the recommended values. **Custom setup** is for choosing the graphics engine, DirectX, what happens while you play and input yourself. Either way you can change everything later in Settings.
+No. **Install** already uses the recommended settings for your Mac. **Custom setup**, right below it, is for choosing the graphics engine, DirectX, what happens while you play and input yourself. Either way you can change everything later in Settings.
 
 ### 13. Setup gets stuck on the Windows environment, or I get a kernel32.dll error
 
@@ -513,7 +513,7 @@ DualSense is confirmed in the game. The game sees every pad as an Xbox controlle
 
 - Check the connection in **System Settings > Bluetooth**, disconnect and connect again
 - Quit the game and start it with the pad already connected
-- Check in **Advanced** > Wine that Silver Wine is sp11 or newer
+- Check in **Advanced** > Wine that Silver Wine is sp17 or newer
 - Turn on **Game > Controller > Controller compatibility (read via SDL)** and restart the game
 - Quit pad mapping apps and Steam
 

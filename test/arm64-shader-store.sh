@@ -66,7 +66,7 @@ ok "killed halfway, same driver: store never lost" "$lost" 0
 ok "the kills really happened" "$([ $kills -ge 12 ] && echo yes || echo "$kills")" yes
 
 echo "== the 'preparing shaders' notice"
-grep -v '^main "\$@"$' "$CTL" > "$T/lib.sh"
+./test/one-file.sh --lib "$CTL" > "$T/lib.sh"
 cat > "$T/run.sh" <<'R'
 . "$1"; LIVE_EVERY=1; kb_of() { cat "$KB" 2>/dev/null || echo 0; }; shader_cache_root() { :; }; shader_warm_key() { echo key; }
 R

@@ -2,7 +2,7 @@ name: build
 # Every push and pull request: lints and tests on linux, then on a mac the same tests again, build the app, and keep the DMG and zip as artifacts.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -39,24 +39,61 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, game-lang, game-mode, hotfix-restart, play-guards, setup-break, update-apply]
+        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
+      - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
+        if: contains(fromJSON('["poll-cost", "wine-recovery", "game-settings"]'), matrix.test)
+        run: command -v strace || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
       - run: ./test/${{ matrix.test }}.sh
+      - name: runtime-break once more, with the Swift side changing Wine
+        if: ${{ !cancelled() && matrix.test == 'wine-recovery' }}
+        run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
+      - name: runtime-break with a Swift side that always crashes, the shell has to take over everywhere
+        if: ${{ !cancelled() && matrix.test == 'runtime-break' }}
+        run: CORE_FAILS=1 STEP=3 ./test/runtime-break.sh
+  # On its own: this is the only place where the Swift side meets a real mac, and the app job takes too long to wait for it.
+  core-on-mac:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Swift side of silverctl answers like the shell side (temp folders, fake processes, damaged files)
+        run: ROUNDS=40 ./test/core-parity.sh
+      - name: Both sides clean up a cut off change of Wine the same way (temp folders)
+        if: ${{ !cancelled() }}
+        run: STEP=5 ./test/wine-recovery.sh
+      - name: Both sides set the same things in the game's own settings files (temp folders, made up files)
+        if: ${{ !cancelled() }}
+        run: ./test/game-settings.sh
+      - name: Both sides follow a game start the same way (made up lines)
+        if: ${{ !cancelled() }}
+        run: ./test/start-follow.sh
+      - name: Break changing Wine with the Swift side doing it (temp folders, fake wine)
+        if: ${{ !cancelled() }}
+        run: ./build-core.sh build/silvercore && STEP=6 CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
   app:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Check shell scripts and translations
         run: |
-          bash -n silverctl.sh && bash -n make-dmg.sh && bash -n release-mac.sh
+          git ls-files '*.sh' | while read -r f; do /bin/bash -n "$f" || exit 1; done   # macOS's own 3.2 stumbles over things that newer ones read fine
           plutil -lint app/Localization/*.lproj/*.strings
           python3 app/Localization/check-strings.py
+      - name: silverctl's parts are all there, and a missing one is said out loud
+        run: ./test/parts.sh
       - name: Mac tools that fail or stop early, two writers at once (temp folders)
         run: ./test/broken-tools.sh
       - name: Break the self update on purpose (temp folders, fake github)
         if: ${{ !cancelled() }}
         run: ./test/self-update.sh 3
+      - name: Break changing Wine and a launcher update that can't start (temp folders, fake wine, fake app). linux does every kill, here every 6th
+        if: ${{ !cancelled() }}
+        run: STEP=6 ./test/runtime-break.sh & a=$!; ./test/update-back.sh; b=$?; wait $a && exit $b
+      - name: The app goes back by itself after two starts that never got ready (app/StartGuard.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/start-guard.sh
       - name: Break the first setup and the play guards on purpose (temp folders, fake wine)
         if: ${{ !cancelled() }}
         run: ./test/setup-break.sh & a=$!; ./test/play-guards.sh; b=$?; wait $a && exit $b
@@ -66,9 +103,30 @@ jobs:
       - name: Hotfix restart, the game has to come back after it updated itself (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/hotfix-restart.sh
+      - name: Who counts as the game (fake processes with real command lines)
+        if: ${{ !cancelled() }}
+        run: ./test/who-is-the-game.sh
+      - name: Programs a dead wineserver left behind go before the next start, nobody else's do (fake programs, temp folder)
+        if: ${{ !cancelled() }}
+        run: ./test/wine-orphans.sh
+      - name: What a problem report shows and hides, and the power numbers in it (made up values)
+        if: ${{ !cancelled() }}
+        run: ./test/report-values.sh
+      - name: The mac runs out of memory while playing, the notice comes once (temp folders, fake game)
+        if: ${{ !cancelled() }}
+        run: ./test/mem-low.sh
+      - name: Banner buttons keep their text
+        if: ${{ !cancelled() }}
+        run: ./test/button-rows.sh
       - name: Game language numbers
         if: ${{ !cancelled() }}
         run: ./test/game-lang.sh
+      - name: Find a game another app already downloaded, bring it in, and break that on purpose (temp folders, tiny fake games)
+        if: ${{ !cancelled() }}
+        run: ./test/find-game.sh
+      - name: Recommended settings really turn off ray tracing, fsr frame gen and own env vars (temp folders)
+        if: ${{ !cancelled() }}
+        run: ./test/recommended.sh
       - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
         if: ${{ !cancelled() }}
         run: ./test/game-mode.sh
@@ -78,6 +136,30 @@ jobs:
       - name: Download limit, display settings, crash notice, snapshots and uninstall (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/beta-merge.sh
+      - name: The status commands the app repeats every few seconds, on the mac's own bash and tools (temp folders, fake processes)
+        if: ${{ !cancelled() }}
+        run: ./test/poll-cost.sh
+      - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/poll-gate.sh
+      - name: Download speed and time left, no 0 MB/s between two bursts (app/Download.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/download-speed.sh
+      - name: The links in the main window fit in every language (app/WrapRow.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/wrap-row.sh
+      - name: The Install button goes through everything, and on when a part breaks (temp folders, no wine, no network)
+        if: ${{ !cancelled() }}
+        run: ./test/first-install.sh
+      - name: The first screen and the download card, one press is enough and all of it fits in every language (the app's own code, fake silverctl)
+        if: ${{ !cancelled() }}
+        run: ./test/first-setup.sh "$RUNNER_TEMP/first-setup"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: first-setup-pictures
+          path: ${{ runner.temp }}/first-setup
+          retention-days: 14
       - name: Install mingw-w64 (builds spwin.exe, the helper that hides the official launcher window)
         if: ${{ !cancelled() }}
         run: brew install mingw-w64
@@ -86,7 +168,8 @@ jobs:
         run: |
           command -v x86_64-w64-mingw32-gcc
           STRICT=1 VERSION="0.0.0-${GITHUB_SHA::7}" ./build-app.sh
-          codesign --verify --deep --strict "build/Silver Palace Launcher.app"
+          codesign --verify --deep --strict "build/app.noindex/Silver Palace Launcher.app"
+          ./test/licenses.sh "$PWD/build/app.noindex/Silver Palace Launcher.app"
       - name: Package DMG and zip
         run: |
           ./make-dmg.sh

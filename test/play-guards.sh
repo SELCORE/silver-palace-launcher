@@ -8,7 +8,7 @@ export HOME="$T/user" SILVER_HOME="$T/home" PATH="$T/bin:$PATH"; mkdir -p "$HOME
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$1" = -f%%z ] && { shift; exec /usr/bin/stat -c %%s "$@"; }; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"; chmod +x "$T/bin/stat"
 fi
-grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
+./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 # <code>  runs in a fresh bash with silverctl's functions, like the launcher does (set -e and all)
@@ -54,7 +54,7 @@ head -c 3000 /dev/urandom > "$SILVER_HOME/settings.conf"; ok "garbage settings f
 printf 'dxmt_fps=999\nenv_vars=DXMT_CONFIG\n' > "$SILVER_HOME/settings.conf"; ok "bad values in settings" "$(dc)" "$S"
 : > "$SILVER_HOME/settings.conf"; echo arch=arm64 > "$W/.silver-wine"; ok "arm64 wine too" "$(dc)" "$S"; rm "$W/.silver-wine"
 # only one place may put DXMT_CONFIG together (a second one would replace the first and drop the hdr block)
-ok "silverctl builds DXMT_CONFIG in one place" "$(grep -c 'extra+=(.*DXMT_CONFIG=' "${CTL:-$PWD/silverctl.sh}")" 1
+ok "silverctl builds DXMT_CONFIG in one place" "$(grep -c 'extra+=(.*DXMT_CONFIG=' "$T/lib.sh")" 1
 
 echo "== stalled gpu watch"
 P="$SILVER_HOME/playtime"; mkdir -p "$P"

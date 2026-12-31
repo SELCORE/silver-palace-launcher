@@ -1,0 +1,45 @@
+d3d11: Wait for the command queue before destroying the device.
+from github.com/athei/dxmt dca4a36 by Alexander Theißen
+
+MTLD3D11DXGIDevice declares its D3D11 device after the Device that owns
+the command queue, so the D3D11 device, its immediate context and its
+pipeline cache were destroyed while the queue's encode thread could
+still be encoding a chunk the last Flush committed. A draw's command
+calls GetPipeline on a pipeline the cache owns and waits there for its
+compilation; with the cache freed, it called into a freed object or
+waited on freed memory, and ~CommandQueue could not join the thread.
+A process that released its device right after a draw crashed or hung.
+
+Commit what is left and wait until the queue has finished every chunk
+before the device frees what the chunks use, as the swap chain's
+destructor does before it releases its Metal view.
+
+Skip the wait when the device is destroyed during DLL detach at process
+exit: the other threads, the queue's finish thread among them, are
+already gone by then, so nothing would signal the wait, and neither the
+encode thread nor a compile worker is left to use what the device frees.
+
+
+diff --git a/src/d3d11/d3d11_device.cpp b/src/d3d11/d3d11_device.cpp
+index 32a0476..2c2b7ba 100644
+--- a/src/d3d11/d3d11_device.cpp
++++ b/src/d3d11/d3d11_device.cpp
+@@ -65,6 +65,18 @@ public:
+     format_inspector_.Inspect(GetMTLDevice());
+   }
+ 
++  ~MTLD3D11DeviceImpl() {
++    // The command queue outlives this device, and its threads encode the
++    // committed chunks with the pipelines and states the device owns, waiting
++    // for their compilation. Commit what is left and wait until the queue has
++    // finished every chunk before they are freed.
++    // During DLL detach at process exit the other threads, the queue's
++    // finish thread among them, are already gone: nothing would signal the
++    // wait, and nothing is left to use what the device frees.
++    if (!this_thread::isInModuleDetachment())
++      context_->WaitUntilGPUIdle();
++  }
++
+   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid,
+                                            void **ppvObject) override {
+     return container_->QueryInterface(riid, ppvObject);

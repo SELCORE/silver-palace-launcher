@@ -132,7 +132,7 @@ def shell_templates(path):
     """First message argument of say/warn/die/note/progress calls, as written (variables must not be in it)."""
     out = []
     # progress takes the percentage first (a number, $var or "$var"); say/warn/die/note take the message first.
-    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
+    call = re.compile(r'\b(?:say|warn|die|refuse|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"((?:[^"\\]|\\.)*)"')
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0]
         for m in call.finditer(code):
@@ -170,7 +170,7 @@ def args_end(code, i):
 def shell_arguments(path):
     """Korean words given as arguments after the template of the same calls."""
     out = []
-    call = re.compile(r'\b(?:say|warn|die|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"(?:[^"\\]|\\.)*"')
+    call = re.compile(r'\b(?:say|warn|die|refuse|note|progress\s+(?:"[^"]*"|[^\s"]+))\s+"(?:[^"\\]|\\.)*"')
     word = re.compile(r""":-([^}"$]*)\}|'([^']*)'|"([^"$]*)\"""")
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         code = line.split(" # ")[0].rstrip("\n")
@@ -224,21 +224,22 @@ def main():
                 continue
             if text not in known:
                 errors.append(f"{os.path.relpath(path)}:{no}: no translation for {text!r}")
-    ctl = os.path.join(ROOT, "silverctl.sh")
-    if os.path.exists(ctl) and os.environ.get("CHECK_SILVERCTL", "1") == "1":
+    source = ""
+    for ctl in [os.path.join(ROOT, "silverctl.sh"), os.path.join(ROOT, "update-finish.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]:
+        name = os.path.relpath(ctl, ROOT)
+        source += open(ctl, encoding="utf-8").read()
         for no, text, has_var in shell_templates(ctl):
             used.add(normalize(text))
             if has_var:
-                errors.append(f"silverctl.sh:{no}: put variables in arguments, not in the message: {text!r}")
+                errors.append(f"{name}:{no}: put variables in arguments, not in the message: {text!r}")
             elif normalize(text) not in known:
-                errors.append(f"silverctl.sh:{no}: no translation for {text!r}")
+                errors.append(f"{name}:{no}: no translation for {text!r}")
         for no, text in shell_arguments(ctl):
             if text not in en:
-                errors.append(f"silverctl.sh:{no}: no translation for the argument {text!r}")
-        source = open(ctl, encoding="utf-8").read()
-        for k in sorted(en):
-            if normalize(k) not in used and k not in source:
-                errors.append(f"en: {k!r} is not used anymore (remove it from every language)")
+                errors.append(f"{name}:{no}: no translation for the argument {text!r}")
+    for k in sorted(en):
+        if normalize(k) not in used and k not in source:
+            errors.append(f"en: {k!r} is not used anymore (remove it from every language)")
     if errors:
         print("\n".join(errors))
         print(f"\n{len(errors)} problem(s)")

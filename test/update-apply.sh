@@ -10,7 +10,7 @@ export PATH="$T/bin:$PATH"; mkdir -p "$T/bin"
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\n[ "$1" = -f%%z ] && { shift; exec /usr/bin/stat -c %%s "$@"; }; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"; chmod +x "$T/bin/stat"
 fi
-grep -v '^main "\$@"$' "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
+./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 # the fake official launcher: <game folder> <what it does once the download folder is gone> <log>
 cat > "$T/fake.sh" <<'F'
 g="$1"; dl="$g/Downloading/1.0.0.0_1.0.1.0"; mkdir -p "$dl"
@@ -64,6 +64,7 @@ s() { fn "$st; ${1:-:}; dl_state"; }
 old() { touch -t 202001010000 "$G/pak"; }   # ctime is still new, so this must count as just written
 old; ok "no download seen: nothing is scanned" "$(s)" "done"
 echo "0 0" > "$M"; ok "unpacked file with an old date counts" "$(s)" installing
+sleep 3; echo "0 0" > "$M"; ok "written 3 seconds ago still counts" "$(s)" installing
 ok "launcher not running" "$(echo '0 0' > "$M"; s 'launcher_up() { false; }')" "done"
 ok "game running: over, marker gone" "$(echo '0 0' > "$M"; s 'game_up() { true; }')$([ -e "$M" ] && echo ' left')" "done"
 for bad in '' 'x y' '5' '-1 -1' '99999999999999999999 1' '9999999999 9999999999' '08 09x' '$(touch /tmp/pwned) 1'; do

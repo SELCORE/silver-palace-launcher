@@ -1,0 +1,935 @@
+airconv: Keep a thread's last store to a texel.
+from github.com/athei/dxmt 4933b6a by Alexander Theißen
+
+Direct3D keeps the order of a thread's accesses to a UAV, but Metal can
+keep the first of two stores of one thread to a texel, or drop a store
+that an atomic follows, unless texture.fence() stands between the two.
+The converter had that fence only before typed UAV loads.
+
+It now adds one after each store to a texture that the same thread can
+store to or use an atomic on later. The fences are marked so that a pass
+can drop those that are not needed. The pass keeps a fence when the
+later access can hit the same texel, or when it cannot tell, such as for
+coordinates loaded from memory. It follows coordinates per vector
+element through sums, products and low bit masks, and the steps of
+loops. The turns of a loop of at most 16 turns it compares one by one.
+
+In vertex, hull, domain and geometry shaders a loop of stores gets one
+fence where it ends instead of one in each turn. Metal ends the
+functions these shaders become after some 20 ms, and a fence in each
+turn makes such a loop take about three times as long. The converter
+decides this where it emits the store, so it also holds for a shader in
+which the pass drops nothing. Not covered: in these stages a store that
+another store or an atomic follows on the texel in the same loop can
+still be lost.
+
+The fence needs a read_write texture, which DXMT already binds for
+textures that are read and written. A shader whose only store to a
+texture runs once converts to the same code as before. FidelityFX SPD,
+shader model 5.0, gets no fence for its 18 stores, and takes the same
+GPU time as before.
+
+The converter does not know a texture's format, so one that Metal lists
+without read and write access can be bound read_write as well. The 43
+formats of typed buffers that DXMT has all kept the last store so on an
+M5 Max.
+
+Two UAV registers are taken for two resources: Direct3D 11 does not bind
+one subresource to both (5.3.9.4), and neither does DXMT. In vertex, hull,
+domain and geometry shaders a UAV with a variable index, which only shader
+model 5.1 has, gets no fence where a loop ends.
+
+A typed buffer is a texture to Metal, and can lose the second of two
+stores as well, though rarely. It gets the same fences, and is bound
+read_write then. A structured or raw buffer is none.
+
+An atomic that a plain store follows can still lose the store:
+texture.fence() does not order these.
+
+https://github.com/athei/mach9/issues/484
+https://github.com/athei/mach9/issues/504
+
+diff --git a/src/airconv/airconv_context.cpp b/src/airconv/airconv_context.cpp
+index ffa2596..d2c7e21 100644
+--- a/src/airconv/airconv_context.cpp
++++ b/src/airconv/airconv_context.cpp
+@@ -30,6 +30,7 @@
+ #include "air_samplepos.h"
+ #include "air_tessellation.h"
+ 
++#include "transforms/drop_texture_fences.hpp"
+ #include "transforms/lower_16bit_texread.hpp"
+ #include "transforms/simdgroup_implicit_membarrier.hpp"
+ 
+@@ -144,6 +145,7 @@ runOptimizationPasses(llvm::Module &M) {
+     GlobalCleanupPM.addPass(SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
+ 
+     GlobalCleanupPM.addPass(air::Lower16BitTexReadPass());
++    GlobalCleanupPM.addPass(air::DropTextureFencesPass());
+     GlobalCleanupPM.addPass(air::SimdgroupImplicitMemBarrierPass());
+ 
+     MPM.addPass(createModuleToFunctionPassAdaptor(std::move(GlobalCleanupPM), true /* ? */));
+diff --git a/src/airconv/dxbc_binding_rootsig.cpp b/src/airconv/dxbc_binding_rootsig.cpp
+index ad93df1..75edaa5 100644
+--- a/src/airconv/dxbc_binding_rootsig.cpp
++++ b/src/airconv/dxbc_binding_rootsig.cpp
+@@ -253,9 +253,9 @@ public:
+     auto ResourceKindLogical = air::to_air_resource_type(UAV.resource_type);
+     auto ResourceKind = air::lowering_texture_1d_to_2d(ResourceKindLogical);
+     auto SampleType = air::to_air_sample_type(UAV.scaler_type);
+-    auto MemoryAccess = UAV.written
+-                            ? (UAV.read ? Texture::MemoryAccess::acesss_readwrite : Texture::MemoryAccess::access_write)
+-                            : Texture::MemoryAccess::access_read;
++    auto MemoryAccess = UAV.written ? (UAV.read_write() ? Texture::MemoryAccess::acesss_readwrite
++                                                         : Texture::MemoryAccess::access_write)
++                                    : Texture::MemoryAccess::access_read;
+     auto [Handle, Metadata] =
+         GetTextureDescriptor(Builder, HeapPointer, Index, ResourceKind, UAV.range.lower_bound, DescriptorOffset);
+     return TextureDescirptor{Handle,       Metadata,  UAV.global_coherent, ResourceKind, ResourceKindLogical,
+diff --git a/src/airconv/dxbc_binding_sm50.cpp b/src/airconv/dxbc_binding_sm50.cpp
+index 1efaf31..4c60595 100644
+--- a/src/airconv/dxbc_binding_sm50.cpp
++++ b/src/airconv/dxbc_binding_sm50.cpp
+@@ -82,8 +82,8 @@ public:
+     auto ResourceKindLogical = air::to_air_resource_type(Iter->second.resource_type);
+     auto ResourceKind = air::lowering_texture_1d_to_2d(ResourceKindLogical);
+     auto SampleType = air::to_air_sample_type(Iter->second.scaler_type);
+-    auto MemoryAccess = Iter->second.written ? (Iter->second.read ? Texture::MemoryAccess::acesss_readwrite
+-                                                                  : Texture::MemoryAccess::access_write)
++    auto MemoryAccess = Iter->second.written ? (Iter->second.read_write() ? Texture::MemoryAccess::acesss_readwrite
++                                                                          : Texture::MemoryAccess::access_write)
+                                              : Texture::MemoryAccess::access_read;
+ 
+     return TextureDescirptor{Handle,       Metadata,  Iter->second.global_coherent, ResourceKind, ResourceKindLogical,
+diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
+index 61a3dc9..3107ad3 100644
+--- a/src/airconv/dxbc_converter.cpp
++++ b/src/airconv/dxbc_converter.cpp
+@@ -1102,7 +1102,7 @@ AIRCONV_API int SM50Initialize(
+   }
+   for (auto &[range_id, uav] : shader_info->uavMap) {
+     auto access =
+-      uav.written ? (uav.read ? MemoryAccess::read_write : MemoryAccess::write)
++      uav.written ? (uav.read_write() ? MemoryAccess::read_write : MemoryAccess::write)
+                   : MemoryAccess::read;
+     auto attr_index = GetArgumentIndex(SM50BindingType::UAV, range_id);
+     if (uav.resource_type != ResourceType::NonApplicable) {
+diff --git a/src/airconv/dxbc_converter.hpp b/src/airconv/dxbc_converter.hpp
+index c36da1c..7b1b0ac 100644
+--- a/src/airconv/dxbc_converter.hpp
++++ b/src/airconv/dxbc_converter.hpp
+@@ -52,11 +52,19 @@ struct UnorderedAccessViewInfo {
+   bool global_coherent = false;
+   bool rasterizer_order = false;
+   bool with_counter = false;
++  /**
++   * The converter puts a texture fence between two accesses of one thread (find_store_fences). Metal can keep the first
++   * of two stores to a texel, or lose a store before an atomic, without it. Typed buffers need it too.
++   */
++  bool fenced = false;
+ 
+   uint32_t structure_stride = 0;
+   uint32_t arg_index;
+   uint32_t arg_metadata_index;
+   uint32_t arg_counter_index;
++
++  /* Only a read_write texture has a fence. */
++  bool read_write() const { return read || fenced; }
+ };
+ struct ConstantBufferInfo {
+   ResourceRange range;
+diff --git a/src/airconv/dxbc_converter_basicblock.cpp b/src/airconv/dxbc_converter_basicblock.cpp
+index c270366..b1dcf4c 100644
+--- a/src/airconv/dxbc_converter_basicblock.cpp
++++ b/src/airconv/dxbc_converter_basicblock.cpp
+@@ -94,6 +94,9 @@ llvm::Expected<llvm::BasicBlock *> convert_basicblocks(
+   for (auto &[current, bb] : visit_order) {
+     builder.SetInsertPoint(bb);
+ 
++    for (auto &texture : current->fences)
++      dxbc.FenceTexture(texture);
++    dxbc.StoreFences = &current->store_fences;
+     current->instructions.for_each(dxbc);
+ 
+     if (auto err = std::visit(
+diff --git a/src/airconv/dxbc_converter_cfg.cpp b/src/airconv/dxbc_converter_cfg.cpp
+index 7f3e1e3..abe6c7b 100644
+--- a/src/airconv/dxbc_converter_cfg.cpp
++++ b/src/airconv/dxbc_converter_cfg.cpp
+@@ -1,7 +1,9 @@
+ #include "DXBCParser/ShaderBinary.h"
+ #include "dxbc_converter.hpp"
+ #include "dxbc_instructions.hpp"
++#include <algorithm>
+ #include <memory>
++#include <set>
+ #include <stack>
+ 
+ using namespace microsoft;
+@@ -61,6 +63,154 @@ to_shader_scaler_type(microsoft::D3D10_SB_RESOURCE_RETURN_TYPE type) {
+   assert(0 && "invalid D3D10_SB_RESOURCE_RETURN_TYPE");
+ };
+ 
++/* The blocks the same invocation can run next. Each phase of a hull shader has invocations of its own. */
++static std::vector<BasicBlock *>
++successors(const BasicBlock &bb) {
++  return std::visit(
++      patterns{
++          [](const BasicBlockConditionalBranch &to) { return std::vector{to.true_branch, to.false_branch}; },
++          [](const BasicBlockUnconditionalBranch &to) { return std::vector{to.target}; },
++          [](const BasicBlockSwitch &to) {
++            std::vector<BasicBlock *> all{to.case_default};
++            for (auto &[_, body] : to.cases)
++              all.push_back(body);
++            return all;
++          },
++          [](const BasicBlockCall &to) { return std::vector{to.return_point}; },
++          [](const auto &) { return std::vector<BasicBlock *>{}; },
++      },
++      bb.target
++  );
++}
++
++/* Which blocks the same invocation can run after a block. The block is one of them itself if it is in a loop. */
++class Reachable {
++public:
++  bool
++  operator()(const BasicBlock *from, const BasicBlock *to) {
++    auto [found, added] = all.try_emplace(from);
++    if (added)
++      find(from, found->second);
++    return found->second.contains(to);
++  }
++
++private:
++  static void
++  find(const BasicBlock *bb, std::set<const BasicBlock *> &seen) {
++    std::vector<const BasicBlock *> next{bb};
++    while (!next.empty()) {
++      auto from = next.back();
++      next.pop_back();
++      for (auto after : successors(*from))
++        if (seen.insert(after).second)
++          next.push_back(after);
++    }
++  }
++
++  std::map<const BasicBlock *, std::set<const BasicBlock *>> all;
++};
++
++/**
++ * Fences the textures of the stores in the block where the outermost loop around it ends and one of the blocks in later
++ * can follow. Returns whether it did.
++ */
++static bool
++fence_loop_ends(
++    const std::vector<std::unique_ptr<BasicBlock>> &all_bb, const BasicBlock *bb,
++    const std::vector<AtomicDstOperandUAV> &stores, const std::vector<const BasicBlock *> &later, Reachable &reaches
++) {
++  bool fenced = false;
++  for (auto &from : all_bb) {
++    if (!reaches(bb, from.get()) || !reaches(from.get(), bb))
++      continue;
++    for (auto end : successors(*from)) {
++      if (reaches(end, bb) ||
++          std::none_of(later.begin(), later.end(), [&](auto to) { return end == to || reaches(end, to); }))
++        continue;
++      for (auto &dst : stores) {
++        /* A variable index, which only shader model 5.1 has, can have changed when the loop ends. */
++        auto index = std::get_if<uint32_t>(&dst.index);
++        if (!index)
++          continue;
++        fenced = true;
++        if (std::none_of(end->fences.begin(), end->fences.end(), [&](auto &other) {
++              return other.range_id == dst.range_id && std::get<uint32_t>(other.index) == *index;
++            }))
++          end->fences.push_back(dst);
++      }
++    }
++  }
++  return fenced;
++}
++
++/**
++ * Finds the fences that keep a store before a later store or atomic of the same invocation on the texel. A store that
++ * one can follow gets a fence of its own.
++ *
++ * In a vertex, hull, domain or geometry shader a store in a loop has none. For the stores and atomics after the loop
++ * there is one fence where the outermost loop ends, and those in the loop go without: Metal ends the vertex, object
++ * and mesh functions these shaders become after some 20 ms, and a fence in each turn makes a loop of stores take about
++ * three times as long.
++ */
++static void
++find_store_fences(
++    const std::vector<std::unique_ptr<BasicBlock>> &all_bb, D3D10_SB_TOKENIZED_PROGRAM_TYPE shader_type,
++    ShaderInfo &shader_info
++) {
++  using llvm::air::StoreFence;
++  const bool fence_each_turn = shader_type == D3D11_SB_COMPUTE_SHADER || shader_type == D3D10_SB_PIXEL_SHADER;
++  struct Accesses {
++    std::vector<AtomicDstOperandUAV> stores;
++    bool atomic = false;
++    bool atomic_after_store = false;
++  };
++  std::map<uint32_t, std::map<BasicBlock *, Accesses>> textures;
++
++  for (auto &bb : all_bb) {
++    auto accesses = [&](uint32_t range_id) -> Accesses * {
++      auto type = shader_info.uavMap[range_id].resource_type;
++      if (type == ResourceType::NonApplicable)
++        return nullptr;
++      return &textures[range_id][bb.get()];
++    };
++    auto atomic = [&](const std::variant<AtomicDstOperandUAV, AtomicOperandTGSM> &dst) {
++      auto uav = std::get_if<AtomicDstOperandUAV>(&dst);
++      if (auto found = uav ? accesses(uav->range_id) : nullptr) {
++        found->atomic = true;
++        found->atomic_after_store |= !found->stores.empty();
++      }
++    };
++    bb->instructions.for_each(patterns{
++        [&](const InstStoreUAVTyped &store) {
++          if (auto found = accesses(store.dst.range_id))
++            found->stores.push_back(store.dst);
++        },
++        [&](const InstAtomicBinOp &op) { atomic(op.dst); },
++        [&](const InstAtomicImmCmpExchange &op) { atomic(op.dst_resource); },
++        [](const auto &) {},
++    });
++  }
++
++  Reachable reaches;
++  for (auto &[range_id, blocks] : textures) {
++    auto &uav = shader_info.uavMap[range_id];
++    for (auto &[bb, here] : blocks) {
++      if (here.stores.empty())
++        continue;
++      std::vector<const BasicBlock *> later;
++      for (auto &[other, there] : blocks)
++        if ((!there.stores.empty() || there.atomic) && reaches(bb, other))
++          later.push_back(other);
++      if (!fence_each_turn && reaches(bb, bb)) {
++        uav.fenced |= fence_loop_ends(all_bb, bb, here.stores, later, reaches);
++      } else if (here.atomic_after_store || here.stores.size() > 1 || !later.empty()) {
++        bb->store_fences[range_id] = StoreFence::BeforeWrite;
++        uav.fenced = true;
++      }
++    }
++  }
++}
++
+ std::vector<std::unique_ptr<BasicBlock>>
+ read_control_flow(
+     D3D10ShaderBinary::CShaderCodeParser &Parser, SM50ShaderInternal *sm50_shader, CSignatureParser &inputParser,
+@@ -737,6 +887,7 @@ read_control_flow(
+     call_targets = new_call_targets;
+   }
+ 
++  find_store_fences(all_bb, sm50_shader->shader_type, shader_info);
+   return all_bb;
+ }
+ 
+diff --git a/src/airconv/dxbc_instructions.hpp b/src/airconv/dxbc_instructions.hpp
+index fee440d..7203481 100644
+--- a/src/airconv/dxbc_instructions.hpp
++++ b/src/airconv/dxbc_instructions.hpp
+@@ -25,6 +25,7 @@
+ #include <string_view>
+ #include <variant>
+ #include "packed_variant_list.hpp"
++#include "transforms/drop_texture_fences.hpp"
+ 
+ #define DXASSERT_DXBC(x) assert(x);
+ 
+@@ -842,6 +843,9 @@ public:
+   InstructionList instructions;
+   BasicBlockTarget target;
+   std::string debug_name;
++  /* Set by find_store_fences: the textures whose stores in the block get a fence, and those fenced at its start. */
++  std::map<uint32_t, llvm::air::StoreFence> store_fences;
++  std::vector<AtomicDstOperandUAV> fences;
+ 
+   BasicBlock(const char *name)
+       : instructions(), target(BasicBlockUndefined{}), debug_name(name) {}
+diff --git a/src/airconv/meson.build b/src/airconv/meson.build
+index 6133d85..9ade280 100644
+--- a/src/airconv/meson.build
++++ b/src/airconv/meson.build
+@@ -20,6 +20,7 @@ airconv_src = files([
+  'nt/dxbc_converter_base.cpp',
+  'nt/dxbc_io_helper.cpp',
+  'nt/dxil_converter_base.cpp',
++ 'transforms/drop_texture_fences.cpp',
+  'transforms/lower_16bit_texread.cpp',
+  'transforms/simdgroup_implicit_membarrier.cpp',
+ ])
+diff --git a/src/airconv/nt/dxbc_converter_base.cpp b/src/airconv/nt/dxbc_converter_base.cpp
+index 1f72a51..9e2c039 100644
+--- a/src/airconv/nt/dxbc_converter_base.cpp
++++ b/src/airconv/nt/dxbc_converter_base.cpp
+@@ -1538,6 +1538,15 @@ Converter::operator()(const InstLoadUAVTyped &load) {
+   StoreOperand(load.dst, MaskSwizzle(Value, GetMask(load.dst), Tex->Swizzle));
+ }
+ 
++void
++Converter::FenceTexture(const AtomicDstOperandUAV &DstOp) {
++  if (res.skip_uav_writes)
++    return;
++  auto Tex = LoadTexture(DstOp);
++  if (Tex && Tex->Texture.memory_access == llvm::air::Texture::acesss_readwrite)
++    air.CreateTextureFence(Tex->Texture, Tex->Handle);
++}
++
+ void
+ Converter::operator()(const InstStoreUAVTyped &store) {
+   using namespace llvm::air;
+@@ -1584,6 +1593,8 @@ Converter::operator()(const InstStoreUAVTyped &store) {
+     Address = ir.CreateSelect(OOB, llvm::ConstantInt::getAllOnesValue(Address->getType()), Address);
+ 
+   air.CreateWrite(Tex->Texture, Tex->Handle, Address, ArrayIndex, nullptr, ir.getInt32(0), Value, Tex->GlobalCoherent);
++  if (auto Fence = StoreFences->find(store.dst.range_id); Fence != StoreFences->end())
++    MarkStoreFence(air.CreateTextureFence(Tex->Texture, Tex->Handle), Fence->second);
+ }
+ 
+ llvm::Value *
+diff --git a/src/airconv/nt/dxbc_converter_base.hpp b/src/airconv/nt/dxbc_converter_base.hpp
+index 169f2a3..3237e9f 100644
+--- a/src/airconv/nt/dxbc_converter_base.hpp
++++ b/src/airconv/nt/dxbc_converter_base.hpp
+@@ -158,6 +158,9 @@ public:
+     );
+   }
+ 
++  void FenceTexture(const AtomicDstOperandUAV &DstOp);
++  const std::map<uint32_t, llvm::air::StoreFence> *StoreFences = nullptr; // of the block that is converted
++
+   llvm::Optional<SamplerHandle> LoadSampler(const SrcOperandSampler &SrcOp);
+ 
+   llvm::Optional<BufferResourceHandle> LoadBuffer(const SrcOperandResource &SrcOp);
+diff --git a/src/airconv/transforms/drop_texture_fences.cpp b/src/airconv/transforms/drop_texture_fences.cpp
+new file mode 100644
+index 0000000..8bb28ee
+--- /dev/null
++++ b/src/airconv/transforms/drop_texture_fences.cpp
+@@ -0,0 +1,487 @@
++#include "drop_texture_fences.hpp"
++#include "llvm/ADT/PostOrderIterator.h"
++#include "llvm/ADT/SmallPtrSet.h"
++#include "llvm/Analysis/CFG.h"
++#include "llvm/Analysis/LoopInfo.h"
++#include "llvm/Analysis/ScalarEvolution.h"
++#include "llvm/Analysis/ScalarEvolutionExpressions.h"
++#include "llvm/Analysis/ValueTracking.h"
++#include "llvm/IR/CFG.h"
++#include "llvm/IR/Constants.h"
++#include "llvm/IR/InstIterator.h"
++#include "llvm/IR/Instructions.h"
++#include "llvm/IR/IntrinsicInst.h"
++#include "llvm/IR/Module.h"
++#include "llvm/IR/PatternMatch.h"
++#include <map>
++
++namespace llvm::air {
++
++using namespace PatternMatch;
++
++static constexpr const char *StoreFenceMetadata = "dxmt.store_fence";
++
++/* Before an atomic only: the metadata holds a string. */
++void
++MarkStoreFence(CallInst *Fence, StoreFence Kind) {
++  auto &Context = Fence->getContext();
++  SmallVector<Metadata *, 1> Only;
++  if (Kind == StoreFence::BeforeAtomic)
++    Only.push_back(MDString::get(Context, "atomic"));
++  Fence->setMetadata(StoreFenceMetadata, MDNode::get(Context, Only));
++}
++
++static StringRef
++Callee(const CallInst &Call) {
++  auto *F = Call.getCalledFunction();
++  return F ? F->getName() : "";
++}
++
++static bool
++IsStore(const CallInst &Call) {
++  return Callee(Call).startswith("air.write_texture");
++}
++
++/* A store or an atomic. Those of buffers are store instructions and air.atomic.* */
++static bool
++IsWrite(const CallInst &Call) {
++  return IsStore(Call) || Callee(Call).startswith("air.atomic_");
++}
++
++/**
++ * Whether a function the shader calls stores to a texture or does an atomic on one, or may, as through a pointer to a
++ * function. Seen holds the functions already searched.
++ */
++static bool
++WritesTexture(const Function &F, SmallPtrSetImpl<const Function *> &Seen) {
++  if (!Seen.insert(&F).second)
++    return false;
++  return any_of(instructions(F), [&](const Instruction &I) {
++    auto *Call = dyn_cast<CallInst>(&I);
++    if (!Call || isa<IntrinsicInst>(Call))
++      return false;
++    auto *Called = Call->getCalledFunction();
++    return !Called || IsWrite(*Call) || WritesTexture(*Called, Seen);
++  });
++}
++
++/**
++ * Where a texture handle comes from: an argument of the shader and the constant offsets of the loads from the constant
++ * address space that lead to it. A handle with a slot is the same each time it is loaded. One without, such as an
++ * element of a table at a variable index, may be of any texture.
++ */
++struct Slot {
++  const Argument *Root = nullptr;
++  SmallVector<int64_t, 4> Offsets;
++
++  Slot(const Value *Handle, const DataLayout &DL) {
++    while (auto *Load = dyn_cast<LoadInst>(Handle)) {
++      if (Load->getPointerAddressSpace() != 2)
++        return;
++      int64_t Offset = 0;
++      Handle = GetPointerBaseWithConstantOffset(Load->getPointerOperand(), Offset, DL);
++      Offsets.push_back(Offset);
++    }
++    Root = dyn_cast<Argument>(Handle);
++  }
++
++  bool
++  Same(const Slot &Other) const {
++    return Root && Root == Other.Root && Offsets == Other.Offsets;
++  }
++
++  /* Different descriptors are taken for different textures, as the converter takes two UAVs of a shader. */
++  bool
++  Different(const Slot &Other) const {
++    return Root && Other.Root && !Same(Other);
++  }
++};
++
++/* The stores and atomics one thread can run after the store with no other fence of the texture in between. */
++static SmallPtrSet<CallInst *, 8>
++WritesAfter(CallInst *Store, unsigned StoreFence, const DataLayout &DL) {
++  SmallPtrSet<CallInst *, 8> Found;
++  SmallPtrSet<BasicBlock *, 16> Seen;
++  SmallVector<BasicBlock *, 8> Next;
++  Slot Texture(Store->getArgOperand(0), DL);
++
++  auto Scan = [&](BasicBlock &Block, BasicBlock::iterator From) {
++    for (auto &I : make_range(From, Block.end())) {
++      auto *Call = dyn_cast<CallInst>(&I);
++      if (!Call)
++        continue;
++      if (IsWrite(*Call))
++        Found.insert(Call);
++      else if (Callee(*Call).startswith("air.fence_texture") && !Call->getMetadata(StoreFence) &&
++               Texture.Same(Slot(Call->getArgOperand(0), DL)))
++        return;
++    }
++    for (auto *Successor : successors(&Block))
++      if (Seen.insert(Successor).second)
++        Next.push_back(Successor);
++  };
++
++  Scan(*Store->getParent(), std::next(Store->getIterator()));
++  while (!Next.empty()) {
++    auto *Block = Next.pop_back_val();
++    Scan(*Block, Block->begin());
++  }
++  return Found;
++}
++
++namespace {
++class Texels {
++public:
++  Texels(ScalarEvolution &SE, LoopInfo &LI, const DataLayout &DL) : SE(SE), LI(LI), DL(DL) {}
++
++  ~Texels() {
++    for (auto *Element : Elements)
++      Element->eraseFromParent();
++  }
++
++  /* Whether B's texel is another than A's each time B runs after A. */
++  bool
++  Apart(CallInst *A, CallInst *B) {
++    SmallVector<Loop *, 4> Common, Other;
++    for (auto *L = LI.getLoopFor(A->getParent()); L; L = L->getParentLoop())
++      (L->contains(B->getParent()) ? Common : Other).push_back(L);
++    for (auto *L = LI.getLoopFor(B->getParent()); L; L = L->getParentLoop())
++      if (!L->contains(A->getParent()))
++        Other.push_back(L);
++    if (A == B && Common.empty())
++      return false;
++
++    /* The coordinates that stay the same in the loops only one of the two is in. */
++    SmallVector<std::pair<const SCEV *, const SCEV *>, 4> Pairs;
++    for (auto [CoordA, CoordB] : zip(Coordinates(A), Coordinates(B)))
++      if (CoordA && CoordB && FixedIn(CoordA, Other) && FixedIn(CoordB, Other))
++        Pairs.push_back({CoordA, CoordB});
++
++    /* A coordinate differs in one turn of the loops they share. */
++    if (A != B && none_of(Pairs, [&](auto &Pair) { return Unequal(Pair.first, Pair.second); }))
++      return false;
++    /* One that no loop changes differs in any two turns. */
++    if (any_of(Pairs, [&](auto &Pair) {
++          return FixedIn(Pair.first, Common) && FixedIn(Pair.second, Common) && Unequal(Pair.first, Pair.second);
++        }))
++      return true;
++    if (Common.size() == 1 && ApartInEachTurn(Common[0], Pairs))
++      return true;
++    /* Or two turns differ in one of the loops, and a coordinate that only this loop changes differs with it. */
++    return all_of(Common, [&](Loop *L) {
++      return any_of(Pairs, [&](auto &Pair) {
++        auto *StepA = Step(Pair.first, L, Common), *StepB = Step(Pair.second, L, Common);
++        if (!StepA || StepA != StepB)
++          return false;
++        auto *Distance = dyn_cast<SCEVConstant>(SE.getMinusSCEV(Pair.first, Pair.second));
++        return Distance && (Distance->isZero() || Distance->getAPInt().srem(StepA->getAPInt()) != 0);
++      });
++    });
++  }
++
++private:
++  ScalarEvolution &SE;
++  LoopInfo &LI;
++  const DataLayout &DL;
++  std::map<std::pair<Value *, unsigned>, const SCEV *> Components;
++  SmallVector<Instruction *, 8> Elements;
++
++  bool
++  FixedIn(const SCEV *S, ArrayRef<Loop *> Loops) {
++    return all_of(Loops, [&](Loop *L) { return SE.isLoopInvariant(S, L); });
++  }
++
++  /**
++   * What each turn of L adds to the coordinate, a constant, or null where another of the loops changes it as well.
++   * 32 bits come around to a texel again after 2^32 / step turns, or half as many if the two start apart. A thread does
++   * not take that many with a step of 16, and with a longer one the loop has to be known to take fewer.
++   */
++  const SCEVConstant *
++  Step(const SCEV *S, Loop *L, ArrayRef<Loop *> Loops) {
++    auto *Sum = dyn_cast<SCEVAddRecExpr>(S);
++    if (!Sum || Sum->getLoop() != L || !Sum->isAffine())
++      return nullptr;
++    auto *Each = dyn_cast<SCEVConstant>(Sum->getStepRecurrence(SE));
++    if (!Each || Each->isZero())
++      return nullptr;
++    const uint64_t Size = Each->getAPInt().abs().getZExtValue(), Turns = SE.getSmallConstantMaxTripCount(L);
++    if (Size > 16 && (!Turns || Size * Turns > INT32_MAX))
++      return nullptr;
++    for (auto *Outer : Loops)
++      if (Outer != L && !SE.isLoopInvariant(Sum->getStart(), Outer))
++        return nullptr;
++    return Each;
++  }
++
++  /**
++   * Whether a coordinate differs in any two turns of a loop of few turns, told by its value in each. This is for texels
++   * that no fixed step leads to, as the four that FidelityFX SPD takes with `uint2(i & 1, i >> 1) * 8`.
++   */
++  bool
++  ApartInEachTurn(Loop *L, ArrayRef<std::pair<const SCEV *, const SCEV *>> Pairs) {
++    unsigned Turns = SE.getSmallConstantMaxTripCount(L);
++    if (!Turns || Turns > 16)
++      return false;
++    auto In = [&](const SCEV *S, unsigned Turn) {
++      LoopToScevMapT Map;
++      Map[L] = SE.getConstant(APInt(32, Turn));
++      return SCEVLoopAddRecRewriter::rewrite(S, Map, SE);
++    };
++    for (unsigned Later = 1; Later < Turns; Later++)
++      for (unsigned Turn = 0; Turn < Later; Turn++)
++        if (none_of(Pairs, [&](auto &Pair) {
++              auto *First = In(Pair.first, Turn), *Second = In(Pair.second, Later);
++              return SE.isLoopInvariant(First, L) && SE.isLoopInvariant(Second, L) && Unequal(First, Second);
++            }))
++          return false;
++    return true;
++  }
++
++  /* InstCombine writes a sum without a carry as an or, which ScalarEvolution follows only below the lowest set bit. */
++  bool
++  IsSum(Value *V, Value *&A, Value *&B) {
++    return match(V, m_Add(m_Value(A), m_Value(B))) ||
++           (match(V, m_Or(m_Value(A), m_Value(B))) && haveNoCommonBitsSet(A, B, DL));
++  }
++
++  /* ScalarEvolution does not look into the elements a sum takes from a vector, nor out of the loop they are taken
++     in. */
++  const SCEV *
++  Scalar(Value *V) {
++    auto Seen = Components.find({V, 0});
++    if (Seen != Components.end())
++      return Seen->second;
++    Value *A, *B;
++    ConstantInt *At;
++    const SCEV *Found = nullptr;
++    if (match(V, m_ExtractElt(m_Value(A), m_ConstantInt(At))) && !isa<Constant>(A))
++      Found = Component(A, At->getZExtValue());
++    else if (IsSum(V, A, B))
++      Found = SE.getAddExpr(Scalar(A), Scalar(B));
++    if (!Found)
++      Found = SE.getSCEV(V);
++    Components[{V, 0}] = Found;
++    return Found;
++  }
++
++  /**
++   * ScalarEvolution knows no vectors: an element of one that is not followed further is the value that extracts it, or
++   * one that does while the analysis runs. ScalarEvolution takes a value outside a loop for one the loop does not
++   * change, so an extract after the loop V is in does not stand for V.
++   */
++  const SCEV *
++  Element(Value *V, unsigned I) {
++    auto *Def = dyn_cast<Instruction>(V);
++    auto *Home = Def ? LI.getLoopFor(Def->getParent()) : nullptr;
++    for (auto *User : V->users())
++      if (match(User, m_ExtractElt(m_Specific(V), m_SpecificInt(I))) &&
++          LI.getLoopFor(cast<Instruction>(User)->getParent()) == Home)
++        return SE.getSCEV(User);
++    auto &Block = Def ? *Def->getParent() : cast<Argument>(V)->getParent()->getEntryBlock();
++    auto *Before = Def && !isa<PHINode>(Def) ? Def->getNextNode() : &*Block.getFirstInsertionPt();
++    Elements.push_back(
++        ExtractElementInst::Create(V, ConstantInt::get(Type::getInt32Ty(V->getContext()), I), "", Before)
++    );
++    return SE.getSCEV(Elements.back());
++  }
++
++  const SCEV *
++  Component(Value *V, unsigned I) {
++    auto Seen = Components.find({V, I});
++    if (Seen != Components.end())
++      return Seen->second;
++    auto *Found = Follow(V, I);
++    Components[{V, I}] = Found;
++    return Found;
++  }
++
++  const SCEV *
++  Follow(Value *V, unsigned I) {
++    if (auto *C = dyn_cast<Constant>(V)) {
++      auto *Element = C->getAggregateElement(I);
++      return Element ? SE.getSCEV(Element) : nullptr;
++    }
++    Value *A, *B;
++    ConstantInt *At;
++    if (match(V, m_InsertElt(m_Value(A), m_Value(B), m_ConstantInt(At))))
++      return At->equalsInt(I) ? Scalar(B) : Component(A, I);
++    if (auto *Shuffle = dyn_cast<ShuffleVectorInst>(V)) {
++      int From = Shuffle->getMaskValue(I);
++      int Size = cast<FixedVectorType>(Shuffle->getOperand(0)->getType())->getNumElements();
++      if (From < 0)
++        return nullptr;
++      return From < Size ? Component(Shuffle->getOperand(0), From) : Component(Shuffle->getOperand(1), From - Size);
++    }
++    bool Sum = IsSum(V, A, B);
++    if (Sum || match(V, m_Mul(m_Value(A), m_Value(B))) || match(V, m_Shl(m_Value(A), m_Value(B)))) {
++      auto *Left = Component(A, I), *Right = Component(B, I);
++      if (!Left || !Right)
++        return nullptr;
++      if (Sum)
++        return SE.getAddExpr(Left, Right);
++      if (cast<BinaryOperator>(V)->getOpcode() == Instruction::Mul)
++        return SE.getMulExpr(Left, Right);
++      /* InstCombine writes a product with a power of two as a shift. */
++      if (auto *Bits = dyn_cast<SCEVConstant>(Right); Bits && Bits->getAPInt().ult(32))
++        return SE.getMulExpr(Left, SE.getConstant(APInt(32, 1) << Bits->getAPInt()));
++    }
++    if (auto *Masked = LowBits(V, I))
++      return Masked;
++    return Element(V, I);
++  }
++
++  /**
++   * LowBits and Unequal are for a thread that takes its texels from masked coordinates, as FidelityFX SPD does with
++   * `group * 32 | (x & 31)` and `group * 32 | ((x + 16) & 31)`.
++   *
++   * LowBits is an element of x & (2^n - 1), as ScalarEvolution writes that of a scalar, or of an or with bits above it.
++   * IsSum does not see such an or where another element of the vector is unused.
++   */
++  const SCEV *
++  LowBits(Value *V, unsigned I) {
++    Value *A, *B;
++    if (match(V, m_Or(m_Value(A), m_Value(B)))) {
++      auto *Left = Component(A, I), *Right = Component(B, I);
++      auto Below = [&](const SCEV *Low, const SCEV *High) {
++        return SE.getUnsignedRangeMax(Low).getActiveBits() <= SE.GetMinTrailingZeros(High);
++      };
++      if (Left && Right && (Below(Left, Right) || Below(Right, Left)))
++        return SE.getAddExpr(Left, Right);
++    } else if (match(V, m_And(m_Value(A), m_Value(B)))) {
++      auto *Left = Component(A, I);
++      auto *Mask = dyn_cast_or_null<SCEVConstant>(Component(B, I));
++      if (Left && Mask && Mask->getAPInt().isMask() && !Mask->getAPInt().isAllOnes())
++        return SE.getZeroExtendExpr(
++            SE.getTruncateExpr(Left, IntegerType::get(V->getContext(), Mask->getAPInt().countTrailingOnes())),
++            Mask->getType()
++        );
++    }
++    return nullptr;
++  }
++
++  /* Whether the values are a constant other than 0 apart, or equal but for low bits of values that are. */
++  bool
++  Unequal(const SCEV *A, const SCEV *B) {
++    auto *Distance = SE.getMinusSCEV(A, B);
++    if (auto *C = dyn_cast<SCEVConstant>(Distance))
++      return !C->isZero();
++    auto *Sum = dyn_cast<SCEVAddExpr>(Distance);
++    if (!Sum || Sum->getNumOperands() != 2)
++      return false;
++    const SCEVZeroExtendExpr *Low[2] = {};
++    for (auto *Part : Sum->operands()) {
++      auto *Negative = dyn_cast<SCEVMulExpr>(Part);
++      if (Negative && Negative->getNumOperands() == 2 && Negative->getOperand(0)->isAllOnesValue())
++        Low[1] = dyn_cast<SCEVZeroExtendExpr>(Negative->getOperand(1));
++      else
++        Low[0] = dyn_cast<SCEVZeroExtendExpr>(Part);
++    }
++    return Low[0] && Low[1] && Low[0]->getOperand()->getType() == Low[1]->getOperand()->getType() &&
++           Unequal(Low[0]->getOperand(), Low[1]->getOperand());
++  }
++
++  /**
++   * The index the shader gives for a typed buffer. The converter adds the view's first element, the low half of the
++   * metadata after the handle, and passes -1 for an index past the view, where there is no texel. Two accesses through
++   * one register have the same first element, so they are on the same texel only if their indices are equal.
++   */
++  Value *
++  ElementIndex(const Value *Handle, Value *Position) {
++    Value *Inside, *A, *B, *Metadata;
++    if (match(Position, m_Select(m_Value(), m_Value(Inside), m_AllOnes())))
++      Position = Inside;
++    if (!IsSum(Position, A, B))
++      return Position;
++    Slot Texture(Handle, DL);
++    auto IsFirst = [&](Value *V) {
++      if (!match(V, m_Trunc(m_Value(Metadata))) || !isa<LoadInst>(Metadata) || !Texture.Root)
++        return false;
++      Slot Other(Metadata, DL);
++      if (!Other.Root)
++        return false;
++      Other.Offsets[0] -= sizeof(uint64_t);
++      return Other.Same(Texture);
++    };
++    return IsFirst(B) ? A : IsFirst(A) ? B : Position;
++  }
++
++  /**
++   * The coordinates of a store or an atomic and, of an array, its layer, which AIRBuilder::CreateWrite, CreateAtomicRMW
++   * and CreateAtomicCmpXchg pass right after the handle. Null is one the analysis does not follow.
++   */
++  SmallVector<const SCEV *, 4>
++  Coordinates(CallInst *Write) {
++    SmallVector<const SCEV *, 4> All;
++    auto *Position = Write->getArgOperand(1);
++    if (Callee(*Write).contains("_texture_buffer"))
++      Position = ElementIndex(Write->getArgOperand(0), Position);
++    if (auto *Vector = dyn_cast<FixedVectorType>(Position->getType()))
++      for (unsigned I = 0; I < Vector->getNumElements(); I++)
++        All.push_back(Component(Position, I));
++    else
++      All.push_back(Scalar(Position));
++    if (auto *Layer = Write->getArgOperand(2); Layer->getType()->isIntegerTy())
++      All.push_back(Scalar(Layer));
++    return All;
++  }
++};
++} // namespace
++
++static SmallVector<CallInst *, 8>
++NeedlessFences(Function &F, ArrayRef<CallInst *> Fences, unsigned StoreFence, FunctionAnalysisManager &AM) {
++  SmallPtrSet<const Function *, 8> Seen;
++  for (auto &I : instructions(F)) {
++    auto *Call = dyn_cast<CallInst>(&I);
++    if (!Call || isa<IntrinsicInst>(Call))
++      continue;
++    /* Which texels a function of the module writes is not followed. */
++    auto *Called = Call->getCalledFunction();
++    if (!Called || WritesTexture(*Called, Seen))
++      return {};
++  }
++  auto &LI = AM.getResult<LoopAnalysis>(F);
++  /* An irreducible cycle is no loop to LoopInfo. */
++  ReversePostOrderTraversal<Function *> Order(&F);
++  if (containsIrreducibleCFG<BasicBlock *>(Order, LI))
++    return {};
++
++  auto &DL = F.getParent()->getDataLayout();
++  Texels Texels(AM.getResult<ScalarEvolutionAnalysis>(F), LI, DL);
++  SmallVector<CallInst *, 8> Found;
++  for (auto *Fence : Fences) {
++    auto *Store = dyn_cast_or_null<CallInst>(Fence->getPrevNonDebugInstruction());
++    if (!Store || !IsStore(*Store) || Store->getArgOperand(0) != Fence->getArgOperand(0))
++      continue;
++    Slot Texture(Store->getArgOperand(0), DL);
++    bool AtomicsOnly = Fence->getMetadata(StoreFence)->getNumOperands() != 0;
++    if (none_of(WritesAfter(Store, StoreFence, DL), [&](CallInst *Later) {
++          return !(AtomicsOnly && IsStore(*Later)) && !Texture.Different(Slot(Later->getArgOperand(0), DL)) &&
++                 !Texels.Apart(Store, Later);
++        }))
++      Found.push_back(Fence);
++  }
++  return Found;
++}
++
++PreservedAnalyses
++DropTextureFencesPass::run(Function &F, FunctionAnalysisManager &AM) {
++  auto StoreFence = F.getContext().getMDKindID(StoreFenceMetadata);
++  SmallVector<CallInst *, 8> Fences;
++  for (auto &I : instructions(F))
++    if (I.getMetadata(StoreFence))
++      Fences.push_back(cast<CallInst>(&I));
++  if (Fences.empty())
++    return PreservedAnalyses::all();
++
++  auto Needless = NeedlessFences(F, Fences, StoreFence, AM);
++  for (auto *Fence : Fences)
++    Fence->setMetadata(StoreFence, nullptr);
++  for (auto *Fence : Needless)
++    Fence->eraseFromParent();
++
++  PreservedAnalyses Preserved;
++  Preserved.preserveSet<CFGAnalyses>();
++  return Preserved;
++}
++
++} // namespace llvm::air
+diff --git a/src/airconv/transforms/drop_texture_fences.hpp b/src/airconv/transforms/drop_texture_fences.hpp
+new file mode 100644
+index 0000000..14396c2
+--- /dev/null
++++ b/src/airconv/transforms/drop_texture_fences.hpp
+@@ -0,0 +1,28 @@
++#pragma once
++#include "llvm/IR/PassManager.h"
++
++namespace llvm::air {
++
++/* The later accesses of a thread to the texture for which a store has a fence after it. */
++enum class StoreFence {
++  BeforeAtomic,
++  BeforeWrite, // a store or an atomic
++};
++
++/* Lets DropTextureFencesPass drop the fence, which directly follows the store. */
++void MarkStoreFence(CallInst *Fence, StoreFence Kind);
++
++/**
++ * Drops the marked fences that no later access needs: one after a store stays only if a later access of its kind by the
++ * same thread can name the same texel, or if the pass cannot tell. The converter has one after each store that such an
++ * access can follow (find_store_fences), but most threads take texels of their own, as a downsampler does, and a fence
++ * makes the thread wait for the store.
++ *
++ * The converter's other fences stay, and a marked one is not needed where one of those follows before the texture's
++ * next store or atomic. The marks are removed.
++ */
++class DropTextureFencesPass : public PassInfoMixin<DropTextureFencesPass> {
++public:
++  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
++};
++} // namespace llvm::air

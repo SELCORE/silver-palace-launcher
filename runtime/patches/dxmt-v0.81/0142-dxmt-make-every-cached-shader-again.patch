@@ -1,0 +1,18 @@
+dxmt: make every cached shader again.
+
+The patches before this one change the code that airconv makes, so what an older build
+left in the shader cache must not be used. Count this up with the next such change.
+
+diff --git a/src/dxmt/dxmt_shader_cache.hpp b/src/dxmt/dxmt_shader_cache.hpp
+index 2994cc3..9ffe546 100644
+--- a/src/dxmt/dxmt_shader_cache.hpp
++++ b/src/dxmt/dxmt_shader_cache.hpp
+@@ -7,7 +7,7 @@ namespace dxmt {
+ 
+ // FineWine: its patches change what airconv makes, so shaders cached by a build without them
+ // (or with fewer of them) must not be used: the last two digits count those patches
+-constexpr int kDXMTShaderCacheVersion = AIRCONV_VERSION * 100 + 3;
++constexpr int kDXMTShaderCacheVersion = AIRCONV_VERSION * 100 + 4;
+ 
+ class ShaderCache {
+ public:

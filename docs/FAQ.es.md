@@ -76,7 +76,7 @@ Sí. Copia la carpeta del juego al Mac, por ejemplo con un disco externo, y elí
 
 ### 8. Ya tengo CrossOver o Whisky. ¿Pasa algo?
 
-No. Este lanzador usa su propio Wine y su propio entorno de Windows, y **Forzar salida** solo cierra sus propios procesos. Eso sí, no encuentra solo un juego instalado en otra app. Para traerlo, usa **Juego > Importar carpeta del juego…**.
+No. Este lanzador usa su propio Wine y su propio entorno de Windows, y **Forzar salida** solo cierra sus propios procesos. Si ya descargaste el juego allí, **Juego > Buscar un juego ya descargado…** lo encuentra y lo trae. También busca en discos externos.
 
 ### 9. ¿Dónde se guardan los archivos?
 
@@ -92,8 +92,8 @@ En **Espacio > Carpeta de datos** ves cuánto ocupa y con **Mostrar en Finder** 
 
 - Descarga `SilverPalaceLauncher.dmg` de la [página de versiones](https://github.com/SELCORE/silver-palace-launcher/releases/latest), ábrelo y arrastra la app a **Aplicaciones**.
 - Ábrela desde Aplicaciones. Si macOS la bloquea, mira la siguiente pregunta.
-- Elige tu idioma y luego **Configuración rápida (recomendada)**.
-- Pulsa en orden el botón grande de abajo a la derecha: **Preparar** → **Descargar** → **Descargar juego** → **Jugar**. Su nombre siempre indica el siguiente paso.
+- Pulsa **Instalar** una vez. Usa los ajustes recomendados para tu Mac y lo descarga todo, también el juego. Al pulsarlo aceptas también la licencia de D3DMetal de Apple, que puedes leer justo debajo del botón.
+- Acepta tú las condiciones de la empresa del juego e inicia sesión cuando te lo pida. Cuando el botón diga **Jugar**, ya puedes jugar.
 
 Hay una guía con imágenes en [Empieza aquí](START.es.md).
 
@@ -107,9 +107,9 @@ La app no está notarizada, así que macOS la bloquea una vez. Es normal.
 
 Si dice que la app está dañada, bórrala y descarga otra vez el dmg de la página de versiones.
 
-### 12. ¿Configuración rápida o personalizada?
+### 12. ¿Necesito la configuración personalizada?
 
-Elige **Configuración rápida (recomendada)**. Empieza enseguida con los valores recomendados. **Configuración personalizada** es para quien quiera elegir desde el principio el motor gráfico, DirectX, el comportamiento al jugar y los controles. En ambos casos puedes cambiarlo todo después en los ajustes.
+No. **Instalar** ya usa los ajustes recomendados para tu Mac. **Configuración personalizada**, justo debajo, es para quien quiera elegir desde el principio el motor gráfico, DirectX, el comportamiento al jugar y los controles. En ambos casos puedes cambiarlo todo después en los ajustes.
 
 ### 13. La preparación (entorno de Windows) se atasca o da un error de kernel32.dll
 
@@ -513,7 +513,7 @@ El DualSense funciona en el juego, está comprobado. El juego ve todos los mando
 
 - Mira la conexión en **Ajustes del Sistema > Bluetooth**, desconéctalo y conéctalo otra vez
 - Cierra el juego e inícialo con el mando conectado
-- Comprueba en **Avanzado** > Wine que Silver Wine sea sp11 o posterior
+- Comprueba en **Avanzado** > Wine que Silver Wine sea sp17 o posterior
 - Activa **Juego > Mando > Compatibilidad de mando (leer con SDL)** y reinicia el juego
 - Cierra los programas de reasignación de botones y Steam
 

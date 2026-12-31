@@ -1,0 +1,42 @@
+d3d11: Retain a keyed mutex's event until the encoder waits on or signals it.
+from github.com/athei/dxmt 4f88a62 by Alexander Theißen
+
+AcquireSync and ReleaseSync queued their wait and signal with the keyed
+mutex's shared event as a plain handle; the encoder thread retained it
+only when it ran the operation. A resource released and destroyed in the
+meantime released its keyed mutex and with it the last reference to the
+event, and the encoder then signaled freed memory: an
+NSInvalidArgumentException from -[IOGPUMetalCommandBuffer
+encodeSignalEvent:value:] in a process that opens a shared texture,
+releases its keyed mutex and lets the texture go.
+
+The queued operation now holds a reference of its own, as Signal and
+Wait do with an ID3D11Fence's event.
+
+
+diff --git a/src/d3d11/d3d11_context_imm.cpp b/src/d3d11/d3d11_context_imm.cpp
+index 90e0703..a7a70cc 100644
+--- a/src/d3d11/d3d11_context_imm.cpp
++++ b/src/d3d11/d3d11_context_imm.cpp
+@@ -674,7 +674,9 @@ public:
+     return resource->keyedMutex()->acquire(
+         [&](uint64_t fence) {
+           InvalidateCurrentPass(true);
+-          EmitOP([event = resource->keyedMutex()->sharedEvent(), fence](ArgumentEncodingContext &enc) mutable {
++          // retained: the resource and its keyed mutex can go before the encoder runs this
++          EmitOP([event = WMT::Reference<WMT::Event>(resource->keyedMutex()->sharedEvent()),
++                  fence](ArgumentEncodingContext &enc) mutable {
+             enc.waitEvent(std::move(event), fence);
+           });
+           Flush();
+@@ -691,7 +693,9 @@ public:
+     return resource->keyedMutex()->release(
+         [&](uint64_t fence) {
+           InvalidateCurrentPass(true);
+-          EmitOP([event = resource->keyedMutex()->sharedEvent(), fence](ArgumentEncodingContext &enc) mutable {
++          // retained: the resource and its keyed mutex can go before the encoder runs this
++          EmitOP([event = WMT::Reference<WMT::Event>(resource->keyedMutex()->sharedEvent()),
++                  fence](ArgumentEncodingContext &enc) mutable {
+             enc.signalEvent(std::move(event), fence);
+           });
+           Flush();

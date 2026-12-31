@@ -1,0 +1,81 @@
+name: dxmt
+# Builds DXMT with runtime/build-wine.sh (its patches included) and runs runtime/test/dxmt-fixes.sh with it, in the
+# published Wine. The same tests run in that Wine as it is first, only to compare: there they may fail.
+# The runner's GPU is a virtual one that hangs on every shader, so most tests are skipped here. Run dxmt-fixes.sh on a Mac.
+on:
+  push:
+    branches: ["**"]
+    paths: ["runtime/patches/dxmt-*/**", "runtime/test/dxmt-fixes*", ".github/workflows/dxmt.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dxmt-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dxmt:
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      DXMT_VER: v0.81
+      WORK: ${{ github.workspace }}/wine-work
+      DXMT_WINE: ${{ github.workspace }}/wine
+      WINE_TAG: wine-sp16
+      WINE_SHA256: 859b8eb6385fc396547b41a376679156161f074187a1f29e0ca0c5304e821926
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Published Wine
+        run: |
+          gh release download "$WINE_TAG" -p 'silver-wine-*.tar.xz' -O wine.tar.xz
+          echo "$WINE_SHA256  wine.tar.xz" | shasum -a 256 -c
+          tar -xJf wine.tar.xz && rm wine.tar.xz
+          brew install mingw-w64
+          sudo softwareupdate --install-rosetta --agree-to-license || true
+          sysctl -n machdep.cpu.brand_string; system_profiler SPDisplaysDataType
+
+      - name: The tests in the published Wine
+        continue-on-error: true
+        timeout-minutes: 45
+        run: runtime/test/dxmt-fixes.sh wine
+
+      - name: Metal toolchain
+        run: xcrun -sdk macosx metal --version 2>/dev/null || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Restore LLVM
+        id: llvm
+        uses: actions/cache/restore@v4
+        with:
+          path: wine-work/llvm-darwin
+          key: dxmt-llvm-15.0.7-x86_64
+
+      - name: Build DXMT
+        run: DXMT_XCODE="$(xcode-select -p)" runtime/build-wine.sh dxmt
+
+      # saved also when DXMT does not build: LLVM takes far longer
+      - name: Save LLVM
+        if: always() && steps.llvm.outputs.cache-hit != 'true' && hashFiles('wine-work/llvm-darwin/lib/libLLVMCore.a') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: wine-work/llvm-darwin
+          key: dxmt-llvm-15.0.7-x86_64
+
+      - name: The tests with this DXMT
+        timeout-minutes: 45
+        run: |
+          cp wine-work/dxmt-install/x86_64-windows/*.dll wine/lib/wine/x86_64-windows/
+          cp wine-work/dxmt-install/x86_64-unix/winemetal.so wine/lib/wine/x86_64-unix/
+          runtime/test/dxmt-fixes.sh wine
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dxmt
+          path: |
+            wine-work/dxmt-install
+            wine-work/*.log
+          if-no-files-found: ignore
+          retention-days: 14

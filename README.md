@@ -67,9 +67,11 @@ no reports yet for: macOS 26.3-26.5, 8 GB macs, plain M1 and M2, and fps + memor
 
 the window copies the layout of my azur promilia launcher. on top is the official launcher's own background art (or the hero video from the official site, muted, if you turn that on in settings > general). the bar at the bottom has a status card, the title, one big button and **Settings**. art and video come from the official sources and only get saved on your mac, they're not in this repo or in releases.
 
-first launch asks for a language. you get the 12 the game ships (korean, english, japanese, simplified + traditional chinese, thai, french, german, spanish, russian, portuguese, indonesian), with your mac's language picked already (or english). change it later in settings > general.
+it opens in your mac's language. there are 12, the ones the game ships (korean, english, japanese, simplified + traditional chinese, thai, french, german, spanish, russian, portuguese, indonesian). switch at the top of the first screen or later in settings > general.
 
-the big button takes you through it:
+press **Install** once. it puts in the recommended settings for your mac, gets rosetta 2 if it's missing, wine and D3DMetal (pressing it accepts apple's license for that, the link is right below the button) and goes straight on to the game download. you only accept the game company's terms and log in yourself. want to pick things yourself first? **Custom setup** is under the button. already have the game somewhere? **Already have it…** is there too.
+
+if it gets cut off, the big button at the bottom right shows the next step:
 1. **Set Up** - downloads silver wine (~295 MB) and makes the windows environment
 2. **Download** - gets the pc installer from the [official site](https://silverpalace.elementagames.com), runs it in wine to install the official launcher, then goes straight to step 3. the installer is kept in the launcher's own data folder, not Downloads, so macOS never asks for folder access. click through the installer window and accept its terms yourself
 3. **Download Game** - the official launcher downloads the game (~42 GB) in the background with its window hidden. progress is on the left card
@@ -136,7 +138,7 @@ on macs with 16 GB or less, D3DMetal would tell the game it can use about two th
 ## command line
 
 ```
-./build-app.sh                         # build/Silver Palace Launcher.app
+./build-app.sh                         # build/app.noindex/Silver Palace Launcher.app
 ./silverctl.sh setup                   # wine runtime + windows environment + D3DMetal (if found)
 ./silverctl.sh install-runtime         # swap wine in place for this launcher's silver wine
 ./silverctl.sh get-game [--force]      # download button: official installer (if needed), install, then game-update
@@ -170,7 +172,7 @@ settings:
 
 ## wine runtime
 
-the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp16`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp16` release (and `wine-sp16-lite` for slower macs). the launcher checks its SHA-256 before installing.
+the launcher uses one wine: silver wine (`silver-wine-cx26.3.0-dxmt0.81-sp17`), built just for this game from crossover 26.3 sources with DXMT 0.81 and the ACE patches below. it's built on a mac with `runtime/release-wine-mac.sh` and published as the `wine-sp17` release (and `wine-sp17-lite` for slower macs). the launcher checks its SHA-256 before installing.
 
 what changed over time:
 - sp3: a game window you can't see (behind other windows, or screen locked) draws at most 60 fps, same as a visible one on a 60 Hz display. on the title screen behind another window that saved ~0.8 cpu core
@@ -181,6 +183,7 @@ what changed over time:
 - sp14: in a fullscreen game the pointer stays 2 pt inside the screen edges, so hot corners don't fire. new processes start with posix_spawn instead of fork (fork froze the game + its sound for up to 0.25 s when it started a web helper), and the game's audio buffer is at least 60 ms with a fade instead of a click if it runs dry
 - sp15: dx11 (dxmt) burns way less cpu at the title: dxmt waits on an event instead of spinning on a not-ready query, and a thread that keeps yielding gets a tiny sleep. 325% -> 165% cpu on my mac, no change on d3dmetal
 - sp16: a thread that gets killed at a bad moment doesn't leave a lock behind anymore (the game could hang, crash or stay behind after quitting), short timed waits wake up on time so frame timing is steadier, and dxmt is 0.81 now
+- sp17: controllers connected after the game started are found, dx11 has more dxmt fixes, waits on events and timers come back on time (up to 2 ms late before), and ~60 rare hangs and crashes are gone
 
 how swapping works:
 - `install-runtime` replaces the wine in `wine/` in place. it refuses while the game, the official launcher or any other wine program is running, and puts the old wine back if the swap fails
