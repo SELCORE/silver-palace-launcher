@@ -1,0 +1,5 @@
+- Trois problèmes avec « Afficher le jeu sous l'encoche » activé sont corrigés.
+- Si vous quittiez le jeu et le relanciez aussitôt, l'écran pouvait reprendre toute sa hauteur pendant le démarrage du jeu.
+- Parfois, la résolution du jeu ne passait pas à la hauteur sous l'encoche.
+- Quand le jeu redémarrait après une mise à jour, sa résolution pouvait ne pas correspondre à l'écran.
+- Si l'image est bizarre avec le réglage de l'encoche, dites-le-nous.

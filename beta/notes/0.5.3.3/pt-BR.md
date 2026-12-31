@@ -1,0 +1,5 @@
+- Corrigimos três problemas com “Mostrar o jogo abaixo do notch” ativado.
+- Se você fechasse o jogo e abrisse de novo logo em seguida, a tela podia voltar à altura total enquanto o jogo iniciava.
+- Às vezes a resolução do jogo não mudava para a altura abaixo do notch.
+- Quando o jogo reiniciava depois de uma atualização, a resolução podia não combinar com a tela.
+- Se a tela ficar estranha com a opção do notch, avise a gente.
