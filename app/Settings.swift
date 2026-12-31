@@ -75,6 +75,7 @@ struct FoldRows<Content: View>: View {
 struct SettingsPanel: View {
     @ObservedObject var r: Runner
     @State var showFindGame = false
+    @State var showPadCheck = false
     @Binding var motionBackground: Bool
     let close: () -> Void
     var height: CGFloat = 440      // 테스트가 칸 전체를 한 장에 그릴 때만 늘려요
@@ -488,6 +489,9 @@ struct SettingsPanel: View {
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Toggle("컨트롤러 호환 (SDL로 읽기)", isOn: r.toggle("pad_sdl"))
+                Button("컨트롤러 확인…") { showPadCheck = true }
+                    .disabled(r.gameRunning).help(r.gameRunning ? "게임을 끈 뒤에 열 수 있어요" : "")
+                    .sheet(isPresented: $showPadCheck) { PadCheckSheet(r: r) }
             } header: {
                 Text("컨트롤러")
             } footer: {

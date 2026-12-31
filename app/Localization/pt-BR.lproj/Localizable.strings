@@ -531,7 +531,7 @@
 "4K 모니터에서 게임이 8K로 그려져요" = "Em um monitor 4K o jogo renderiza em 8K";
 "설정 > 그래픽에서 ‘Retina 해상도’를 꺼 주세요. 0.3.21부터는 macOS 화면 배율이 1배면 저절로 꺼져요." = "Desligue \"Resolução Retina\" em Ajustes > Gráficos. Desde a 0.3.21 ela desliga sozinha quando a escala da tela do macOS é 1x.";
 "컨트롤러를 못 알아보거나 버튼 안내가 패드와 키보드로 계속 바뀌어요" = "O controle não é reconhecido, ou as dicas de botões ficam alternando entre controle e teclado";
-"설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요." = "Confira em Ajustes > Avançado > Wine se o runtime é sp11 ou mais novo e reconecte o controle. Se continuar, envie um relatório.";
+"설정 > 게임 > 컨트롤러 > 컨트롤러 확인에서 맥이 컨트롤러를 알아보는지 먼저 봐 주세요. 설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요." = "Primeiro confira em Ajustes > Jogo > Controle > Verificar controle se o Mac reconhece o controle. Confira em Ajustes > Avançado > Wine se o runtime é sp11 ou mais novo e reconecte o controle. Se continuar, envie um relatório.";
 "듀얼센스인데 Xbox 버튼(Y A X)이 보여요" = "Uso um DualSense, mas aparecem botões do Xbox (Y A X)";
 "설정 > 게임 > 컨트롤러 > 버튼 그림에서 PlayStation을 골라 주세요. 게임이 꺼져 있을 때 바뀌어요." = "Escolha PlayStation em Ajustes > Jogo > Controle > Ícones dos botões. Vale com o jogo fechado.";
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "No chat, o coreano só aparece depois de apertar Espaço";
@@ -1207,3 +1207,15 @@
 "MetalFX 업스케일러를 먼저 켜 주세요." = "Ative primeiro o upscaler MetalFX.";
 "예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Não foi possível trazer todos os arquivos do ambiente Windows antigo. Eles continuam lá. Verifique o espaço em disco e clique em “Corrigir automaticamente”: %@";
 "Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Alguns processos do Wine não foram encerrados. Tente de novo em instantes e, se não resolver, reinicie o Mac.";
+"컨트롤러 확인…" = "Verificar controle…";
+"컨트롤러 확인" = "Verificar controle";
+"버튼을 누르고 스틱을 움직여 보세요. 눌러 본 버튼에는 초록 테두리가 남아요." = "Aperte os botões e mova os analógicos. Os botões já testados ficam com uma borda verde.";
+"맥에 연결은 됐지만 macOS가 버튼을 읽지 못해요. 게임에서는 될 수도 있어요." = "Conectado ao Mac, mas o macOS não consegue ler os botões. Talvez funcione no jogo mesmo assim.";
+"컨트롤러를 찾는 중이에요." = "Procurando controles.";
+"맥이 보는 모습이에요. 여기서 잘 돼도 게임에서는 안 될 수 있어요. 게임에서만 안 되면 문제 보고를 보내 주세요." = "Isto é o que o seu Mac vê. Mesmo que tudo funcione aqui, pode não funcionar no jogo. Se o problema for só no jogo, envie um relatório.";
+"연결된 컨트롤러가 없어요" = "Nenhum controle conectado";
+"USB로 꽂거나 Bluetooth 설정에서 연결하면 바로 여기에 나타나요." = "Conecte um por USB ou nos ajustes de Bluetooth e ele aparece aqui na hora.";
+"Bluetooth 설정 열기" = "Abrir ajustes de Bluetooth";
+"블루투스" = "Bluetooth";
+"연결 방식 모름" = "Conexão desconhecida";
+"게임을 끈 뒤에 열 수 있어요" = "Você pode abrir depois de fechar o jogo";

@@ -1,4 +1,5 @@
 import AppKit
+import GameController
 import SwiftUI
 
 /// The first screen of the app, with the real app code and a fake silverctl.sh (test/first-setup.sh): draws it into a picture, and
@@ -10,6 +11,8 @@ import SwiftUI
 ///   FirstSetup log <start of the file names>
 /// And every tab of Settings in one tall picture each, with how far it scrolls.
 ///   FirstSetup settings <start of the file names>
+/// And the controller check with made up controllers: finds, reads and loses them, and a picture of it.
+///   FirstSetup pads <start of the file names>
 @main struct FirstSetupTest {
     @MainActor static var failed = 0
     @MainActor static func ok(_ name: String, _ good: Bool, _ got: String = "") { print(good ? "  ok   \(name)" : "  FAIL \(name) \(got)"); if !good { failed += 1 } }
@@ -168,6 +171,61 @@ import SwiftUI
         }
     }
 
+    /// Settings > Game > Controller > Check Controller, with controllers that only exist in here (GCController's own snapshots).
+    @MainActor static func pads(_ to: String) {
+        let lang = AppLanguage.current.rawValue
+        fresh()
+        var there: [GCController] = [], metal: [PadHardware] = []
+        let c = PadCheck(controllers: { there }, hardware: { metal })
+        func part(_ id: String) -> PadCheck.Button? { c.pads.first?.buttons.first { $0.id == id } }
+        func picture(_ name: String) {
+            let v = NSHostingView(rootView: PadCheckSheet(r: Runner.shared, check: c)); v.frame = NSRect(x: 0, y: 0, width: 560, height: 420)
+            let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.4)
+            let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+            v.cacheDisplay(in: v.bounds, to: pic); w.close()
+            try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: to + "-" + name + ".png"))
+        }
+        c.start(); ok("\(lang) pads: looks first, doesn't say there is none", c.looking && c.pads.isEmpty)
+        wait(5) { !c.looking }; ok("\(lang) pads: then says there is none", !c.looking && c.pads.isEmpty && c.unread.isEmpty)
+        picture("none")
+
+        let pad = GCController.withExtendedGamepad(), g = pad.extendedGamepad!
+        there = [pad]; metal = [PadHardware(name: "Fake", vendor: 0x045e, link: .bluetooth, place: "a")]
+        wait(3) { !c.pads.isEmpty }
+        let got = c.pads.first
+        ok("\(lang) pads: shows up by itself, on bluetooth", got?.link == .bluetooth && c.unread.isEmpty, "\(String(describing: got?.link))")
+        let ids = got?.buttons.map(\.id) ?? []
+        ok("\(lang) pads: every button once, no stick directions", Set(ids).count == ids.count && ids.contains(GCInputButtonA) && ids.suffix(4) == ["up", "down", "left", "right"] && !ids.contains { $0.contains("Thumbstick ") && !$0.contains("Button") } && got?.sticks.count == 2, "\(ids)")
+        g.buttonA.setValue(1); wait(1) { part(GCInputButtonA)?.pressed == true }
+        ok("\(lang) pads: a press lights up that button and no other", c.pads.first?.buttons.filter(\.pressed).map(\.id) == [GCInputButtonA], "\(c.pads.first?.buttons.filter(\.pressed).map(\.id) ?? [])")
+        g.buttonA.setValue(0); wait(1) { part(GCInputButtonA)?.pressed == false }
+        ok("\(lang) pads: let go: off, but marked as tried", part(GCInputButtonA)?.pressed == false && part(GCInputButtonA)?.tried == true && part(GCInputButtonB)?.tried == false)
+        g.dpad.setValueForXAxis(0, yAxis: 1); g.leftThumbstick.setValueForXAxis(-1, yAxis: 0.2); g.rightTrigger.setValue(0.4)
+        wait(1) { c.pads.first?.sticks.first?.x == -1 }
+        ok("\(lang) pads: d-pad up, stick left, trigger", part("up")?.pressed == true && part("down")?.pressed == false && c.pads.first?.sticks.first?.tried == true
+            && c.pads.first?.sticks.last?.tried == false && (part(GCInputRightTrigger)?.value ?? 0) > 0.3, "\(String(describing: c.pads.first))")
+        picture("one")   // the window closing stops it
+        ok("\(lang) pads: closing the window lets go of everything", c.pads.isEmpty && pad.physicalInputProfile.valueDidChangeHandler == nil)
+        g.dpad.setValueForXAxis(0, yAxis: 0); g.leftThumbstick.setValueForXAxis(0, yAxis: 0)
+
+        c.start(); there = []; metal = [PadHardware(name: "Old Joystick", vendor: 0x1234, link: .usb, place: "b")]
+        wait(1.5); ok("\(lang) pads: only hardware so far: waits before it calls it unreadable", c.unread.isEmpty)
+        wait(6) { !c.unread.isEmpty }; ok("\(lang) pads: then says macOS can't read it", c.unread.map(\.name) == ["Old Joystick"] && c.pads.isEmpty && !c.looking)
+        picture("unread"); c.start()
+        if lang == "en" {
+            for n in 0..<20 { there = n % 2 == 0 ? [pad, GCController.withExtendedGamepad()] : []; c.look(); c.draw() }
+            ok("pads: 20 times on and off", c.pads.isEmpty)
+            there = (0..<6).map { _ in GCController.withExtendedGamepad() }; c.look(); ok("pads: six at once", c.pads.count == 6)
+            let p = Date(); for _ in 0..<100 { c.draw() }; print("  one picture with six controllers: \(String(format: "%.2f", -p.timeIntervalSinceNow * 10)) ms")
+            let h = Date(); let real = PadHardware.connected(); print("  the real list of hardware: \(real.count) in \(String(format: "%.1f", -h.timeIntervalSinceNow * 1000)) ms")
+            let live = PadCheck(); live.start(); wait(3); ok("pads: the real thing on this mac runs", !live.looking || !real.isEmpty); live.stop()
+            weak var gone: PadCheck?; do { let x = PadCheck(controllers: { [pad] }, hardware: { [] }); x.start(); gone = x }
+            ok("pads: nothing keeps it alive", gone == nil)
+        }
+        c.stop()
+    }
+
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.accessory)
         defer { d.removePersistentDomain(forName: id) }
@@ -264,6 +322,7 @@ import SwiftUI
             }
             d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1)
         }
+        if args[1] == "pads" { pads(args[2]); d.removePersistentDomain(forName: id); exit(failed == 0 ? 0 : 1) }
         if args[1] == "bar" {
             fresh()
             let states: [(String, () -> Void)] = [

@@ -531,7 +531,7 @@
 "4K 모니터에서 게임이 8K로 그려져요" = "Sur un écran 4K, le jeu s'affiche en 8K";
 "설정 > 그래픽에서 ‘Retina 해상도’를 꺼 주세요. 0.3.21부터는 macOS 화면 배율이 1배면 저절로 꺼져요." = "Désactivez « Résolution Retina » dans Réglages > Graphismes. Depuis 0.3.21, elle se désactive seule quand la mise à l'échelle macOS est à 1x.";
 "컨트롤러를 못 알아보거나 버튼 안내가 패드와 키보드로 계속 바뀌어요" = "La manette n'est pas détectée, ou les indications de boutons alternent entre manette et clavier";
-"설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요." = "Vérifiez dans Réglages > Avancé > Wine que le runtime est sp11 ou plus récent, puis reconnectez la manette. Si cela continue, envoyez un rapport.";
+"설정 > 게임 > 컨트롤러 > 컨트롤러 확인에서 맥이 컨트롤러를 알아보는지 먼저 봐 주세요. 설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요." = "Vérifiez d’abord dans Réglages > Jeu > Manette > Vérifier la manette que votre Mac voit la manette. Vérifiez dans Réglages > Avancé > Wine que le runtime est sp11 ou plus récent, puis reconnectez la manette. Si cela continue, envoyez un rapport.";
 "듀얼센스인데 Xbox 버튼(Y A X)이 보여요" = "J'utilise une DualSense mais je vois des boutons Xbox (Y A X)";
 "설정 > 게임 > 컨트롤러 > 버튼 그림에서 PlayStation을 골라 주세요. 게임이 꺼져 있을 때 바뀌어요." = "Choisissez PlayStation dans Réglages > Jeu > Manette > Icônes des boutons. Le changement s'applique quand le jeu est fermé.";
 "채팅에서 한글이 스페이스를 눌러야 보여요" = "Dans le chat, le coréen n'apparaît qu'après avoir appuyé sur Espace";
@@ -1207,3 +1207,15 @@
 "MetalFX 업스케일러를 먼저 켜 주세요." = "Activez d'abord la mise à l'échelle MetalFX.";
 "예전 Windows 환경의 파일을 다 옮기지 못했어요. 파일은 그대로 있어요. 저장 공간을 확인하고 ‘자동으로 고치기’를 눌러 주세요: %@" = "Certains fichiers de l’ancien environnement Windows n’ont pas pu être repris. Ils sont toujours là. Vérifiez l’espace disque, puis cliquez sur « Réparer automatiquement » : %@";
 "Wine 프로세스 일부가 꺼지지 않았어요. 잠시 뒤에 다시 해 보고, 그래도 안 되면 맥을 다시 시동해 주세요." = "Certains processus Wine ne se sont pas arrêtés. Réessayez dans un instant et, si cela ne suffit pas, redémarrez le Mac.";
+"컨트롤러 확인…" = "Vérifier la manette…";
+"컨트롤러 확인" = "Vérifier la manette";
+"버튼을 누르고 스틱을 움직여 보세요. 눌러 본 버튼에는 초록 테두리가 남아요." = "Appuyez sur les boutons et bougez les sticks. Les boutons essayés gardent un contour vert.";
+"맥에 연결은 됐지만 macOS가 버튼을 읽지 못해요. 게임에서는 될 수도 있어요." = "Connectée au Mac, mais macOS ne peut pas lire ses boutons. Elle peut quand même marcher dans le jeu.";
+"컨트롤러를 찾는 중이에요." = "Recherche de manettes.";
+"맥이 보는 모습이에요. 여기서 잘 돼도 게임에서는 안 될 수 있어요. 게임에서만 안 되면 문제 보고를 보내 주세요." = "Voici ce que voit votre Mac. Même si tout marche ici, cela peut ne pas marcher dans le jeu. Si seul le jeu pose problème, envoyez un rapport.";
+"연결된 컨트롤러가 없어요" = "Aucune manette connectée";
+"USB로 꽂거나 Bluetooth 설정에서 연결하면 바로 여기에 나타나요." = "Branchez-en une en USB ou connectez-la dans les réglages Bluetooth, elle apparaîtra ici aussitôt.";
+"Bluetooth 설정 열기" = "Ouvrir les réglages Bluetooth";
+"블루투스" = "Bluetooth";
+"연결 방식 모름" = "Connexion inconnue";
+"게임을 끈 뒤에 열 수 있어요" = "Vous pourrez l’ouvrir après avoir quitté le jeu";
