@@ -34,7 +34,7 @@ struct ContentView: View {
     var primary: Primary {
         if !r.loaded { return .loading }
         if r.homeMissing { return .missing }
-        if r.busy || r.fixing { return .busy }
+        if r.busy || r.fixing || r.updateHolds { return .busy }
         if !r.wineReady { return .setup }
         if !r.hasGame { return .install }
         if r.gameRunning { return .running }

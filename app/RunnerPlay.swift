@@ -36,6 +36,7 @@ extension Runner {
             return
         }
         cancelPlayRetry()
+        watchGameUpdate(playing: true)
         playAttempt(0)
     }
     /// 게임시작 전에 한 번만 알려 줄 것들 (macOS 27보다 낮음, 메모리 16GB보다 적음, 기본 브라우저가 사파리). 없으면 nil.

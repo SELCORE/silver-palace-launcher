@@ -41,7 +41,7 @@
 #                                        (검사, 복사, 내용 대조, 링크, 확인 뒤 원본 삭제. 끊기면 다음 명령이 마무리해요)
 #   ./silverctl.sh snapshots | snapshot make | snapshot restore <id> | snapshot delete <id>
 #                                        업데이트 전 Windows 폴더와 설정 (게임 파일은 빼요). 공식 실행기를 켜거나 Wine을 바꾸기 전에 저절로 떠요
-#   ./silverctl.sh game-update [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
+#   ./silverctl.sh game-update [--show] [--force] [--check]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (끝나면 실행기를 꺼요)
 #   ./silverctl.sh download-status | download-resume | launcher-window <show|hide|list> | launcher-quit [--warm]
 #   ./silverctl.sh preset <quiet|balanced|performance>   게임 그래픽 프리셋 (프레임 제한과 품질 단계만, 게임이 꺼져 있을 때)
 #   ./silverctl.sh config-backup [이름] | config-backups | config-restore <id>   게임 설정 파일 백업과 되돌리기

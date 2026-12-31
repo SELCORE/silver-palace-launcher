@@ -89,7 +89,7 @@ extension Runner {
     /// Each version is tried at most 3 times, 10 minutes apart, so a broken update doesn't loop.
     func tryAutoUpdate() {
         let d = UserDefaults.standard
-        guard autoUpdateOn, let v = latestUpdate, v == preparedUpdate, v != d.string(forKey: "skippedUpdate"), !updating,
+        guard autoUpdateOn, !updatingAll, let v = latestUpdate, v == preparedUpdate, v != d.string(forKey: "skippedUpdate"), !updating,
               !busy, !gameRunning, !downloading, !launcherShown, !wineBusy, playRetry == nil else { return }
         let tries = autoTries(v)
         guard tries < Self.autoUpdateMaxTries, Date().timeIntervalSince1970 - d.double(forKey: "autoUpdateLastTry") > 600 else { return }
@@ -103,19 +103,19 @@ extension Runner {
     }
     /// Every 30 minutes (poll): look for a new launcher again, so a fix released while the app stays open shows up.
     func tryUpdateCheck() {
-        guard lastUpdateCheck.timeIntervalSinceNow < -Self.updateCheckInterval, !busy, !gameRunning else { return }
+        guard lastUpdateCheck.timeIntervalSinceNow < -Self.updateCheckInterval, !busy, !gameRunning, !updatingAll else { return }
         checkUpdate()
     }
 
-    /// The Update button. An update that starts by itself goes to startUpdate and never closes something in use.
-    func updateNow() { closingWine { self.startUpdate(stop: $0) } }
     /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요. background면 창 없이 다시 열어요.
-    func startUpdate(background: Bool = false, auto: Bool = false, stop: [String] = []) {
+    /// The Update button comes here through updateEverything. An update that starts by itself never closes something in use.
+    /// restarting: right before the app quits. stays: it doesn't quit, true when there was nothing newer.
+    func startUpdate(background: Bool = false, auto: Bool = false, stop: [String] = [], restarting: (() -> Void)? = nil, stays: ((Bool) -> Void)? = nil) {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
         UserDefaults.standard.removeObject(forKey: "skippedUpdate")
         if auto, let v = latestUpdate { noteQuietSwap(v) } else { UserDefaults.standard.removeObject(forKey: "autoUpdateQuiet") }
-        run(["self-update", "--app", appPath, "--wait-pid", pid] + (background ? ["--background"] : []) + stop, quiet: background) { out, _ in
-            guard out.contains("update-ready=") else { return }
+        run(["self-update", "--app", appPath, "--wait-pid", pid] + (background ? ["--background"] : []) + stop, quiet: background) { out, ok in
+            guard out.contains("update-ready=") else { stays?(ok); return }
             // 준비하는 몇 초 사이에 사람이 창을 열었거나 게임을 켰으면 끄지 않고 다음으로 미뤄요
             if background, self.windowOpen || self.busy || self.gameRunning || self.downloading || self.launcherShown || self.playRetry != nil {
                 self.run(["update-cancel"], quiet: true)
@@ -123,6 +123,7 @@ extension Runner {
                 d.set(max(0, d.integer(forKey: "autoUpdateTries") - 1), forKey: "autoUpdateTries")   // 실패가 아니니 세지 않아요
                 return
             }
+            restarting?()
             self.updating = true; NSApp.terminate(nil)
         }
     }
@@ -148,8 +149,10 @@ extension Runner {
     func readUpdateResult(then: (() -> Void)? = nil) {
         run(["update-result"], quiet: true) { out, _ in
             StartGuard().ready()
-            defer { then?() }
-            guard let r = Runner.parse(out)["update_result"] else { return }
+            let result = Runner.parse(out)["update_result"]
+            let goesOn = self.continueUpdateAll(result: result)   // then its card says how the launcher went, and it looks for updates itself
+            defer { if !goesOn { then?() } }
+            guard let r = result else { return }
             let f = r.split(separator: " ", maxSplits: 2).map(String.init)
             let d = UserDefaults.standard
             let quiet = d.string(forKey: "autoUpdateQuiet"), onQuit = d.string(forKey: "autoUpdateOnQuit")
@@ -161,12 +164,12 @@ extension Runner {
             // 알리지 않고 바꾼 작은 패치는 결과도 말하지 않아요
             case "ok":
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "launcherUpdatedAt")
-                if f.count < 2 || f[1] != quiet { self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요.")) }
+                if !goesOn, f.count < 2 || f[1] != quiet { self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?") 으로 업데이트했어요.")) }
             case "back":
                 if f.count > 2 { UserDefaults.standard.set(f[2], forKey: "skippedUpdate") }
-                self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?")로 되돌렸어요. 새 버전은 설정 > 일반에서 다시 받을 수 있어요."))
+                if !goesOn { self.showNotice(String(localized: "v\(f.count > 1 ? f[1] : "?")로 되돌렸어요. 새 버전은 설정 > 일반에서 다시 받을 수 있어요.")) }
             case "fail":
-                if quiet != nil { return }
+                if quiet != nil || goesOn { return }
                 let why = r.dropFirst(5).trimmingCharacters(in: .whitespaces)
                 self.showNotice(String(localized: "업데이트하지 못했어요: \(L10n.lookup(why))"))
             default: break

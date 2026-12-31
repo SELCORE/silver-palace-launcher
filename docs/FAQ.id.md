@@ -229,7 +229,7 @@ Bisa, versi sebelum pembaruan disimpan. Tekan tombol dengan nomor versinya di **
 
 ### 31. Bagaimana patch game dipasang?
 
-Tekan **Main**. Launcher resmi mencari patch dan mengunduhnya. Setelah selesai, tekan **Main** lagi. Untuk memeriksa lebih dulu, tekan **Periksa pembaruan game** di layar utama.
+Tekan **Main**. Launcher resmi mencari patch dan mengunduhnya. Setelah selesai, tekan **Main** lagi. Untuk memeriksa lebih dulu, tekan **Perbarui semua** di layar utama.
 
 Kalau **Lanjutan > Mulai game dan launcher resmi > Periksa patch game otomatis** menyala (bawaan), ia juga memeriksa dan mengunduh tiap 6 jam selama jendela tertutup, launcher ada di bar menu, dan Mac tersambung ke daya.
 

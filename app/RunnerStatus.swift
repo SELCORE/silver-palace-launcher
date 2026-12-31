@@ -48,9 +48,9 @@ extension Runner {
     /// decides: a hidden official launcher that only waits (pre-started, done with a patch check, left after the game)
     /// doesn't count, it quits that one first and the app pre-starts it again afterwards.
     var wineBusy: Bool { status["wine_busy"] == "1" }
-    var maintenanceBlocked: Bool { busy || wineBusy || movingElsewhere }
+    var maintenanceBlocked: Bool { busy || updateHolds || wineBusy || movingElsewhere }
     /// Updates and going back close Wine themselves (closingWine), so only a download of the game keeps them waiting.
-    var updateBlocked: Bool { busy || movingElsewhere || downloading }
+    var updateBlocked: Bool { busy || updateHolds || movingElsewhere || downloading }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled", "scheduled"].contains(dlState) }
     /// 정해 둔 시간(설정 dl_hours)이 아니라서 런처가 받기를 멈춰 뒀어요
@@ -65,7 +65,7 @@ extension Runner {
     /// 게임을 처음 받는 중이면 어디까지 왔는지 (0~1, 어림). 패치는 전체 크기를 몰라서 nil이에요
     var dlFraction: Double? { game.isEmpty && dlTarget.isEmpty && dlState != "installing" ? FirstDownload.fraction(dlBytes) : nil }
     func resumeDownload() { warmBlocked = false; run(["download-resume"]) { _, _ in self.poll() } }
-    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy && !movingElsewhere }
+    var canPlay: Bool { loaded && wineReady && !game.isEmpty && !gameRunning && !downloading && !busy && !updateHolds && !movingElsewhere }
     var playedToday: Int { Int(status["playtime_today"] ?? "") ?? 0 }
     var playedTotal: Int { Int(status["playtime_total"] ?? "") ?? 0 }
     var playedWeek: Int { Int(status["playtime_week"] ?? "") ?? 0 }
@@ -156,6 +156,7 @@ extension Runner {
             self.dl = now
             self.noteDownloadEnd(from: before)
             self.logDownload()
+            self.watchGameUpdate()
             if self.dlState == "done" && (before != "done" || self.game.isEmpty) && !before.isEmpty {
                 self.run(["find-exes"], quiet: true) { _, _ in self.refresh() }
             }
@@ -327,12 +328,13 @@ extension Runner {
         tryShaderWarm()
         if !autoPlayChecked {
             autoPlayChecked = true
-            if UserDefaults.standard.bool(forKey: "autoPlay") && canPlay { play() }
+            // opened again by an update: the player pressed that, not Game Start
+            if UserDefaults.standard.bool(forKey: "autoPlay") && canPlay && !updatingAll { play() }
         }
         // A new Silver Wine replaces the old one in place, but only while nothing needs Wine: no task, game, game
         // start, download or official launcher window. An idle hidden launcher is closed for it and pre-started again
         // right after. Tried once per app launch; Settings > Wine can retry.
-        if runtimeUpdate && !runtimeUpdateTried && !busy && !wineBusy && !downloading {
+        if runtimeUpdate && !runtimeUpdateTried && !updatingAll && !busy && !wineBusy && !downloading {
             runtimeUpdateTried = true
             updateRuntime(auto: true)
         }

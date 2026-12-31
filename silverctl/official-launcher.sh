@@ -210,19 +210,32 @@ keeper_ensure() { # 숨김 지기가 없으면 띄워요
   pid_file_runs "$KEEPER_PID" launcher-keeper && return 0
   nohup /bin/bash "$SELF" launcher-keeper >/dev/null 2>&1 &
 }
-cmd_game_update() { # [--show] [--force]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이)
-  local a show=0 force=0
-  for a in "$@"; do case "$a" in --show) show=1 ;; --force) force=1 ;; esac; done
+cmd_game_update() { # [--show] [--force] [--check]  공식 실행기를 창 없이 띄워 게임을 받거나 패치해요 (--force: 공간 검사 없이, --check: 업데이트 단추가 불러요)
+  local a show=0 force=0 check=0
+  for a in "$@"; do case "$a" in --show) show=1 ;; --force) force=1 ;; --check) check=1 ;; esac; done
   need_start; need_launcher
+  [ $check = 0 ] || game_update_afresh
   [ $force = 1 ] || space_check
   game_update_start $show
   # 공식 실행기는 깔렸는데 게임이 없으면 앱의 다운로드 단추가 이 명령을 불러요. 그때도 ‘게임 받기’를 대신 눌러요
   [ $show = 1 ] || first_download_press
 }
+# 패치는 공식 실행기가 켜질 때만 확인해요: 미리 켜 두고 멈춘 실행기를 깨워서는 새 패치를 모를 수 있어서, 쓰지 않는 실행기면 끄고 새로 켜요.
+# 인터넷이 없으면 공식 실행기는 아무 말이 없어요. 그걸 받을 게 없다고 하지 않게 먼저 봐요 (응답이 오면, 제한에 걸린 403이어도 닿는 거예요)
+game_update_afresh() {
+  curl -sS -o /dev/null --max-time 8 "$OFFICIAL_SITE" 2>/dev/null || curl -sS -o /dev/null --max-time 8 https://api.github.com 2>/dev/null ||
+    die "인터넷에 닿지 않아서 게임 업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요."
+  PROC_AT=-9   # 조금 전에 본 목록 말고 지금을 봐요
+  if launcher_releasable; then
+    wine_idle || true   # lint: ok swallowed still up: game_update_start goes on with that one
+    PROC_AT=-9
+  fi
+}
 need_launcher() { [ -f "$(exe_of launcher)" ] || die "공식 실행기가 없어요. 먼저 설치 파일로 설치해 주세요."; }
 game_update_start() { # <1이면 실행기 창을 보여요>  공간 검사 없이 공식 실행기를 띄워요 (게임시작과 다운로드 단추도 써요)
   local l log
   need_launcher; l="$(exe_of launcher)"
+  mkdir -p "$LOG_DIR"   # 없으면 아래에서 실행기가 켜지지 않는데 아무 말도 없어요
   log="$LOG_DIR/launcher-$(date +%Y%m%d-%H%M%S).log"
   if [ "$1" = 1 ]; then touch "$SHOW_FLAG"; else rm -f "$SHOW_FLAG"; fi
   spwin_exe >/dev/null || warn "spwin.exe가 없어서 실행기 창을 숨기지 못해요 (build-app.sh에 mingw-w64가 필요해요)."

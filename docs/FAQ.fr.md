@@ -229,7 +229,7 @@ Oui, la version d'avant la mise à jour est conservée. Appuie sur le bouton ave
 
 ### 31. Comment s'installent les patchs du jeu ?
 
-Appuie sur **Jouer**. Le lanceur officiel cherche un patch et le télécharge. Une fois fini, appuie encore sur **Jouer**. Pour vérifier à l'avance, utilise **Rechercher des mises à jour du jeu** sur l'écran principal.
+Appuie sur **Jouer**. Le lanceur officiel cherche un patch et le télécharge. Une fois fini, appuie encore sur **Jouer**. Pour vérifier à l'avance, utilise **Tout mettre à jour** sur l'écran principal.
 
 Si **Avancé > Lancement du jeu et lanceur officiel > Rechercher les correctifs du jeu automatiquement** est activé (par défaut), il vérifie et télécharge aussi toutes les 6 heures quand la fenêtre est fermée, que le lanceur est dans la barre des menus et que le Mac est branché.
 
