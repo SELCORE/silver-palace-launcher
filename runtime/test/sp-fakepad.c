@@ -1,6 +1,12 @@
 /* Silver Wine test: pads without hardware. A stand-in for the SDL2 library that winebus loads: it is
  * the real SDL2 plus virtual Xbox pads, as many as the number in the file $SP_FAKEPAD says (no file
  * = 0). The file is read about ten times a second, so pads can come and go while a program runs.
+ * $SP_FAKEPAD_MS sets the read interval (default 100). A line "r<n> <seq>"
+ * drops every pad and attaches <n> new ones in the same step (once per new <seq>), so the old pad's
+ * remove and the new pad's add reach winebus back to back.
+ * With $SP_FAKEPAD_MOVE=1 the left stick of every pad moves about every millisecond, so reads get data.
+ * $SP_FAKEPAD_RUMBLE_MS=<n> lets every rumble take n ms, like a pad on Bluetooth that answers slowly.
+ * $SP_FAKEPAD_ID=<hex product> changes the product id (default 028e; Series X on Bluetooth is 0b13).
  * Use it on a copy of the Wine folder with a throwaway prefix, never on the installed one.
  * Linux: copy the real library to libSDL2-real.so in an empty folder, then there
  *   patchelf --set-soname libSDL2-real.so libSDL2-real.so
@@ -14,7 +20,22 @@
 #include <string.h>
 
 static SDL_JoystickID ids[8];
-static int count;
+static int count, replug_n = -1;
+static long replug_seq, replug_done;
+
+static int number(const char *name, int base, int other)
+{
+    const char *e = getenv(name);
+    return e && *e ? (int)strtol(e, NULL, base) : other;
+}
+
+static int SDLCALL rumble(void *user, Uint16 low, Uint16 high)
+{
+    int ms = number("SP_FAKEPAD_RUMBLE_MS", 10, 0);
+    (void)user; (void)low; (void)high;
+    if (ms) SDL_Delay(ms);
+    return 0;
+}
 
 static int wanted(void)
 {
@@ -22,7 +43,9 @@ static int wanted(void)
     FILE *f = path ? fopen(path, "r") : NULL;
     int n = 0;
     if (!f) return 0;
-    if (fscanf(f, "%d", &n) != 1) n = count;  /* being written */
+    if (fscanf(f, "r%d %ld", &n, &replug_seq) == 2) replug_n = n;
+    else if (fscanf(f, "%d", &n) == 1) replug_n = -1;
+    else n = count;  /* being written */
     fclose(f);
     return n < 0 ? 0 : n > 8 ? 8 : n;
 }
@@ -30,6 +53,19 @@ static int wanted(void)
 static void update(void)
 {
     int n = wanted(), i;
+
+    if (replug_n >= 0 && replug_seq != replug_done)
+    {
+        replug_done = replug_seq;
+        n = replug_n;
+        while (count > 0)
+        {
+            count--;
+            for (i = SDL_NumJoysticks() - 1; i >= 0; i--)
+                if (SDL_JoystickGetDeviceInstanceID(i) == ids[count]) SDL_JoystickDetachVirtual(i);
+        }
+    }
+    if (replug_n >= 0) n = replug_n;
 
     while (count < n)
     {
@@ -40,7 +76,8 @@ static void update(void)
         desc.naxes = SDL_CONTROLLER_AXIS_MAX;
         desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
         desc.vendor_id = 0x045e;
-        desc.product_id = 0x028e;
+        desc.product_id = number("SP_FAKEPAD_ID", 16, 0x028e);
+        desc.Rumble = rumble;
         desc.name = "Silver test pad";
         if ((i = SDL_JoystickAttachVirtualEx(&desc)) < 0)
         {
@@ -57,19 +94,34 @@ static void update(void)
     }
 }
 
+static void move(void)
+{
+    static Sint16 x;
+    SDL_Joystick *joy;
+    int i;
+
+    x += 4000;
+    for (i = 0; i < count; i++)  /* NULL until winebus has opened it */
+        if ((joy = SDL_JoystickFromInstanceID(ids[i]))) SDL_JoystickSetVirtualAxis(joy, SDL_CONTROLLER_AXIS_LEFTX, x);
+}
+
 /* winebus calls this in a loop on its SDL thread */
 int SDL_WaitEventTimeout(SDL_Event *event, int timeout)
 {
     static Uint32 last;
     Uint32 end = SDL_GetTicks() + timeout;
 
-    if (SDL_GetTicks() - last > 100)
+    static int every, moving = -1;
+    if (moving < 0) { const char *e = getenv("SP_FAKEPAD_MOVE"); moving = e && atoi(e) > 0; }
+    if (!every) { const char *e = getenv("SP_FAKEPAD_MS"); every = e && atoi(e) > 0 ? atoi(e) : 100; }
+    if (SDL_GetTicks() - last > (Uint32)every)
     {
         last = SDL_GetTicks();
         update();
     }
     for (;;)
     {
+        if (moving) move();
         if (SDL_PollEvent(event)) return 1;
         if ((Sint32)(end - SDL_GetTicks()) <= 0) return 0;
         SDL_Delay(1);
