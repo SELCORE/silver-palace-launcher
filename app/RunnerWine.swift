@@ -82,10 +82,19 @@ extension Runner {
             }
         }
     }
+    /// Before an update the user asked for: silverctl closes what is left of Wine and the official launcher by itself
+    /// (--stop-wine). Only a running game is asked about first, because closing it loses what isn't saved.
+    func closingWine(_ go: @escaping (_ stop: [String]) -> Void) {
+        guard gameRunning else { go(["--stop-wine"]); return }
+        showNotice(String(localized: "게임이 켜져 있어요. 계속하면 게임을 끄고 진행해요. 저장하지 않은 진행은 사라져요."),
+                   action: String(localized: "게임 끄고 계속")) { go(["--stop-game"]) }
+    }
+    /// The buttons that put in this version's Silver Wine.
+    func updateRuntimeNow() { closingWine { self.updateRuntime(stop: $0) } }
     /// Installs this version's Silver Wine in place of the current Wine (download, checksum, swap).
-    func updateRuntime(auto: Bool = false, then: ((Bool) -> Void)? = nil) {
+    func updateRuntime(auto: Bool = false, stop: [String] = ["--stop-wine"], then: ((Bool) -> Void)? = nil) {
         let expected = runtimeLatest
-        run(["install-runtime"]) { out, ok in
+        run(["install-runtime"] + (auto ? [] : stop)) { out, ok in
             // 실행기가 막 켜지던 참이라 못 바꿨으면(12/20 베타 앱): 자동 시도는 알리지 않고 다음 새로고침 때 한 번 더 해요
             if !ok, auto, !self.runtimeUpdateRetried, self.lastErrorKey == "게임과 공식 실행기를 끈 뒤에 Wine을 바꿔 주세요." {
                 self.runtimeUpdateRetried = true; self.runtimeUpdateTried = false; self.lastError = nil; self.lastErrorKey = nil
@@ -113,11 +122,13 @@ extension Runner {
     // MARK: 업데이트 되돌리기 (런처, Wine)
     var runtimeRollbackName: String? { let v = status["runtime_rollback"] ?? ""; return v.isEmpty ? nil : v }
     func rollbackRuntime() {
-        warmBlocked = true
-        run(["runtime-rollback"]) { out, ok in
-            self.warmBlocked = false; self.warmTried = .distantPast
-            if ok, let n = Runner.parse(out)["runtime_rolled"] {
-                self.showNotice(String(localized: "Wine을 \(n)(으)로 되돌렸어요. 이 판은 런처가 알아서 다시 바꾸지 않아요. 새 판이 나오면 다시 알려 줘요."))
+        closingWine { stop in
+            self.warmBlocked = true
+            self.run(["runtime-rollback"] + stop) { out, ok in
+                self.warmBlocked = false; self.warmTried = .distantPast
+                if ok, let n = Runner.parse(out)["runtime_rolled"] {
+                    self.showNotice(String(localized: "Wine을 \(n)(으)로 되돌렸어요. 이 판은 런처가 알아서 다시 바꾸지 않아요. 새 판이 나오면 다시 알려 줘요."))
+                }
             }
         }
     }

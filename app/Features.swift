@@ -833,10 +833,10 @@ struct UpdateSheet: View {
             Spacer()
             Button("나중에") { dismiss() }
                 .buttonStyle(Hairline()).keyboardShortcut(.cancelAction)
-            BigButton(title: String(localized: "업데이트"), enabled: !r.maintenanceBlocked, width: 168, height: 42, fontSize: 16) {
-                dismiss(); r.startUpdate()
+            BigButton(title: String(localized: "업데이트"), enabled: !r.updateBlocked, width: 168, height: 42, fontSize: 16) {
+                dismiss(); r.updateNow()
             }
-            .help(r.wineBusy ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
+            .help(r.downloading ? "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요." : "받아서 바꾸고 런처를 다시 열어요")
         }
         .padding(.horizontal, 28).padding(.vertical, 14)
         .background(Ink.panel)
@@ -1205,7 +1205,7 @@ struct DiagnosisSection: View {
 
     @ViewBuilder func fix(_ d: DiagItem) -> some View {
         switch (d.id, d.state) {
-        case ("runtime", "warn"): Button("바꾸기") { recheck = true; r.updateRuntime() }.disabled(r.maintenanceBlocked || r.fixing)
+        case ("runtime", "warn"): Button("바꾸기") { recheck = true; r.updateRuntimeNow() }.disabled(r.updateBlocked || r.fixing)
         case ("runtime", "fail"), ("prefix", "fail"): Button("준비하기") { recheck = true; r.run(["setup"]) }.disabled(r.busy || r.fixing)
         case ("rosetta", "fail"): Button("설치하기") { recheck = true; r.installRosetta() }.disabled(r.busy || r.fixing)
         case ("leftovers", "warn"): Button("정리하기") { recheck = true; r.repair() }.disabled(r.busy || r.fixing || r.gameRunning)

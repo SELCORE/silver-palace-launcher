@@ -49,6 +49,8 @@ extension Runner {
     /// doesn't count, it quits that one first and the app pre-starts it again afterwards.
     var wineBusy: Bool { status["wine_busy"] == "1" }
     var maintenanceBlocked: Bool { busy || wineBusy || movingElsewhere }
+    /// Updates and going back close Wine themselves (closingWine), so only a download of the game keeps them waiting.
+    var updateBlocked: Bool { busy || movingElsewhere || downloading }
     var dlState: String { dl["state"] ?? "" }
     var downloading: Bool { ["downloading", "installing", "stalled", "scheduled"].contains(dlState) }
     /// 정해 둔 시간(설정 dl_hours)이 아니라서 런처가 받기를 멈춰 뒀어요
