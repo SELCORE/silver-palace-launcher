@@ -4,7 +4,7 @@
 # 성능 설정 (설정 > 그래픽 맨 위): 조용히 quiet, 균형 balanced, 성능 performance, 저사양 low 가운데 하나.
 #   quiet, balanced, performance  게임 그래픽 프리셋 (preset_values). balanced와 performance는 배터리가 있는 맥이면 배터리일 때 ‘조용히’도 켜요.
 #                                 저사양 Wine을 쓰고 있었으면 기본 Wine으로 (내려받기가 있어서 앱이 해요: runtime_suggest=)
-#   low                           저사양 호환과 같아요 (cmd_low_spec): ‘조용히’ 그래픽, 무거운 기능 끄기, 저사양 Wine
+#   low                           저사양 모드과 같아요 (cmd_low_spec): ‘조용히’ 그래픽, 무거운 기능 끄기, 저사양 Wine
 # 지금 무엇인지는 적어 두지 않고 진짜 값에서 읽어요: 게임 메뉴나 다른 설정에서 바꾼 것이 그대로 보이고, 쓰던 사람의 값은 고르기 전까지
 # 아무것도 바뀌지 않아요. 넷 중 어느 것과도 다르면 custom이고, 무엇이 다른지를 perf_diff로 알려요.
 PERF_PICK="$APP_HOME/.perf-mode"   # 마지막에 고른 것. 게임 안에서 그래픽을 바꾼 뒤 ‘어느 것과 비슷한지’를 말할 때만 봐요
@@ -55,7 +55,10 @@ cmd_perf_mode() { # [quiet|balanced|performance|low|none]  없으면 지금 무�
     rm -f "$LOW_SPEC_SAVED" "$APP_HOME/low-spec.fsrmark"   # 맨 끝에: 여기까지 못 오면 다시 눌렀을 때 이어서 돌려요
     if perf_wine_free; then perf_wine standard; fi
   fi
-  if [ "$m" = none ]; then rm -f "$PERF_PICK"; else echo "$m" | write_file "$PERF_PICK" || missed "note the picked performance mode"; fi
+  if [ "$m" = none ]; then rm -f "$PERF_PICK"
+  else
+    echo "$m" | write_file "$PERF_PICK" || missed "note the picked performance mode"
+  fi
   perf_mode_lines "$m"
 }
 perf_wine() { # <standard|lite>  깔린 Wine은 앱이 바꿔 끼워요. 아직 없으면 고르기만 해요: 처음 준비할 때 그 판을 받아요

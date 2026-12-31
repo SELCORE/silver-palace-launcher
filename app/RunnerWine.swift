@@ -52,24 +52,6 @@ extension Runner {
     }
     /// 기본/저사양/arm64 Wine을 고르면 설정을 바꾸고 그 Wine으로 그 자리에서 바꿔요 (받은 압축 파일이 있으면 그걸 써요).
     /// 새 Wine을 못 받으면 쓰던 Wine이 그대로 남아서, 고른 값도 원래대로 돌려요.
-    /// 저사양 호환: 문제가 잦은 그래픽 기능을 끄고 가벼운 값으로 한 번에 바꿔요. 끄면 켜기 전 값으로 돌려요.
-    /// 저사양 Wine이 준비돼 있으면 그것도 바꿔 끼워요 (내려받기가 있어서 silverctl이 알려 주면 여기서 해요).
-    func setLowSpec(_ on: Bool) {
-        status["low_spec"] = on ? "1" : "0"
-        run(["low-spec", on ? "on" : "off"]) { out, ok in
-            guard ok else { self.refresh(); return }
-            let m = Runner.parse(out)
-            if let f = m["runtime_suggest"], f != (self.status["runtime_flavor"] ?? "standard") {
-                self.setRuntimeFlavor(f)
-            } else {
-                self.refresh()
-            }
-            self.showNotice(on ? (m["preset"] == "quiet"
-                                  ? String(localized: "저사양 호환을 켰어요. 게임 그래픽도 ‘조용히’로 바꿨어요.")
-                                  : String(localized: "저사양 호환을 켰어요. 게임 그래픽은 게임을 한 번 켰다 끈 뒤에 ‘조용히’로 바꿀 수 있어요."))
-                               : String(localized: "저사양 호환을 끄고 전에 쓰던 설정으로 돌렸어요."))
-        }
-    }
     func setRuntimeFlavor(_ f: String, then: (() -> Void)? = nil) {
         let old = status["runtime_flavor"] ?? "standard"
         guard f != old else { then?(); return }

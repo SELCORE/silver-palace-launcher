@@ -253,6 +253,19 @@ import SwiftUI
                 v.cacheDisplay(in: v.bounds, to: pic); w.close()
                 try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(tab)\(all ? "-open" : "").png"))
             }
+            if !all {   // the performance setting when it isn't simply one of the four
+                func perf(_ name: String, _ said: String, _ good: (PerfState) -> Bool) {
+                    put("perf", said); r.perf = nil; r.loadPerf(); wait(10) { r.perf != nil }
+                    ok("\(lang) performance setting, \(name)", r.perf.map(good) ?? false, "\(String(describing: r.perf))")
+                    let w = panel(.graphics), v = w.contentView!, pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                    v.cacheDisplay(in: v.bounds, to: pic); w.close()
+                    try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-perf-\(name).png"))
+                }
+                perf("own", "perf_mode=custom\nperf_near=balanced\nperf_diff=graphics battery raytracing\n") { $0.mode == nil && $0.near == .balanced && $0.differs.count == 3 && $0.ownMix != nil }
+                perf("low", "perf_mode=low\nperf_back=1\nperf_pending=1\n") { $0.mode == .low && $0.canGoBack && $0.isPending && $0.ownMix == nil }
+                perf("none", "perf_mode=none\n") { $0.mode == nil && $0.nothingPicked && $0.ownMix == nil }
+                try? FileManager.default.removeItem(atPath: home + "/perf"); r.loadPerf()
+            }
             if lang == "en" && !all {
                 clicks()
                 let calm = scroll(.graphics), found = scroll(.game), wineOK = scroll(.advanced)

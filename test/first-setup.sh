@@ -33,8 +33,9 @@ cat > "$A/Resources/silverctl.sh" <<'C'
 echo "$*" >> "$SILVER_HOME/did"
 case "$*" in
   status|settings) cat "$SILVER_HOME/$1" ;;
+  perf-mode) cat "$SILVER_HOME/perf" 2>/dev/null || echo perf_mode=quiet ;;
   download-status) cat "$SILVER_HOME/$1" 2>/dev/null || true ;;
-  mac-check) printf '%s\n' "spec_chip=Apple M4" spec_mem_gb=16 spec_gpu_cores=10 spec_macos=15.7 spec_air=1 rec_preset=quiet rec_retina=0 rec_vram_cap=1 rec_runtime_flavor=standard rec_power_preset=1 rec_bg_fps=20 ;;
+  mac-check) printf '%s\n' "spec_chip=Apple M4" spec_mem_gb=16 spec_gpu_cores=10 spec_macos=15.7 spec_air=1 rec_preset=quiet rec_perf=quiet rec_retina=0 rec_vram_cap=1 rec_runtime_flavor=standard rec_power_preset=1 rec_bg_fps=20 ;;
   install-runtime) [ ! -f "$SILVER_HOME/fail" ] || { echo "오류: no network"; exit 1; } ;;
   "crash-fix rt") echo "crash_fix=rt" ;;
   redact) [ ! -f "$SILVER_HOME/fail" ] || exit 1; sed 's/secret/<hidden>/' ;;

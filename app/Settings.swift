@@ -188,7 +188,6 @@ struct SettingsPanel: View {
     @AppStorage("screenshotAlerts") var screenshotAlerts = true   // GameAlerts.screenshotKey
     @AppStorage("menuBarStats") var menuBarStats = true   // Runner.menuBarStatsKey
     @AppStorage("screenshotFolder") var screenshotFolder = ""   // Screenshot.folderKey
-    @State var showMacCheck = false
     /// '새 버전 자동 확인'과 '알아서 설치'를 스위치 하나로: 켜면 둘 다 켜고, 끄면 둘 다 꺼요 (확인만 켠 예전 값은 켜진 것으로 보여요)
     var autoUpdate: Binding<Bool> {
         Binding(get: { autoUpdateCheck }, set: { autoUpdateCheck = $0; autoUpdateInstall = $0 })
@@ -291,12 +290,6 @@ struct SettingsPanel: View {
     }
 
     // 그래픽
-    func presetButton(_ title: LocalizedStringKey, _ p: String) -> some View {
-        Button { r.applyPreset(p) } label: { Text(title).frame(maxWidth: .infinity) }
-            .controlSize(.large)
-            .disabled(r.busy || r.gameRunning || r.game.isEmpty)
-            .help(r.gameRunning ? "게임을 끈 뒤에 바꿀 수 있어요" : "")
-    }
     var isD3DMetal: Bool { (r.settings["engine"] ?? "d3dmetal") == "d3dmetal" }
     /// D3DMetal 판 고르기: 다른 판을 고르면 사용권을 보여 준 뒤 받아서 바꿔 끼워요
     var d3dmetalVersion: Binding<String> {
@@ -317,33 +310,13 @@ struct SettingsPanel: View {
     var graphicsTab: some View {
         Form {
             Section {
-                HStack(spacing: 8) {
-                    presetButton("조용히", "quiet")
-                    presetButton("균형", "balanced")
-                    presetButton("성능", "performance")
-                }
-                Toggle("배터리일 때는 ‘조용히’로 켜기", isOn: r.toggle("power_preset"))
-                Button("맥 사양 진단과 추천 설정…") { showMacCheck = true }
-                    .sheet(isPresented: $showMacCheck) { MacCheckSheet(r: r) }
-                HStack {
-                    Text("게임 설정 백업")
-                    Spacer()
-                    Button("지금 백업") { r.backupConfig() }
-                    Menu("되돌리기") {
-                        ForEach(r.configBackups, id: \.self) { id in
-                            Button(Runner.backupLabel(id)) { r.restoreConfig(id) }
-                        }
-                    }
-                    .disabled(r.configBackups.isEmpty || r.gameRunning)
-                    .fixedSize()
-                }
-                .disabled(r.busy || r.game.isEmpty)
+                PerfRows(r: r)
             } header: {
-                Text("게임 그래픽")
+                Text("성능 설정")
             } footer: {
                 FoldNote(lines: ["조용히: 60 FPS, 낮은 품질 (팬 소리가 작아요) · 균형: 60 FPS, 중간 품질 · 성능: 120 FPS, 높은 품질",
                                  "게임 메뉴에서 바꾸는 것과 같은 설정 파일(GameUserSettings.ini)의 프레임 제한과 품질 단계만 바꾸고, 해상도·안티에일리어싱·프레임 생성은 그대로 둬요. 게임 프로그램 파일은 건드리지 않아요. 게임이 꺼져 있을 때만 바꾸고, 바꾸기 전 설정은 백업해 둬요. 배터리로 켰다가 전원을 연결하고 다시 켜면 원래 설정으로 돌아가요.",
-                                 "배터리일 때 ‘조용히’를 켜 두면 전원 어댑터를 뽑는 순간 바로 바꾸고, 다시 꽂으면 되돌려요. 게임 중이면 게임 설정을 건드릴 수 없어서 다음 게임시작 때 바꿔요."])
+                                 "저사양은 ‘조용히’에 더해 Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성을 끄고, 그래픽 메모리를 줄이고, 저사양 Wine으로 바꿔요. 컷신에서 멈추거나 그래픽이 깨질 때 먼저 골라 보세요. 다른 것을 고르면 그 기능은 쓰던 대로 돌아가요."])
             }
             Section {
                 Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))
@@ -442,7 +415,7 @@ struct SettingsPanel: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { r.loadBackups() }
+        .onAppear { r.loadBackups(); r.loadPerf() }
         .disabled(r.busy)
     }
 
@@ -597,8 +570,12 @@ struct SettingsPanel: View {
         Form {
             DiagnosisSection(r: r)
             Section {
-                Toggle("저사양 호환", isOn: Binding(get: { r.status["low_spec"] == "1" }, set: { r.setLowSpec($0) }))
-                    .disabled(r.busy || r.gameRunning)
+                LabeledContent("성능 설정") {
+                    HStack {
+                        Text(verbatim: r.perf?.mode?.name ?? "").foregroundStyle(.secondary)
+                        Button("바꾸기…") { tab = .graphics }
+                    }
+                }
                 Toggle("멈춘 게임 자동 종료", isOn: r.toggle("auto_quit"))
                 Toggle("진단 기록 (게임이 느려져요)", isOn: r.toggle("wine_log"))
                 HStack {
@@ -610,7 +587,7 @@ struct SettingsPanel: View {
                 Text("게임이 튕기거나 멈출 때")
             } footer: {
                 FoldNote(lines: ["안전 모드는 게임이 계속 튕길 때 한 판만 켜 보는 방법이에요. 설정은 그대로 두고 그 판에서만 Metal 4, 레이 트레이싱, MetalFX, FSR 프레임 생성, 직접 넣은 환경 변수, Metal HUD를 빼요. 그 판은 FPS가 기록되지 않아요. 안전 모드에서 괜찮으면 끈 채로 계속 쓸지 물어봐요.",
-                                 "저사양 호환은 컷신에서 멈추거나 그래픽이 깨질 때 먼저 해 볼 설정을 한 번에 켜요: Metal 4, MetalFX, 레이 트레이싱, FSR 프레임 생성 끄기, 그래픽 메모리 줄이기, 게임 그래픽 ‘조용히’, 준비돼 있으면 저사양 Wine. 끄면 켜기 전 설정으로 돌아가요.",
+                                 "컷신에서 멈추거나 그래픽이 깨지면 성능 설정에서 ‘저사양’을 먼저 골라 보세요.",
                                  "진단 기록을 켜면 다음 게임시작부터 Wine과 그래픽 엔진이 하는 일을 로그에 적어요. 게임이 켜지지 않을 때만 켜고, 문제 보고를 보낸 뒤에는 꺼 주세요.",
                                  "게임 창이 맨 앞에 있는데 30초 넘게 아무 반응이 없으면 멈춘 것으로 봐요. 자동 종료를 켜면 1분 더 기다린 뒤에 꺼요. 문제 보고는 개인 정보를 가린 영어 보고서로 GitHub 이슈를 열어요. 자동으로 고치기는 먼저 점검하고, 빠진 것은 설치하고, 꺼지지 않은 프로그램을 끄고, 설정과 그래픽 파일을 다시 맞춰요 (게임 파일은 건드리지 않아요)."])
             }
@@ -654,7 +631,7 @@ struct SettingsPanel: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { r.checkRollback(); r.loadSnapshots() }
+        .onAppear { r.checkRollback(); r.loadSnapshots(); r.loadPerf() }
     }
 
     // 고급: 평소에는 바꿀 일이 없는 것 (Wine, 공식 실행기, 환경 변수, 제거)
@@ -665,8 +642,7 @@ struct SettingsPanel: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                FoldRows(verbatim: "Wine", summary: r.runtimeOK ? CompareRow.build(of: r.status["runtime"] ?? "") : String(localized: "없음"), startOpen: r.runtimeUpdate || !r.wineReady, notes: ["Wine은 실버 팰리스용으로 빌드한 실버 와인 하나만 써요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 새 판이 나오면 게임과 공식 실행기가 꺼져 있을 때 런처가 그 자리에서 바꿔요.",
-                                     "저사양은 게임에 덜 쓰는 부분을 덜어 낸 가벼운 판이라 사양이 낮은 맥에서 더 가볍게 돌아요. 바꾸면 게임과 공식 실행기를 끈 뒤에 Wine을 그 자리에서 바꿔 끼우고, 문제가 있으면 언제든 기본으로 돌아갈 수 있어요."]) {
+                FoldRows(verbatim: "Wine", summary: r.runtimeOK ? CompareRow.build(of: r.status["runtime"] ?? "") : String(localized: "없음"), startOpen: r.runtimeUpdate || !r.wineReady, notes: ["Wine은 실버 팰리스용으로 빌드한 실버 와인 하나만 써요 (CrossOver 26.3 소스 + DXMT, ACE 패치 포함). 새 판이 나오면 게임과 공식 실행기가 꺼져 있을 때 런처가 그 자리에서 바꿔요."]) {
                     LabeledContent("사용 중") {
                         Text(verbatim: r.runtimeOK ? (r.status["runtime"] ?? "") : String(localized: "없음"))
                             .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
@@ -681,22 +657,6 @@ struct SettingsPanel: View {
                         }
                     } else if r.runtimeCustom {
                         Text("직접 깐 Wine이에요. 런처가 알아서 바꾸지 않아요.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    LabeledContent("종류") {
-                        if r.arm64Wine {
-                            Text("arm64 시험판").foregroundStyle(.secondary)   // 실험에서 켜고 꺼요
-                        } else {
-                            Picker("종류", selection: Binding(get: { r.status["runtime_flavor"] ?? "standard" },
-                                                             set: { r.setRuntimeFlavor($0) })) {
-                                Text("기본").tag("standard")
-                                Text("저사양").tag("lite")
-                            }
-                            .pickerStyle(.segmented).labelsHidden().fixedSize()
-                            .disabled(r.maintenanceBlocked || r.status["runtime_lite"] != "1")
-                        }
-                    }
-                    if r.status["runtime_lite"] != "1" {
-                        Text("저사양 Wine은 아직 준비 중이에요.").font(.caption).foregroundStyle(.secondary)
                     }
                     HStack {
                         if r.runtimeOK && !r.runtimeUpdate {

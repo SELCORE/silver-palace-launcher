@@ -77,7 +77,7 @@ recommended_off_now() { # 지금 켜져 있어서 꺼질 것의 이름
   [ ! -f "$LOW_SPEC_SAVED" ] || out="$out low_spec"
   echo "${out# }"
 }
-# 예전 값을 적어 둔 곳에서도 꺼요: 안 그러면 저사양 호환을 끄거나 arm64 Wine에서 돌아올 때 방금 끈 것이 다시 켜져요
+# 예전 값을 적어 둔 곳에서도 꺼요: 안 그러면 저사양 모드을 끄거나 arm64 Wine에서 돌아올 때 방금 끈 것이 다시 켜져요
 recommended_forget() {
   local kv k v
   if [ -f "$ARM64_SETTINGS" ]; then
@@ -86,7 +86,7 @@ recommended_forget() {
         die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
     done
   fi
-  # 저사양 호환이 바꿔 둔 값 중에 추천 설정이 정하지 않는 것(MetalFX 등)은 켜기 전으로 돌려요: 기록만 지우면 꺼진 채로 남아요
+  # 저사양 모드이 바꿔 둔 값 중에 추천 설정이 정하지 않는 것(MetalFX 등)은 켜기 전으로 돌려요: 기록만 지우면 꺼진 채로 남아요
   if [ -f "$LOW_SPEC_SAVED" ]; then
     while IFS='=' read -r k v; do
       case "$k=$v" in metalfx=[01]|metal_hud=[01]|launcher_close=[01]|wine_log=[012]) [ "$(setting "$k")" = "$v" ] || cmd_set "$k" "$v" >/dev/null </dev/null ;; esac

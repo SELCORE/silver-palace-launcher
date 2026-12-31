@@ -55,13 +55,7 @@ extension Runner {
         }
     }
 
-    // MARK: 게임 그래픽 프리셋, 설정 백업
-    func applyPreset(_ p: String) {
-        run(["preset", p]) { _, ok in
-            self.loadBackups()
-            if ok { self.showNotice(String(localized: "그래픽 설정을 바꿨어요. 다음에 게임을 켜면 적용돼요. 이전 설정은 백업해 뒀어요.")) }
-        }
-    }
+    // MARK: 게임 설정 백업
     func loadBackups() {
         run(["config-backups"], quiet: true) { out, _ in
             self.configBackups = out.split(separator: "\n").compactMap { l in l.hasPrefix("backup=") ? String(l.dropFirst(7)) : nil }

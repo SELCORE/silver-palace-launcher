@@ -28,7 +28,7 @@ fresh() { # [game] [wine]: a data folder of its own, with a game that ran once, 
   case " $* " in *" wine "*) mkdir -p "$SILVER_HOME/wine/bin"; printf '#!/bin/sh\n' > "$SILVER_HOME/wine/bin/wine"; chmod +x "$SILVER_HOME/wine/bin/wine" ;; esac
   case " $* " in *" game "*) mkdir -p "${U%/*}"; levels 144 3 3 ;; esac
 }
-levels() { { printf '[/Script/Engine.GameUserSettings]\r\nFrameRateLimit=%s.000000\r\nResolutionSizeX=2560\r\n[ScalabilityGroups]\r\n' "$1"
+levels() { { printf '[/Script/Engine.GameUserSettings]\r\nFrameRateLimit=%s.000000\r\nResolutionSizeX=2560\r\nResolutionSizeY=1440\r\n[ScalabilityGroups]\r\n' "$1"
   for g in ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape; do printf 'sg.%sQuality=%s\r\n' $g "$2"; done; printf 'sg.TextureQuality=%s\r\nsg.AntiAliasingQuality=1\r\n' "$3"; } > "$U"; }
 val() { tr -d '\r' < "$U" | sed -n "s/^$1=//p"; }
 put() { local kv; for kv in "$@"; do grep -v "^${kv%%=*}=" "$S" > "$T/s"; echo "$kv" >> "$T/s"; cp "$T/s" "$S"; done; }
@@ -87,8 +87,8 @@ echo "== next to battery, recording and displays"
 fresh game wine; pick performance > /dev/null; BATTERY=1 fn power_preset > /dev/null
 ok "on battery: still performance, only quiet for now" "$(val FrameRateLimit) $(is) $(fn cmd_perf_mode | grep perf_on_battery)" "60.000000 performance performance perf_on_battery=1"
 fresh game wine; pick balanced > /dev/null; put rec_mode=1 rec_fps=30; fn rec_apply > /dev/null; ok "recording at 30: still balanced" "$(val FrameRateLimit) $(is)" "30.000000 balanced balanced"
-fresh game wine; pick quiet > /dev/null; for d in "1920x1080@1 60" "1512x982@2 120" "1920x1080@1 60"; do read -r a b <<< "$d"; SILVER_DISPLAY=$a SILVER_REFRESH=$b fn display_auto_apply > /dev/null; done
-ok "quiet stays 60 on a 120 Hz screen" "$(is) $(val FrameRateLimit)" "quiet quiet 60.000000"
+fresh game wine; pick quiet > /dev/null; for d in "1920x1080@1 60" "1512x982@2 120"; do read -r a b <<< "$d"; SILVER_DISPLAY=$a SILVER_REFRESH=$b fn display_auto_apply > /dev/null; done
+ok "quiet stays 60 on a 120 Hz screen, the resolution follows" "$(is) $(val FrameRateLimit) $(val ResolutionSizeX)" "quiet quiet 60.000000 1512"
 
 echo "== recommended settings land on one of the four"
 for mac in "8 8 low" "16 10 quiet" "24 16 balanced" "48 40 performance"; do read -r mem gpu want <<< "$mac"; fresh; put metalfx=0

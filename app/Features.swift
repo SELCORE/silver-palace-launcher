@@ -515,7 +515,7 @@ struct ReportSheet: View {
          FAQItem(q: "MetalFX(DLSS)를 켜고 하다가 대화 장면에서 게임이 멈추고 꺼져요",
                  a: "4K 아주 높음 같은 무거운 설정에서 GPU 시간 초과로 보고됐어요. 설정 > 그래픽에서 MetalFX를 끄고, 게임 안 안티에일리어싱을 TSR이나 FSR로 바꾸고, 볼류메트릭 안개와 조명 품질을 중간으로 낮춰 주세요."),
          FAQItem(q: "메모리가 16GB보다 적은데 끊기거나 꺼져요",
-                 a: "게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 고급 > Wine에서 저사양을 골라 보세요.")]
+                 a: "게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 그래픽에서 성능 설정을 저사양으로 골라 보세요.")]
     }
 
     static let issueBase = "https://github.com/SELCORE/silver-palace-launcher/issues/new"
