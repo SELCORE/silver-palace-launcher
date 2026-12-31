@@ -140,7 +140,8 @@ struct PerfRows: View {
         let b = Button { r.setPerf(m) } label: {
             Text(verbatim: m.name).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
         }.controlSize(.large).accessibilityAddTraits(picked ? .isSelected : [])
-        if picked { b.buttonStyle(.borderedProminent) } else { b.buttonStyle(.bordered) }
+        // the system draws a prominent button gray while another window is in front, so the picked one gets an edge of its own
+        if picked { b.buttonStyle(.borderedProminent).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 2)) } else { b.buttonStyle(.bordered) }
     }
     @ViewBuilder private func said(_ p: PerfState) -> some View {
         Group {
