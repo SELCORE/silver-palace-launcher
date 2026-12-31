@@ -75,9 +75,10 @@ SERVER="$W/bin/wineserver"; GAME='C:\Games\SilverPalace\SilverPalaceClient-Win64
 open() { # <what is still open>
   fresh; prog "$SERVER"
   case "$1" in
-    left) prog 'C:\windows\system32\services.exe' ;;
+    left) prog 'C:\windows\system32\services.exe'; prog 'C:\windows\system32\svchost.exe -k x'; prog 'C:\windows\system32\explorer.exe /desktop'; prog 'C:\Games\SilverPalace\CrashReportClient.exe' ;;
     window) prog "$OFFICIAL"; : > "$A/.launcher-shown" ;;
     tool) prog 'C:\windows\system32\winecfg.exe' ;;
+    program) prog 'C:\windows\system32\notepad.exe' ;;
     setup) prog 'C:\users\me\Downloads\SilverPalace_Setup.exe' ;;
     waiting) prog "$OFFICIAL"; echo x > "$G/SilverPalaceLauncherGlobal.exe" ;;
     game) prog "$OFFICIAL"; prog "$GAME" ;;
@@ -95,7 +96,7 @@ each() { # <what is open> <option or ""> <went in|refused> <closed|open>
   open "$1"; ctl install-runtime $2 --from "$T/new.tar.xz"; ok "$1, new Wine $2" "$(wine) $(still)" "$([ $new = yes ] && echo new || echo old) $4"
 }
 if section "by itself, nobody uses it"; then each left "" "went in" closed; fi
-if section "by itself, in use"; then for s in window tool setup; do each $s "" refused open; done; fi
+if section "by itself, in use"; then for s in window tool program setup; do each $s "" refused open; done; fi
 if section "by itself, a game or a download"; then for s in game download; do each $s "" refused open; done; fi
 if section "the button, left over or a window"; then for s in left window; do each $s --stop-wine "went in" closed; done; fi
 if section "the button, a tool or an installer"; then for s in tool setup; do each $s --stop-wine "went in" closed; done; fi
@@ -116,11 +117,13 @@ if section "looking for a game patch"; then
   asked() { if grep -q 'SilverPalaceLauncherGlobal.exe' "$T/ran" 2>/dev/null; then echo "started $(still)"; else echo "not started $(still)"; fi; }
   open waiting; ctl game-update --check; sleep 1; ok "the one that waits for Game Start is closed and a new one looks" "$(asked)" "started closed"
   open waiting; ctl game-update; sleep 1; ok "without --check it stays" "$(asked)" "not started open"
-  open waiting; : > "$A/.launcher-shown"; ctl game-update --check; sleep 1; ok "a window the player looks at stays" "$(asked)" "not started open"
+  open waiting; : > "$A/.launcher-shown"; ctl game-update --check; sleep 1; ok "a window the player looks at: a new one looks and is shown too" "$(asked) $(ls "$A/.launcher-shown" | wc -l | tr -d ' ')" "started closed 1"
+  open download; echo x > "$G/SilverPalaceLauncherGlobal.exe"; ctl game-update --check; sleep 1; ok "a download goes on" "$(asked)" "not started open"
   open waiting; : > "$T/offline"; SILVER_UI=1 ctl game-update --check; rc=$?; ok "no internet: said so, not called up to date" "$rc $(grep -c '^오류: .*인터넷' "$T/out") $(asked)" "1 1 not started open"
 fi
 if section "what the app is told"; then
   open left; ctl status; ok "what is left over doesn't keep an update waiting" "$(grep '^wine_busy=' "$T/out")" "wine_busy=0"
+  open program; ctl status; ok "a program of the player does" "$(grep '^wine_busy=' "$T/out")" "wine_busy=1"
   open tool; ctl status; ok "a tool in use does" "$(grep '^wine_busy=' "$T/out")" "wine_busy=1"
 fi
 echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

@@ -154,11 +154,23 @@ game_version_read() {
   v="${v//$'\r'/}"; REPLY="${v//$'\n'/}"
 }
 game_version() { local REPLY; game_version_read; printf '%s' "$REPLY"; }
-# 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 winecfg나 터미널 같은 Wine 도구, 설치 프로그램도 쓰지 않을 때.
+# 이 런처의 Wine에서 누가 켠 프로그램이 돌고 있나요? Wine이 스스로 켜는 것과 게임, 공식 실행기에 딸린 것이 아니면 다 그래요
+# (메모장도요: 이름을 아는 도구만 세면 저절로 하는 업데이트가 쓰던 프로그램을 꺼요). 이름만 맞는 건 다른 Wine 것이어도 비켜 줘요
+WINE_OWN='^"?([a-z]:\\windows\\(system32|syswow64)\\)?((services|winedevice|plugplay|svchost|rpcss|conhost|start|spoolsv|tabtip|winemenubuilder|dllhost|wmiprvse)\.exe"?( |$)|explorer\.exe"? /desktop)'
+wine_program_open() {
+  local pid args
+  pgrep -if '(winecfg|regedit|cmd|wineboot|winetricks|explorer /desktop|control|taskmgr)(\.exe)?( |$)|(setup|install)[^/\\]*\.exe' >/dev/null 2>&1 && return 0
+  while read -r pid args; do
+    case "$args" in *SilverPalace*|*"Silver Palace"*|*AntiCheatExpert*) continue ;; esac
+    if grep -qiE "$WINE_OWN" <<< "$args"; then continue; fi
+    if pid_ours "$pid"; then return 0; fi
+  done < <(proc_list '\.[Ee][Xx][Ee]')
+  return 1
+}
+# 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 누가 켠 프로그램도 없을 때.
 # 다시 켜질 게임을 기다리는 중이거나 다른 명령이 Wine을 바꾸는 중이어도 아니에요. wine_idle이 이걸 보고 꺼요
 leftover_wine() {
-  wine_running && ! game_up && ! launcher_up && ! play_starting && ! watch_alive && ! change_live && ! prefix_making \
-    && ! pgrep -if '(winecfg|regedit|cmd|wineboot|winetricks|explorer /desktop|control|taskmgr)(\.exe)?( |$)|(setup|install)[^/\\]*\.exe' >/dev/null 2>&1
+  wine_running && ! game_up && ! launcher_up && ! play_starting && ! watch_alive && ! change_live && ! prefix_making && ! wine_program_open
 }
 cmd_diagnose() {
   local g="" l="" v free need st net
