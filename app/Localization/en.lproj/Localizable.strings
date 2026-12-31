@@ -390,6 +390,7 @@
 "런처 고치기" = "Repair Launcher";
 "게임을 끈 뒤에 고쳐 주세요." = "Quit the game, then repair.";
 "게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요." = "The game is downloading. Repair after it finishes.";
+"게임이 멈춘 곳을 기록하는 중" = "Recording where the game froze";
 "남은 Wine 프로세스 끄기" = "Quitting leftover Wine processes";
 "Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine doesn't run properly, so it is installed again.";
 "Windows 환경 다시 맞추기" = "Setting up the Windows environment again";

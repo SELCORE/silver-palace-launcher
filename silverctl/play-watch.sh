@@ -87,9 +87,9 @@ cmd_play_watch() {
   local inc_done=0 warm=0 k
   local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
-  local mlow=0
+  local mlow=0 fz_seen fz_still fz_last fz_n fz_file fz_job frozen=0 REPLY
   gls_first=""; gls_n=0   # gpu_live_check
-  live_mb="-"; mem_low_n=0   # live_sample, mem_low_check
+  live_mb="-"; live_fps="-"; mem_low_n=0   # live_sample, mem_low_check
   mkdir -p "$PLAY_DIR"
   if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
   echo $$ > "$WATCH_PID"
@@ -100,7 +100,7 @@ cmd_play_watch() {
   [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
   echo "$start $now" > "$PLAY_OPEN"; hb=$now
-  rm -f "$HUNG_FLAG"
+  rm -f "$HUNG_FLAG"; freeze_begin
   if warm_running; then warm=1; fi   # 셰이더 미리 데우기 판: 플레이 시간과 FPS 기록에 넣지 않아요
   mtl4="$(metal4_active && echo 1 || echo 0)"
   rm -f "$GPUSTALL_FLAG" "$MEMLOW_FLAG"; : > "$GPU_LIVE"
@@ -135,6 +135,8 @@ cmd_play_watch() {
       # 앞 게임의 멈춤 표시와 기준값을 새 게임에 쓰지 않아요
       if [ -n "$glp" ] && ! kill -0 "$glp" 2>/dev/null; then
         [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
+        [ $fz_still = 0 ] || freeze_over "the game restarted itself"
+        fz_seen=0; hud_rebase; lfr=-1; hfr=-1
         pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"; look_gpu_none
         play_restart_note "game restarted itself (pid $glp -> $pid)"
       fi
@@ -145,6 +147,7 @@ cmd_play_watch() {
       lt=$now
       if [ -z "$lhl" ]; then lhl="$(hud_log_now)"; [ -z "$lhl" ] || loff="$(file_size "$lhl")"; fi   # 처음에는 기준만 잡아요
       live_sample "$pid"
+      if [ $warm = 0 ]; then freeze_step "$now" "$pid" "$live_fps"; fi
       if [ $mlow = 1 ] && [ -f "$GAMEWIN_FLAG" ] && mem_low_check "$now" "$live_mb"; then mlow=0; fi
       # 셰이더 준비 판: 저장분 크기를 재요. 지난 1분(여섯 번)의 크기를 sq에 두고, 창이 뜨고 2분 뒤부터 1분 동안 거의 안 커졌으면 잦아든 거예요
       if [ $shp = 1 ]; then
@@ -177,11 +180,12 @@ cmd_play_watch() {
     if [ "$cpu" -lt $HANG_CPU ] && [ $quiet = 1 ] && { [ $hung = 1 ] || [ "$fp" = "$pid" ]; }; then
       low=$((low + 1))
     else
-      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; fi
+      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; [ $fz_still != 0 ] || freeze_over "the game went on"; fi
     fi
     if [ $hung = 0 ] && [ $low -ge $HANG_CHECKS ]; then
       hung=1; hung_at=$now; hang_mark "$pid" "$cpu" "$lg"
-      if [ $inc_done = 0 ]; then incident_capture hang & inc_done=1; fi
+      if [ -z "$fz_file" ]; then freeze_start hang "the game used almost no CPU and its log stood still" "$pid"; fi   # HUD 기록이 없는 판(안전 모드)
+      if [ $inc_done = 0 ]; then ( for ((i = 0; i < FREEZE_LIMIT; i++)); do freeze_busy || break; sleep 1; done; incident_capture hang ) & inc_done=1; fi
     fi
     # 1분마다 성능 한 줄 (perf-series). 처음에는 기준값만 잡아요: CPU 시간, 실행기 로그의 지금 끝
     if [ "$rec" != full ]; then
@@ -200,7 +204,7 @@ cmd_play_watch() {
         t="$(hud_log_now)"; if [ "$t" != "$hl" ]; then hl="$t"; hoff=0; fi
         if [ -n "$hl" ]; then
           sz="$(file_size "$hl")"; [ "$sz" -ge "$hoff" ] || hoff=0
-          hud="$(hud_fps "$hl" $(( hoff > 8192 ? hoff - 8192 : 0 )) "$hfr")"; hoff=$sz
+          hud_from_read "$hl" "$hoff" "$sz"; hud="$(hud_fps "$hl" "$REPLY" "$hfr")"; hoff=$sz
         fi
       fi
       read -r fa fl gm t <<< "$hud"; if [[ "$t" =~ ^-?[0-9]+$ ]]; then hfr=$t; fi
@@ -230,6 +234,7 @@ cmd_play_watch() {
     if [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_warm_mark 2>/dev/null || true; fi
   fi
   gpu_live_stop
+  if freeze_end; then frozen=1; fi
   rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG"
   if [ $bg = 1 ]; then launcher_bg 0; fi
   rm -f "$WATCH_PID"
@@ -243,7 +248,8 @@ cmd_play_watch() {
     if flag_since "$GPUCRASH_FLAG" "$start"; then k="gpu-crash"
     elif flag_since "$CRASH_FLAG" "$start"; then k=crash
     elif flag_since "$AUTOQUIT_FLAG" "$start"; then k=hang-quit
-    elif flag_since "$MEMQUIT_FLAG" "$start"; then k=memory; fi
+    elif flag_since "$MEMQUIT_FLAG" "$start"; then k=memory
+    elif [ $frozen = 1 ]; then k=freeze; fi
     if [ -n "$k" ]; then incident_capture "$k"; fi
   fi
   if [ $warm = 0 ] && [ $upd = 1 ]; then update_restart_maybe "$start" || true; fi

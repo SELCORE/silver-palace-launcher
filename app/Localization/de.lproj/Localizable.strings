@@ -390,6 +390,7 @@
 "런처 고치기" = "Launcher reparieren";
 "게임을 끈 뒤에 고쳐 주세요." = "Beende das Spiel und repariere dann.";
 "게임을 받는 중이에요. 다 받은 뒤에 고쳐 주세요." = "Das Spiel wird gerade geladen. Repariere, wenn es fertig ist.";
+"게임이 멈춘 곳을 기록하는 중" = "Es wird aufgezeichnet, wo das Spiel eingefroren ist";
 "남은 Wine 프로세스 끄기" = "Übrig gebliebene Wine-Prozesse beenden";
 "Wine이 제대로 돌지 않아서 다시 깔아요." = "Wine läuft nicht richtig und wird neu installiert.";
 "Windows 환경 다시 맞추기" = "Windows-Umgebung neu einrichten";
