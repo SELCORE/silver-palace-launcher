@@ -90,11 +90,11 @@ extension Runner {
     func tryAutoUpdate() {
         let d = UserDefaults.standard
         guard autoUpdateOn, let v = latestUpdate, v == preparedUpdate, v != d.string(forKey: "skippedUpdate"), !updating,
-              !busy, !gameRunning, !downloading, !launcherShown, playRetry == nil else { return }
+              !busy, !gameRunning, !downloading, !launcherShown, !wineBusy, playRetry == nil else { return }
         let tries = autoTries(v)
         guard tries < Self.autoUpdateMaxTries, Date().timeIntervalSince1970 - d.double(forKey: "autoUpdateLastTry") > 600 else { return }
         let justOpened = windowOpen && windowOpenedAt.timeIntervalSinceNow > -60 && (!latestQuiet || preparedBefore == v)
-        let menuBarOnly = !windowOpen && (windowClosedAt?.timeIntervalSinceNow ?? 0) < -60 && !launcherRunning && !wineBusy
+        let menuBarOnly = !windowOpen && (windowClosedAt?.timeIntervalSinceNow ?? 0) < -60 && !launcherRunning
             && (d.object(forKey: "menuBarIcon") as? Bool ?? true)
         guard justOpened || menuBarOnly else { return }
         d.set(v, forKey: "autoUpdateTried"); d.set(tries + 1, forKey: "autoUpdateTries")
@@ -107,12 +107,14 @@ extension Runner {
         checkUpdate()
     }
 
+    /// The Update button. An update that starts by itself goes to startUpdate and never closes something in use.
+    func updateNow() { closingWine { self.startUpdate(stop: $0) } }
     /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요. background면 창 없이 다시 열어요.
-    func startUpdate(background: Bool = false, auto: Bool = false) {
+    func startUpdate(background: Bool = false, auto: Bool = false, stop: [String] = []) {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
         UserDefaults.standard.removeObject(forKey: "skippedUpdate")
         if auto, let v = latestUpdate { noteQuietSwap(v) } else { UserDefaults.standard.removeObject(forKey: "autoUpdateQuiet") }
-        run(["self-update", "--app", appPath, "--wait-pid", pid] + (background ? ["--background"] : []), quiet: background) { out, _ in
+        run(["self-update", "--app", appPath, "--wait-pid", pid] + (background ? ["--background"] : []) + stop, quiet: background) { out, _ in
             guard out.contains("update-ready=") else { return }
             // 준비하는 몇 초 사이에 사람이 창을 열었거나 게임을 켰으면 끄지 않고 다음으로 미뤄요
             if background, self.windowOpen || self.busy || self.gameRunning || self.downloading || self.launcherShown || self.playRetry != nil {
@@ -180,8 +182,10 @@ extension Runner {
     }
     func rollback() {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
-        run(["self-rollback", "--app", appPath, "--wait-pid", pid]) { out, _ in
-            if out.contains("update-ready=") { self.updating = true; NSApp.terminate(nil) }
+        closingWine { stop in
+            self.run(["self-rollback", "--app", self.appPath, "--wait-pid", pid] + stop) { out, _ in
+                if out.contains("update-ready=") { self.updating = true; NSApp.terminate(nil) }
+            }
         }
     }
     /// GitHub 릴리스의 변경 사항 (업데이트 창)

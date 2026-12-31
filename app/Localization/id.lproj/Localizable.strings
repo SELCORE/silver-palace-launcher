@@ -30,7 +30,8 @@
 "새 런처 v%@이 있어요 (지금 v%@)" = "Launcher v%1$@ tersedia (saat ini v%2$@)";
 "새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "Peluncur v%@ sudah diunduh. Akan terpasang sendiri saat kamu menutup jendela atau keluar dari peluncur.";
 "업데이트" = "Perbarui";
-"게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Tutup game dan launcher resmi sebelum memperbarui";
+"게임이 켜져 있어요. 계속하면 게임을 끄고 진행해요. 저장하지 않은 진행은 사라져요." = "Game sedang berjalan. Jika dilanjutkan, game akan ditutup dulu. Progres yang belum disimpan akan hilang.";
+"게임 끄고 계속" = "Tutup Game dan Lanjutkan";
 "받아서 바꾸고 런처를 다시 열어요" = "Mengunduh, mengganti, lalu membuka ulang launcher";
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Sembunyikan launcher";

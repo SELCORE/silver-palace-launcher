@@ -30,7 +30,8 @@
 "새 런처 v%@이 있어요 (지금 v%@)" = "Launcher v%1$@ ist verfügbar (du hast v%2$@)";
 "새 런처 v%@을 받아 뒀어요. 창을 닫아 두거나 런처를 끄면 저절로 바뀌어요." = "Launcher v%@ ist heruntergeladen. Er installiert sich, wenn du das Fenster schließt oder den Launcher beendest.";
 "업데이트" = "Aktualisieren";
-"게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" = "Beende vor dem Update das Spiel und den offiziellen Launcher";
+"게임이 켜져 있어요. 계속하면 게임을 끄고 진행해요. 저장하지 않은 진행은 사라져요." = "Das Spiel läuft. Wenn du fortfährst, wird es zuerst beendet. Nicht gespeicherter Fortschritt geht verloren.";
+"게임 끄고 계속" = "Spiel beenden und fortfahren";
 "받아서 바꾸고 런처를 다시 열어요" = "Lädt sie herunter, ersetzt den Launcher und öffnet ihn neu";
 "실버 팰리스" = "Silver Palace";
 "실행기 숨기기" = "Launcher ausblenden";

@@ -132,8 +132,23 @@ wine_idle() {
     for i in $(seq 30); do wine_running || break; sleep 0.5; done
   elif ! game_up && ! launcher_up; then   # 방금 끝난 일의 wineserver는 3초쯤 더 떠 있어요: 게임도 실행기도 없는데 끄라고 하지 않게 기다려요
     for i in 1 2 3 4 5 6 7 8 9 10; do wine_running || break; sleep 0.5; done
+    if leftover_wine; then wine_end; wine_running || wine_orphans_kill; fi   # 그래도 남아 있으면 아무도 안 쓰는 Wine이에요: 사용자에게 끄라고 하지 않고 꺼요
   fi
   ! wine_running
+}
+# 업데이트와 되돌리기가 바꾸기 직전에 봐요: wine_idle이 못 비운 Wine을 꺼도 되나요?
+#   "": 저절로 하는 업데이트. 쓰는 중인 건 끄지 않아요
+#   wine: 사용자가 단추를 눌렀어요. 열어 둔 공식 실행기 창과 winecfg 같은 도구도 꺼요
+#   game: 게임을 꺼도 된다고 앱에서 확인받았어요
+wine_may_stop() { # <""|wine|game>
+  [ -n "$1" ] || return 1
+  PROC_AT=-9   # 조금 전에 본 목록 말고 지금을 봐요
+  if game_up || play_starting; then [ "$1" = game ]; fi
+}
+# 그 Wine을 꺼요. 받거나 푸는 중인 게임 파일은 도중에 끊으면 처음부터 다시 받을 수 있어서 누가 눌러도 끊지 않아요
+wine_stop_used() {
+  if launcher_downloading; then die "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요."; fi
+  cmd_stop
 }
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
