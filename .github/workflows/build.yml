@@ -6,21 +6,15 @@ permissions:
   contents: read
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {os: [macos-14, macos-15, macos-26]}}
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-26]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          export HOME=$RUNNER_TEMP/h SILVER_HOME=$RUNNER_TEMP/h/home; mkdir -p $SILVER_HOME
-          ./test/one-file.sh --lib > $RUNNER_TEMP/lib.sh
-          cat > $RUNNER_TEMP/r.sh <<'X'
-          . $RUNNER_TEMP/lib.sh
-          wine_pids_lsof() { :; }
-          sleep 50 & g=$!
-          PS4='+$SECONDS $LINENO $BASH_SUBSHELL '; [ -z "${X:-}" ] || set -x
-          freeze_save $HOME/f.txt t $g 100 || echo rc=$?
-          set +x; echo took $SECONDS; head -40 $HOME/f.txt
-          X
-          /bin/bash $RUNNER_TEMP/r.sh; echo ======; X=1 /bin/bash $RUNNER_TEMP/r.sh 2>&1 | head -200
-          printf 'a -Key=x\nb\n' | LC_ALL=C sed -E 's/.*-[Kk][Ee][Yy]([=:[:space:]].*|$)/<hidden>/'
+      - run: ./test/freeze.sh 2>&1 | tail -90
+      - if: always()
+        run: |
+          export TR=$RUNNER_TEMP/tr; mkdir -p $TR
+          sed 's/^eval "$1"$/exec 2>>"$TR\/$$"; PS4="+\\$SECONDS \\$LINENO \\$BASH_SUBSHELL "; echo "ARG $1" >\&2; set -x; eval "$1"/; /^echo "== the whole watcher"/,/^if \[ "\$(uname)" = Darwin/{/^if \[ "\$(uname)" = Darwin/!d;}' test/freeze.sh > test/t.sh; chmod +x test/t.sh
+          ./test/t.sh || true
+          for f in $(grep -l 'ARG freeze_save.*a test' $TR/*); do echo "#### $f"; grep -v '6142\|^s/\|^ ' $f | head -110; done
