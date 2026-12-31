@@ -5,6 +5,7 @@
 #   playtime/sessions.log  끝난 판마다 "<시작> <끝>" (epoch 초)
 #   playtime/open          지금 판 "<시작> <마지막으로 본 때>" (감시꾼이 죽으면 이 값으로 닫아요)
 #   playtime/hung          게임이 멈춘 것 같을 때 "<때> <보고서 파일>"
+#   playtime/picture-still 게임이 맨 앞인데 새 그림이 안 나와요 (freeze.sh)
 #   playtime/auto-quit     멈춘 게임을 자동으로 끈 마지막 때
 #   playtime/mem-quit      창 없이 메모리가 너무 커진 게임을 끈 마지막 때 "<때> <MB> <보고서 파일>"
 #   playtime/gamewin       이번 판에서 게임 창을 봤어요 (게임시작이나 감시꾼이 남기고, 판이 끝나면 지워요)

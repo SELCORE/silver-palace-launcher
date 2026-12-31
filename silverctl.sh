@@ -87,7 +87,7 @@ unset WINEPREFIX WINESERVER WINELOADER WINEDLLPATH WINEARCH WINEFSYNC CX_ROOT CX
 SELF="${BASH_SOURCE[0]}"
 case "$SELF" in */*) SELF_DIR="${SELF%/*}" ;; *) SELF_DIR=. ;; esac
 SILVER_PARTS="config base core settings mac wine process change prefix runtime snapshots engine install play-state official-launcher
-  download play game-config display notch game-mode play-watch memory perf crash shaders wine-log status report
+  download play game-config display notch game-mode freeze play-watch memory perf crash shaders wine-log status report
   storage accounts profile move-home find-game update beta recovery"
 for part in $SILVER_PARTS; do
   if [ ! -r "$SELF_DIR/silverctl/$part.sh" ]; then

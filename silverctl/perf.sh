@@ -96,6 +96,14 @@ hud_fps_lines() {
       frames += k; tms += ms; tg += g; mx = fr + k - 1 }
     END { if (frames) printf "%.0f %.0f %.1f %d\n", frames * 1000 / tms, low, tg / frames, mx; else printf "- - - %d\n", last }' || true
 }
+# 게임이 스스로 다시 켜지면 프레임 번호가 처음부터 다시 가요. 앞 게임의 줄을 다시 읽으면 새 번호를 다 지난 것으로 알아서 (번호가 앞 게임을
+# 넘을 때까지 FPS가 비고, 그림이 멈춘 것처럼 보여요) 그때의 로그 끝을 적어 두고 그 앞은 보지 않아요.
+HUD_BASE_LOG=""; HUD_BASE=0
+hud_rebase() { HUD_BASE_LOG="$(hud_log_now)"; HUD_BASE=0; [ -z "$HUD_BASE_LOG" ] || HUD_BASE="$(file_size "$HUD_BASE_LOG")"; }
+hud_from_read() { # <로그> <지난번에 본 끝> <지금 크기>  어디서부터 읽을지: 줄이 잘리지 않게 조금 앞에서부터
+  REPLY=$(( $2 > 8192 ? $2 - 8192 : 0 ))
+  if [ "$1" = "$HUD_BASE_LOG" ] && [ "$HUD_BASE" -le "$3" ] && [ "$REPLY" -lt "$HUD_BASE" ]; then REPLY=$HUD_BASE; fi
+}
 hud_log_now() { local REPLY l; l="$(newest "$LOG_DIR"/launcher-*.log)"; if [ -n "$l" ]; then wine_log_tail_read "$l"; echo "$REPLY"; fi; }   # 실행기 로그에서 지금 쓰이는 조각
 perf_lines() { local n; n="$(grep -vc '^#' "$1" 2>/dev/null || true)"; echo "${n:-0}"; }   # 기록 파일의 성능 줄 수
 perf_begin() { # 새 판: 앞 판 기록(3분 넘게 적힌 것)은 .prev로 남기고, 맨 위에 이번 판의 설정을 적어요
@@ -182,18 +190,18 @@ sensors_since_lines() {
 # FPS는 그 10초 동안의 Metal HUD 기록 평균이에요. 판이 끝나면 지워요. status의 live= 줄로 앱에 가요 (30초 넘게 묵으면 안 내보내요).
 LIVE_FILE="$PLAY_DIR/live"
 LIVE_EVERY=10
-live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 쓰고, 잰 게임 메모리를 live_mb에 둬요
-  local t sz hud fa mb ct="-" gt="-" last
+live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 쓰고, 잰 게임 메모리를 live_mb에, FPS를 live_fps에 둬요
+  local REPLY t sz hud fa mb ct="-" gt="-" last
   t="$(hud_log_now)"; if [ "$t" != "$lhl" ]; then lhl="$t"; loff=0; fi
   fa="-"
   if [ -n "$lhl" ]; then
     sz="$(file_size "$lhl")"; [ "$sz" -ge "$loff" ] || loff=0
-    hud="$(hud_fps "$lhl" $(( loff > 8192 ? loff - 8192 : 0 )) "$lfr")"; loff=$sz
+    hud_from_read "$lhl" "$loff" "$sz"; hud="$(hud_fps "$lhl" "$REPLY" "$lfr")"; loff=$sz
     read -r fa _ _ t <<< "$hud"; if [[ "$t" =~ ^-?[0-9]+$ ]]; then lfr=$t; fi
   fi
   read -r mb _ _ _ <<< "$(wine_mem_sample "$1")"
   [[ "${mb:-}" =~ ^[0-9]+$ ]] && [ "$mb" -gt 0 ] || mb="-"
-  live_mb="$mb"
+  live_mb="$mb"; live_fps="${fa:--}"
   last="$(tail -n 1 "$SENSOR_SERIES" 2>/dev/null || true)"
   if [ -n "$last" ]; then read -r t _ _ ct gt <<< "$last"; [[ "${t:-}" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -le 30 ] || { ct="-"; gt="-"; }; fi
   write_from "$LIVE_FILE" echo "$(date +%s) ${fa:--} $mb ${ct:--} ${gt:--}" || true   # lint: ok swallowed a sample, the next one comes in seconds

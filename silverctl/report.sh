@@ -40,20 +40,32 @@ s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z][A-Za-z]+/<email>/g
 s/(^|[^A-Za-z0-9+=_-])(kIOGPUCommandBufferCallbackError)/\1\2'"$REDACT_MARK"'/g
 s/[A-Za-z0-9+=_-]{40,}/<blob>/g
 s/'"$REDACT_MARK"'//g'
+# sample이 찍은 함수 이름("이름  (in 라이브러리)")도 40자가 넘는 게 많아요. 어디서 멈췄는지가 그 이름이라 같은 표시로 끊어 둬요.
 redact() {
-  R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" awk '
+  R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" R_MARK="$REDACT_MARK" awk '
     function rep(s, a, b,   i, out, ls, la) {   # 대소문자 없이 a를 b로 (정규식 아님)
       if (length(a) < 2) return s
       out = ""; la = tolower(a)
       while ((i = index(tolower(s), la)) > 0) { out = out substr(s, 1, i - 1) b; s = substr(s, i + length(a)) }
       return out s
     }
+    function keep(s,   i, n, out, w, a, m) {   # "  (in " 바로 앞의 이름만
+      if (!index(s, "  (in ")) return s
+      n = split(s, a, "  [(]in "); out = ""
+      for (i = 1; i < n; i++) {
+        match(a[i], /[A-Za-z0-9_]*$/); w = substr(a[i], RSTART); out = out substr(a[i], 1, RSTART - 1)
+        while (length(w) > 24) { out = out substr(w, 1, 24) m1; w = substr(w, 25) }
+        out = out w "  (in "
+      }
+      return out a[n]
+    }
+    BEGIN { m1 = ENVIRON["R_MARK"] }
     {
       $0 = rep($0, ENVIRON["R_HOME"], "~")
       if (length(ENVIRON["R_FULL"]) >= 2) $0 = rep($0, ENVIRON["R_FULL"], "<name>")
       u = ENVIRON["R_USER"]
       if (u != "") { $0 = rep($0, "/Users/" u, "/Users/<user>"); $0 = rep($0, "users/" u, "users/<user>"); $0 = rep($0, "users\\" u, "users\\<user>") }
-      print
+      print keep($0)
     }' | sed -E "$REDACT_SED"
 }
 # 지금 Windows 환경(C:)에 있는 게임과 공식 실행기 파일: 기록된 경로와 달라도 보이게 (이슈 #11)
@@ -77,10 +89,11 @@ newest() { local f=""; IFS= read -r f < <(exec ls -t "$@" 2>/dev/null) || true; 
 # 보고서 맨 앞에 넣는 짧은 요약. 앱이 GitHub 주소에 넣을 때 긴 보고서는 뒤가 잘려서 (주소 길이 제한), 원인을 찾는 데 가장
 # 쓸모 있는 것만 몇 줄씩 먼저 적어요: 메모리 지킴이 기록(하루 안의 것), 그래픽 점검의 ZERO 줄, 진단 기록에서 가장 많이
 # 되풀이된 줄, 게임 로그와 DXMT 로그의 끝. 전체는 아래 절들에 그대로 있어요.
-report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 점검 파일> <진단 기록 요약> <게임 로그> <DXMT 로그>
+report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 점검 파일> <진단 기록 요약> <게임 로그> <DXMT 로그> <멈춤 기록>
   local mq="$1" t="${2:-0}" gfx="$3" dg="$4" gl="$5" dl="$6"
   echo; echo "### Short view (a long report is cut in the GitHub link; everything is repeated in full below)"
   echo '```'
+  if [ -n "$7" ] && [ -n "$(find "$7" -mmin -1440 2>/dev/null)" ]; then freeze_short "$7"; fi
   local src=""
   if [ -n "$mq" ] && [ -f "$mq" ] && [ $(( $(date +%s) - t )) -lt 86400 ]; then
     src="$mq"
@@ -145,7 +158,7 @@ report_settings() {
     { print }'
 }
 cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt를 만들고 report=<경로>를 찍어요
-  local app="" f ver gv="" hung="" aq="" mq="" mqt="" mqe=0 sl="" gfx="" ll="" gl="" dl="" dg="" dlog="" gc="" gct="" cr="" crt="" inc="" mg=""
+  local app="" f ver gv="" hung="" aq="" mq="" mqt="" mqe=0 sl="" gfx="" ll="" gl="" dl="" dg="" dlog="" gc="" gct="" cr="" crt="" inc="" mg="" fz="" fzj="" fp="" REPLY
   while [ $# -gt 0 ]; do
     case "$1" in
       --app) app="${2:-}"; shift 2 ;;
@@ -156,9 +169,16 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   [ -n "$app" ] || app="$(app_bundle_path)"
   mkdir -p "$LOG_DIR"; f="$LOG_DIR/report-$(date +%Y%m%d-%H%M%S).txt"
   if [ -n "$inc" ]; then mkdir -p "$INCIDENT_DIR"; f="$INCIDENT_DIR/report-$(date +%Y%m%d-%H%M%S)-${inc:-x}.txt"; fi
+  # 게임이 켜져 있으면 지금 어디에 서 있는지 떠요: 그림은 나오는데 입력만 안 먹는 멈춤은 감시꾼이 못 알아채요 (freeze.sh)
+  if [ -z "$inc" ] && game_up; then
+    first_line "$FREEZE_STILL"
+    ( freeze_save "$(freeze_name report)" "a problem report was made while the game was running$([ -z "$REPLY" ] || echo ', and the picture stood still')" "$(game_pid)" "$REPLY" ) >/dev/null 2>&1 & fzj=$!
+  fi
   # macOS 로그의 GPU 오류 (게임 것만이 아니라 커널의 AGX 줄도): 오래 두지 않아서 보고서를 만들 때 떠 둬요
   mg="${f%.txt}-macos-gpu.log"; macos_gpu_log 45 > "$mg" 2>/dev/null || true
   [ -s "$mg" ] || rm -f "$mg"
+  if [ -n "$fzj" ]; then wait "$fzj" || missed "record where the game stands for the report"; fi
+  fz="$(freeze_files 1)"
   ver="?"; [ -n "$app" ] && ver="$(plist_get "$app" CFBundleShortVersionString)"
   gv="$(game_version)"
   [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG")"
@@ -210,6 +230,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "### State"
     echo "- Game running: $(game_up && echo yes || echo no), official launcher running: $(launcher_up && echo yes || echo no)"
     echo "- Hang detected: $(if [ -n "$hung" ]; then echo "yes, see $(basename "$hung")"; else echo no; fi)"
+    echo "- Freeze records: $(if [ -n "$fz" ]; then echo "$(freeze_files 99 | wc -l | tr -d ' '), newest $(basename "$fz")"; else echo none; fi), picture standing still now: $([ -f "$FREEZE_STILL" ] && game_up && echo yes || echo no)"
     echo "- GPU stall now (macOS ignores the game's GPU work, screen frozen): $([ -f "$GPUSTALL_FLAG" ] && game_up && echo "yes, since $(date -r "$(cat "$GPUSTALL_FLAG")" '+%H:%M:%S' 2>/dev/null || echo '?')" || echo no)"
     if [ -s "$GPU_LIVE" ]; then echo "- macOS GPU errors of the last game: $(LC_ALL=C grep -aoE 'kIOGPUCommandBufferCallbackError[A-Za-z]+' "$GPU_LIVE" | sort | uniq -c | awk '{printf "%s%s x%s", (NR > 1 ? ", " : ""), $2, $1}')"; fi
     if [ -s "$GPU_LIVE" ] && LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE"; then echo "- D3DMetal faults of the last game: $(LC_ALL=C grep -a '\[D3DMetal[]:]' "$GPU_LIVE" | head -n 3 | LC_ALL=C sed 's/.*\[D3DMetal[]:][^]]*\] *//' | LC_ALL=C cut -c1-160 | paste -sd '|' -)"; fi
@@ -223,11 +244,15 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Memory now: $(cmd_memory --short | grep -E '^(guard|mac_mb|pressure|wine_procs|wine_mb|game_mb)=' | tr '\n' ' ')"
     echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
     perf_report
-    report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl"
+    report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl" "$fz"
     if [ -s "$mg" ]; then report_tail "macOS GPU errors, last 45 min (kernel AGX lines and the game's Metal errors; counts first)" "$mg" 60; fi
     report_tail "Setup history (making the Windows environment)" "$SETUP_LOG" 60
     report_tail "Steps that failed while the launcher went on" "$SOFT_ERRORS" 25
     report_tail "Hang report" "$hung" 30
+    while IFS= read -r fp; do   # 가장 새 것 둘 (긴 sample은 zip에만)
+      [ -n "$fp" ] || continue
+      printf '\n### Where the game stood when it froze (%s)\n```\n' "$(basename "$fp")"; freeze_brief "$fp" | LC_ALL=C cut -c1-900; printf '```\n'
+    done <<< "$(freeze_files 2)"
     report_tail "GPU hang report" "$gc" 100
     report_tail "Crash record" "$cr" 80
     report_tail "Memory guard report" "$mq" 120
@@ -340,11 +365,11 @@ cmd_report_upload() { # <zip> [<한 줄 설명>]
 # 끝 REPORT_ZIP_LINES줄만 넣고, 그래도 크면 줄 수를 줄여서 다시 만들어요.
 REPORT_ZIP_LINES=20000
 REPORT_ZIP_MAX=24000000
-report_zip_add() { # <파일> [이름]  끝 $n줄을 가려서 $d/report/logs/에 넣어요 (report_zip 안에서만, UTF-16 로그도 읽히게 NUL은 지워요)
+report_zip_add() { # <파일> [이름] [head]  끝(head면 앞) $n줄을 가려서 $d/report/logs/에 넣어요 (report_zip 안에서만, UTF-16 로그도 읽히게 NUL은 지워요)
   [ -n "$1" ] && [ -f "$1" ] || return 0
   local name="${2:-$(basename "$1")}"
   [ ! -e "$d/report/logs/$name" ] || return 0
-  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | tail -n "$n" | LC_ALL=C redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
+  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | LC_ALL=C redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
 }
 report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래픽 점검> <실행기 로그> <진단 로그> <게임 로그> <DXMT 로그>  zip 경로를 찍어요
   local f="$1" d z n="$REPORT_ZIP_LINES" p crash
@@ -358,6 +383,7 @@ report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래
     while IFS= read -r p; do report_zip_add "$p"; done < <(ls -t "$LOG_DIR"/launcher-*.log 2>/dev/null | head -n 2; ls -t "$LOG_DIR"/play-*.log 2>/dev/null | head -n 3)
     [ -z "$8" ] || report_zip_add "$8" "game-$(basename "$8")"
     report_zip_add "$LOG_DIR/fsrmfx.log"; report_zip_add "$SOFT_ERRORS"
+    while IFS= read -r p; do report_zip_add "$p" "" head; done <<< "$(freeze_files 4)"
     report_zip_add "$2"; report_zip_add "$3"; report_zip_add "$4"; report_zip_add "$5"
     report_zip_add "$9"; report_zip_add "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)"
     report_zip_add "$PERF_SERIES" perf-series.txt; report_zip_add "$PERF_SERIES.prev" perf-series-before.txt

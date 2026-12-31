@@ -13,7 +13,7 @@ eval "$1"
 X2
 } > "$T/lib.sh"
 { sed '$d' "$T/lib.sh"; cat <<'X2'
-LIVE_EVERY=1; sleep() { command sleep 0.4; }   # the watcher sleeps 3 s a round
+LIVE_EVERY=1; sleep() { /bin/sleep 0.4; }   # the watcher sleeps 3 s a round
 game_up() { kill -0 "$(cat "$T/game" 2>/dev/null)" 2>/dev/null; }; game_pid() { game_up && cat "$T/game" || true; }; wine_running() { game_up; }; launcher_up() { false; }
 spwin() { :; }; gamewin_now() { return 1; }; front_pid() { echo 1; }; mem_guard_check() { return 1; }; gpu_live_start() { :; }; dl_state() { echo done; }
 launcher_bg() { :; }; sensors_start() { :; }; keep_awake_on() { :; }; gpu_crash_scan() { :; }; crash_scan() { :; }

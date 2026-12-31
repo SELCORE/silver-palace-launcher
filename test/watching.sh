@@ -24,7 +24,7 @@ G="$H/prefix/drive_c/Games/Silver Palace"; U="$H/prefix/drive_c/users"
 PASS=0 FAIL=0
 is() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); [ $FAIL -gt 10 ] || printf '  FAIL %s\n    got  %s\n    want %s\n' "$1" "$2" "$3"; fi; }
 printf '%s\n' '. "$1"; SELF_DIR="$CORE_DIR"; GAME_WINDOW_PAT="FakeWindow-$RUN-x"; GAME_STARTER_PAT="FakeStarter-$RUN-x"' \
-  'date() { case "$*" in +%s) echo "$AT" ;; *) command date "$@" ;; esac; }; game_age() { echo "$AGE"; }' 'eval "$2"' > "$T/run.sh"
+  'date() { case "$*" in +%s) echo "$AT" ;; *) /bin/date "$@" ;; esac; }; game_age() { echo "$AGE"; }' 'eval "$2"' > "$T/run.sh"
 run() { CORE_DIR="$T" SILVER_CORE="$1" AGE="${AGE:-0}" /bin/bash "$T/run.sh" "$T/lib.sh" "$2" 2>&1; }
 export AT; AT="$(date +%s)"
 LOOK='watch_look "$AT"; echo "pid=$look_pid log=$look_log quiet=$look_quiet fault=$look_fault ignored=$look_ignored bytes=$look_bytes"'

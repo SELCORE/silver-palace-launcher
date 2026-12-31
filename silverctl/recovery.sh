@@ -8,6 +8,7 @@ cmd_stop() {
   local i p lw
   prefix_free
   if pid_file_alive "$PREFIX_MAKING"; then setup_note "force quit while the Windows environment was still being made"; fi
+  freeze_before_stop
   { mkdir -p "$PLAY_DIR" && date +%s > "$STOP_FLAG"; } 2>/dev/null || true
   launcher_resume; rm -f "$WARM_FLAG"
   [ -x "$WINE_DIR/bin/wineserver" ] && { timed 10 wserver -k 2>/dev/null || true; }
