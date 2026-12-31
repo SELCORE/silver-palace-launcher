@@ -6,15 +6,41 @@ permissions:
   contents: read
 jobs:
   look:
-    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-26]}}
+    strategy: {fail-fast: false, matrix: {os: [macos-26, macos-26-intel, macos-15]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: ./test/freeze.sh 2>&1 | tail -90
-      - if: always()
-        run: |
-          export TR=$RUNNER_TEMP/tr; mkdir -p $TR
-          sed 's/^eval "$1"$/exec 2>>"$TR\/$$"; PS4="+\\$SECONDS \\$LINENO \\$BASH_SUBSHELL "; echo "ARG $1" >\&2; set -x; eval "$1"/; /^echo "== the whole watcher"/,/^if \[ "\$(uname)" = Darwin/{/^if \[ "\$(uname)" = Darwin/!d;}' test/freeze.sh > test/t.sh; chmod +x test/t.sh
-          ./test/t.sh || true
-          for f in $(grep -l 'ARG freeze_save.*a test' $TR/*); do echo "#### $f"; grep -v '6142\|^s/\|^ ' $f | head -110; done
+      - run: |
+          export HOME=$RUNNER_TEMP/h SILVER_HOME=$RUNNER_TEMP/h/home; mkdir -p $SILVER_HOME; cd $RUNNER_TEMP
+          $GITHUB_WORKSPACE/test/one-file.sh --lib > lib.sh
+          one() { echo "######## $1"; { echo '. $RUNNER_TEMP/lib.sh'; echo 'PS4="+\$SECONDS \$LINENO \$BASH_SUBSHELL "'; cat; } > r.sh; /bin/bash r.sh 2>&1 | head -90 || true; }
+          /bin/bash --version | head -1
+          one "plain, set -e on" <<'X'
+          command sleep 30 & g=$!
+          freeze_save $HOME/f.txt t $g 100; echo took $SECONDS; grep -c 'Call graph' $HOME/f.txt; grep 'no sample' $HOME/f.txt
+          X
+          one "child traced" <<'X'
+          command sleep 30 & g=$!
+          c() { local rc=0; timed 20 sample $g 1 -file $HOME/a.raw || rc=$?; echo "child rc=$rc"; }
+          set -x; c & p=$!; w=0; wait $p || w=$?; set +x; echo "wait=$w took $SECONDS"; ls -l $HOME/a.raw
+          X
+          one "same with sleep as function" <<'X'
+          command sleep 30 & g=$!
+          sleep() { case "$1" in 3|5) command sleep 0.5 ;; *) command sleep "$1" ;; esac; }
+          c() { local rc=0; timed 20 command sleep 1 || rc=$?; echo "child rc=$rc"; }
+          set -x; c & p=$!; w=0; wait $p || w=$?; set +x; echo "wait=$w took $SECONDS"
+          X
+          one "no traps" <<'X'
+          trap - ERR EXIT; set +E
+          c() { local rc=0; timed 20 command sleep 1 || rc=$?; echo "child rc=$rc"; }
+          c & p=$!; w=0; wait $p || w=$?; echo "wait=$w took $SECONDS"
+          X
+          one "set +e in the child" <<'X'
+          c() { local rc=0; timed 20 command sleep 1 || rc=$?; echo "child rc=$rc"; }
+          ( set +e; c ) & p=$!; w=0; wait $p || w=$?; echo "wait=$w took $SECONDS"
+          X
+          one "in parentheses" <<'X'
+          c() { local rc=0; timed 20 command sleep 1 || rc=$?; echo "child rc=$rc"; }
+          ( c ) & p=$!; w=0; wait $p || w=$?; echo "wait=$w took $SECONDS"
+          X
