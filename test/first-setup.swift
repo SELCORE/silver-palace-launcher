@@ -183,12 +183,12 @@ import SwiftUI
             let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false; w.contentView = v; v.layoutSubtreeIfNeeded(); wait(0.4)
             let pic = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-            v.cacheDisplay(in: v.bounds, to: pic); w.close()
+            v.cacheDisplay(in: v.bounds, to: pic); w.contentView = nil; w.close(); wait(0.2)
             try! pic.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: to + "-" + name + ".png"))
         }
         c.start(); ok("\(lang) pads: looks first, doesn't say there is none", c.looking && c.pads.isEmpty)
         wait(5) { !c.looking }; ok("\(lang) pads: then says there is none", !c.looking && c.pads.isEmpty && c.unread.isEmpty)
-        picture("none")
+        picture("none"); c.start()
 
         let pad = GCController.withExtendedGamepad(), g = pad.extendedGamepad!
         there = [pad]; metal = [PadHardware(name: "Fake", vendor: 0x045e, link: .bluetooth, place: "a")]
