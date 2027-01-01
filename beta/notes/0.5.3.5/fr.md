@@ -1,0 +1,6 @@
+- Le lanceur travaille moins en arrière-plan pendant que tu joues, ce qui laisse un peu plus de puissance au jeu.
+- Correction d’un cas rare où le jeu restait figé après que le lanceur l’avait mis en pause pour vérifier la mémoire.
+- Deux brefs accrocs graphiques très espacés ne sont plus pris pour un jeu figé.
+- Le temps de jeu ne compte plus les moments où ton Mac était en veille avec le jeu ouvert, et une partie n’est plus comptée deux fois. Le temps déjà enregistré ne change pas.
+- Un téléchargement avec limite de vitesse ou horaires définis ne reste plus bloqué si l’outil du lanceur qui le gère se ferme.
+- Si le jeu tourne moins bien qu’avant ou si le temps de jeu semble faux, dis-le-nous.

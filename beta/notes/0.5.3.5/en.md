@@ -1,0 +1,6 @@
+- The launcher does less in the background while you play, so a bit more of your Mac is left for the game.
+- Fixed a rare case where the game stayed frozen because the launcher had paused it for a memory check.
+- Two short graphics hiccups far apart are no longer taken for a frozen game.
+- Play time no longer counts the time your Mac was asleep with the game open, and one game can't be counted twice any more. Time already recorded stays as it is.
+- A download with a speed limit or set hours no longer gets stuck when the launcher's helper for it quits.
+- If the game runs worse than before or the play time looks wrong, tell us.

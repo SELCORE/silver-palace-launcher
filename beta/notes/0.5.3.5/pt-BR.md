@@ -1,0 +1,6 @@
+- O launcher faz menos coisas em segundo plano enquanto você joga, e sobra um pouco mais de desempenho para o jogo.
+- Corrigido um caso raro em que o jogo ficava congelado depois que o launcher o pausava para verificar a memória.
+- Duas travadinhas gráficas curtas e bem espaçadas não são mais tratadas como jogo congelado.
+- O tempo de jogo não conta mais o período em que o Mac dormiu com o jogo aberto, e uma partida não é mais contada duas vezes. O tempo já registrado não muda.
+- Um download com limite de velocidade ou horário definido não fica mais parado quando o programa auxiliar do launcher fecha.
+- Se o jogo estiver pior do que antes ou o tempo de jogo parecer errado, avise a gente.

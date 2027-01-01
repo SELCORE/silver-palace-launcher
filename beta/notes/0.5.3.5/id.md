@@ -1,0 +1,6 @@
+- Launcher melakukan lebih sedikit hal di latar belakang saat kamu bermain, jadi tenaga Mac untuk game sedikit lebih banyak.
+- Memperbaiki kasus langka saat game tetap membeku setelah launcher menjedanya untuk memeriksa memori.
+- Dua gangguan grafis singkat yang berjauhan tidak lagi dianggap game macet.
+- Waktu bermain tidak lagi menghitung saat Mac tidur dengan game terbuka, dan satu sesi tidak lagi dihitung dua kali. Waktu yang sudah tercatat tetap sama.
+- Unduhan dengan batas kecepatan atau jam tertentu tidak lagi macet saat program pembantu launcher berhenti.
+- Kalau game terasa lebih berat dari sebelumnya atau waktu bermain terlihat salah, beri tahu kami.

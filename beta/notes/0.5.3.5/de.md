@@ -1,0 +1,6 @@
+- Der Launcher macht beim Spielen weniger im Hintergrund. So bleibt etwas mehr Leistung für das Spiel.
+- Behoben: In seltenen Fällen blieb das Spiel eingefroren, nachdem der Launcher es für eine Speicherprüfung angehalten hatte.
+- Zwei kurze Grafik-Aussetzer mit großem Abstand gelten nicht mehr als eingefrorenes Spiel.
+- Die Spielzeit zählt nicht mehr mit, wenn dein Mac bei offenem Spiel schläft, und eine Runde wird nicht mehr doppelt gezählt. Bereits erfasste Zeit bleibt unverändert.
+- Ein Download mit Tempolimit oder festen Zeiten bleibt nicht mehr stehen, wenn das Hilfsprogramm des Launchers dafür beendet wird.
+- Wenn das Spiel schlechter läuft als vorher oder die Spielzeit nicht stimmt, sag uns Bescheid.

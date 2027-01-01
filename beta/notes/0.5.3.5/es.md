@@ -1,0 +1,6 @@
+- El lanzador hace menos cosas en segundo plano mientras juegas, así queda algo más de potencia para el juego.
+- Corregido un caso poco frecuente en el que el juego se quedaba congelado después de que el lanzador lo pausara para revisar la memoria.
+- Dos tirones gráficos breves y muy separados ya no se toman por un juego congelado.
+- El tiempo de juego ya no cuenta el rato en que tu Mac estuvo en reposo con el juego abierto, y una partida ya no se cuenta dos veces. El tiempo ya registrado no cambia.
+- Una descarga con límite de velocidad u horario ya no se queda parada si se cierra el programa auxiliar del lanzador.
+- Si el juego va peor que antes o el tiempo de juego no cuadra, avísanos.
