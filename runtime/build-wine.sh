@@ -3943,6 +3943,7 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_pool_waits dlls/ntdll/threadpool.c|ntdll: a thread pool wait (RegisterWaitForSingleObject) no longer misses its signal when another wait is changed or taken back at that moment
 silver_event_keep server/queue.c|events of a window that is already gone still arrive (SetWinEventHook)
+silver_handle_reuse dlls/win32u/window.c|win32u: a window that closes no longer wipes the window, menu, cursor or input context that another thread made at that moment
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
 silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
@@ -8093,6 +8094,35 @@ old = """            struct message *msg = LIST_ENTRY( ptr, struct message, entr
 if s.count(old) != 1:
     sys.exit('silver_event_keep: anchor not found')
 s = s.replace(old, old.replace('if (msg->win == win)', 'if (msg->win == win && msg->type != MSG_WINEVENT) /* ' + mark + ' */'))
+open(p, 'w').write(s)
+print('applied ' + mark)
+PYEOF
+}
+
+# Windows, menus, cursors, icons and input contexts share one table of handles. A destroyed window gave its number back to
+# wineserver first and emptied its place in the program's table after that, without a look at what is in there. Another
+# thread can have got the same number in between: its brand-new window, menu, cursor or input context was wiped and stayed
+# invalid for good. All other kinds already check that the place is still their own (free_user_handle), windows do now too.
+silver_handle_reuse() {
+  python3 - "$1" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+mark = 'silver-handle-reuse v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit()
+old = """            req->handle = wine_server_user_handle( hwnd );
+            wine_server_call( req );
+            set_user_handle_ptr( hwnd, NULL );
+"""
+if s.count(old) != 1:
+    sys.exit('silver_handle_reuse: anchor not found')
+s = s.replace(old, """            req->handle = wine_server_user_handle( hwnd );
+            wine_server_call( req );
+            /* """ + mark + """: another thread may already have the same index */
+            InterlockedCompareExchangePointer( &client_objects[USER_HANDLE_TO_INDEX( hwnd )], NULL, win );
+""")
 open(p, 'w').write(s)
 print('applied ' + mark)
 PYEOF

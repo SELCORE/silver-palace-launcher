@@ -588,6 +588,7 @@ static void op_winevent( void )
     CHECK( events >= 2 * count, events, count );
     CHECK( UnhookWinEvent( hook ), 0, 0 );
 }
+/* also finds a window that wipes the new object of another thread when it closes (silver_handle_reuse) */
 static void op_ime( void )
 {
     HWND hwnd = CreateWindowExW( 0, L"edit", L"", WS_POPUP, 0, 0, 100, 20, NULL, NULL, NULL, NULL );
