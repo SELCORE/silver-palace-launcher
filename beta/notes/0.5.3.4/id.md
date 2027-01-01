@@ -3,6 +3,7 @@
 - Di Pengaturan > Grafis, “Mode performa” sekarang cukup satu pilihan: Senyap, Seimbang, Performa, atau Spesifikasi rendah. Tombol spesifikasi rendah yang lama dan jenis Wine juga pindah ke sini. Pengaturanmu tetap seperti sekarang sampai kamu memilih.
 - Kalau game macet, launcher mencatat di Mac-mu di mana game berhenti. Catatan ini hanya masuk ke laporan saat kamu memakai “Laporkan masalah…”.
 - Sebelum game dimulai, launcher memberi tahu kalau aplikasi lain memakai banyak memori. Kalau game sendiri memakai terlalu banyak, launcher menyarankan untuk memulai ulang game.
+- Tombol Option kiri sekarang berfungsi sebagai Alt di game, jadi kamu bisa menampilkan kursor mouse. Bisa dimatikan di Pengaturan > Game > Input.
 - Pengaturan > Game > “Periksa kontroler…” menunjukkan apakah kontroler tersambung dan tombolnya merespons. Tidak bisa dipakai saat game berjalan.
 - Log sekarang mencatat unduhan game dari versi mana ke versi mana.
 - Kalau kontrolermu tampil salah atau pembaruan berhenti di tengah jalan, beri tahu kami.

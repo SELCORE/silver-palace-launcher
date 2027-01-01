@@ -3,6 +3,7 @@
 - Em Ajustes > Gráficos, o “Modo de desempenho” agora é uma escolha só: Silencioso, Equilibrado, Desempenho ou Máquinas modestas. A chave antiga para máquinas modestas e o tipo de Wine também foram para lá. Seus ajustes atuais continuam até você escolher.
 - Se o jogo congelar, o launcher anota no seu Mac onde ele parou. Isso só entra em um relatório quando você usa “Relatar um problema…”.
 - Antes de abrir o jogo, o launcher avisa se outros apps estão usando muita memória. Se o próprio jogo usar demais, ele sugere reiniciar.
+- A tecla Option esquerda agora funciona como Alt no jogo, para mostrar o cursor do mouse. Dá para desativar em Ajustes > Jogo > Entrada.
 - Ajustes > Jogo > “Verificar controle…” mostra se o controle está conectado e se os botões respondem. Não dá para usar com o jogo aberto.
 - O registro agora diz de qual versão para qual versão vai um download do jogo.
 - Se o controle aparecer errado ou uma atualização parar no meio, avise a gente.
