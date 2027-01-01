@@ -22,6 +22,10 @@ typed() { # <name> <keys> <text as hex> [ms] -> exit code of the program
   WINEDEBUG=+imm,+msctf "$WINE" ci-imecomp.exe "${@:2}" > "$LOGS/$1.txt" 2> "$LOGS/$1.trace" & pid=$!
   front $pid; sleep 1; echo "in front: $(lsappinfo info -only name "$(lsappinfo front)")"
   [ -z "${SWITCH:-}" ] || { ./ci-inputsource "$SWITCH"; osascript -e 'tell application "Finder" to activate'; sleep 1; front $pid; }   # switched after the game has started
+  if [ -n "${PRESS:-}" ]; then
+    until grep -q '^outside' "$LOGS/$1.txt" || ! kill -0 $pid 2>/dev/null; do sleep 0.2; done
+    osascript -e "tell application \"System Events\"" -e "repeat with k in {$PRESS}" -e "key code k" -e "delay 0.15" -e "end repeat" -e "end tell"
+  fi
   while kill -0 $pid 2>/dev/null && [ $i -gt 0 ]; do sleep 1; i=$((i - 1)); done
   [ $i -gt 0 ] || { echo "no end in sight, killed"; kill $pid; }
   wait $pid
@@ -47,8 +51,9 @@ one korean-enter new 0 GKS! d55c000a
 one korean-chat-dropped old 1 GK~S_ 31340020
 one korean-chat-dropped new 0 GK~S_ 31340020
 one korean-chat-closed new 0 GK=S_ d55831340020
-one korean-walking old 1 '(W)GK_' d5580020
-one korean-walking new 0 '(W)GK_' d5580020
+PRESS="5, 40, 1, 49" one korean-real-keys new 0 '*' d55c0020
+PRESS="13" one korean-walking old 1 '(*)GK_' d5580020   # w
+PRESS="13" one korean-walking new 0 '(*)GK_' d5580020
 one korean-fast new 0 GKSRMFGKSRMFGKSRMFGKSRMFGKSRMF_ d55cae00d55cae00d55cae00d55cae00d55cae000020 8
 ./ci-inputsource com.apple.keylayout.US
 SWITCH=$KO.2SetKorean one korean-switched-later new 0 GKSRMF_ d55cae000020

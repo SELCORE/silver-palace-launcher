@@ -5,7 +5,8 @@
  * messages. Any other answer leaves them to the system, and nobody draws them.
  *   ci-imecomp.exe <keys> <text at the end, as hex> [ms between keys]
  * _ is space, < backspace, ! return (000a in the text when the program gets it), ~ closes the chat and drops what is being put
- * together, = closes it and keeps that; both open the chat again. ( closes it without a word, ) opens it. With a time between keys only the text at the end counts.
+ * together, = closes it and keeps that; both open the chat again. ( closes it without a word, ) opens it.
+ * * waits for ci-imecomp.sh to press real keys, which also go through the driver's own keyboard code. With a time between keys only the text at the end counts.
  * Exit code 0 = every key showed up at once and the text is right, 1 = not, 2 = the test itself didn't work.
  * x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe ci-imecomp.c -limm32 -lole32 -luuid */
 #define COBJMACROS
@@ -136,6 +137,12 @@ int main( int argc, char **argv )
             pump( 200 );
             ImmAssociateContext( hwnd, NULL ); pump( 200 );
             ImmAssociateContext( hwnd, chat ); pump( 200 );
+            printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
+            continue;
+        }
+        if (*k == '*')
+        {
+            printf( "outside\n" ); pump( 4000 );
             printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
             continue;
         }
