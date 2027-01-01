@@ -1,0 +1,8 @@
+- Un solo botón, «Actualizar todo», actualiza el lanzador, Wine y el juego por turnos. Sigue después de que el lanzador se vuelva a abrir, y una tarjeta muestra qué cambió.
+- Ya no tienes que cerrar tú mismo el Wine que quede abierto antes de actualizar. Si el juego está abierto, el lanzador pregunta antes de cerrarlo.
+- En Configuración > Gráficos, el «Modo de rendimiento» ahora es una sola opción: Silencioso, Equilibrado, Rendimiento o Equipos modestos. El antiguo interruptor para equipos modestos y el tipo de Wine también están ahí. Tu configuración actual se queda como está hasta que elijas.
+- Si el juego se congela, el lanzador anota en tu Mac dónde se quedó parado. Solo entra en un informe si usas «Informar de un problema…».
+- Antes de abrir el juego, el lanzador avisa si otras apps usan mucha memoria. Si el propio juego usa demasiada, sugiere reiniciarlo.
+- Configuración > Juego > «Comprobar mando…» muestra si el mando está conectado y si sus botones responden. No se puede usar con el juego abierto.
+- El registro ahora dice de qué versión a qué versión va una descarga del juego.
+- Si el mando aparece mal o una actualización se para a medias, avísanos.

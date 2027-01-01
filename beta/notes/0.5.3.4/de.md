@@ -1,0 +1,8 @@
+- Ein einziger Knopf „Alles aktualisieren“ aktualisiert nacheinander den Launcher, Wine und das Spiel. Nach dem Neustart des Launchers geht es weiter, und eine Karte zeigt, was sich geändert hat.
+- Du musst übrig gebliebenes Wine vor einem Update nicht mehr selbst beenden. Läuft das Spiel, fragt der Launcher, bevor er es schließt.
+- Unter Einstellungen > Grafik ist der „Leistungsmodus“ jetzt eine einzige Auswahl: Leise, Ausgewogen, Leistung oder Schwache Hardware. Der alte Schalter für schwache Hardware und die Wine-Art sind auch dort. Deine jetzigen Einstellungen bleiben, bis du etwas auswählst.
+- Friert das Spiel ein, hält der Launcher auf deinem Mac fest, wo es hängt. In einen Bericht kommt das nur, wenn du „Problem melden …“ benutzt.
+- Brauchen andere Apps viel Speicher, sagt der Launcher das vor dem Spielstart. Braucht das Spiel selbst zu viel, schlägt er einen Neustart vor.
+- Einstellungen > Spiel > „Controller prüfen…“ zeigt, ob dein Controller verbunden ist und die Tasten reagieren. Während das Spiel läuft, geht das nicht.
+- Im Protokoll steht jetzt, von welcher auf welche Version ein Spiel-Download geht.
+- Wenn dein Controller falsch angezeigt wird oder ein Update mittendrin stehen bleibt, sag uns Bescheid.
