@@ -12,8 +12,8 @@ play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디
   local s="" e="" w=""
   [ -f "$PLAY_OPEN" ] || return 0
   read -r s e w 2>/dev/null < "$PLAY_OPEN" || true
-  [[ ! "$w" =~ ^[0-9]+$ ]] || s="$w"   # 잠들기 전까지는 이미 적었어요
-  if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then
+  [[ ! "$w" =~ ^[0-9]{1,12}$ ]] || s="$w"   # 잠들기 전까지는 이미 적었어요
+  if [[ "$s" =~ ^[0-9]{1,12}$ ]] && [[ "$e" =~ ^[0-9]{1,12}$ ]] && [ "$e" -gt "$s" ]; then
     { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
   fi
   rm -f "$PLAY_OPEN" 2>/dev/null
@@ -121,7 +121,7 @@ cmd_play_watch() {
   if ! game_up; then play_session_close; notch_watch_end; rm -f "$WATCH_PID"; return 0; fi
   now="$(date +%s)"
   [ -f "$PLAY_OPEN" ] && read -r start seen woke 2>/dev/null < "$PLAY_OPEN" || true
-  [[ "$woke" =~ ^[0-9]+$ ]] || woke=""
+  [[ "$woke" =~ ^[0-9]{1,12}$ ]] || woke=""
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
   play_open_mark; hb=$now
   rm -f "$HUNG_FLAG"; freeze_begin

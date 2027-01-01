@@ -19,7 +19,7 @@ struct PlayRecords {
     /// Where the open game's play time counts from: its start, or when the Mac last woke up (the time before that is in sessions.log).
     var openCountedFrom: Text {
         let woke = (folder / "open").record[2]
-        return woke.isAllDigits ? woke : openSince
+        return woke.count(digits: 12) == nil ? openSince : woke
     }
     var isHung: Bool { (folder / "hung").isFile }
     private var gpuStall: Path { folder / "gpu-stall" }
