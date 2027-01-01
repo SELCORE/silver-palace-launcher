@@ -16,6 +16,9 @@ account_guard() {
   need_prefix
   game_up && die "게임을 끈 뒤에 해 주세요."
   wine_idle || die "게임과 공식 실행기를 끈 뒤에 해 주세요."
+  # 도중에 끊긴 저장과 바꾸기가 남긴 것: 로그인 정보라 여기저기 남겨 두지 않아요
+  if [ ! -e "$ACCOUNTS_DIR/previous" ] && [ -f "$ACCOUNTS_DIR/.previous-new/meta" ]; then mv "$ACCOUNTS_DIR/.previous-new" "$ACCOUNTS_DIR/previous" || return 1; fi
+  rm -rf "$ACCOUNTS_DIR"/*.part "$ACCOUNTS_DIR"/.*.part "$(saved_dir)"/.hesdk-swap.*
 }
 account_snapshot() { # <폴더> <이름>  지금 로그인 상태를 떠요
   local dst="$1" d k i=0
@@ -42,7 +45,8 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
   case "${1:-list}" in
     list)
       for dir in "$ACCOUNTS_DIR"/*/; do
-        [ -f "$dir/meta" ] || continue; dir="${dir%/}"
+        dir="${dir%/}"; case "$dir" in *.part) continue ;; esac   # 저장하다 끊긴 것
+        [ -f "$dir/meta" ] || continue
         echo "account=$(basename "$dir")|$(account_meta "$dir" name)|$(account_meta "$dir" saved)"
       done
       return 0 ;;
@@ -81,7 +85,7 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
       f="$(mktemp -d "$(dirname "$d")/.hesdk-swap.XXXXXX")"
       cp -Rp "$dir/hesdk/." "$f/" || { rm -rf "$f"; die "로그인 정보를 넣지 못했어요."; }
       ( cd "$d" && for k in * .[!.]*; do [ -e "$k" ] || continue; [ "$k" = i18n ] && continue; rm -rf "${d:?}/$k"; done ) || { rm -rf "$f"; die "로그인 정보를 넣지 못했어요."; }
-      ( cd "$f" && for k in * .[!.]*; do [ -e "$k" ] || continue; mv "$k" "$d/" || exit 1; done ) || die "로그인 정보를 넣지 못했어요."
+      ( cd "$f" && for k in * .[!.]*; do [ -e "$k" ] || continue; mv "$k" "$d/" || exit 1; done ) || { rm -rf "$f"; die "로그인 정보를 넣지 못했어요."; }
       rm -rf "$f"
       # 레지스트리도 키를 지운 뒤 넣어요 (스냅샷에 없는 값, 예: 캐릭터가 없던 계정의 GameRoleId_SG가 남지 않게)
       i=0; bad=0
