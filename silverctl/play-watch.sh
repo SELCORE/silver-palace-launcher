@@ -2,6 +2,10 @@
 # play-watch: the watcher next to a running game: play time, hangs, restarts after a hotfix
 
 watch_alive() { pid_file_runs "$WATCH_PID" play-watch; }
+watch_lost() { # 다른 감시꾼이 이 판을 맡았나요 (둘이 같은 때에 켜졌어요). 내 번호가 그대로면 프로그램을 띄우지 않아요
+  local REPLY; first_line "$WATCH_PID"
+  [ -n "$REPLY" ] && [ "$REPLY" != "$$" ] && watch_alive
+}
 watch_start() {
   watch_alive && return 0
   mkdir -p "$PLAY_DIR"
@@ -9,14 +13,15 @@ watch_start() {
   return 0
 }
 play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디스크 가득) 열린 채로 두고 1: 다음에 play_close_stale이 다시 해요
-  local s="" e="" w=""
+  local s="" e="" w="" mine="$PLAY_OPEN.$$"
   [ -f "$PLAY_OPEN" ] || return 0
-  read -r s e w _ 2>/dev/null < "$PLAY_OPEN" || true
+  mv "$PLAY_OPEN" "$mine" 2>/dev/null || return 1   # 상태 확인 둘이 같은 때에 닫으면 먼저 옮긴 쪽만 적어요: 한 판이 두 번 세어졌어요
+  read -r s e w _ 2>/dev/null < "$mine" || true
   [[ ! "$w" =~ ^[0-9]{1,12}$ ]] || s="$w"   # 잠들기 전까지는 이미 적었어요
   if [[ "$s" =~ ^[0-9]{1,12}$ ]] && [[ "$e" =~ ^[0-9]{1,12}$ ]] && [ "$e" -gt "$s" ]; then
-    { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
+    { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || { mv "$mine" "$PLAY_OPEN" 2>/dev/null; return 1; }
   fi
-  rm -f "$PLAY_OPEN" 2>/dev/null
+  rm -f "$mine" 2>/dev/null
 }
 play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
   local st gs=0
@@ -29,7 +34,7 @@ play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감�
     if ! play_session_close; then return 0; fi   # 지금은 아무것도 못 적어요. 앱의 상태 확인까지 멈추지 않게 다음에 해요
     ( gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
       rm -f "$GPUSTALL_FLAG" ) >/dev/null 2>&1 &
-    rm -f "$HUNG_FLAG" "$SHADER_PREP" "$GAME_PID_FILE"; gpu_live_stop; game_mode_force_end
+    rm -f "$HUNG_FLAG" "$SHADER_PREP" "$GAME_PID_FILE" "$LIVE_FILE" "$GAMEWIN_FLAG"; gpu_live_stop; game_mode_force_end
   fi
   return 0
 }
@@ -111,7 +116,10 @@ cmd_play_watch() {
   mkdir -p "$PLAY_DIR"
   while :; do
     if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
-    if write_from "$WATCH_PID" echo $$; then break; fi
+    if write_from "$WATCH_PID" echo $$; then
+      sleep 1; if watch_lost; then return 0; fi   # 둘이 같은 때에 적었으면 나중에 적은 쪽만 남아요
+      break
+    fi
     # 이름을 못 적으면 감시꾼이 여럿 붙을 수 있어서 적힐 때까지 기다려요. 열린 판이 있으면 앱의 상태 확인이 곧 다시 불러요
     if [ -f "$PLAY_OPEN" ] || ! game_up; then return 0; fi
     sleep 3
@@ -143,6 +151,10 @@ cmd_play_watch() {
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
   while [ -n "$pid" ] || game_up || game_respawned; do   # 방금 본 게임은 3초 뒤에 다시 봐요. 안 보이면 여기서 한 번 더 확인해요
     sleep 3
+    if watch_lost; then   # 판은 그쪽이 닫아요
+      if [ -n "$sp" ]; then kill "$sp" 2>/dev/null || true; fi
+      keep_awake_off; return 0
+    fi
     t="$(date +%s)"; watch_look "$t"; pid="$look_pid"; [ -n "$pid" ] || continue
     if [ $warm = 0 ] && [ $((t - now)) -gt $SLEEP_GAP ]; then play_slept "$t"; fi
     now=$t   # 판의 끝은 게임을 마지막으로 본 때예요
