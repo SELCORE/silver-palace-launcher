@@ -105,6 +105,9 @@
 # - win32u, user32: memory that was never given back: a full picture of an embedded browser window for every new size it
 #   got, two or four bitmaps for every window shown (silver_window_leaks), and the text for every look at the clipboard
 #   (silver_clipboard_leak).
+# - msctf: Korean, Japanese and Chinese letters show up in the game's chat while they are typed, not only after Space
+#   (silver_active_keyboard). imm32: a letter that was half typed when the chat closed, or that walking around in Korean
+#   mode left behind, no longer starts the next chat (silver_ime_leftover).
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - ntdll: throwing away a timer queue while two or more of its timers are at work no longer loops for ever
 #   (silver_timer_queue).
@@ -3740,6 +3743,140 @@ print('silver_writecopy_private: done')
 PY
 }
 
+# Programs ask the text services (msctf) which keyboard is active, and Wine said "not implemented". Unreal Engine games take
+# that as "no input method I know": they leave the letters that are still being put together to the system, which shows them
+# nowhere over a full-screen game, and only the finished text arrives (Korean in the chat stayed invisible until Space).
+# Windows answers with the keyboard layout when no text service is active. That is every input method here: the Mac's reach
+# programs through IMM, which already passes on every step (ci-imecomp, wine-ime.yml).
+silver_active_keyboard() { # <wine source>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-active-keyboard v1'
+idl, c = d + '/include/msctf.idl', d + '/dlls/msctf/inputprocessor.c'
+src = {p: open(p, encoding='utf-8').read() for p in (idl, c)}
+if mark in src[c]:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-active-keyboard' in src[c] or 'TF_IPP_FLAG_ACTIVE' in src[idl]:
+    sys.exit('ERROR: msctf has another or a partial silver-active-keyboard: run fetch for a new tree')
+
+def edit(path, old, new):
+    if src[path].count(old) != 1:
+        sys.exit('ERROR: %s is not as silver_active_keyboard expects: %s' % (path, old.strip().splitlines()[0]))
+    src[path] = src[path].replace(old, new)
+
+layout = 'cpp_quote("#define TF_PROFILETYPE_KEYBOARDLAYOUT  0x0002")\n'
+edit(idl, layout, layout + """cpp_quote("#define TF_IPP_FLAG_ACTIVE                     0x00000001")
+cpp_quote("#define TF_IPP_FLAG_ENABLED                    0x00000002")
+""")
+edit(c, """        TF_INPUTPROCESSORPROFILE *pProfile)
+{
+    static int once;
+
+    if (!once++)
+    {
+        InputProcessorProfiles *This = impl_from_ITfInputProcessorProfileMgr(iface);
+        FIXME("(%p)->(%s %p)\\n", This, debugstr_guid(catid), pProfile);
+    }
+
+    return E_NOTIMPL;
+}
+""", """        TF_INPUTPROCESSORPROFILE *pProfile)
+{
+    InputProcessorProfiles *This = impl_from_ITfInputProcessorProfileMgr(iface);
+
+    TRACE("(%p)->(%s %p)\\n", This, debugstr_guid(catid), pProfile);
+
+    if (!catid || !pProfile) return E_INVALIDARG;
+    if (!IsEqualGUID(catid, &GUID_TFCAT_TIP_KEYBOARD)) return E_NOTIMPL;
+
+    /* The host's input methods reach programs through IMM, so for them it is always a keyboard layout that is active.
+     * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    memset(pProfile, 0, sizeof(*pProfile));
+    pProfile->dwProfileType = TF_PROFILETYPE_KEYBOARDLAYOUT;
+    pProfile->hkl = GetKeyboardLayout(0);
+    pProfile->langid = LOWORD(pProfile->hkl);
+    pProfile->catid = *catid;
+    pProfile->dwFlags = TF_IPP_FLAG_ACTIVE | TF_IPP_FLAG_ENABLED;
+    return S_OK;
+}
+""")
+for path, text in src.items():
+    open(path, 'w', encoding='utf-8').write(text)
+print('applied ' + mark)
+PY
+}
+
+# A letter that is still being put together lives in two places: in the program's input context and in the Mac's input method.
+# When the program dropped or finished it (chat closed half way) only the first one forgot it, so the next chat began with
+# the old letter: Korean "ha" dropped, then "n" typed gave "han". The same with what the input method keeps from walking
+# around with WASD in Korean mode. Now the input method forgets it too, when the program says so and when an input context
+# without an open letter becomes the active one (one with an open letter goes on with it, for example after Command-Tab).
+silver_ime_leftover() { # <dlls/imm32/ime.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-ime-leftover v1'
+s = open(path, encoding='utf-8').read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-ime-leftover' in s:
+    sys.exit('ERROR: dlls/imm32/ime.c has another silver-ime-leftover: run fetch for a new tree')
+
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/imm32/ime.c is not as silver_ime_leftover expects: ' + old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit("""BOOL WINAPI ImeSetActiveContext( HIMC himc, BOOL flag )
+{
+    TRACE( "himc %p, flag %#x stub!\\n", himc, flag );
+    return TRUE;
+}
+""", """/* The host's input method forgets the letter it is putting together.
+ * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+static void ime_host_forget( INPUTCONTEXT *ctx )
+{
+    NtUserNotifyIMEStatus( ctx->hWnd, FALSE );
+}
+
+BOOL WINAPI ImeSetActiveContext( HIMC himc, BOOL flag )
+{
+    struct ime_private *priv;
+    INPUTCONTEXT *ctx;
+
+    TRACE( "himc %p, flag %#x\\n", himc, flag );
+
+    if (!flag || !(ctx = ImmLockIMC( himc ))) return TRUE;
+    if ((priv = ImmLockIMCC( ctx->hPrivate )))
+    {
+        if (!priv->in_composition) ime_host_forget( ctx ); /* what it still has is from before */
+        ImmUnlockIMCC( ctx->hPrivate );
+    }
+    ImmUnlockIMC( himc );
+    return TRUE;
+}
+""")
+edit("""            input_context_set_comp_str( ctx, NULL, 0 );
+            if ((msg = ime_set_composition_status( himc, FALSE )))
+                ime_send_message( himc, msg, 0, 0 );
+            break;
+""", """            input_context_set_comp_str( ctx, NULL, 0 );
+            if ((msg = ime_set_composition_status( himc, FALSE )))
+            {
+                ime_host_forget( ctx );
+                ime_send_message( himc, msg, 0, 0 );
+            }
+            break;
+""")
+open(path, 'w', encoding='utf-8').write(s)
+print('applied ' + mark)
+PY
+}
+
 IFS= read -r -d '' SILVER_EDITS <<'EOF' || true
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
@@ -3821,6 +3958,8 @@ silver_window_walk server/window.c|wineserver: asking for the neighbours of a wi
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
 silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
+silver_ime_leftover dlls/imm32/ime.c|imm32: a letter that was still being put together when the chat closed no longer comes back at the start of the next one
+silver_active_keyboard .|msctf: a program that asks for the active keyboard gets the keyboard layout, so Unreal Engine games draw Korean, Japanese and Chinese letters while they are typed
 silver_dwrite_fonts dlls/dwrite|dwrite: threads that lay out text at the same time no longer crash on the shared list of installed fonts
 silver_work_queues dlls/rtworkq/queue.c|rtworkq: a video player that closes its work queue from its last callback no longer freezes the program, and a serial queue no longer keeps all that went through it
 silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty

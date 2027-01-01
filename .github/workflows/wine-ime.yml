@@ -1,0 +1,56 @@
+name: wine-ime
+# Letters in the making (korean, japanese, chinese) have to show up in the game's chat. Needs the Mac's own input methods.
+on:
+  push:
+    paths: [".github/workflows/wine-ime.yml", "runtime/test/ci-imecomp*", "runtime/test/ci-inputsource.c"]
+permissions:
+  contents: read
+concurrency:
+  group: wine-ime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ime:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      GH_TOKEN: ${{ github.token }}
+      WINEPREFIX: ${{ github.workspace }}/prefix
+      WINEDLLOVERRIDES: mscoree,mshtml=
+      WINEDEBUG: "-all"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Input sources
+        run: |
+          clang -Wall -o ci-inputsource runtime/test/ci-inputsource.c -framework Carbon
+          ./ci-inputsource list | grep -iE 'korean|kotoeri|japan|itabc|now'
+      - name: Wine
+        run: |
+          brew install mingw-w64 > /dev/null
+          softwareupdate --install-rosetta --agree-to-license || true
+          gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w
+          wine="$(find w -path '*/bin/wine' | head -1)"
+          x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe runtime/test/ci-imecomp.c -limm32 -lole32 -luuid
+          export DYLD_FALLBACK_LIBRARY_PATH="$PWD/${wine%/bin/wine}/lib:/usr/lib"
+          "$wine" wineboot -i; "${wine}server" -w || true
+      - name: The fixed msctf.dll and imm32.dll
+        env:
+          WORK: ${{ github.workspace }}/wine-work
+        run: |
+          brew install bison > /dev/null; export PATH="$(brew --prefix bison)/bin:$PATH"
+          runtime/build-wine.sh fetch > fetch.log 2>&1 || { tail -20 fetch.log; exit 1; }
+          mkdir build && cd build
+          "$WORK/wine-src/configure" --enable-archs=x86_64 --disable-tests --without-freetype --without-gnutls --without-sdl --without-vulkan \
+            --without-opengl --without-gstreamer --without-cups --without-ffmpeg --without-krb5 > ../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
+          make -j"$(sysctl -n hw.ncpu)" dlls/msctf/x86_64-windows/msctf.dll dlls/imm32/x86_64-windows/imm32.dll > ../make.log 2>&1 || { tail -30 ../make.log; exit 1; }
+          mkdir ../fixed && cp dlls/msctf/x86_64-windows/msctf.dll dlls/imm32/x86_64-windows/imm32.dll ../fixed/
+      - name: Type with the real input methods, old and fixed
+        run: |
+          wine="$(find "$PWD/w" -path '*/bin/wine' | head -1)"; runtime/test/ci-imecomp.sh "$wine" fixed logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ime
+          path: logs
