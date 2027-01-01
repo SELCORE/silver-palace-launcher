@@ -1,0 +1,46 @@
+name: wine-mac-mem
+
+# What giving back a big piece of memory costs on macOS, and how long the other threads of a program wait meanwhile:
+# first macOS alone, then the released Wine.
+
+on:
+  push:
+    paths:
+      - .github/workflows/wine-mac-mem.yml
+      - runtime/test/*-bigfree.c
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wine-mac-mem-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mem:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      GH_TOKEN: ${{ github.token }}
+      WINEPREFIX: ${{ github.workspace }}/prefix
+      WINEDLLOVERRIDES: mscoree,mshtml=
+      WINEDEBUG: "-all"
+      WINEMSYNC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: macOS alone
+        run: |
+          softwareupdate --install-rosetta --agree-to-license > /dev/null 2>&1 || true
+          sysctl hw.memsize hw.ncpu
+          for a in arm64 x86_64; do clang -arch $a -O2 -Wall -o bf runtime/test/ci-bigfree.c; echo "== $a"; ./bf 1024; done
+      - name: The released Wine
+        run: |
+          brew install mingw-w64 > /dev/null
+          gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w; wine="$(find w -path '*/bin/wine' | head -1)"
+          export DYLD_FALLBACK_LIBRARY_PATH="$PWD/${wine%/bin/wine}/lib:/usr/lib"
+          x86_64-w64-mingw32-gcc -O2 -Wall -o sp-bigfree.exe runtime/test/sp-bigfree.c
+          "$wine" wineboot -i; "${wine}server" -w || true
+          "$wine" sp-bigfree.exe 1024 4
