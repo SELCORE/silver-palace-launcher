@@ -225,7 +225,7 @@ exes_note() { # <까닭> <새 game> <새 launcher>
   fi
   [ "$og|$ol" = "$2|$3" ] && return 0   # 그대로면 적지 않아요
   mkdir -p "$APP_HOME"
-  echo "$(date '+%Y-%m-%d %H:%M:%S') $1 game=${og:--} launcher=${ol:--} -> game=${2:--} launcher=${3:--}" >> "$EXES_HISTORY"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $1 game=${og:--} launcher=${ol:--} -> game=${2:--} launcher=${3:--}" >> "$EXES_HISTORY" || missed "note which programs were found"
   trim_file "$EXES_HISTORY" 50
   return 0
 }

@@ -15,7 +15,7 @@ else echo "no swiftc here: only the shell side"; both=shell; fi
 SEED="${SEED:-$(date +%s)}"; RANDOM=$((SEED % 30000)); PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 follow() { # <shell|only|swift> [ui]  lines in, what the app hears out, then what came of it
-  rm -rf "$SILVER_HOME"; mkdir -p "$SILVER_HOME/playtime"
+  rm -rf "$SILVER_HOME"; mkdir -p "$SILVER_HOME/playtime"; [ -z "${NOLOG:-}" ] || mkdir "$SILVER_HOME/log"   # a folder there: no line can be written
   CORE_DIR="$T" SILVER_CORE="$1" SILVER_UI="${2:-0}" /bin/bash -c '. "$1"; SELF_DIR="$CORE_DIR"
     go() { local tw tc tg tgw clicks dialogs res; start_follow "$APP_HOME/log" 1000000; echo "$tw,$tc,$tg,$tgw,$clicks,$dialogs,$res"; }
     go; [ ! -e "$GAMEWIN_FLAG" ] || echo seen; [ -s "$APP_HOME/log" ] || rm -f "$APP_HOME/log"; ls -A "$APP_HOME" "$PLAY_DIR" | grep -vx logs; cat "$APP_HOME/log" 2>/dev/null' _ "$T/lib.sh" 2>/dev/null; }
@@ -28,6 +28,7 @@ for core in $both; do
   ok "what the app gets" "$(good | follow $core 1 | sed -n 3p)" "progress=100 @게임 창까지 %s초 걸렸어요"$'\037'"25.3"
   ok "nothing at all" "$(follow $core < /dev/null | head -1)" ",,,,0,0,"
   ok "a window title that is no text: the time still counts" "$(printf 'event=window title=[\355] ms=77\n' | follow $core | sed -n 2p)" "77,,,,0,0,"
+  ok "no room for the log: still heard to the end" "$(good | NOLOG=1 follow $core | grep '^[0-9]*,.*,')" "1001000,1002000,1009000,1025340,2,1,ok"
   { sleep 1; printf 'event=window ms=5\n'; sleep 3; } | follow $core > "$T/live" & sleep 2.5
   ok "a line is passed on while the rest is still to come" "$(cat "$T/live")" "progress=40 게임 시작을 누르는 중"; wait
 done

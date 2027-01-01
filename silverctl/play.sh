@@ -106,14 +106,14 @@ start_follow_lines() {   # Swift 판: core/GameStart.swift
   local line ms LC_ALL=C   # 창 제목에 깨진 글자가 있어도 때를 찾게 (UTF-8에서는 =~가 그런 줄을 통째로 놓쳐요)
   tw="" tc="" tg="" tgw="" res="" clicks=0 dialogs=0
   while IFS= read -r line; do
-    line="${line%$'\r'}"; echo "$line" >> "$1"
+    line="${line%$'\r'}"; { echo "$line" >> "$1"; } 2>/dev/null || true   # 켜는 동안 디스크가 차도 게임은 켜지는 중이에요: 끝까지 들어요
     ms=""; [[ "$line" =~ ms=([0-9]+) ]] && ms="${BASH_REMATCH[1]}"
     case "$line" in
       event=window*) tw="$ms"; progress 40 "게임 시작을 누르는 중" ;;
       event=click*) [ -n "$tc" ] || tc="$ms"; clicks=$((clicks + 1)) ;;
       event=dialog*\ n=1) dialogs=$((dialogs + 1)) ;;   # 알림 창 수 (같은 창을 다시 누른 건 빼요)
       event=game\ *) tg="$ms"; progress 70 "게임을 여는 중" ;;
-      event=gamewin*) tgw="$ms"; : > "$GAMEWIN_FLAG"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$2")" ;;
+      event=gamewin*) tgw="$ms"; { : > "$GAMEWIN_FLAG"; } 2>/dev/null || missed "note that the game window is there"; progress 100 "게임 창까지 %s초 걸렸어요" "$(secs_since "$tgw" "$2")" ;;
       result=*) read -r res <<< "${line#result=}" ;;
     esac
   done
@@ -155,13 +155,15 @@ cmd_play_official() {
   e="$(spwin_exe)"
   # 게임시작 중에 ‘실행기 보기’를 누르면 spwin이 그동안 숨기지 않게 표시 파일 경로를 넘겨요 (게임 시작은 느린 간격으로 계속 눌러요)
   start_follow "$log" "$t0" < <(SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" /start "${START_AT[@]}" "${DIALOG_OK_AT[@]}" 300 "$(winpath "$(game_dir)/Downloading")" 2>/dev/null)
+  # spwin이 답을 못 하고 끝났거나(튕김) 그 답을 적을 자리가 없었어도, 게임이 떠 있으면 켜진 거예요
+  if [ -z "$res" ] && game_up; then if [ -f "$GAMEWIN_FLAG" ] || gamewin_now; then res=ok; else res=nogamewin; fi; fi
   # 실행기가 받다 만 업데이트를 이어 받느라 게임을 켜지 않았으면 받는 중이라고 알려요
   case "$res" in nogame|nowindow) if launcher_downloading; then res=download; fi ;; esac
   # 기다리는 동안 메모리 지킴이가 게임을 껐으면 (창 없이 메모리가 한도를 넘었어요) 그렇게 알려요. 앱은 다시 시도하지 않고
   # 알림을 띄워요 (status의 mem_quit).
   if [ "$res" != ok ] && mem_quit_since "$((t0 / 1000))"; then res=memory; fi
   echo "play_result=${res:-none}"
-  echo "$(date '+%Y-%m-%d %H:%M:%S') from=$from window=$(secs_since "$tw" "$t0") click=$(secs_since "$tc" "$t0") game=$(secs_since "$tg" "$t0") gamewin=$(secs_since "$tgw" "$t0") clicks=$clicks dialogs=$dialogs result=${res:-none}" >> "$PLAY_TIMES"
+  { echo "$(date '+%Y-%m-%d %H:%M:%S') from=$from window=$(secs_since "$tw" "$t0") click=$(secs_since "$tc" "$t0") game=$(secs_since "$tg" "$t0") gamewin=$(secs_since "$tgw" "$t0") clicks=$clicks dialogs=$dialogs result=${res:-none}" >> "$PLAY_TIMES"; } 2>/dev/null || missed "note how long the start took"
   case "$res" in
     ok)
       # 게임 창이 뜨고 조금 뒤에 숨긴 공식 실행기를 꺼요 (실행기는 쉬지 않고 CPU 코어 하나를 써요)

@@ -35,7 +35,7 @@ need_start() { :; }; runtime_settle() { :; }; disk_low_warn() { :; }; crash_prun
 exe_of() { echo "$T/run.sh"; }; spwin_exe() { echo x; }; engine_apply() { :; }; apply_settings() { :; }; keeper_ensure() { :; }; launcher_resume() { :; }; retina_stale() { false; }
 game_dir() { echo "$T"; }; winpath() { echo x; }; mem_quit_since() { false; }; w() { :; }
 game_update_start() { echo "$SILVER_DISPLAY" > "$T/wine-saw"; }
-start_follow() { res="$(cat "$T/res" 2>/dev/null || echo ok)"; if [ "$res" = ok ]; then sleep "${GAME:-3}" & echo $! > "$T/game"; : > "$T/pids/$!"; fi; }
+start_follow() { res="$(cat "$T/res" 2>/dev/null || echo ok)"; case "$res" in ok|lost) sleep "${GAME:-3}" & echo $! > "$T/game"; : > "$T/pids/$!" ;; esac; [ "$res" != lost ] || res=""; }
 nohup() { case "$*" in *"spnotch hold"*) exec "$@" ;; *) : ;; esac; }
 spwin() { :; }; gamewin_now() { return 1; }; front_pid() { echo 1; }; mem_guard_check() { return 1; }; wine_mem_sample() { echo "1 1 1 1"; }; gpu_live_start() { :; }; dl_state() { echo done; }
 launcher_bg() { :; }; sensors_start() { :; }; keep_awake_on() { :; }; gpu_crash_scan() { :; }; crash_scan() { :; }; game_respawned() { return 1; }
@@ -61,6 +61,7 @@ echo "== play"
 fresh; fn cmd_play > "$T/o"; ok "on: below the notch while playing, wine opens after it at the new size" "$(screen below) $(cat "$T/wine-saw")" "below 1800x1125@2"
 ok "the game's own resolution follows" "$(res_of)" 1125
 fn cmd_play_watch >/dev/null; ok "back when the game ends" "$(screen full)" full
+fresh; echo lost > "$T/res"; ok "spwin died before it said how it went, but the game is open: not a failed start" "$(fn 'cmd_play; echo went on' | grep -aE '^(play_result|went)' | tr '\n' ' ')" "play_result=nogamewin went on "; rm -f "$T/res"; fresh; fn cmd_play >/dev/null; fn cmd_play_watch >/dev/null
 echo notch_fit=0 > "$SILVER_HOME/settings.conf"; fn cmd_play >/dev/null; ok "switched off: next game full screen, old resolution again" "$(screen full) $(res_of) $(cat "$T/wine-saw")" "full 1169 1800x1169@2"
 fresh 0; fn cmd_play >/dev/null; ok "off: nothing happens" "$(screen full) $(res_of) $([ -e "$P/notch.pid" ] && echo pid)" "full 1169 "
 fresh; echo '' > "$SILVER_HOME/settings.conf"; ok "never chosen: off" "$(fn 'setting notch_fit')" 0

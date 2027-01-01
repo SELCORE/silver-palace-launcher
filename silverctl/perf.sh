@@ -157,7 +157,7 @@ fps_history_add() {
   local line
   CORE_FACTS=""; line="$(core_answer fps-history fps_history_lines)"
   [ -n "$line" ] || return 0
-  echo "$(date +%s) $line" >> "$FPS_HISTORY"
+  { echo "$(date +%s) $line" >> "$FPS_HISTORY"; } 2>/dev/null || missed "keep the fps of this game"
   trim_file "$FPS_HISTORY" 50
 }
 fps_history_lines() {
