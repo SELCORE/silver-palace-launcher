@@ -106,6 +106,16 @@ ok "8 GB with a game: low-spec, asks for its Wine" "$(grep -c '^runtime_suggest=
 ok "nothing more to turn off" "$(eight '' | sed -n 's/^rec_off=//p')" ""
 eight --apply > /dev/null; fn 'cmd_low_spec off' > /dev/null; ok "twice, then back: graphics and MetalFX as before, ray tracing stays off" "$(val FrameRateLimit) $(fn 'echo $(setting metalfx)$(setting raytracing)')" "144.000000 10"
 
+echo "== two at once, through the real command line"
+mkdir -p "$T/bin"; printf '#!/bin/bash\nexit 1\n' > "$T/bin/pgrep"; chmod +x "$T/bin/pgrep"   # no game of another test on this machine
+ctl() { PATH="$T/bin:$PATH" /bin/bash "${CTL:-$PWD/silverctl.sh}" "$@" 2>&1; }
+lost=0; seen=""; for i in 1 2 3 4 5 6 7 8; do fresh game wine; put metalfx=1 metal_hud=1; ctl perf-mode low > "$T/a" & ctl perf-mode balanced > "$T/b"; wait
+  m="$(is | cut -d' ' -f2)"; seen="$seen $m"; case "$m $(back) $(fn 'echo $(setting metalfx)$(setting metal_hud)')" in "low 1 00"|"balanced 0 11") ;; *) lost=$((lost + 1)); echo "    $(is), back $(back)" ;; esac; grep -h '^오류' "$T/a" "$T/b"; done
+ok "low-spec and balanced at once, 8 times: one after the other, no switch is lost" "$lost" 0
+fresh game wine; before="$(whole)"; ( exec -a "bash silverctl.sh install-runtime" sleep 30 ) & h=$!; sleep 0.3; echo "$h silverctl.sh install-runtime" > "$SILVER_HOME.changing"
+ok "while Wine is being changed: refused, nothing changed" "$(for m in "perf-mode quiet" "low-spec on" "preset quiet" "mac-check --apply"; do ctl $m; done | grep -c '진행 중이에요') $([ "$(whole)" = "$before" ] && echo same)" "4 same"
+ok "only asking still works, a pulled plug says nothing" "$(ctl perf-mode | grep -c '^perf_mode=') $(ctl power-switch)" "1 power_switch=none"; kill $h
+
 echo "== broken on purpose"
 fresh game wine; put metalfx=1; before="$(whole)"; for m in quiet balanced performance low none x '"a b"'; do out="$(GAME=1 pick "$m")"; grep -q '^오류: ' <<< "$out" || echo "    no error for $m"; done
 ok "game running: refused, nothing changed" "$(whole)" "$before"

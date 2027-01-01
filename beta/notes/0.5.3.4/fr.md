@@ -1,0 +1,8 @@
+- Un seul bouton « Tout mettre à jour » met à jour le lanceur, Wine puis le jeu. Il continue après la réouverture du lanceur, et une carte montre ce qui a changé.
+- Plus besoin de fermer vous-même Wine resté ouvert avant une mise à jour. Si le jeu est lancé, le lanceur demande avant de le fermer.
+- Dans Réglages > Graphismes, le « Mode de performances » est maintenant un seul choix : Silencieux, Équilibré, Performances ou Configuration modeste. L'ancien interrupteur pour configuration modeste et le type de Wine y sont aussi. Vos réglages actuels restent tant que vous ne choisissez rien.
+- Si le jeu se fige, le lanceur note sur votre Mac l'endroit où il est bloqué. Cela n'est ajouté à un rapport que si vous utilisez « Signaler un problème… ».
+- Avant le démarrage du jeu, le lanceur vous prévient si d'autres apps utilisent beaucoup de mémoire. Si le jeu lui-même en utilise trop, il propose de le relancer.
+- Réglages > Jeu > « Vérifier la manette… » montre si la manette est connectée et si ses boutons répondent. Ce n'est pas disponible pendant le jeu.
+- Le journal indique maintenant de quelle version à quelle version va un téléchargement du jeu.
+- Si votre manette s'affiche mal ou si une mise à jour s'arrête en cours de route, dites-le-nous.

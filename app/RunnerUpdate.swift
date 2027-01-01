@@ -107,6 +107,12 @@ extension Runner {
         checkUpdate()
     }
 
+    /// Quits also while a sheet is open (the update window, the controller check, a settings code): by default macOS holds a
+    /// quit back then, and an update would wait forever for this app to go away.
+    static func quit() {
+        for w in NSApp.windows { w.preventsApplicationTerminationWhenModal = false }
+        NSApp.terminate(nil)
+    }
     /// 새 런처를 받아 검사하고, 이 런처가 꺼지면 바꿔서 다시 열어요. background면 창 없이 다시 열어요.
     /// The Update button comes here through updateEverything. An update that starts by itself never closes something in use.
     /// restarting: right before the app quits. stays: it doesn't quit, true when there was nothing newer.
@@ -124,7 +130,7 @@ extension Runner {
                 return
             }
             restarting?()
-            self.updating = true; NSApp.terminate(nil)
+            self.updating = true; Self.quit()
         }
     }
     /// App quitting (Quit in the menu, Cmd-Q, window closed without the menu bar icon) with a downloaded launcher
@@ -187,7 +193,7 @@ extension Runner {
         let pid = String(ProcessInfo.processInfo.processIdentifier)
         closingWine { stop in
             self.run(["self-rollback", "--app", self.appPath, "--wait-pid", pid] + stop) { out, _ in
-                if out.contains("update-ready=") { self.updating = true; NSApp.terminate(nil) }
+                if out.contains("update-ready=") { self.updating = true; Self.quit() }
             }
         }
     }

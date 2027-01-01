@@ -33,6 +33,11 @@ change_marked() { # 표를 못 쓴 채 Wine을 바꾸는 중인 다른 명령이
   read -r _ _ _ p s _ 2>/dev/null < "$RUNTIME_SWAP" || true
   [ -n "$s" ] && [ "$p" != "$$" ] && pid_runs "$p" "$s"
 }
+change_short() { # 표를 쥔 명령이 게임 설정만 고치는 짧은 것인가요: 그러면 거절하지 않고 기다려요
+  local c=""; read -r _ _ c 2>/dev/null < "$CHANGE_LOCK" || true
+  case "$c" in perf-mode|low-spec|preset|config-restore|power-switch|mac-check) return 0 ;; esac
+  return 1
+}
 change_begin() { # <명령>  1: 다른 명령이 바꾸는 중이에요
   local me="$CHANGE_LOCK.$$" fix="$CHANGE_LOCK.fix" i
   [ "$CHANGE_MINE" = 0 ] || return 0
@@ -45,7 +50,10 @@ change_begin() { # <명령>  1: 다른 명령이 바꾸는 중이에요
       if [ ! -d "$fix" ] && [ "$me" -ef "$CHANGE_LOCK" ]; then rm -f "$me"; CHANGE_MINE=1; return 0; fi
       sleep 0.1; continue
     fi
-    if change_live; then rm -f "$me"; return 1; fi
+    if change_live; then
+      if change_short; then sleep 0.1; continue; fi
+      rm -f "$me"; return 1
+    fi
     # 죽은 명령의 표는 하나만 치워요: 둘이 같이 치우면 그사이 새로 쥔 표까지 지울 수 있어요
     if mkdir "$fix" 2>/dev/null; then
       change_live || rm -f "$CHANGE_LOCK"
@@ -63,6 +71,9 @@ change_guard() { # <명령> [인자…]  main이 불러요: 바꾸는 명령은 
     "runtime-rollback --check"|"snapshot delete"|"engine "|"shader-warm --skip") return 0 ;;
     "account save"|"account use"|"snapshot "*|"engine "*|"play "*|"setup "*|"install-all "*|"install-runtime "*|"runtime-rollback "*|"init-prefix "*|"repair "*|"link-game "*|"gptk-import "*|"get-d3dmetal "*|"move-home "*|"uninstall "*|"cleanup --apply"|"shader-warm "*|"profile import")
       change_must "$1" ;;
+    # 게임 설정과 여러 스위치를 함께 바꾸는 명령: 둘이 겹치면(전원을 뽑는 순간 누른 단추) 되돌아갈 값을 잃고, Wine을 바꾸거나 게임을 켜는 중이면 서로 덮어써요
+    "perf-mode "?*|"low-spec "*|"preset "*|"config-restore "*|"mac-check --apply") change_must "$1" ;;
+    "power-switch "*) change_begin "$1" || { echo "power_switch=none"; exit 0; } ;;   # 저절로 부르는 거라 말없이: 다음 게임시작이 다시 맞춰요
     "launcher-warm "*|"game-update "*|"get-game "*|"install "*|"install-launcher "*|"winecfg "*|"wine-terminal "*)
       ! change_live || die "다른 설치나 고치기, 게임시작이 진행 중이에요. 끝난 뒤에 다시 해 주세요." ;;
   esac

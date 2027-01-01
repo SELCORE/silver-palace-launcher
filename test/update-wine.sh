@@ -121,6 +121,18 @@ if section "looking for a game patch"; then
   open download; echo x > "$G/SilverPalaceLauncherGlobal.exe"; ctl game-update --check; sleep 1; ok "a download goes on" "$(asked)" "not started open"
   open waiting; : > "$T/offline"; SILVER_UI=1 ctl game-update --check; rc=$?; ok "no internet: said so, not called up to date" "$rc $(grep -c '^오류: .*인터넷' "$T/out") $(asked)" "1 1 not started open"
 fi
+if section "while a freeze is being written down"; then
+  printf '#!/bin/bash\n[ "$1" = front ] && echo ASN:0x0-0x1 || echo "\\"pid\\"=$(cat "$T/front")"\n' > "$T/bin/lsappinfo"
+  printf '#!/bin/bash\necho x >> "$T/sampled"; sleep 20; echo "Call graph:" > "$4"\n' > "$T/bin/sample"; printf '#!/bin/bash\nexit 0\n' | tee "$T/bin/caffeinate" > "$T/bin/taskpolicy"; chmod +x "$T/bin/"*
+  freezes() { # the real watcher on a game that draws for a while and then stands still, until the record is being made
+    local i; open game; rm -f "$T/sampled"; echo "${PIDS##* }" > "$T/front"; mkdir -p "$A/logs"; : > "$A/logs/launcher-1.log"
+    /bin/bash "$APP/Contents/Resources/silverctl.sh" play-watch > "$T/watch" 2>&1 & w=$!
+    for ((i = 1; i < 300; i++)); do [ -e "$T/sampled" ] && break; [ $i -gt 90 ] || echo "metal-HUD: $i,1,2,16.6,4.0" >> "$A/logs/launcher-1.log"; sleep 0.2; done; }
+  record() { local f; f="$(ls "$A"/logs/freeze-*.txt 2>/dev/null)"; echo "$(grep -c '^Runtime old' "$f") $(sed -n 's/^After: //p' "$f") $(ls "$A/playtime" | grep -cE 'still|busy|watch.pid')"; }
+  freezes; ctl install-runtime --from "$T/new.tar.xz"; ok "by itself: refused, the game stays" "$(wine) $(still)" "old open"
+  ctl install-runtime --stop-game --from "$T/new.tar.xz"; ok "the game may be closed: the new Wine goes in" "$(wine) $(still)" "new closed"
+  wait $w; ok "the record is whole and names the Wine it froze on" "$(record)" "1 the game ended while it stood still 0"
+fi
 if section "what the app is told"; then
   open left; ctl status; ok "what is left over doesn't keep an update waiting" "$(grep '^wine_busy=' "$T/out")" "wine_busy=0"
   open program; ctl status; ok "a program of the player does" "$(grep '^wine_busy=' "$T/out")" "wine_busy=1"
