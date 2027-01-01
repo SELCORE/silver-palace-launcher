@@ -2,10 +2,7 @@
 # play-watch: the watcher next to a running game: play time, hangs, restarts after a hotfix
 
 watch_alive() { pid_file_runs "$WATCH_PID" play-watch; }
-watch_lost() { # 다른 감시꾼이 이 판을 맡았나요 (둘이 같은 때에 켜졌어요). 내 번호가 그대로면 프로그램을 띄우지 않아요
-  local REPLY; first_line "$WATCH_PID"
-  [ -n "$REPLY" ] && [ "$REPLY" != "$$" ] && watch_alive
-}
+watch_lost() { pid_file_lost "$WATCH_PID" play-watch; }
 watch_start() {
   watch_alive && return 0
   mkdir -p "$PLAY_DIR"
@@ -13,19 +10,34 @@ watch_start() {
   return 0
 }
 play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디스크 가득) 열린 채로 두고 1: 다음에 play_close_stale이 다시 해요
-  local s="" e="" w="" mine="$PLAY_OPEN.$$"
+  local mine="$PLAY_OPEN.$$"
   [ -f "$PLAY_OPEN" ] || return 0
   mv "$PLAY_OPEN" "$mine" 2>/dev/null || return 1   # 상태 확인 둘이 같은 때에 닫으면 먼저 옮긴 쪽만 적어요: 한 판이 두 번 세어졌어요
-  read -r s e w _ 2>/dev/null < "$mine" || true
-  [[ ! "$w" =~ ^[0-9]{1,12}$ ]] || s="$w"   # 잠들기 전까지는 이미 적었어요
-  if [[ "$s" =~ ^[0-9]{1,12}$ ]] && [[ "$e" =~ ^[0-9]{1,12}$ ]] && [ "$e" -gt "$s" ]; then
-    { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || { mv "$mine" "$PLAY_OPEN" 2>/dev/null; return 1; }
+  play_record "$mine" || { mv "$mine" "$PLAY_OPEN" 2>/dev/null; return 1; }
+}
+play_record() { # <판 파일>  기록에 한 줄 적고 그 파일을 지워요
+  local s="" e="" w="" f="$1"
+  read -r s e w _ 2>/dev/null < "$f" || true
+  if [[ "$w" =~ ^[0-9]{1,12}$ ]]; then   # 잠들기 전까지는 이미 적었어요. 깨자마자 꺼졌어도 한 판이라 1초로 적어요 (slept 줄은 판으로 안 세요)
+    s="$w"; if [[ "$e" =~ ^[0-9]{1,12}$ ]] && [ "$e" -le "$s" ]; then e=$((10#$s + 1)); fi
   fi
-  rm -f "$mine" 2>/dev/null
+  if [[ "$s" =~ ^[0-9]{1,12}$ ]] && [[ "$e" =~ ^[0-9]{1,12}$ ]] && [ "$e" -gt "$s" ]; then
+    { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
+  fi
+  rm -f "$f" 2>/dev/null
+}
+play_record_left() { # 닫다가 죽은 명령이 옮겨만 놓은 판 (open.<pid>)
+  local f l
+  for f in "$PLAY_OPEN".[0-9]*; do
+    [ -f "$f" ] && ! pid_runs "${f##*.}" "${SELF##*/}" && mv "$f" "$PLAY_OPEN.$$" 2>/dev/null || continue
+    f="$PLAY_OPEN.$$"; l="$(awk '{ print $1, $2; exit }' "$f" 2>/dev/null)"
+    if [ -n "$l" ] && grep -qxF -e "$l" "$PLAY_LOG" 2>/dev/null; then rm -f "$f"; continue; fi   # 적고 나서 지우기 전에 죽었어요
+    play_record "$f" || return 0   # 아직 못 적어요: 다음에 다시 해요
+  done
 }
 play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
   local st gs=0
-  game_mode_stale; notch_stale   # 판이 이미 닫혔어도 봐요
+  game_mode_stale; notch_stale; play_record_left   # 판이 이미 닫혔어도 봐요
   [ -f "$PLAY_OPEN" ] || return 0
   watch_alive && return 0
   if game_up; then watch_start; else

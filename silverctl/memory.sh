@@ -157,16 +157,17 @@ mem_guard_quit() { # <Wine 전체 MB> <게임 MB> <압박 단계> <Wine pid들> 
 #   3. 게임 창이 있으면 (이번 판에 본 적이 있거나 지금 있으면) 다시 돌게 놓아주고, 이 판에서는 더 재지 않아요.
 #      창이 있는 게임은 메모리를 많이 써도 끄지 않아요.
 #   4. 창이 없으면 꺼요 (mem_guard_quit).
-mem_guard_hold() { # <게임 pid들>  멈추기 전에 적어요: 못 적으면(디스크 가득) 멈추지 않아요. 깨울 사람이 없을 수 있어요
+mem_guard_hold() { # <게임 pid들>  멈추기 전에 적어요. 못 적어도(스왑으로 디스크가 가득) 멈춰요: 끝없이 느는 게임을 두면 맥이 먼저 서요
   local p
-  write_from "$MEM_HELD" echo $1 || return 1
+  write_from "$MEM_HELD" echo $1 || missed "note that the game is held still"
   for p in $1; do kill -STOP "$p" 2>/dev/null || true; done
 }
 mem_guard_wake() { # 멈춰 둔 게임이 있으면 다시 돌게 해요
   local p held=""
   [ -f "$MEM_HELD" ] || return 0
   first_line "$MEM_HELD"; held=" $REPLY "
-  for p in $(game_pids_wine "$(wine_pids_lsof)"); do case "$held" in *" $p "*) kill -CONT "$p" 2>/dev/null || true ;; esac; done
+  # 적을 때 이 런처의 게임인 걸 확인했어요. lsof로 또 묻지 않아요: 메모리가 모자라면 답이 없어서 못 깨워요
+  for p in $(pgrep -f "$GAME_PAT" 2>/dev/null || true); do case "$held" in *" $p "*) kill -CONT "$p" 2>/dev/null || true ;; esac; done
   rm -f "$MEM_HELD"
 }
 mem_guard_check() { # <게임 pid (CPU 시간을 적을 프로세스)>
@@ -178,7 +179,7 @@ mem_guard_check() { # <게임 pid (CPU 시간을 적을 프로세스)>
     echo "$(date +%H:%M:%S) $mb $gmb $np $lvl $(game_cpu_time "${1:-}") ${th:-0}$tag" >> "$MEM_SERIES"
     mem_guard_over "$mb" "$lvl" || return 1
   done
-  mem_guard_hold "$gp" || missed "stop the game while looking for its window"
+  mem_guard_hold "$gp"
   if [ -f "$GAMEWIN_FLAG" ] || gamewin_now; then
     : > "$GAMEWIN_FLAG"
     for p in $gp; do kill -CONT "$p" 2>/dev/null || true; done; rm -f "$MEM_HELD"

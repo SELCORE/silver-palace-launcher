@@ -42,4 +42,8 @@ n=0; for i in 1 2 3 4 5 6; do
 done
 ok "the game and the watcher are gone, four status commands close it at once, 6 times: one line each" "$n" 6
 ok "  nothing left that says a game is open or has a window" "$(ls "$P" | grep -c '^open\|^gamewin')" 0
+new left 0; : > "$D/pids"; s="$(date +%s)"; echo "$((s - 300)) $((s - 9))" > "$P/open.99999"; echo "$((s - 900)) $((s - 800))" > "$P/open.99998"; echo "$((s - 900)) $((s - 800))" > "$P/sessions.log"
+ctl status; ok "a command was killed while it closed a game: the next one writes it down, one that was written already isn't twice" "$(cut -d' ' -f1 "$P/sessions.log" | tr '\n' ' ')$(ls "$P" | grep -c '^open')" "$((s - 900)) $((s - 300)) 0"
+new woke 0; : > "$D/pids"; echo "$((s - 9000)) $((s - 5000)) slept" > "$P/sessions.log"; echo "$((s - 9000)) $((s - 9)) $((s - 9))" > "$P/open"
+ctl status; ok "the game quit right after the mac woke up: still a game" "$(grep -vc slept "$P/sessions.log")" 1
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

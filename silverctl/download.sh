@@ -241,17 +241,19 @@ cmd_dl_now() { touch "$DL_NOW"; rm -f "$DL_HELD"; echo "dl_now=1"; }
 cmd_dl_govern() {
   local pt=0 frac=1000 b0 b1 d lim run rest dl now
   pids="" stopped=0   # local이면 끝낼 때 도는 trap에서 안 보여서, 멈춰 둔 실행기를 못 깨워요
-  echo $$ > "$DL_GOV_PID"
+  if pid_file_lost "$DL_GOV_PID" dl-govern; then return 0; fi
+  echo $$ > "$DL_GOV_PID"; sleep 1
+  if pid_file_lost "$DL_GOV_PID" dl-govern; then return 0; fi   # 둘이 같은 때에 켜졌으면 나중에 적은 쪽만 남아요
   gov_cont() { local p; [ $stopped = 1 ] || return 0; for p in $pids; do kill -CONT "$p" 2>/dev/null || true; done; stopped=0; }
   gov_stop() { local p; for p in $pids; do kill -STOP "$p" 2>/dev/null || true; done; stopped=1; }
-  trap '_rc=$?; gov_cont; rm -f "$DL_GOV_PID" "$DL_HELD" "$DL_NOW"; silver_report $_rc' EXIT
+  trap '_rc=$?; gov_cont; pid_file_lost "$DL_GOV_PID" dl-govern || rm -f "$DL_GOV_PID" "$DL_HELD" "$DL_NOW"; silver_report $_rc' EXIT
   dl="$(game_dir)/Downloading"
-  while launcher_up && dl_govern_wanted; do
+  while launcher_up && dl_govern_wanted && ! pid_file_lost "$DL_GOV_PID" dl-govern; do
     now="$(date +%s)"
     # 실행기 pid는 30초마다 다시 찾아요 (이 런처의 Wine인지 보려면 lsof를 써서 느려요). 멈춘 채로는 바꾸지 않아요
     if [ $stopped = 0 ] && [ $((now - pt)) -ge 30 ]; then
       pids="$(for p in $(launcher_pids); do pid_ours "$p" && echo "$p"; done | tr '\n' ' ')"
-      if [ $pt = 0 ] && [ ! -f "$PAUSED_FLAG" ]; then stopped=1; fi   # 앞의 것이 실행기를 멈춘 채로 죽었을 수 있어요: 처음 한 번은 깨워요
+      if [ $pt = 0 ] && [ ! -f "$PAUSED_FLAG" ]; then stopped=1; gov_cont; fi   # 앞의 것이 실행기를 멈춘 채로 죽었을 수 있어요: 처음 한 번은 깨워요
       pt=$now
     fi
     # 숨김 지기가 멈춰 둔 실행기, 사용자가 보고 있는 실행기 창(멈추면 창이 굳어요), 게임 중, 게임시작 중에는 손대지 않아요

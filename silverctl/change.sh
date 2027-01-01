@@ -16,6 +16,10 @@ pid_runs() { # <pid> <명령줄에 있어야 할 글자>  번호만 보면 맥�
   return 1
 }
 pid_file_runs() { local REPLY; first_line "$1"; pid_runs "$REPLY" "$2"; }   # <pid 파일> <명령>  그 안의 번호가 지금도 우리의 그 명령인가요
+pid_file_lost() { # <pid 파일> <명령>  같은 명령이 또 켜져서 그쪽이 맡았나요. 내 번호가 그대로면 프로그램을 띄우지 않아요
+  local REPLY; first_line "$1"
+  [ -n "$REPLY" ] && [ "$REPLY" != "$$" ] && pid_runs "$REPLY" "$2"
+}
 pid_file_kill() { # <pid 파일> <명령>  우리가 띄운 그 명령일 때만 꺼요
   local REPLY; first_line "$1"
   if pid_runs "$REPLY" " $2"; then kill "$REPLY" 2>/dev/null || true; fi

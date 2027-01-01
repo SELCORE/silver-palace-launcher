@@ -51,6 +51,14 @@ X
 ok "the governor died with the launcher held for the speed limit: it goes on" "$(held dl_limit=5 no 2>/dev/null)" S
 ok "held for the hours, and the hours were taken away: it goes on" "$(held dl_limit=0 yes 2>/dev/null)" S
 ok "held for the hours, and now they are open: it goes on" "$(held "dl_hours=$h-$(( (h + 2) % 24 ))" yes 2>/dev/null)" S
+ok "held for the speed limit, and by now it's outside the hours: it goes on" "$(held "dl_limit=5
+dl_hours=$(( (h + 2) % 24 ))-$(( (h + 3) % 24 ))" no 2>/dev/null)" S
+echo dl_limit=5 > "$H/settings.conf"; mkdir -p "$G/Downloading"; rm -f "$H/.dl-govern.pid"; sleep 60 & l=$!
+sed -i.bak "s/kill -0 [0-9]*/kill -0 $l/; s/echo [0-9]*; }; pid_ours/echo $l; }; pid_ours/" "$T/ctl.sh"
+for i in 1 2 3 4; do /bin/bash "$T/ctl.sh" dl-govern > /dev/null 2>&1 & GOV[i]=$!; done; sleep 5
+n=0; for i in 1 2 3 4; do kill -0 "${GOV[i]}" 2>/dev/null && n=$((n + 1)); done
+ok "four governors start at once: one stays, and the file names it" "$n $(kill -0 "$(cat "$H/.dl-govern.pid")" 2>/dev/null && echo alive)" "1 alive"
+kill -KILL $l "${GOV[@]}" 2>/dev/null; wait $l "${GOV[@]}" 2>/dev/null
 
 echo "== display change next to battery quiet and recording mode"
 ini() { printf '[/Script/Engine.GameUserSettings]\r\nResolutionSizeX=%s\r\nResolutionSizeY=%s\r\nFrameRateLimit=%s.000000\r\n' "$1" "$2" "$3" > "$INI"; }

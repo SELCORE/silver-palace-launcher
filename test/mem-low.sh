@@ -89,16 +89,17 @@ fresh; echo 15000 > "$T/game_mb"; ok "16 GB: only the low mark, one notice a gam
 
 echo "== the memory guard holds the game still while it looks for the window, and the watcher dies right then"
 { sed 's/mem_guard_check() { return 1; }; //; s/gamewin_now() { return 1; }/gamewin_now() { : > "$T\/looking"; \/bin\/sleep 2; [ -e "$T\/window" ]; }/' "$T/watch.sh" | sed '$d'
-  echo 'game_pids_wine() { game_pid; }; wine_pids_lsof() { game_pid; }; wine_pids_all() { game_pid; }; incident_capture() { :; }; MEM_GUARD_EVERY=0; cmd_play_watch'; } > "$T/guard.sh"
+  echo 'game_pids_wine() { game_pid; }; wine_pids_lsof() { game_pid; }; wine_pids_all() { game_pid; }; incident_capture() { :; }; MEM_GUARD_EVERY=0; GAME_PAT="FakeHeld-'$$'-x"; cmd_play_watch'; } > "$T/guard.sh"
 state() { ps -o state= -p "$(cat "$T/game")" 2>/dev/null | cut -c1; }
 until_() { local i; for ((i = 0; i < 60; i++)); do eval "$1" && return 0; /bin/sleep 0.1; done; return 1; }
 guard() { /bin/bash "$T/guard.sh" > "$T/o" 2>&1 & W1=$!; }
-fresh; rm -f "$T/looking" "$T/window"; sleep 30 & echo $! > "$T/game"; echo $! >> "$T/pids"; guard
+fresh; rm -f "$T/looking" "$T/window"; ( exec -a "FakeHeld-$$-x" sleep 30 ) & echo $! > "$T/game"; echo $! >> "$T/pids"; guard
 until_ '[ -e "$T/looking" ] && [ "$(state)" = T ]'; ok "the game is held" "$(state)" T
 kill -KILL $W1; wait $W1 2>/dev/null; echo 4000 > "$T/game_mb"   # and by now it uses less, so the guard has no reason to look again
+sed -i.bak 's/wine_pids_lsof() { game_pid; }/wine_pids_lsof() { :; }/; s/game_pids_wine() { game_pid; }/game_pids_wine() { :; }/' "$T/guard.sh"   # lsof doesn't answer on a mac that is out of memory
 guard; until_ '[ "$(state)" != T ]'; ok "the next watcher lets it go on" "$(state) $(ls "$F/mem-held" 2>/dev/null)" "S "
 kill -KILL $W1; wait $W1 2>/dev/null
-echo 14349 > "$T/game_mb"; : > "$T/window"; rm -f "$T/looking" "$F/gamewin"; guard; until_ '[ -e "$F/gamewin" ] && [ "$(state)" = S ]'; /bin/sleep 0.5
+echo 14349 > "$T/game_mb"; : > "$T/window"; rm -f "$T/looking" "$F/gamewin"; mv "$T/guard.sh.bak" "$T/guard.sh"; guard; until_ '[ -e "$F/gamewin" ] && [ "$(state)" = S ]'; /bin/sleep 0.5
 ok "there is a window: it goes on, nothing left behind" "$(state) $(ls "$F/mem-held" 2>/dev/null)" "S "
 kill -KILL "$(cat "$T/game")" $W1 2>/dev/null; wait $W1 2>/dev/null
 
