@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-memnumbers, sp-memcopy, sp-regsave, sp-concvector, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-memnumbers, sp-memcopy, sp-regsave, sp-badresult, sp-dying, sp-concvector, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
 # sp-netstorm, sp-drvstorm, sp-soundstorm, sp-procstorm, sp-libstorm, sp-sysstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
 # silence as the only sound. Needs mingw-w64, and clang with lld for sp-cxxerror. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
@@ -62,6 +62,8 @@ for arch in "$@"; do
   cc -o sp-memnumbers.exe "$HERE/sp-memnumbers.c"
   cc -o sp-memcopy.exe "$HERE/sp-memcopy.c"
   cc -o sp-regsave.exe "$HERE/sp-regsave.c" -ladvapi32
+  cc -Wno-incompatible-pointer-types -std=gnu11 -o sp-badresult.exe "$HERE/sp-badresult.c" -lntdll
+  cc -o sp-dying.exe "$HERE/sp-dying.c"
   [ "$arch" = i686 ] || cc -o sp-concvector.exe "$HERE/sp-concvector.c"
   cxx=()   # the tables of a microsoft compiler, mingw makes others
   if command -v clang >/dev/null && command -v lld-link >/dev/null; then
@@ -92,6 +94,8 @@ for arch in "$@"; do
   run "$TMP/$arch/sp-memnumbers.exe"
   run "$TMP/$arch/sp-memcopy.exe" quick
   run "$TMP/$arch/sp-regsave.exe" write; "$SERVER" -k; "$SERVER" -w; run "$TMP/$arch/sp-regsave.exe" check   # saved and read again
+  run "$TMP/$arch/sp-badresult.exe"
+  run "$TMP/$arch/sp-dying.exe" 60
   [ "$arch" = i686 ] || run "$TMP/$arch/sp-concvector.exe"
   for exe in ${cxx[@]+"${cxx[@]}"}; do run "$TMP/$arch/$exe"; done
   for seed in 1 2; do

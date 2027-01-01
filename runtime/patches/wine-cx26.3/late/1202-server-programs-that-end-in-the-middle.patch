@@ -1,0 +1,190 @@
+server: a program that ended itself by ending the holder of its job crashed the server and with it every program. a memory
+call into a program that crashed meanwhile waited forever.
+
+From https://github.com/athei/wine 910683f and 7e13a83, lgpl-2.1-or-later, fitted to this tree.
+
+--- a/server/handle.c
++++ b/server/handle.c
+@@ -437,6 +437,7 @@
+     if (!obj->ops->close_handle( obj, process, handle )) return STATUS_HANDLE_NOT_CLOSABLE;
+ 
+     table = handle_is_global(handle) ? global_table : process->handles;
++    if (!table) return STATUS_SUCCESS;  /* it was a job with this process, whose end closed all its handles */
+     table->entries[index].ptr = NULL;
+     if (index < table->free) table->free = index;
+     if (index == table->last) shrink_handle_table( table );
+--- a/server/process.c
++++ b/server/process.c
+@@ -399,23 +399,34 @@
+ 
+ static void terminate_job( struct job *job, int exit_code )
+ {
+-    struct process *process, *next_process;
+-    struct job *j, *next_job;
++    struct process *process;
++    struct list *ptr;
++    struct job *j;
+ 
+-    LIST_FOR_EACH_ENTRY_SAFE( j, next_job, &job->child_job_list, struct job, parent_job_entry )
++    /* a process that ends closes its handles, which can free any other entry of
++     * both lists: hold the current entry, and get the next one only after that */
++
++    ptr = list_head( &job->child_job_list );
++    while (ptr)
+     {
++        j = LIST_ENTRY( ptr, struct job, parent_job_entry );
+         assert( j->parent == job );
+-
+         grab_object( j );
+         terminate_job( j, exit_code );
++        ptr = list_next( &job->child_job_list, ptr );
+         release_object( j );
+     }
+ 
+     job->terminating = 1;
+-    LIST_FOR_EACH_ENTRY_SAFE( process, next_process, &job->process_list, struct process, job_entry )
++    ptr = list_head( &job->process_list );
++    while (ptr)
+     {
++        process = LIST_ENTRY( ptr, struct process, job_entry );
+         assert( process->job == job );
++        grab_object( process );
+         if (process->running_threads) terminate_process( process, NULL, exit_code );
++        ptr = list_next( &job->process_list, ptr );
++        release_object( process );
+     }
+     job->terminating = 0;
+     signal_sync( job->sync );
+@@ -429,7 +440,11 @@
+     if (obj->handle_count == 1)  /* last handle */
+     {
+         if (job->limit_flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
++        {
++            grab_object( job );  /* a process of the job may hold this handle, its end closes it */
+             terminate_job( job, 0 );
++            release_object( job );
++        }
+     }
+     return 1;
+ }
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -92,6 +92,7 @@
+     struct object      *owner;    /* object that queued this apc */
+     struct reserve     *reserve;  /* reserve object associated with apc object */
+     int                 executed; /* has it been executed by the client? */
++    unsigned int        status;   /* error if the thread ended while it executed it */
+     union apc_call      call;     /* call arguments */
+     union apc_result    result;   /* call results once executed */
+ };
+@@ -100,6 +101,7 @@
+ static struct object *thread_apc_get_sync( struct object *obj );
+ static void thread_apc_destroy( struct object *obj );
+ static void clear_apc_queue( struct list *queue );
++static void fail_running_apcs( struct thread *thread );
+ 
+ static const struct object_ops thread_apc_ops =
+ {
+@@ -438,6 +440,7 @@
+     list_init( &thread->d3dkmt_mutexes );
+     list_init( &thread->system_apc );
+     list_init( &thread->user_apc );
++    list_init( &thread->running_apc );
+     list_init( &thread->kernel_object );
+ 
+     for (i = 0; i < MAX_INFLIGHT_FDS; i++)
+@@ -621,6 +624,7 @@
+     }
+     clear_apc_queue( &thread->system_apc );
+     clear_apc_queue( &thread->user_apc );
++    fail_running_apcs( thread );
+     free( thread->req_data );
+     free( thread->reply_data );
+     if (thread->request_fd) release_object( thread->request_fd );
+@@ -735,6 +739,7 @@
+         apc->owner       = owner;
+         apc->reserve     = NULL;
+         apc->executed    = 0;
++        apc->status      = STATUS_SUCCESS;
+         apc->result.type = APC_NONE;
+         if (owner) grab_object( owner );
+ 
+@@ -1532,6 +1537,31 @@
+     return apc;
+ }
+ 
++/* the client has run an APC */
++static void finish_running_apc( struct thread *thread, struct thread_apc *apc )
++{
++    struct thread_apc *running;
++
++    LIST_FOR_EACH_ENTRY( running, &thread->running_apc, struct thread_apc, entry )
++    {
++        if (running != apc) continue;
++        list_remove( &apc->entry );
++        release_object( apc );
++        return;
++    }
++}
++
++/* The thread has ended without a result for these APCs. It may have done all or a part of what they ask
++ * for, so the caller gets an error, and doesn't queue them again as it does with a cancelled APC. */
++static void fail_running_apcs( struct thread *thread )
++{
++    struct thread_apc *apc;
++
++    LIST_FOR_EACH_ENTRY( apc, &thread->running_apc, struct thread_apc, entry )
++        apc->status = thread->process->is_terminating ? STATUS_PROCESS_IS_TERMINATING : STATUS_THREAD_IS_TERMINATING;
++    clear_apc_queue( &thread->running_apc );
++}
++
+ /* clear an APC queue, cancelling all the APCs on it */
+ static void clear_apc_queue( struct list *queue )
+ {
+@@ -2016,6 +2046,7 @@
+             clear_error();  /* ignore errors from the above calls */
+         }
+         signal_sync( apc->sync );
++        finish_running_apc( current, apc );
+         close_handle( current->process, req->prev_apc );
+         release_object( apc );
+     }
+@@ -2034,13 +2065,15 @@
+         if ((reply->apc_handle = alloc_handle( current->process, apc, SYNCHRONIZE, 0 )))
+         {
+             set_reply_data( &apc->call, sizeof(apc->call) );
++            /* keep it until the result comes, the thread can end before */
++            list_add_tail( &current->running_apc, &apc->entry );
+         }
+         else
+         {
+             apc->executed = 1;
+             signal_sync( apc->sync );
++            release_object( apc );
+         }
+-        release_object( apc );
+     }
+     else if (reply->signaled && get_reply_max_size() >= sizeof(union apc_call) + sizeof(struct context_data) &&
+              current->context && current->suspend_cookie == req->cookie)
+@@ -2191,8 +2224,9 @@
+     if (!(apc = (struct thread_apc *)get_handle_obj( current->process, req->handle,
+                                                      0, &thread_apc_ops ))) return;
+ 
+-    if (apc->executed) reply->result = apc->result;
+-    else set_error( STATUS_PENDING );
++    if (!apc->executed) set_error( STATUS_PENDING );
++    else if (apc->status) set_error( apc->status );
++    else reply->result = apc->result;
+ 
+     /* close the handle directly to avoid an extra round-trip */
+     close_handle( current->process, req->handle );
+--- a/server/thread.h
++++ b/server/thread.h
+@@ -64,6 +64,7 @@
+     struct thread_wait    *wait;          /* current wait condition if sleeping */
+     struct list            system_apc;    /* queue of system async procedure calls */
+     struct list            user_apc;      /* queue of user async procedure calls */
++    struct list            running_apc;   /* system async procedure calls that the client is running */
+     struct inflight_fd     inflight[MAX_INFLIGHT_FDS];  /* fds currently in flight */
+     unsigned int           error;         /* current error code */
+     union generic_request  req;           /* current request */

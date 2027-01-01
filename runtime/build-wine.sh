@@ -3949,6 +3949,7 @@ silver_handle_reuse dlls/win32u/window.c|win32u: a window that closes no longer 
 silver_big_free dlls/ntdll/unix/virtual.c|ntdll: while one thread gives a big piece of memory back, the other threads can still allocate, free and ask about memory (they waited until all of it was gone)
 silver_flush_unlocked dlls/ntdll/unix/virtual.c|ntdll: while a mapped file is written back, the other threads can still allocate, free and ask about memory (56 to 99 ms for 512 MB)
 silver_reg_lines server/registry.c|wineserver: saving the registry, which every program waits for, writes binary values a line at a time instead of one call per byte
+silver_bad_reply dlls/ntdll/unix/server.c|ntdll: a call whose answer can't be written to the program's buffer fails, it ended the thread without a word
 silver_fast_copy dlls/ntdll/string.c|ntdll: copying and comparing memory 10 to 20 times faster (it went byte by byte), for growing big heap blocks, RtlMoveMemory and RtlCompareMemory
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
@@ -3980,6 +3981,7 @@ silver_kill_in_thread_init .|ntdll: a thread killed while it was starting up no 
 silver_try_nomask .|include, ntdll: a fault caught by a unix-side __TRY no longer resets the signal mask of every thread (macOS longjmp uses sigprocmask); signals got into other threads' server calls (32-bit hangs, wrong server replies)
 silver_kill_in_winemac .|winemac: a thread killed while winemac held one of its locks (device_data_mutex for every new memory DC) or was in malloc no longer leaves it taken (every later CreateCompatibleDC hung)
 silver_writecopy_private dlls/ntdll/unix|ntdll: a write through PAGE_WRITECOPY (or WriteProcessMemory) on a view mapped without write access stays in that view, as on Windows, instead of reaching the file and the section's other views, and VirtualProtect to PAGE_WRITECOPY works on a file opened read-only (from athei/wine df1277f66d3c; WINE_SILVER_WRITECOPY_PRIVATE=0 turns it off)
+silver_late_patches .|ntdll, wineserver: a memory call with a bad result pointer no longer stops every other thread, a program that ends itself through its job no longer crashes the server (and everything with it), a call into a program that is crashing comes back (from athei/wine, runtime/patches/wine-cx26.3/late); keep this line last
 EOF
 # This script's edits of the DXMT source, run by the base's dxmt step after its own patches:
 # "function|line for SOURCES.txt".
@@ -6860,7 +6862,11 @@ static inline void mutex_unlock( pthread_mutex_t *mutex )
     if (!process_exiting) pthread_mutex_unlock( mutex );
 }
 ''', '''static inline struct ntdll_thread_data *silver_lock_data(void)  ''' + tag + '''{
+#ifdef __APPLE__  /* linux: the first key is 0, and a key that nobody made gives NULL */
     TEB *teb = teb_key ? pthread_getspecific( teb_key ) : NULL;  /* NULL in threads Wine did not make */
+#else
+    TEB *teb = pthread_getspecific( teb_key );
+#endif
     return teb ? (struct ntdll_thread_data *)&teb->GdiTebBatch : NULL;
 }
 
@@ -8784,6 +8790,100 @@ if text.count(old) != 1 or text.count(head) != 1:
 text = text.replace(old, new).replace(head, head + "    char line[1024];\n    size_t pos = 0;\n")
 open(path, 'w', encoding='utf-8').write(text)
 PY
+}
+
+# A call whose answer comes from the server into memory that can't be written ended its thread without a word. Windows says
+# STATUS_ACCESS_VIOLATION. Only what used to end the thread is different, the way of every other call stays as it is.
+silver_bad_reply() {
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding='utf-8').read()
+if 'silver-bad-reply v1' in text:
+    print('already')
+    sys.exit(0)
+def swap(old, new):
+    global text
+    if text.count(old) != 1:
+        sys.exit('the place for silver_bad_reply is not in ' + path + ': ' + old)
+    text = text.replace(old, new)
+swap(""" *           read_reply_data
+ *
+ * Read data from the reply buffer; helper for wait_reply.
+ */
+static BOOL read_reply_data( void *buffer, size_t size )
+{
+""", """ *           drop_reply_data
+ *
+ * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-bad-reply v1: the program's buffer can't be
+ * written. Take what is left of the answer out of the pipe, the next one starts after it. macOS may have taken a part out
+ * before it failed, so this also ends when nothing comes any more.
+ */
+static void drop_reply_data( size_t size )
+{
+    int fd = ntdll_get_thread_data()->reply_fd;
+    char scratch[4096];
+
+    while (size)
+    {
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        ssize_t ret = poll( &pfd, 1, 200 );
+
+        if (ret > 0) ret = read( fd, scratch, min( size, sizeof(scratch) ));
+        else if (!ret) return;
+        if (ret > 0) size -= ret;
+        else if (!ret || errno != EINTR) return;  /* the next call notices that the server is gone */
+    }
+}
+
+
+/***********************************************************************
+ *           read_reply_data
+ *
+ * Read data from the reply buffer; helper for wait_reply.
+ */
+static BOOL read_reply_data( void *buffer, size_t size, BOOL *fault )
+{
+""")
+swap("""        if (errno == EPIPE) break;
+        server_protocol_perror("read");
+""", """        if (errno == EPIPE) break;
+        if (errno == EFAULT && fault)
+        {
+            drop_reply_data( size );
+            *fault = TRUE;
+            return TRUE;
+        }
+        server_protocol_perror("read");
+""")
+swap("""    if (!read_reply_data( &req->u.reply, sizeof(req->u.reply) )) return STATUS_THREAD_IS_TERMINATING;
+    if (req->u.reply.reply_header.reply_size &&
+        !read_reply_data( req->reply_data, req->u.reply.reply_header.reply_size ))
+        return STATUS_THREAD_IS_TERMINATING;
+""", """    BOOL fault = FALSE;
+
+    if (!read_reply_data( &req->u.reply, sizeof(req->u.reply), NULL )) return STATUS_THREAD_IS_TERMINATING;
+    if (req->u.reply.reply_header.reply_size &&
+        !read_reply_data( req->reply_data, req->u.reply.reply_header.reply_size, &fault ))
+        return STATUS_THREAD_IS_TERMINATING;
+    if (fault) return STATUS_ACCESS_VIOLATION;
+""")
+if '#include <poll.h>' not in text:
+    swap('#include <unistd.h>\n', '#include <unistd.h>\n#include <poll.h>\n')
+open(path, 'w', encoding='utf-8').write(text)
+PY
+}
+
+# Patch files that go on top of the edits above (runtime/patches/wine-cx26.3/late), so their lines are the ones of the
+# finished files. They have to fit exactly.
+silver_late_patches() {
+  local src="$1" dir p
+  dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches/wine-cx26.3/late"
+  for p in "$dir"/*.patch; do
+    if (cd "$src" && patch -p1 -R --dry-run -s -f -F0 < "$p" > /dev/null 2>&1); then echo "already ${p##*/}"; continue; fi
+    (cd "$src" && patch -p1 --dry-run -s -f -F0 < "$p") || { echo "doesn't fit: ${p##*/}" >&2; return 1; }
+    (cd "$src" && patch -p1 -s -f -F0 --no-backup-if-mismatch < "$p") || return 1
+  done
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers

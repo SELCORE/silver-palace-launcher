@@ -31,3 +31,8 @@ they're made on wine 12.0-rc1. 0033, 0075, 0159 go onto our crossover 26.3 tree 
 not taken: 0070 (raw mouse, needs a hand port),
 0038 (crossover already answers that query for d3dmetal), 0126 (force-ends threads, too risky with ace),
 0072 (doesn't apply to crossover), 0041 and 0069 (need real ports; 0041 also has to reset silver_audio_cushion's state; later).
+
+late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and has to fit exactly:
+
+- 1201 ntdll: a memory call with a result pointer that can't be written stopped every other thread, mapping a section without malloc
+- 1202 server: a program that ended itself through its job crashed the server, a call into a program that crashed waited forever

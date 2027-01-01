@@ -1,0 +1,503 @@
+ntdll: a memory call with a result pointer that can't be written kept the memory lock, and every other thread hung at its
+next memory call. results are written after the lock is let go. also: mapping a section that is no image doesn't need
+malloc, which a signal handler that maps one may have interrupted.
+
+From https://github.com/athei/wine e6f650e and 67ec52d, lgpl-2.1-or-later, fitted to this tree.
+
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -3402,20 +3402,26 @@
+ 
+ /***********************************************************************
+  *             get_mapping_info
++ *
++ * Only a mapping of an image has image info. The others must not use malloc():
++ * a system APC maps them in a signal handler, which may have interrupted malloc().
+  */
+ static unsigned int get_mapping_info( HANDLE handle, ACCESS_MASK access, unsigned int *sec_flags,
+                                       mem_size_t *full_size, HANDLE *shared_file,
+                                       struct pe_image_info **info, UNICODE_STRING *nt_name,
+                                       ANSI_STRING *exp_name )
+ {
+-    struct pe_image_info *image_info;
+-    SIZE_T namelen, total, size = 1024;
++    union
++    {
++        struct pe_image_info info;
++        char data[1024];
++    } buffer;
++    struct pe_image_info *image_info = &buffer.info;
++    SIZE_T namelen, total, size = sizeof(buffer);
+     unsigned int status;
+ 
+     for (;;)
+     {
+-        if (!(image_info = malloc( size ))) return STATUS_NO_MEMORY;
+-
+         SERVER_START_REQ( get_mapping_info )
+         {
+             req->handle = wine_server_obj_handle( handle );
+@@ -3430,14 +3436,24 @@
+         }
+         SERVER_END_REQ;
+         if (!status && total <= size) break;
+-        free( image_info );
++        if (image_info != &buffer.info) free( image_info );
+         if (status) return status;
+         if (*shared_file) NtClose( *shared_file );
+         size = total;
++        if (!(image_info = malloc( size ))) return STATUS_NO_MEMORY;
+     }
+ 
+     if (total)
+     {
++        if (image_info == &buffer.info)
++        {
++            if (!(image_info = malloc( max( total, sizeof(*image_info) ))))
++            {
++                if (*shared_file) NtClose( *shared_file );
++                return STATUS_NO_MEMORY;
++            }
++            memcpy( image_info, &buffer, total );
++        }
+         assert( total >= sizeof(*image_info) );
+         total -= sizeof(*image_info);
+         nt_name->Buffer = (WCHAR *)(image_info + 1);
+@@ -3446,7 +3462,7 @@
+         exp_name->Length = exp_name->MaximumLength = total - namelen;
+         *info = image_info;
+     }
+-    else free( image_info );
++    else if (image_info != &buffer.info) free( image_info );
+ 
+     return STATUS_SUCCESS;
+ }
+@@ -3526,6 +3542,7 @@
+     int shared_fd = -1, shared_needs_close = 0;
+     SIZE_T size = image_info->map_size;
+     struct file_view *view;
++    void *base = NULL;
+     unsigned int status;
+     sigset_t sigset;
+ 
+@@ -3596,8 +3613,7 @@
+     if (NT_SUCCESS(status))
+     {
+         if (is_builtin && !offset) add_builtin_module( view->base, NULL );
+-        *addr_ptr = view->base;
+-        *size_ptr = size;
++        base = view->base;
+         VIRTUAL_DEBUG_DUMP_VIEW( view );
+     }
+     else delete_view( view );
+@@ -3606,6 +3622,11 @@
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     if (needs_close) close( unix_fd );
+     if (shared_needs_close) close( shared_fd );
++    if (NT_SUCCESS(status))
++    {
++        *addr_ptr = base;
++        *size_ptr = size;
++    }
+     return status;
+ }
+ 
+@@ -3737,8 +3758,7 @@
+ 
+     if (NT_SUCCESS(res))
+     {
+-        *addr_ptr = view->base;
+-        *size_ptr = size;
++        base = view->base;
+         VIRTUAL_DEBUG_DUMP_VIEW( view );
+     }
+     else delete_view( view );
+@@ -3746,6 +3766,11 @@
+ done:
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     if (needs_close) close( unix_handle );
++    if (NT_SUCCESS(res))
++    {
++        *addr_ptr = base;
++        *size_ptr = size;
++    }
+     return res;
+ }
+ 
+@@ -5849,12 +5874,13 @@
+         break;
+     }
+ 
++    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++
+     if (status == STATUS_SUCCESS)
+     {
+         *addr_ptr = base;
+         *size_ptr = size;
+     }
+-    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     return status;
+ }
+ 
+@@ -6023,8 +6049,9 @@
+ }
+ 
+ 
+-static unsigned int fill_basic_memory_info( const void *addr, MEMORY_BASIC_INFORMATION *info )
++static unsigned int fill_basic_memory_info( const void *addr, MEMORY_BASIC_INFORMATION *ret )
+ {
++    MEMORY_BASIC_INFORMATION buffer, *info = &buffer;
+     char *base, *alloc_base, *alloc_end;
+     struct file_view *view;
+     BOOL fake_reserved;
+@@ -6034,6 +6061,8 @@
+ 
+     if (is_beyond_limit( base, 1, working_set_limit )) return STATUS_INVALID_PARAMETER;
+ 
++    memset( &buffer, 0, sizeof(buffer) );  /* the padding too, it is copied to the program */
++
+     /* Find the view containing the address */
+ 
+     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+@@ -6078,6 +6107,7 @@
+     }
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+ 
++    *ret = buffer;
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -6125,9 +6155,10 @@
+     return STATUS_SUCCESS;
+ }
+ 
+-static unsigned int get_memory_region_info( HANDLE process, LPCVOID addr, MEMORY_REGION_INFORMATION *info,
++static unsigned int get_memory_region_info( HANDLE process, LPCVOID addr, MEMORY_REGION_INFORMATION *ret,
+                                             SIZE_T len, SIZE_T *res_len )
+ {
++    MEMORY_REGION_INFORMATION buffer = {0}, *info = &buffer;
+     char *base, *region_start, *region_end;
+     struct file_view *view;
+     BYTE vprot, vprot_mask;
+@@ -6155,8 +6186,7 @@
+         info->AllocationBase = view->base;
+         info->AllocationProtect = get_win32_prot( view->protect, view->protect );
+         info->RegionType = 0; /* FIXME */
+-        if (len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, CommitSize))
+-            info->RegionSize = view->size;
++        info->RegionSize = view->size;
+         if (len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId))
+         {
+             base = region_start;
+@@ -6187,6 +6217,10 @@
+ 
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+ 
++    if (len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId))
++        memcpy( ret, info, FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId) );
++    else
++        memcpy( ret, info, FIELD_OFFSET(MEMORY_REGION_INFORMATION, CommitSize) );
+     if (res_len) *res_len = sizeof(*info);
+     return STATUS_SUCCESS;
+ }
+@@ -6195,6 +6229,7 @@
+ {
+     char *addr;
+     SIZE_T orig_index;
++    MEMORY_WORKING_SET_EX_BLOCK attributes;
+ };
+ 
+ #if defined(HAVE_LIBPROCSTAT)
+@@ -6233,32 +6268,31 @@
+ }
+ 
+ static void fill_working_set_info( struct fill_working_set_info_data *d, struct file_view *view, BYTE vprot,
+-                                   struct working_set_info_ref *ref, SIZE_T count,
+-                                   MEMORY_WORKING_SET_EX_INFORMATION *info )
++                                   struct working_set_info_ref *ref, SIZE_T count )
+ {
+     SIZE_T i;
+     int j;
+ 
+     for (i = 0; i < count; ++i)
+     {
+-        MEMORY_WORKING_SET_EX_INFORMATION *p = &info[ref[i].orig_index];
++        MEMORY_WORKING_SET_EX_BLOCK *p = &ref[i].attributes;
+         struct kinfo_vmentry *entry = NULL;
+ 
+         for (j = 0; j < d->vmentry_count; j++)
+         {
+-            if (d->vmentries[j].kve_start <= (ULONG_PTR)p->VirtualAddress && (ULONG_PTR)p->VirtualAddress <= d->vmentries[j].kve_end)
++            if (d->vmentries[j].kve_start <= (ULONG_PTR)ref[i].addr && (ULONG_PTR)ref[i].addr <= d->vmentries[j].kve_end)
+             {
+                 entry = &d->vmentries[j];
+                 break;
+             }
+         }
+ 
+-        p->VirtualAttributes.Valid = !(vprot & VPROT_GUARD) && (vprot & 0x0f) && entry && entry->kve_type != KVME_TYPE_SWAP;
+-        p->VirtualAttributes.Shared = !is_view_valloc( view );
+-        if (p->VirtualAttributes.Shared && p->VirtualAttributes.Valid)
+-            p->VirtualAttributes.ShareCount = 1; /* FIXME */
+-        if (p->VirtualAttributes.Valid)
+-            p->VirtualAttributes.Win32Protection = get_win32_prot( vprot, view->protect );
++        p->Valid = !(vprot & VPROT_GUARD) && (vprot & 0x0f) && entry && entry->kve_type != KVME_TYPE_SWAP;
++        p->Shared = !is_view_valloc( view );
++        if (p->Shared && p->Valid)
++            p->ShareCount = 1; /* FIXME */
++        if (p->Valid)
++            p->Win32Protection = get_win32_prot( vprot, view->protect );
+     }
+ }
+ #else
+@@ -6295,10 +6329,9 @@
+ }
+ 
+ static void fill_working_set_info( struct fill_working_set_info_data *d, struct file_view *view, BYTE vprot,
+-                                   struct working_set_info_ref *ref, SIZE_T count,
+-                                   MEMORY_WORKING_SET_EX_INFORMATION *info )
++                                   struct working_set_info_ref *ref, SIZE_T count )
+ {
+-    MEMORY_WORKING_SET_EX_INFORMATION *p;
++    MEMORY_WORKING_SET_EX_BLOCK *p;
+     UINT64 pagemap;
+     SIZE_T i, page;
+     ssize_t len;
+@@ -6306,7 +6339,7 @@
+     for (i = 0; i < count; ++i)
+     {
+         page = (UINT_PTR)ref[i].addr / host_page_size;
+-        p = &info[ref[i].orig_index];
++        p = &ref[i].attributes;
+ 
+         assert(page >= d->buffer_start);
+         if (page >= d->buffer_start + d->buffer_len)
+@@ -6326,12 +6359,12 @@
+         }
+         pagemap = d->pm_buffer[page - d->buffer_start];
+ 
+-        p->VirtualAttributes.Valid = !(vprot & VPROT_GUARD) && (vprot & 0x0f) && (pagemap >> 63);
+-        p->VirtualAttributes.Shared = !is_view_valloc( view ) && ((pagemap >> 61) & 1);
+-        if (p->VirtualAttributes.Shared && p->VirtualAttributes.Valid)
+-            p->VirtualAttributes.ShareCount = 1; /* FIXME */
+-        if (p->VirtualAttributes.Valid)
+-            p->VirtualAttributes.Win32Protection = get_win32_prot( vprot, view->protect );
++        p->Valid = !(vprot & VPROT_GUARD) && (vprot & 0x0f) && (pagemap >> 63);
++        p->Shared = !is_view_valloc( view ) && ((pagemap >> 61) & 1);
++        if (p->Shared && p->Valid)
++            p->ShareCount = 1; /* FIXME */
++        if (p->Valid)
++            p->Win32Protection = get_win32_prot( vprot, view->protect );
+     }
+ }
+ #endif
+@@ -6354,6 +6387,7 @@
+     SIZE_T i, count;
+     struct file_view *view, *prev_view;
+     sigset_t sigset;
++    NTSTATUS status = STATUS_SUCCESS;
+     BYTE vprot;
+ 
+     if (process != NtCurrentProcess())
+@@ -6366,12 +6400,12 @@
+ 
+     count = len / sizeof(*info);
+ 
+-    if (count > ARRAY_SIZE(ref_buffer)) ref = malloc( count * sizeof(*ref) );
++    if (count > ARRAY_SIZE(ref_buffer) && !(ref = malloc( count * sizeof(*ref) ))) return STATUS_NO_MEMORY;
+     for (i = 0; i < count; ++i)
+     {
+         ref[i].orig_index = i;
+         ref[i].addr = ROUND_ADDR( info[i].VirtualAddress, page_mask );
+-        info[i].VirtualAttributes.Flags = 0;
++        ref[i].attributes.Flags = info[i].VirtualAttributes.Flags = 0;
+     }
+     qsort( ref, count, sizeof(*ref), compare_working_set_info_ref );
+     start = ref[0].addr;
+@@ -6399,7 +6433,7 @@
+             start += get_committed_size( view, start, end - start, &vprot, ~VPROT_WRITEWATCH );
+             i = 0;
+             while (r + i != ref + count && r[i].addr < start) ++i;
+-            if (vprot & VPROT_COMMITTED) fill_working_set_info( &data, view, vprot, r, i, info );
++            if (vprot & VPROT_COMMITTED) fill_working_set_info( &data, view, vprot, r, i );
+             r += i;
+         }
+         if (r == ref + count) break;
+@@ -6407,12 +6441,20 @@
+     }
+ 
+     free_fill_working_set_info_data( &data );
+-    if (ref != ref_buffer) free( ref );
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+ 
+-    if (res_len)
+-        *res_len = len;
+-    return STATUS_SUCCESS;
++    __TRY
++    {
++        for (i = 0; i < count; i++) info[ref[i].orig_index].VirtualAttributes = ref[i].attributes;
++        if (res_len) *res_len = len;
++    }
++    __EXCEPT
++    {
++        status = STATUS_ACCESS_VIOLATION;
++    }
++    __ENDTRY
++    if (ref != ref_buffer) free( ref );
++    return status;
+ }
+ 
+ static unsigned int get_memory_section_name( HANDLE process, LPCVOID addr,
+@@ -6958,6 +7000,7 @@
+     unsigned int status = STATUS_SUCCESS;
+     sigset_t sigset;
+     void *addr = ROUND_ADDR( *addr_ptr, page_mask );
++    SIZE_T size = *size_ptr;
+ 
+     if (process != NtCurrentProcess())
+     {
+@@ -6968,7 +7011,7 @@
+ 
+         call.virtual_flush.type = APC_VIRTUAL_FLUSH;
+         call.virtual_flush.addr = wine_server_client_ptr( addr );
+-        call.virtual_flush.size = *size_ptr;
++        call.virtual_flush.size = size;
+         status = server_queue_process_apc( process, &call, &result );
+         if (status != STATUS_SUCCESS) return status;
+ 
+@@ -6981,18 +7024,19 @@
+     }
+ 
+     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+-    if (!(view = find_view( addr, *size_ptr ))) status = STATUS_INVALID_PARAMETER;
+-    else
+-    {
+-        if (!*size_ptr) *size_ptr = view->size;
+-        *addr_ptr = addr;
+-    }
++    if (!(view = find_view( addr, size ))) status = STATUS_INVALID_PARAMETER;
++    else if (!size) size = view->size;
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+ #ifdef MS_ASYNC
+     /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-flush-unlocked v1: without the lock, this can take long */
+-    if (!status && msync( ROUND_ADDR( addr, host_page_mask ), ROUND_SIZE( addr, *size_ptr, host_page_mask ), MS_ASYNC ))
++    if (!status && msync( ROUND_ADDR( addr, host_page_mask ), ROUND_SIZE( addr, size, host_page_mask ), MS_ASYNC ))
+         status = STATUS_NOT_MAPPED_DATA;
+ #endif
++    if (view)
++    {
++        *addr_ptr = addr;
++        *size_ptr = size;
++    }
+     return status;
+ }
+ 
+@@ -7005,39 +7049,41 @@
+                                  ULONG_PTR *count, ULONG *granularity )
+ {
+     NTSTATUS status = STATUS_SUCCESS;
++    ULONG_PTR pos;
+     sigset_t sigset;
++    void **buffer;
+ 
+     size = ROUND_SIZE( base, size, page_mask );
+     base = ROUND_ADDR( base, page_mask );
+ 
+     if (!count || !granularity) return STATUS_ACCESS_VIOLATION;
+-    if (!*count || !size) return STATUS_INVALID_PARAMETER;
++    if (!(pos = *count) || !size) return STATUS_INVALID_PARAMETER;
+     if (flags & ~WRITE_WATCH_FLAG_RESET) return STATUS_INVALID_PARAMETER;
+ 
+     if (!addresses) return STATUS_ACCESS_VIOLATION;
+ 
+     TRACE( "%p %x %p-%p %p %lu\n", process, flags, base, (char *)base + size,
+-           addresses, *count );
++           addresses, pos );
++
++    pos = min( pos, size >> page_shift );
++    if (!(buffer = malloc( pos * sizeof(*buffer) ))) return STATUS_NO_MEMORY;
+ 
+     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+ 
+     if (is_write_watch_range( base, size ))
+     {
+-        ULONG_PTR pos = 0;
+         char *addr = base;
+         char *end = addr + size;
+ 
+         if (use_kernel_writewatch)
+-            kernel_get_write_watches( base, size, addresses, count, flags & WRITE_WATCH_FLAG_RESET );
++            kernel_get_write_watches( base, size, buffer, &pos, flags & WRITE_WATCH_FLAG_RESET );
+         else
+         {
+-            while (pos < *count && addr < end)
+-            {
+-                if (!(get_page_vprot( addr ) & VPROT_WRITEWATCH)) addresses[pos++] = addr;
+-                addr += page_size;
+-            }
++            ULONG_PTR max_count = pos;
++
++            for (pos = 0; pos < max_count && addr < end; addr += page_size)
++                if (!(get_page_vprot( addr ) & VPROT_WRITEWATCH)) buffer[pos++] = addr;
+             size = addr - (char *)base;
+-            *count = pos;
+         }
+         if (flags & WRITE_WATCH_FLAG_RESET && (enable_write_exceptions || !use_kernel_writewatch))
+         {
+@@ -7047,11 +7093,26 @@
+                 set_page_vprot_bits( base, size, VPROT_WRITEWATCH, 0 );
+             mprotect_range( base, size, 0, 0 );
+         }
+-        *granularity = page_size;
+     }
+     else status = STATUS_INVALID_PARAMETER;
+ 
+     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++
++    if (!status)
++    {
++        __TRY
++        {
++            memcpy( addresses, buffer, pos * sizeof(*buffer) );
++            *count = pos;
++            *granularity = page_size;
++        }
++        __EXCEPT
++        {
++            status = STATUS_ACCESS_VIOLATION;
++        }
++        __ENDTRY
++    }
++    free( buffer );
+     return status;
+ }
+ 
+@@ -7291,23 +7352,18 @@
+     sigset_t sigset;
+     NTSTATUS ret = STATUS_SUCCESS;
+ 
+-    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+-    for (i = 0; i < count; i++)
++    for (i = 0; i < count && !ret; i++)
+     {
+         void *base = ROUND_ADDR( addresses[i].VirtualAddress, page_mask );
+         SIZE_T size = ROUND_SIZE( addresses[i].VirtualAddress, addresses[i].NumberOfBytes, page_mask );
+-        struct file_view *view = find_view( base, size );
+ 
+-        if (!view)
+-        {
+-            ret = STATUS_MEMORY_NOT_ALLOCATED;
+-            break;
+-        }
+-        if (use_kernel_writewatch) reset_write_watches( base, size );
++        server_enter_uninterrupted_section( &virtual_mutex, &sigset );
++        if (!find_view( base, size )) ret = STATUS_MEMORY_NOT_ALLOCATED;
++        else if (use_kernel_writewatch) reset_write_watches( base, size );
+         else if (set_page_vprot_exec_write_protect( base, size ))
+             mprotect_range( base, size, 0, 0 );
++        server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     }
+-    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+     return ret;
+ }
+ 
