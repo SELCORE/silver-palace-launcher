@@ -14,6 +14,7 @@ mkdir -p "$T/bin" "$T/tmp"; export T PATH="$T/bin:$PATH" TMPDIR="$T/tmp"; unset 
 if [ "$(uname)" != Darwin ]; then
   printf '#!/bin/bash\ncase "$1" in -f%%z) shift; exec /usr/bin/stat -c %%s "$@" ;; -f%%m) shift; exec /usr/bin/stat -c %%Y "$@" ;; esac; exec /usr/bin/stat "$@"\n' > "$T/bin/stat"
   printf '#!/bin/bash\n[ "$1" = -j ] && exec /usr/bin/date -d "today 00:00" +%%s; exec /usr/bin/date "$@"\n' > "$T/bin/date"
+  printf '#!/bin/bash\nfor f; do :; done; echo zip > "$f"\n' > "$T/bin/ditto"
   printf '#!/bin/bash\necho 27.0.1\n' > "$T/bin/sw_vers"
 fi
 for f in curl open osascript nohup; do printf '#!/bin/bash\nexit 1\n' > "$T/bin/$f"; done; chmod +x "$T/bin/"*   # nohup: nothing stays behind
@@ -65,10 +66,11 @@ one() { # <number> <file>  prints a line for every command that goes wrong
   local d="$T/$1" f="$2" k c rc H bad; H="$d/home"; mkdir -p "$d/user"
   for k in empty words huge octal minus run bytes windows future folder nowhere locked; do
     chmod -R u+rwx "$H" 2>/dev/null; rm -rf "$H"; home "$H"; mkdir -p "$(dirname "$H/$f")"; rm -rf "${H:?}/$f"; rubbish $k "$H/$f"
-    for c in $ASK; do
+    for c in $ASK $(case $k in (bytes|locked) echo report ;; esac); do   # the report takes longest, so only the two that ever broke it
       HOME="$d/user" SILVER_HOME="$H" timeout 25 /bin/bash "$CTL" "$c" > "$d/out" 2> "$d/err"; rc=$?
       bad="$(LC_ALL=C grep -av 'ignored null byte' "$d/err" | LC_ALL=C grep -m1 -aE 'line [0-9]+: |^오류|failed_at=|^awk|^sed|^grep|^cat|^date|^find|^mv|^rm|^tr|^sort|^head|^cut' | LC_ALL=C cut -c1-230)"
       if [ -e "$T/ran" ]; then bad="RAN WHAT WAS IN THE FILE"; rm -f "$T/ran"; fi
+      if [ "$c" = report ] && ! grep -q '^report_zip=' "$d/out"; then bad="no whole report${bad:+, $bad}"; fi
       [ $rc = 0 ] && [ -z "$bad" ] || echo "$f | $k | $c | rc=$rc | $bad"
     done
   done
@@ -82,4 +84,4 @@ done <<< "$LIST"
 wait
 cat "$T/r/"* | sort > "$T/all"; bad="$(wc -l < "$T/all" | tr -d ' ')"
 cat "$T/all"
-echo "$n files, 12 kinds of rubbish, $(wc -w <<< "$ASK" | tr -d ' ') commands: $bad went wrong"; [ "$bad" = 0 ]
+echo "$n files, 12 kinds of rubbish, $(wc -w <<< "$ASK report" | tr -d ' ') commands: $bad went wrong"; [ "$bad" = 0 ]
