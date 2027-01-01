@@ -46,7 +46,7 @@ extension Runner {
         }
         // 상태가 바뀔 때마다, 받는 중에는 30초마다 한 줄
         guard st != dlLogged.state || (st == "downloading" && dlLogged.at.timeIntervalSinceNow < -30) else { return }
-        logLine(st == "done" ? String(localized: "게임을 다 받았어요") : st == "downloading" ? downloadTitle + " · " + downloadDetail : downloadDetail)
+        logLine(st == "done" ? String(localized: "게임을 다 받았어요") : st == "downloading" ? downloadTitle + dlVersions + " · " + downloadDetail : downloadDetail)
         dlLogged = (st, Date())
     }
 

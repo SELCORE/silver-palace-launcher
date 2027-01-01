@@ -61,6 +61,9 @@ extension Runner {
     var dlResumable: Bool { dlState == "stalled" || dlState == "paused" }
     /// 새 버전 패치를 받는 중이면 그 버전 (Downloading/<지금>_<새 버전>)
     var dlTarget: String { dl["target"] ?? "" }
+    /// For the log only: which version the official launcher updates, " · 1.0.0.0 → 1.0.1.0". Also when the same version, or a
+    /// whole game before there is one, comes again (issue #25). Empty when it doesn't say.
+    var dlVersions: String { dlTarget.isEmpty ? "" : " · \(dl["from"] ?? "") → \(dlTarget)" }
     var dlBytes: Int64 { Int64(dl["bytes"] ?? "") ?? 0 }
     /// 게임을 처음 받는 중이면 어디까지 왔는지 (0~1, 어림). 패치는 전체 크기를 몰라서 nil이에요
     var dlFraction: Double? { game.isEmpty && dlTarget.isEmpty && dlState != "installing" ? FirstDownload.fraction(dlBytes) : nil }

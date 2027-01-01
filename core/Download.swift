@@ -175,7 +175,9 @@ func downloadStatus(_ facts: Facts, home: Home, settings: Settings) throws -> Re
     out.put("game_dir", game.folder.text)
     // a new version comes into Downloading/<version now>_<new version>/
     let patch = game.download.names.first { !$0.hasPrefix(".") && $0.cut(at: UInt8(ascii: "_")) != nil && (game.download / $0).isFolder }
-    out.put("target", patch?.cut(at: UInt8(ascii: "_"))?.tail ?? "")
+    let versions = patch?.cut(at: UInt8(ascii: "_"))
+    out.put("from", versions?.head ?? "")
+    out.put("target", versions?.tail ?? "")
     if home.updateResult.isFile { out.put("last_result", home.updateResult.firstLine ?? "") }
     return out
 }

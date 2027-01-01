@@ -243,10 +243,11 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     if [ -s "$MEMLOW_FLAG" ]; then echo "- Mac memory ran low while playing (last game): $(awk 'NR == 1 { print $1 }' "$MEMLOW_FLAG" | { read -r t; date -r "$t" '+%H:%M:%S' 2>/dev/null || echo "$t"; }), game $(awk 'NR == 1 { print $2 }' "$MEMLOW_FLAG") MB"; fi
     if [ -s "$MEMBIG_FLAG" ]; then echo "- The game got very big (last game): $(awk 'NR == 1 { print $1 }' "$MEMBIG_FLAG" | { read -r t; date -r "$t" '+%H:%M:%S' 2>/dev/null || echo "$t"; }), $(awk 'NR == 1 { print $2 }' "$MEMBIG_FLAG") MB"; fi
     echo "- Memory now: $(cmd_memory --short | grep -E '^(guard|mac_mb|pressure|wine_procs|wine_mb|game_mb)=' | tr '\n' ' ')"
-    echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
+    echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || ($1=="from" || $1=="target") && $2 != "" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
     perf_report
     report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl" "$fz"
     if [ -s "$mg" ]; then report_tail "macOS GPU errors, last 45 min (kernel AGX lines and the game's Metal errors; counts first)" "$mg" 60; fi
+    report_tail "Download history (old version -> new version, size)" "$DL_HISTORY" 20
     report_tail "Setup history (making the Windows environment)" "$SETUP_LOG" 60
     report_tail "Steps that failed while the launcher went on" "$SOFT_ERRORS" 25
     report_tail "Hang report" "$hung" 30

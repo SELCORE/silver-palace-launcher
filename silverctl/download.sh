@@ -82,6 +82,34 @@ dl_sample() {
   # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
   write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true   # lint: ok swallowed a sample, the next one comes in seconds
 }
+# 새 버전 패치(사전 다운로드 포함)는 Downloading/<지금 버전>_<새 버전>/ 에 큰 임시 파일로 받아요. 그 폴더 이름을 REPLY에 (없으면 빈칸)
+dl_versions_read() { # <받는 폴더>
+  local d; REPLY=""
+  for d in "$1"/*_*/; do [ -d "$d" ] || continue; d="${d%/}"; REPLY="${d##*/}"; return 0; done
+}
+# 받기 기록: 무엇을(이전 버전 -> 새 버전) 얼마나 받았는지 문제 보고서에 남겨요. 받는 폴더는 끝나면 없어져서, 처음 설치한 뒤 게임을
+# 통째로 또 받은 보고(이슈 #25)에서 왜 그랬는지 알 수 없었어요. 숨김 지기 하나만 적어요: 시작할 때 한 줄, 끝나면 크기와 함께 한 줄.
+DL_HISTORY="$CACHE_DIR/download-history"
+dl_history_add() { # <started|finished|stopped> <폴더 이름> <받은 바이트>  이름은 공식 실행기가 지은 거라 버전에 쓰는 글자만 남겨요
+  local n="${2//[^0-9A-Za-z._-]/?}"; n="${n:0:60}"
+  case "$n" in '') n="no version folder" ;; *) n="${n%%_*} -> ${n#*_}" ;; esac
+  mkdir -p "$CACHE_DIR" 2>/dev/null || true
+  { echo "$(date '+%Y-%m-%d %H:%M:%S') $1, $n, $(( $3 / 1048576 )) MB" >> "$DL_HISTORY"; } 2>/dev/null || return 0
+  trim_file "$DL_HISTORY" 40
+}
+# <dl_state의 답>  숨김 지기가 볼 때마다 불러요. dlh_on, dlh_name, dlh_max는 숨김 지기의 변수예요
+dl_history_see() {
+  local at bytes x name
+  case "$1" in
+    downloading|installing|stalled|scheduled|paused)
+      game_dir_read; dl_versions_read "$REPLY/Downloading"; name="$REPLY"
+      first_line "$DL_SAMPLE"; read -r at bytes x <<< "$REPLY"; [[ "$bytes" =~ ^[1-9][0-9]{0,17}$ ]] || return 0   # 0: 다 받고 마무리하는 중이에요
+      if [ "$dlh_on" = 1 ] && [ -n "$name" ] && [ "$name" != "$dlh_name" ]; then dl_history_add stopped "$dlh_name" "$dlh_max"; dlh_on=0; fi
+      if [ "$dlh_on" = 0 ]; then dlh_on=1; dlh_name="$name"; dlh_max=0; dl_history_add started "$name" "$bytes"; fi
+      if [ "$bytes" -gt "$dlh_max" ]; then dlh_max="$bytes"; fi ;;
+    'done') if [ "$dlh_on" = 1 ]; then dl_history_add finished "$dlh_name" "$dlh_max"; dlh_on=0; fi ;;
+  esac
+}
 dl_held() { [ -f "$DL_HELD" ] && [ -d "$DLS_dl" ] && pid_file_runs "$DL_GOV_PID" dl-govern; }
 cmd_download_status() {
   local DL_AT DLS_dl; DL_AT="$(date +%s)"   # 견줄 때 셸 판과 Swift 판이 같은 때를 봐요
@@ -94,7 +122,7 @@ cmd_download_status() {
   core_answer download-status download_status_lines
 }
 download_status_lines() {
-  local t="" d tenths
+  local t tenths
   dl_sample
   echo "state=$DLS_state"
   setting_read dl_hours; echo "dl_hours=$REPLY"
@@ -105,8 +133,8 @@ download_status_lines() {
   if launcher_up; then echo "launcher=running"; else echo "launcher=off"; fi
   if [ -f "$SHOW_FLAG" ]; then echo "window=shown"; else echo "window=hidden"; fi
   echo "game_dir=$DLS_dir"
-  # 새 버전 패치(사전 다운로드 포함)는 Downloading/<지금 버전>_<새 버전>/ 에 큰 임시 파일로 받아요
-  for d in "$DLS_dl"/*_*/; do [ -d "$d" ] || continue; t="${d%/}"; t="${t##*/}"; break; done
+  dl_versions_read "$DLS_dl"; t="$REPLY"
+  echo "from=${t%%_*}"
   echo "target=${t:+${t#*_}}"
   if [ -f "$DL_RESULT" ]; then first_line "$DL_RESULT"; echo "last_result=$REPLY"; fi
   return 0
