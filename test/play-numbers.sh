@@ -42,7 +42,7 @@ records() { # <round>  records with a word here and there that doesn't belong. t
     out("session-stats", map { join("|", w(1798000000 + int(rand(9)) * 100), (qw(sp16 sp17))[rand 2], (qw(d3dmetal dxmt))[rand 2], "12", "4.0", (qw(3456x2234 -))[rand 2], w(int(rand(50))), w(int(rand(120))), w(int(rand(60))), w(int(rand(16000))), w(int(rand(17000))), w(int(rand(900))), 0) . "\n" } 1 .. int(rand(45))) if rand() < .9;
     out("sessions.log", map { my $a = $now - int(rand(900000)); (rand() < $bad ? "$a$now" : w($a)) . " " . (rand() < $bad ? "${now}1" : w($a + int(rand(9000)))) . (rand() < .2 ? " " . w("slept") : "") . "\n" } 1 .. int(rand(20)));
     out("fps-history", map { join(" ", $now, w(int(rand(120))), w(int(rand(60))), w(int(rand(90))), rand() < .7 ? map({ rand() < .3 ? "-" : w(sprintf("%.1f", rand(90))) } 1 .. 4) : ()) . "\n" } 1 .. int(rand(9))) if rand() < .9;
-    out("open", ($now - 500) . " " . $now . (rand() < .5 ? " " . w($now - 100) : "") . "\n") if rand() < .3;' "$1" "$P" "$NOW"
+    out("open", ($now - 500) . " " . $now . (rand() < .5 ? " " . w($now - 100) . (rand() < .3 ? " " . w("x") : "") : "") . "\n") if rand() < .3;' "$1" "$P" "$NOW"
 }
 NOW="$(date +%s)"
 one() { # <round>
