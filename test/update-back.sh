@@ -55,6 +55,14 @@ go slow; ok "a slow start is not a crash" "$(ver)" 0.4.6
 go mute; ok "alive but never reads its result: left alone" "$(ver)" 0.4.6
 go quits; ok "the player quits it right away: stays" "$(ver)" 0.4.6
 : > "$T/late"; go late; rm -f "$T/late"; ok "it comes up just before the old one goes back: a running app is never swapped" "$(ver) $(kept) $(left)" "0.4.6 0.4.5 0"
+# quit and log out at once: the signal comes while finish.sh is still starting (bash reads BASH_ENV first, that makes it slow here)
+printf 'case "$0" in */finish.sh) sleep 1 ;; esac\n' > "$T/slow-start"
+sleep 60 & w=$!   # stands for the app
+pkill -KILL -f "$T/user" 2>/dev/null; rm -rf "$C" "$APP"; make_app "$HOME/Applications" 0.4.5 good
+BASH_ENV="$T/slow-start" /bin/bash "$APP/Contents/Resources/silverctl.sh" self-update --app "$APP" --wait-pid $w > "$T/out" 2>&1
+for s in HUP INT TERM; do pkill -$s -f "update/finish.sh $C"; done; { kill $w; wait $w; } 2>/dev/null
+for _ in $(seq 200); do pgrep -f "update/finish.sh $C" >/dev/null || break; sleep 0.1; done
+ok "a logout while the swap is only starting doesn't lose the update" "$(ver)" 0.4.6
 go no-part; ok "one with a part missing never goes in" "$(ver) $(grep -c '오류' "$T/out")" "0.4.5 1"
 go new-macos; ok "one for a newer macOS never goes in" "$(ver) $(grep -c '오류' "$T/out")" "0.4.5 1"
 

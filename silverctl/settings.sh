@@ -4,7 +4,7 @@
 # 값은 REPLY에 담아요: 프로그램도 하위 셸도 띄우지 않아요 (앱이 몇 초마다 부르는 status와 settings가 설정을 수십 번 읽어요)
 setting_default() {
   case "$1" in
-    engine) REPLY=d3dmetal ;; dx) REPLY=auto ;; dxmt_fps|fsr_fps) REPLY=off ;; refresh_hz) REPLY=0 ;; runtime_flavor) REPLY=standard ;; pad_icons) REPLY=game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|rec_mode) REPLY=0 ;;
+    engine) REPLY=d3dmetal ;; dx) REPLY=auto ;; dxmt_fps|fsr_fps) REPLY=off ;; refresh_hz) REPLY=0 ;; runtime_flavor) REPLY=standard ;; pad_icons) REPLY=game ;; metal_hud|retina|game_mode_force|auto_quit|power_preset|wine_log|web_gpu|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|rec_mode|notch_fit) REPLY=0 ;;
     left_cmd_ctrl|game_hangul|tpshell|launcher_bg|launcher_close|launcher_warm|mem_guard|rec_hud) REPLY=1 ;; rec_fps) REPLY=60 ;; record) REPLY=full ;; metalfx) REPLY="$METALFX_DEFAULT" ;; metal4) REPLY=0 ;; log_keep_days|log_max_gb|dl_limit) REPLY=0 ;; shader_warm) REPLY=ask ;; bg_fps) REPLY=30 ;; display_auto) REPLY=1 ;; *) REPLY="" ;;
   esac
 }
@@ -26,7 +26,7 @@ setting_keep() {   # cmd_set의 k와 v를 확인하고 설정 파일에 적어�
   case "$k" in
     engine) case "$v" in d3dmetal|dxmt) ;; *) refuse "engine은 d3dmetal 또는 dxmt" ;; esac ;;
     dx) case "$v" in auto|11|12) ;; *) refuse "dx는 auto, 11, 12" ;; esac ;;
-    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset|mem_guard|web_gpu|metal4|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|display_auto|rec_mode|rec_hud)
+    metal_hud|retina|left_cmd_ctrl|metalfx|game_hangul|game_mode_force|auto_quit|tpshell|launcher_bg|launcher_close|launcher_warm|power_preset|mem_guard|web_gpu|metal4|vram_cap|raytracing|fsr_metalfx|accounts|pad_sdl|display_auto|rec_mode|rec_hud|notch_fit)
       case "$v" in 0|1) ;; *) refuse "%s는 0 또는 1" "$k" ;; esac ;;
     bg_fps) case "$v" in auto|0|15|20|30|45|60) ;; *) refuse "bg_fps는 auto, 0, 15, 20, 30, 45, 60" ;; esac ;;
     rec_fps) case "$v" in off|30|60|120) ;; *) refuse "rec_fps는 off, 30, 60, 120" ;; esac ;;
@@ -84,24 +84,19 @@ cmd_set() { # <이름> <값>
   # 실행기가 새로 켜져야 바뀌어요. 숨어서 쉬거나 미리 켜 둔 실행기는 바로 꺼요 (앱이 다시 미리 켜요). 게임 중, 게임을 켜는 중,
   # 받는 중이거나 창을 열어 둔 실행기는 표시만 해 두고 다음 게임시작 때 새로 켜요.
   case "$k" in
-    launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || true ;;
+    launcher_warm) [ "$v" = 1 ] || cmd_launcher_quit --warm >/dev/null 2>&1 || missed "quit the warm official launcher" ;;
     game_lang) game_up || game_settings_apply game_lang ;;   # 게임 중이면 다음 게임시작 때 맞춰요
     pad_icons) game_up || game_settings_apply pad_icons ;;   # 게임 중이면 다음 게임시작 때 맞춰요
     web_gpu) game_up || game_settings_apply web_gpu ;;
     log_keep_days|log_max_gb) ( logs_prune ) >/dev/null 2>&1 || true ;;
     dl_limit|dl_hours) if launcher_up; then dl_govern_ensure; fi ;;   # 받는 중이면 바로 따르게 해요
-    power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이면 표시만 지워요)
-      if [ "$v" = 0 ] && [ -f "$POWER_MARK" ]; then
-        ( preset_restore "$(cat "$POWER_MARK")" ) >/dev/null 2>&1 || true
-        rm -f "$POWER_MARK"
-      fi ;;
+    power_preset)   # 끄면 배터리 때문에 바꿔 둔 그래픽을 원래대로 돌려요 (게임 중이거나 못 돌리면 다음 게임시작 때 해요)
+      [ "$v" != 0 ] || [ ! -f "$POWER_MARK" ] || game_up || power_undo || warn "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)." ;;
     dx|metalfx|metal4|raytracing|vram_cap|fsr_metalfx|tpshell|metal_hud|record|engine|wine_log|retina|env_vars|proxy|dxmt_fps|fsr_fps|refresh_hz|pad_sdl|bg_fps|rec_mode|rec_hud|rec_fps)
       # dx는 arm64 Wine에서만: 그때 MetalFX(nvext) 값이 dx를 따라가고, 게임은 그걸 공식 실행기한테서 물려받아요
       if [ "$k" = dx ] && ! runtime_arm64; then :; else
       rm -f "$LAUNCHER_STALE"
-      if launcher_up; then
-        if launcher_in_use; then touch "$LAUNCHER_STALE"; else cmd_launcher_quit >/dev/null 2>&1 || true; fi
-      fi; fi ;;
+      launcher_renew; fi ;;
   esac
   echo "$k=$v"
 }
@@ -135,7 +130,7 @@ cmd_settings() {
 }
 settings_lines() {   # Swift 판: core/Settings.swift
   local k
-  for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps; do
+  for k in engine metalfx metal4 raytracing vram_cap fsr_metalfx dx metal_hud record retina left_cmd_ctrl extra_args env_vars game_hangul game_mode_force auto_quit tpshell launcher_bg launcher_close launcher_warm power_preset runtime_flavor game_lang log_keep_days log_max_gb mem_guard wine_log pad_icons web_gpu start_preset accounts proxy dxmt_fps fsr_fps refresh_hz pad_sdl shader_warm dl_limit dl_hours bg_fps display_auto rec_mode rec_hud rec_fps notch_fit; do
     setting_read "$k"; echo "$k=$REPLY"
   done
   echo "game_mode_tool=${CORE_FACTS##*=}"

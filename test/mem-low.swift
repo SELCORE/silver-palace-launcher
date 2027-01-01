@@ -26,6 +26,19 @@ enum MemLowTest {
         for bad in [nil, "", " ", "100", "x y", "1 2 3", "0 0", "-5 100", "100 -5", "nan 5"] {
             ok("odd value \(bad ?? "nil")", due(bad) == nil)
         }
+        func big(_ s: String?, since: Double? = now - 3600, seen: Double = 0, shown: Double = 0, muted: Bool = false) -> Int64? {
+            MemBig.due(s, gameSince: since, seen: seen, shown: shown, muted: muted, now: now)?.mb
+        }
+        let grown = "\(Int(now) - 100) 18000"
+        ok("big: said once", big(grown) == 18000)
+        ok("big: already said", big(grown, seen: now - 100) == nil)
+        ok("big: muted", big(grown, muted: true) == nil)
+        ok("big: the next evening quiet", big(grown, seen: now - day, shown: now - day) == nil)
+        ok("big: 8 days later again", big(grown, seen: now - 8 * day, shown: now - 8 * day) == 18000)
+        ok("big: from the game before this one", big(grown, since: now - 50) == nil)
+        ok("big: no game", big(grown, since: nil) == nil)
+        ok("big: the launcher was opened much later", big("\(Int(now) - 700) 18000") == nil)
+        for bad in [nil, "", "x y", "1 2 3"] { ok("big: odd value \(bad ?? "nil")", big(bad) == nil) }
         print("\(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }

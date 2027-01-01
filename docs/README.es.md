@@ -91,7 +91,7 @@ Pestañas de uso diario:
 
 Pestañas **Para solucionar problemas** (normalmente no hace falta tocarlas):
 
-- **Avanzado**: Modo para equipos modestos, cerrar automáticamente un juego congelado, registro de diagnóstico, reparar el launcher, informar de un problema, revisión, Wine (estándar/bajos recursos), búsqueda del juego, caché de shaders, variables de entorno y proxy, inicio del juego y launcher oficial, modo Juego de macOS, límite de memoria gráfica en Macs de 16 GB, borrado automático de registros, desinstalar
+- **Avanzado**: cerrar automáticamente un juego congelado, registro de diagnóstico, reparar el launcher, informar de un problema, revisión, Wine (estándar/bajos recursos), búsqueda del juego, caché de shaders, variables de entorno y proxy, inicio del juego y launcher oficial, modo Juego de macOS, límite de memoria gráfica en Macs de 16 GB, borrado automático de registros, desinstalar
 - **Experimental**: funciones poco probadas o que pueden hacer que te bloqueen la cuenta: compatibilidad tpshell, Metal 4, trazado de rayos, generación de fotogramas FSR con MetalFX, Wine arm64 (sin Rosetta), cambio de cuenta. Actívalas solo si sabes lo que hacen.
 
 ## Funciones útiles
@@ -123,6 +123,6 @@ El launcher busca una versión nueva al abrirse y cada 30 minutos. Si **Configur
 - Si la pantalla del juego está negra o parece congelada, haz clic en la ventana del juego para traerla al frente. Si otras ventanas la tapan, el juego deja de dibujar.
 - **Avanzado > Revisión > Comprobar todo** revisa Wine, el entorno de Windows, los archivos del juego, el espacio libre, el launcher oficial y la conexión a Internet sin cambiar nada, y muestra un botón para arreglar lo que se pueda.
 - Si no basta, prueba **Avanzado > Reparar el lanzador**. Cierra los procesos de Wine que queden y vuelve a dejar bien Wine, el entorno de Windows y los archivos gráficos (sin tocar los archivos del juego).
-- Si el juego se congela en las cinemáticas o los gráficos salen rotos, activa **Avanzado > Modo para equipos modestos**.
+- Si el juego se congela en las cinemáticas o los gráficos salen rotos, activa **Gráficos > Modo de rendimiento > Equipos modestos**.
 - Si sigue sin funcionar, envía con **Informar de un problema…** un informe en inglés, sin datos personales, como issue de GitHub. Puedes escribir la descripción en español. Si todo va bien, cuéntanoslo con **Funciona: compartir los resultados de mi Mac**.
 - Preguntas frecuentes: [FAQ](FAQ.es.md). Detalles técnicos (línea de comandos, compilación, runtime de Wine): [README en inglés](../README.md).

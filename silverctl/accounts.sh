@@ -9,7 +9,7 @@
 ACCOUNTS_DIR="$APP_HOME/accounts"
 HESDK_KEYS='HKCU\Software\HESDK HKLM\Software\HESDK'
 hesdk_dir() { echo "$(saved_dir)/HeSDKGlobal"; }
-win_user() { w cmd /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r' | awk 'NF {l = $0} END {print l}'; }
+win_user() { w cmd /c 'echo %USERNAME%' 2>/dev/null | LC_ALL=C tr -d '\r' | awk 'NF {l = $0} END {print l}'; }
 account_meta() { awk -F= -v k="$2" '$1==k {sub(/^[^=]*=/, ""); print; exit}' "$1/meta" 2>/dev/null; }
 account_guard() {
   [ "$(setting accounts)" = 1 ] || die "계정 전환은 설정 > 실험에서 켜야 써요."
@@ -47,7 +47,7 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
       done
       return 0 ;;
     save)
-      name="$(printf '%s' "${2:-}" | tr -d '\n\r|' | cut -c1-40)"; [ -n "$name" ] || die "계정 이름을 넣어 주세요."
+      name="$(printf '%s' "${2:-}" | LC_ALL=C tr -d '\n\r|' | cut -c1-40)"; [ -n "$name" ] || die "계정 이름을 넣어 주세요."
       account_guard
       mkdir -p "$ACCOUNTS_DIR"; chmod 700 "$ACCOUNTS_DIR"
       id="$(date +%Y%m%d-%H%M%S)"
@@ -84,14 +84,18 @@ cmd_account() { # list | save <이름> | use <id> | delete <id>
       ( cd "$f" && for k in * .[!.]*; do [ -e "$k" ] || continue; mv "$k" "$d/" || exit 1; done ) || die "로그인 정보를 넣지 못했어요."
       rm -rf "$f"
       # 레지스트리도 키를 지운 뒤 넣어요 (스냅샷에 없는 값, 예: 캐릭터가 없던 계정의 GameRoleId_SG가 남지 않게)
-      i=0
+      i=0; bad=0
       for k in $HESDK_KEYS; do
         i=$((i + 1)); f="$dir/reg$i.reg"
-        w reg delete "$k" /f >/dev/null 2>&1 || true
-        if [ -f "$f" ]; then w reg import "$(winpath "$f")" >/dev/null 2>&1 || warn "레지스트리 값을 넣지 못했어요: %s" "$(basename "$f")"; fi
+        # 없던 키를 지우라고 해도 실패로 나와요. 남아 있는데 못 지웠으면 두 계정이 섞이니 바꿨다고 하지 않아요
+        if ! w reg delete "$k" /f >/dev/null 2>&1; then
+          if w reg query "$k" >/dev/null 2>&1 || ! w reg query 'HKCU\Software' >/dev/null 2>&1; then bad=1; fi
+        fi
+        if [ -f "$f" ]; then w reg import "$(winpath "$f")" >/dev/null 2>&1 || { bad=1; warn "레지스트리 값을 넣지 못했어요: %s" "$(basename "$f")"; }; fi
       done
       wine_settle 2>/dev/null
-      if [ -n "$prev_new" ] && [ -f "$prev_new/meta" ]; then rm -rf "$ACCOUNTS_DIR/previous"; mv "$prev_new" "$ACCOUNTS_DIR/previous"; fi
+      if [ -n "$prev_new" ] && [ -f "$prev_new/meta" ]; then rm -rf "$ACCOUNTS_DIR/previous"; mv "$prev_new" "$ACCOUNTS_DIR/previous" || missed "keep the login from before the switch"; fi
+      [ $bad = 0 ] || die "로그인 정보를 넣지 못했어요."   # ‘직전 상태’로 돌아갈 수 있어요
       echo "account_used=$id" ;;
     delete)
       id="${2:-}"; case "$id" in ""|*/*|.*) die "계정 이름이 올바르지 않아요: %s" "$id" ;; esac

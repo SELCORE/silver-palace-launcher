@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · **Deutsch** · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
+Such nach deinem Problem. Jede Antwort nennt Ursache, Lösung und die passende Einstellung (Stand: Launcher 0.5.0). Die Einstellungen öffnest du mit dem Knopf **Einstellungen** im Hauptfenster oder mit ⌘,. Es gibt sieben Tabs: **Allgemein**, **Grafik**, **Spiel** und **Speicher** für den Alltag, **Fehlerbehebung**, **Erweitert** und **Experimentell** für die Fehlersuche. Selten gebrauchte Einstellungen sind zu einer Zeile zusammengeklappt, ein Klick öffnet sie. Keine Ahnung, wo du anfangen sollst? Drück **Fehlerbehebung > Automatisch reparieren**, dann **Nur prüfen**. Wenn das nicht hilft, melde das Problem oder frag im [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Bevor du anfängst](#bevor-du-anfängst) (9)
 - [Installation und Download](#installation-und-download) (18)
@@ -35,7 +35,7 @@ Um das Risiko klein zu halten, lass den Tab **Experimentell** in Ruhe. Raytracin
 
 - **Chip**: nur Apple Chip (M1 oder neuer). Intel-Macs gehen nicht.
 - **macOS**: 27 wird empfohlen. Auch ab 26.6 startet das Spiel nachweislich. Unter 26.2 und 15.5 erschien nie ein Spielfenster. Zu 26.3 bis 26.5 gibt es noch keine Berichte. Der Launcher selbst öffnet sich ab macOS 14.
-- **Arbeitsspeicher**: 16 GB sind das Minimum. Mit 8 GB ist das Spiel kaum spielbar: Auf einem M2 mit 8 GB waren es laut einem Bericht nur etwa 1 bis 10 FPS, trotz **Low-Spec-Modus** und niedrigster Grafik.
+- **Arbeitsspeicher**: 16 GB sind das Minimum. Mit 8 GB ist das Spiel kaum spielbar: Auf einem M2 mit 8 GB waren es laut einem Bericht nur etwa 1 bis 10 FPS, trotz **Schwache Hardware** und niedrigster Grafik.
 - **Freier Speicher**: etwa 124 GB für den ersten Download, dazu ein paar GB für Wine und die Windows-Umgebung.
 - **Rosetta 2**: erforderlich.
 
@@ -199,7 +199,7 @@ Der freie Speicher wurde bei Pfaden auf externen Platten falsch gelesen. Behoben
 Der Launcher weiß nicht mehr, wo das Spiel liegt. Probier das der Reihe nach, bevor du neu lädst. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Bei einer externen Platte: prüf, ob sie angeschlossen ist
-- Drück **Erweitert > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
+- Drück **Spiel > Spiel suchen > Erneut suchen** (solange der Launcher offen ist, sucht er auch alle 30 Sekunden selbst)
 - Wähl an derselben Stelle mit **Ausführbare Dateien manuell wählen** die Programmdatei des Spiels
 - Liegt der Spielordner woanders, nimm **Spiel > Spielordner importieren …**
 
@@ -225,11 +225,11 @@ Wenn das nicht hilft, lade die DMG selbst und ersetz die App in „Programme“.
 
 ### 30. Die neue Version macht Probleme. Kann ich zurück?
 
-Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf zum Zurückgehen im Bereich für Launcher-Updates im Tab **Allgemein**. Hast du noch nie in der App aktualisiert, gibt es den Knopf nicht. Melde danach, was nicht stimmte, damit es behoben werden kann.
+Ja, die Version vor dem Update wird aufgehoben. Drück den Knopf mit der Version unter **Fehlerbehebung > Zurück zu einer früheren Version**. Hast du noch nie in der App aktualisiert, gibt es den Knopf nicht. Melde danach, was nicht stimmte, damit es behoben werden kann.
 
 ### 31. Wie werden Spiel-Patches installiert?
 
-Drück **Spielen**. Der offizielle Launcher sucht nach einem Patch und lädt ihn. Wenn er fertig ist, drück noch einmal **Spielen**. Vorher nachsehen kannst du mit **Nach Spielupdates suchen** im Hauptfenster.
+Drück **Spielen**. Der offizielle Launcher sucht nach einem Patch und lädt ihn. Wenn er fertig ist, drück noch einmal **Spielen**. Vorher nachsehen kannst du mit **Alles aktualisieren** im Hauptfenster.
 
 Ist **Erweitert > Spielstart und offizieller Launcher > Automatisch nach Spiel-Patches suchen** an (Standard), wird auch alle 6 Stunden geprüft und geladen, solange das Fenster zu ist, der Launcher in der Menüleiste läuft und das Netzteil angeschlossen ist.
 
@@ -302,7 +302,7 @@ Die genaue Ursache suchen wir noch.
 ### 44. Das Spiel beendet sich kurz nach dem Start
 
 - Aktualisier den Launcher auf 0.4.6 oder neuer. Früher konnte Raytracing in den Einstellungen des Spiels an bleiben, obwohl es im Launcher aus war, und das Spiel stürzte binnen einer Minute ab. Das ist behoben.
-- Schalte **Fehlerbehebung > Low-Spec-Modus** ein und versuch es noch einmal. Läuft es damit, liegt es an einer Grafikeinstellung.
+- Wähl **Schwache Hardware** in **Grafik > Leistungsmodus** und versuch es noch einmal. Läuft es damit, liegt es an einer Grafikeinstellung.
 - Hast du etwas in **Erweitert > Umgebungsvariablen** eingetragen, leer das Feld.
 - Beendet es sich weiter, melde das Problem direkt danach. Die Daten der letzten Sitzung sind dann dabei.
 
@@ -412,19 +412,20 @@ Eins nach dem anderen, das Wirksamste zuerst.
 - Spiel noch ein paarmal. Am Anfang werden Shader erstellt, das bremst.
 - Schalte **Grafik > Anzeige > Retina-Auflösung (schärfer, aber aufwendiger)** aus
 - Nutz im Spiel einen Upscaler (DLSS, TSR, FSR) mit Qualität „Ausgewogen“ oder „Leistung“
-- Drück **Ausgewogen** oder **Leise** in **Grafik > Spielgrafik**
+- Drück **Ausgewogen** oder **Leise** in **Grafik > Leistungsmodus**
 - Senk im Spiel volumetrischen Nebel, Beleuchtung und Schatten
 - Schließ das Netzteil an, schalte den Stromsparmodus aus und schließ schwere Apps wie Browser
 
 ### 63. Was ändern die Knöpfe für Leise, Ausgewogen und Leistung?
 
-Nur das FPS-Limit und die Qualitätsstufe in der Einstellungsdatei des Spiels. Auflösung, Kantenglättung und Bildgenerierung bleiben gleich.
+Die ersten drei ändern nur das FPS-Limit und die Qualitätsstufe in der Einstellungsdatei des Spiels. Auflösung, Kantenglättung und Bildgenerierung bleiben gleich. **Schwache Hardware** schaltet auch aufwendige Funktionen wie MetalFX und Raytracing aus.
 
 - **Leise**: 60 FPS, niedrige Qualität. Schont Lüfter und Akku.
-- **Ausgewogen**: 60 FPS, mittlere Qualität
-- **Leistung**: 120 FPS, hohe Qualität
+- **Ausgewogen**: 60 FPS, mittlere Qualität. Beim Start im Akkubetrieb gilt ‚Leise‘.
+- **Leistung**: 120 FPS, hohe Qualität. Beim Start im Akkubetrieb gilt ‚Leise‘.
+- **Schwache Hardware**: 60 FPS, niedrige Qualität. Aufwendige Funktionen aus, dazu das Low-Spec-Wine.
 
-Sind die Knöpfe grau, läuft das Spiel gerade oder es gibt noch keine Einstellungsdatei. Starte das Spiel einmal, beende es und versuch es noch einmal. Deine alten Einstellungen werden gesichert, mit **Zurücksetzen** darunter holst du sie zurück.
+Sind die Knöpfe grau, läuft das Spiel gerade. Beende es und drück noch einmal. Wurde das Spiel noch nie gestartet, gilt die Grafik ab dem zweiten Start. Deine alten Spieleinstellungen werden gesichert, mit **Zurücksetzen** darunter holst du sie zurück. Hast du einzeln etwas geändert und es passt keiner der vier Modi, leuchtet kein Knopf und die Zeile darunter sagt, was anders ist.
 
 ### 64. Wie sehe ich die FPS?
 
@@ -475,7 +476,7 @@ Ist es eingefroren, hilft Warten nicht. Nimm **Sofort beenden**.
 
 ### 72. Zwischensequenzen hängen oder das Bild ist kaputt
 
-Schalte zuerst **Fehlerbehebung > Low-Spec-Modus** ein. Dieser eine Schalter schaltet Metal 4, MetalFX, Raytracing und FSR-Bildgenerierung aus, senkt den Grafikspeicher, stellt die Spielgrafik auf **Leise** und wählt das schlanke Wine. Schaltest du ihn aus, kommen deine alten Einstellungen zurück.
+Wähl zuerst **Schwache Hardware** in **Grafik > Leistungsmodus**. Ein Klick schaltet Metal 4, MetalFX, Raytracing und FSR-Bildgenerierung aus, senkt den Grafikspeicher, stellt die Spielgrafik wie bei **Leise** ein und nutzt das schlanke Wine. Mit **Zurück zu den Einstellungen vor ‚Schwache Hardware‘** kommen deine alten Einstellungen zurück.
 
 Hilft es, schalte alles einzeln wieder ein, dann findest du die Ursache.
 
@@ -491,7 +492,7 @@ Schalte **Retina-Auflösung (schärfer, aber aufwendiger)** aus. Bei macOS-Skali
 
 ### 75. Die Notch des MacBooks verdeckt den oberen Rand
 
-Das Vollbild nutzt auch den Bereich neben der Notch. Eine Einstellung, die das Bild darunter hält, hat der Launcher noch nicht. Stört es dich, nimm im Spiel den Fenstermodus.
+Das Vollbild nutzt auch den Bereich neben der Notch. Schalte in den Einstellungen **Grafik > Anzeige > Spiel unterhalb der Notch anzeigen** ein und starte das Spiel neu. Die Streifen neben der Notch bleiben beim Spielen schwarz, nach dem Spiel ist der Bildschirm wieder normal. Den Schalter siehst du nur auf Macs mit Notch.
 
 ### 76. Kann ich Raytracing nutzen?
 
@@ -595,13 +596,13 @@ In den Einstellungen des Spiels. Der Launcher ändert die Stimmen nicht. Wählst
 
 Das ist normal, wenn das Spiel die ganze GPU nutzt, aber du kannst es stark senken. Auf dem Mac des Entwicklers wurden die Lüfter leise, nachdem die FPS auf 60 begrenzt, die Bildgenerierung aus und der Energiemodus auf „Automatisch“ war.
 
-- Drück **Leise** in **Grafik > Spielgrafik** oder stell das FPS-Limit im Spiel auf 60
+- Drück **Leise** in **Grafik > Leistungsmodus** oder stell das FPS-Limit im Spiel auf 60
 - Stell unter **Systemeinstellungen > Batterie** den Energiemodus von hoher Leistung auf „Automatisch“
 - Lass **Erweitert > Spielstart und offizieller Launcher > Offiziellen Launcher beenden, sobald das Spielfenster offen ist** an. Sonst belegt der offizielle Launcher dauernd einen CPU-Kern
 
 ### 96. Ich möchte mit Akku länger spielen
 
-Schalte **Grafik > Spielgrafik > Im Akkubetrieb ‚Leise‘ verwenden** ein. Ein Start mit Akku stellt auf 60 FPS und niedrige Qualität um, ein Start am Netzteil holt deine Einstellungen zurück. Ziehst du mitten im Spiel den Stecker, ändert sich nicht sofort etwas. Auch ein dunklerer Bildschirm hilft.
+Schalte **Grafik > Leistungsmodus > Im Akkubetrieb ‚Leise‘ verwenden** ein. Ein Start mit Akku stellt auf 60 FPS und niedrige Qualität um, ein Start am Netzteil holt deine Einstellungen zurück. Ziehst du mitten im Spiel den Stecker, ändert sich nicht sofort etwas. Auch ein dunklerer Bildschirm hilft.
 
 ### 97. 16 GB Speicher oder weniger, und es ruckelt oder stürzt ab
 
@@ -610,7 +611,7 @@ Schalte **Grafik > Spielgrafik > Im Akkubetrieb ‚Leise‘ verwenden** ein. Ein
 - Senk im Spiel die Texturqualität
 - Schalte **Retina-Auflösung (schärfer, aber aufwendiger)** aus
 
-Alles auf einmal geht mit **Fehlerbehebung > Low-Spec-Modus**.
+Alles auf einmal geht mit **Schwache Hardware** in **Grafik > Leistungsmodus**.
 
 ### 98. Je länger ich spiele, desto langsamer wird es
 
@@ -622,7 +623,7 @@ Berichte enthalten Speicher, CPU und FPS pro Minute der letzten Sitzung. Ein Ber
 
 ### 99. Was ist am schlanken Wine anders?
 
-Es lässt Teile weg, die das Spiel kaum nutzt. Du wählst es unter **Erweitert** > Wine > **Art**. Der Download hat etwa 56 MB (das normale etwa 295 MB) und es spart rund 1 GB Platz. Mehr FPS bringt es nicht. Macht es Probleme, wechsel jederzeit zurück auf **Standard**. Spiel und Anmeldung bleiben.
+Es lässt Teile weg, die das Spiel kaum nutzt. Du wählst es unter **Grafik > Leistungsmodus > Einzeln wählen > Wine-Art**. Der Download hat etwa 56 MB (das normale etwa 295 MB) und es spart rund 1 GB Platz. Mehr FPS bringt es nicht. Macht es Probleme, wechsel jederzeit zurück auf **Standard**. Spiel und Anmeldung bleiben.
 
 ### 100. Soll ich den Spielmodus von macOS nutzen?
 

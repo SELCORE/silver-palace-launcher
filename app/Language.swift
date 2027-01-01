@@ -104,8 +104,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
                        Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
-        try? p.run()
-        NSApp.terminate(nil)
+        guard Missed.log("start the helper that reopens the launcher", p.run) else { return }   // stay open: nothing would bring it back
+        Runner.quit()
     }
 
 }

@@ -246,28 +246,12 @@ enum Screenshot {
         NSWorkspace.shared.open(folder)
     }
 
-    /// Process ids of the game (the Shipping exe owns the window; the bootstrap exe only when it is alone).
-    nonisolated static func gamePIDs() -> [pid_t] {
-        for pattern in ["SilverPalaceClient-Win64-Shipping\\.exe", "SilverPalaceClient\\.exe"] {
-            let p = Process(), pipe = Pipe()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-            p.arguments = ["-f", pattern]
-            p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { continue }
-            p.waitUntilExit()
-            let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            let pids = out.split(separator: "\n").compactMap { pid_t($0.trimmingCharacters(in: .whitespaces)) }
-            if !pids.isEmpty { return pids }
-        }
-        return []
-    }
-
     /// The biggest normal-layer window the game owns on screen, and the process that owns it. With anySpace, a game
     /// window of at least 640x360 on another Space (a full-screen game has its own) also counts when none is on screen.
     /// Window owners and bounds need no Screen Recording permission (only window titles do).
     static func gameWindowAndOwner(anySpace: Bool = false) -> (window: CGWindowID, pid: pid_t)? {
         var onScreen: (CGWindowID, pid_t, CGFloat)?, elsewhere: (CGWindowID, pid_t, CGFloat)?
-        for w in gameWindows(gamePIDs()) {
+        for w in gameWindows(WineProcess.game()) {
             let area = w.rect.width * w.rect.height
             if w.onScreen {
                 if area > (onScreen?.2 ?? 0) { onScreen = (w.id, w.pid, area) }
@@ -302,7 +286,7 @@ enum Screenshot {
 
     static func take() {
         let r = Runner.shared
-        guard r.gameRunning || !gamePIDs().isEmpty else { NSSound.beep(); return }
+        guard r.gameRunning || !WineProcess.game().isEmpty else { NSSound.beep(); return }
         guard CGPreflightScreenCaptureAccess() else {
             _ = CGRequestScreenCaptureAccess()
             r.showNotice(String(localized: "스크린샷을 찍으려면 시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 녹음에서 Silver Palace Launcher를 켜 주세요. 켠 뒤에는 런처를 다시 열어야 해요."),
@@ -338,7 +322,7 @@ enum Screenshot {
                 }
             }
         }
-        try? p.run()
+        if !Missed.log("take a screenshot", p.run) { NSSound.beep() }
     }
 }
 
@@ -507,7 +491,7 @@ struct ReportSheet: View {
          FAQItem(q: "4K 모니터에서 게임이 8K로 그려져요",
                  a: "설정 > 그래픽에서 ‘Retina 해상도’를 꺼 주세요. 0.3.21부터는 macOS 화면 배율이 1배면 저절로 꺼져요."),
          FAQItem(q: "컨트롤러를 못 알아보거나 버튼 안내가 패드와 키보드로 계속 바뀌어요",
-                 a: "설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요."),
+                 a: "설정 > 게임 > 컨트롤러 > 컨트롤러 확인에서 맥이 컨트롤러를 알아보는지 먼저 봐 주세요. 설정 > 고급 > Wine에서 런타임이 sp11 이상인지 확인하고 컨트롤러를 다시 연결해 주세요. 그래도 그러면 문제 보고를 보내 주세요."),
          FAQItem(q: "듀얼센스인데 Xbox 버튼(Y A X)이 보여요",
                  a: "설정 > 게임 > 컨트롤러 > 버튼 그림에서 PlayStation을 골라 주세요. 게임이 꺼져 있을 때 바뀌어요."),
          FAQItem(q: "채팅에서 한글이 스페이스를 눌러야 보여요",
@@ -515,7 +499,7 @@ struct ReportSheet: View {
          FAQItem(q: "MetalFX(DLSS)를 켜고 하다가 대화 장면에서 게임이 멈추고 꺼져요",
                  a: "4K 아주 높음 같은 무거운 설정에서 GPU 시간 초과로 보고됐어요. 설정 > 그래픽에서 MetalFX를 끄고, 게임 안 안티에일리어싱을 TSR이나 FSR로 바꾸고, 볼류메트릭 안개와 조명 품질을 중간으로 낮춰 주세요."),
          FAQItem(q: "메모리가 16GB보다 적은데 끊기거나 꺼져요",
-                 a: "게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 고급 > Wine에서 저사양을 골라 보세요.")]
+                 a: "게임은 16GB 이상을 권장해요. 게임할 때는 다른 앱을 닫고, 설정 > 그래픽에서 성능 설정을 저사양으로 골라 보세요.")]
     }
 
     static let issueBase = "https://github.com/SELCORE/silver-palace-launcher/issues/new"
@@ -833,10 +817,10 @@ struct UpdateSheet: View {
             Spacer()
             Button("나중에") { dismiss() }
                 .buttonStyle(Hairline()).keyboardShortcut(.cancelAction)
-            BigButton(title: String(localized: "업데이트"), enabled: !r.maintenanceBlocked, width: 168, height: 42, fontSize: 16) {
-                dismiss(); r.startUpdate()
+            BigButton(title: String(localized: "업데이트"), enabled: !r.updateAllBlocked, width: 168, height: 42, fontSize: 16) {
+                dismiss(); r.updateEverything()
             }
-            .help(r.wineBusy ? "게임과 공식 실행기를 끈 뒤에 업데이트할 수 있어요" : "받아서 바꾸고 런처를 다시 열어요")
+            .help(r.downloading ? "공식 실행기가 받는 중이에요. 다 받은 뒤에 해 주세요." : "런처, Wine, 게임을 차례로 업데이트해요. 런처가 바뀌면 다시 열고 이어서 해요.")
         }
         .padding(.horizontal, 28).padding(.vertical, 14)
         .background(Ink.panel)
@@ -902,16 +886,15 @@ struct CleanItem: Identifiable, Equatable {
 
 struct StorageSections: View {
     @ObservedObject var r: Runner
-    /// storage: 데이터 폴더, 정리, 로그 자동 삭제 (저장 공간 칸), uninstall: 런처 제거 (고급 칸)
+    /// storage: 데이터 폴더 (저장 공간 칸), uninstall: 런처 제거 (고급 칸)
     enum Part { case storage, uninstall }
     var part: Part
-    @State private var selected: Set<String> = []
     @State private var askUninstall = false
 
     var moved: Bool { r.homeInfo["home_moved"] == "1" }
 
     var body: some View {
-        if part == .storage { storage; logs } else { uninstall }
+        if part == .storage { storage } else { uninstall }
     }
 
     @ViewBuilder var storage: some View {
@@ -944,47 +927,6 @@ struct StorageSections: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .sheet(item: $r.moveCheck) { c in MoveSheet(r: r, check: c) }
-
-        Section {
-            if r.cleanItems.isEmpty { Text("확인하는 중…").foregroundStyle(.secondary) }
-            ForEach(r.cleanItems) { item in
-                Toggle(isOn: Binding(get: { selected.contains(item.name) },
-                                     set: { if $0 { selected.insert(item.name) } else { selected.remove(item.name) } })) {
-                    HStack {
-                        Text(verbatim: item.label)
-                        Spacer()
-                        Text(verbatim: Fmt.bytes(item.bytes)).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(item.bytes == 0)
-            }
-            Button("고른 항목 지우기") {
-                r.cleanup(Array(selected)); selected = []
-            }
-            .disabled(selected.isEmpty || r.maintenanceBlocked)
-        } header: {
-            Text("정리")
-        } footer: {
-            Text("게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    var logs: some View {
-        Section {
-            Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
-                Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
-            }
-            Picker("최대 크기", selection: r.binding("log_max_gb", quiet: true) { r.loadCleanItems() }) {
-                Text("끄기").tag("0"); Text(verbatim: "1GB").tag("1"); Text(verbatim: "2GB").tag("2")
-                Text(verbatim: "5GB").tag("5"); Text(verbatim: "10GB").tag("10")
-            }
-        } header: {
-            Text("로그와 문제 보고서 자동 삭제")
-        } footer: {
-            Text("런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
     }
 
     var uninstall: some View {
@@ -1011,6 +953,43 @@ struct StorageSections: View {
         panel.message = String(localized: "데이터 폴더를 옮길 곳 (외장 SSD 등)")
         panel.directoryURL = URL(fileURLWithPath: "/Volumes")
         if panel.runModal() == .OK, let p = panel.url?.path { r.checkMove(p) }
+    }
+}
+
+/// 저장 공간 칸의 접힌 줄: 정리와 로그 자동 삭제
+struct CleanupRows: View {
+    @ObservedObject var r: Runner
+    @State private var selected: Set<String> = []
+    var limited: Bool { ["log_keep_days", "log_max_gb"].contains { (r.settings[$0] ?? "0") != "0" } }
+
+    var body: some View {
+        FoldRows("정리", summary: r.cleanItems.isEmpty ? "" : Fmt.bytes(r.cleanItems.reduce(0) { $0 + $1.bytes }), notes: ["게임과 설정은 지우지 않아요. 게임과 공식 실행기가 꺼져 있을 때만 지울 수 있어요."]) {
+            if r.cleanItems.isEmpty { Text("확인하는 중…").foregroundStyle(.secondary) }
+            ForEach(r.cleanItems) { item in
+                Toggle(isOn: Binding(get: { selected.contains(item.name) },
+                                     set: { if $0 { selected.insert(item.name) } else { selected.remove(item.name) } })) {
+                    HStack {
+                        Text(verbatim: item.label)
+                        Spacer()
+                        Text(verbatim: Fmt.bytes(item.bytes)).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(item.bytes == 0)
+            }
+            Button("고른 항목 지우기") {
+                r.cleanup(Array(selected)); selected = []
+            }
+            .disabled(selected.isEmpty || r.maintenanceBlocked)
+        }
+        FoldRows("로그와 문제 보고서 자동 삭제", summary: onOff(limited), notes: ["런처를 켤 때와 게임을 시작할 때 확인해요. 크기를 넘으면 오래된 파일부터 지워요. 게임 시작 시간 기록과 지금 알리고 있는 멈춤 보고서는 남겨요."]) {
+            Picker("보관 기간", selection: r.binding("log_keep_days", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text("1일").tag("1"); Text("3일").tag("3"); Text("5일").tag("5"); Text("2주").tag("14")
+            }
+            Picker("최대 크기", selection: r.binding("log_max_gb", quiet: true) { r.loadCleanItems() }) {
+                Text("끄기").tag("0"); Text(verbatim: "1GB").tag("1"); Text(verbatim: "2GB").tag("2")
+                Text(verbatim: "5GB").tag("5"); Text(verbatim: "10GB").tag("10")
+            }
+        }
     }
 }
 
@@ -1210,7 +1189,7 @@ struct DiagnosisSection: View {
 
     @ViewBuilder func fix(_ d: DiagItem) -> some View {
         switch (d.id, d.state) {
-        case ("runtime", "warn"): Button("바꾸기") { recheck = true; r.updateRuntime() }.disabled(r.maintenanceBlocked || r.fixing)
+        case ("runtime", "warn"): Button("바꾸기") { recheck = true; r.updateRuntimeNow() }.disabled(r.updateBlocked || r.fixing)
         case ("runtime", "fail"), ("prefix", "fail"): Button("준비하기") { recheck = true; r.run(["setup"]) }.disabled(r.busy || r.fixing)
         case ("rosetta", "fail"): Button("설치하기") { recheck = true; r.installRosetta() }.disabled(r.busy || r.fixing)
         case ("leftovers", "warn"): Button("정리하기") { recheck = true; r.repair() }.disabled(r.busy || r.fixing || r.gameRunning)
@@ -1222,43 +1201,6 @@ struct DiagnosisSection: View {
 }
 
 
-// MARK: - Game memory and CPU (live log)
-
-/// Memory and CPU of the game's processes, for the live log after Game Start. Reads them with proc_pidinfo, which
-/// needs no permission for the user's own processes. CPU is the share since the last sample (100 = one core), counted
-/// per process so a process that starts or ends between samples doesn't skew it. One instance per watch, used only on
-/// the watch's own queue.
-final class GameUsage: @unchecked Sendable {
-    private var prev: [pid_t: UInt64] = [:], prevAt: UInt64 = 0
-    func sample(_ pids: [pid_t]) -> (memory: Int64, cpu: Int) {
-        var mem: UInt64 = 0, delta: UInt64 = 0, now: [pid_t: UInt64] = [:]
-        var tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
-        let size = Int32(MemoryLayout<proc_taskinfo>.size)
-        for pid in pids {
-            var info = proc_taskinfo()
-            guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { continue }
-            mem += GameUsage.footprint(pid) ?? info.pti_resident_size
-            // Mach time units on Apple silicon -> ns
-            let ns = (info.pti_total_user + info.pti_total_system) * UInt64(tb.numer) / UInt64(max(tb.denom, 1))
-            now[pid] = ns
-            if let p = prev[pid], ns >= p { delta += ns - p }
-        }
-        let at = DispatchTime.now().uptimeNanoseconds
-        let pct = prevAt > 0 && at > prevAt ? Int(delta * 100 / (at - prevAt)) : 0
-        prev = now; prevAt = at
-        return (Int64(mem), pct)
-    }
-    /// The memory Activity Monitor shows (phys_footprint: compressed and swapped-out pages count too, unlike RSS, which
-    /// shrinks exactly when memory runs short).
-    static func footprint(_ pid: pid_t) -> UInt64? {
-        var info = rusage_info_v2()
-        let rc = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
-        }
-        return rc == 0 ? info.ri_phys_footprint : nil
-    }
-}
-
 // MARK: - Official launcher disk reads (verify progress)
 
 /// How many bytes the official launcher processes have read from disk in their lifetime (proc_pid_rusage, same user,
@@ -1266,15 +1208,8 @@ final class GameUsage: @unchecked Sendable {
 /// verifying the game files; the share of the game folder read so far gives a rough percentage.
 enum LauncherIO {
     nonisolated static func bytesRead() -> UInt64 {
-        let p = Process(), pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        p.arguments = ["-f", "SilverPalaceLauncherGlobal\\.exe"]
-        p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return 0 }
-        p.waitUntilExit()
-        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         var total: UInt64 = 0
-        for pid in out.split(separator: "\n").compactMap({ pid_t($0.trimmingCharacters(in: .whitespaces)) }) {
+        for pid in WineProcess.pids(WineProcess.launcher) {
             var info = rusage_info_v2()
             let rc = withUnsafeMutablePointer(to: &info) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }

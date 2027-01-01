@@ -13,7 +13,7 @@ eval "$1"
 X2
 } > "$T/lib.sh"
 { sed '$d' "$T/lib.sh"; cat <<'X2'
-LIVE_EVERY=1; sleep() { command sleep 0.4; }   # the watcher sleeps 3 s a round
+LIVE_EVERY=1; sleep() { /bin/sleep 0.4; }   # the watcher sleeps 3 s a round
 game_up() { kill -0 "$(cat "$T/game" 2>/dev/null)" 2>/dev/null; }; game_pid() { game_up && cat "$T/game" || true; }; wine_running() { game_up; }; launcher_up() { false; }
 spwin() { :; }; gamewin_now() { return 1; }; front_pid() { echo 1; }; mem_guard_check() { return 1; }; gpu_live_start() { :; }; dl_state() { echo done; }
 launcher_bg() { :; }; sensors_start() { :; }; keep_awake_on() { :; }; gpu_crash_scan() { :; }; crash_scan() { :; }
@@ -49,6 +49,27 @@ c "exactly half" "e e e" "120 8192"
 c "a check without a number starts over" "h h ? h h" none
 fresh; chmod 555 "$F"; ok "folder can't be written: goes on" "$(fn 'mem_low_n=2; mem_low_check 5 14349; echo rc=$?')" "rc=0"; chmod 755 "$F"
 
+echo "== the game itself got very big (71% of the mac's memory, 6 checks in a row)"
+B="$F/mem-big"
+# <mac GB> <pressure> <game MB>...
+big() { local gb=$1 pr=$2; shift 2; echo $((gb * 1024)) > "$T/ram"; echo "$pr" > "$T/pressure"
+  fn 'mem_big_n=0; t=100; for m in '"$*"'; do if mem_big_check $t $m; then break; fi; t=$((t + 10)); done; cat "$MEMBIG_FLAG" 2>/dev/null || echo none'; }
+six() { echo "$1 $1 $1 $1 $1 $1"; }
+b() { local what="$1" want="$2"; shift 2; ok "$what" "$(big "$@")" "$want"; }
+# shellcheck disable=SC2046
+{
+fresh; b "24 GB at 17448 MB, no pressure" "150 17448" 24 1 $(six 17448)
+fresh; b "24 GB, 1 MB less" none 24 2 $(six 17447)
+fresh; b "24 GB, five and a load screen" none 24 1 18000 18000 18000 18000 18000 13500 18000
+fresh; b "24 GB, a check without a number starts over" none 24 1 18000 18000 18000 18000 18000 - 18000
+fresh; b "36 GB: 18 GB is nothing" none 36 2 $(six 18000)
+fresh; b "36 GB, 27 GB and no pressure: never measured there" none 36 1 $(six 27648)
+fresh; b "36 GB, 27 GB and pressure" "150 27648" 36 2 $(six 27648)
+fresh; b "16 GB, 12 GB and pressure" "150 12288" 16 2 $(six 12288)
+fresh; echo dxmt > "$W/.silver-engine"; b "24 GB with DXMT, no pressure: never measured" none 24 1 $(six 18000)
+fresh; echo arch=arm64 > "$W/.silver-wine"; b "24 GB with arm64 Wine, no pressure: never measured" none 24 1 $(six 18000)
+}
+
 echo "== the whole watcher with a fake game"
 play() { sleep "$1" & echo $! > "$T/game"; echo $! >> "$T/pids"; /bin/bash "$T/watch.sh" > "$T/o" 2>&1 & W1=$!; }
 play_all() { play "$1"; sleep 1; [ "${2:-window}" != window ] || : > "$F/gamewin"; wait $W1; [ -s "$M" ] && cut -d' ' -f2 "$M" || echo none; }
@@ -59,7 +80,17 @@ fresh; ok "no window yet: that's the memory guard's part" "$(play_all 9 none)" n
 fresh; : > "$T/warm"; ok "preparing shaders is not playing" "$(play_all 9)" none
 fresh; echo vram_cap=1 > "$C"; ok "switch on: nothing" "$(play_all 9)" none
 
+big_after() { echo 24576 > "$T/ram"; echo 1 > "$T/pressure"; echo 18000 > "$T/game_mb"; play_all "$@" > /dev/null; [ -s "$B" ] && cut -d' ' -f2 "$B" || echo none; }
+fresh; ok "24 GB, 18 GB game: marked" "$(big_after 12)" 18000
+fresh; echo "5 18000" > "$B"; ok "a short game after it: the old mark is gone" "$(big_after 3)" none
+fresh; ok "no window yet: not marked" "$(big_after 12 none)" none
+fresh; : > "$T/warm"; ok "preparing shaders: not marked" "$(big_after 12)" none
+fresh; echo 15000 > "$T/game_mb"; ok "16 GB: only the low mark, one notice a game" "$(play_all 12) $([ -e "$B" ] && echo both || echo one)" "15000 one"
+
 echo "== status"
+stb() { fn cmd_status | grep '^mem_big='; }
+fresh; ok "not big" "$(stb)" "mem_big="
+echo "100 18000" > "$B"; ok "big" "$(stb)" "mem_big=100 18000"
 st() { fn cmd_status | grep '^mem_low='; }
 fresh; ok "nothing" "$(st)" "mem_low="
 echo "100 14349" > "$M"; ok "the mark" "$(st)" "mem_low=100 14349"

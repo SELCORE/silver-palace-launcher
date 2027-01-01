@@ -5,6 +5,7 @@
 #   playtime/sessions.log  끝난 판마다 "<시작> <끝>" (epoch 초)
 #   playtime/open          지금 판 "<시작> <마지막으로 본 때>" (감시꾼이 죽으면 이 값으로 닫아요)
 #   playtime/hung          게임이 멈춘 것 같을 때 "<때> <보고서 파일>"
+#   playtime/picture-still 게임이 맨 앞인데 새 그림이 안 나와요 (freeze.sh)
 #   playtime/auto-quit     멈춘 게임을 자동으로 끈 마지막 때
 #   playtime/mem-quit      창 없이 메모리가 너무 커진 게임을 끈 마지막 때 "<때> <MB> <보고서 파일>"
 #   playtime/gamewin       이번 판에서 게임 창을 봤어요 (게임시작이나 감시꾼이 남기고, 판이 끝나면 지워요)
@@ -23,6 +24,7 @@ GPUCRASH_FLAG="$PLAY_DIR/gpu-crash"   # "<때> <그때 MetalFX 0/1> <그때 Meta
 CRASH_FLAG="$PLAY_DIR/crash"          # "<때> <보고서>": 판이 끝날 때 새 크래시 기록(macOS 크래시 보고서나 UE 크래시 폴더)이 있었어요
 GAMEWIN_FLAG="$PLAY_DIR/gamewin"
 MEMLOW_FLAG="$PLAY_DIR/mem-low"      # "<때> <게임 MB>": 이번(마지막) 판에서 노는 동안 맥 메모리가 거의 찼어요 (mem_low_check)
+MEMBIG_FLAG="$PLAY_DIR/mem-big"      # "<때> <게임 MB>": 이번(마지막) 판에서 게임이 멈칫거리기 쉬운 크기까지 커졌어요 (mem_big_check)
 GPUSTALL_FLAG="$PLAY_DIR/gpu-stall"   # "<때>": 게임 중에 macOS가 게임의 그래픽 작업을 계속 버려서 화면이 멈췄어요 (gpu_live_check)
 GPU_LIVE="$PLAY_DIR/gpu-live.log"    # 이번 판에서 macOS 로그에 찍힌 게임의 GPU 오류 줄 (gpu_live_start)
 GPU_LIVE_PID="$PLAY_DIR/gpu-live.pid"

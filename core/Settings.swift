@@ -6,7 +6,7 @@ enum Setting: String, CaseIterable {
          env_vars, game_hangul, game_mode_force, auto_quit, tpshell, launcher_bg, launcher_close, launcher_warm, power_preset,
          runtime_flavor, game_lang, log_keep_days, log_max_gb, mem_guard, wine_log, pad_icons, web_gpu, start_preset, accounts,
          proxy, dxmt_fps, fsr_fps, refresh_hz, pad_sdl, shader_warm, dl_limit, dl_hours, bg_fps, display_auto, rec_mode, rec_hud,
-         rec_fps
+         rec_fps, notch_fit
 
     var standard: Text {
         switch self {
@@ -22,7 +22,7 @@ enum Setting: String, CaseIterable {
         case .metalfx, .left_cmd_ctrl, .game_hangul, .tpshell, .launcher_bg, .launcher_close, .launcher_warm, .mem_guard,
              .rec_hud, .display_auto: return "1"
         case .metal4, .raytracing, .vram_cap, .fsr_metalfx, .metal_hud, .retina, .game_mode_force, .auto_quit, .power_preset,
-             .wine_log, .web_gpu, .accounts, .pad_sdl, .rec_mode, .refresh_hz, .log_keep_days, .log_max_gb, .dl_limit: return "0"
+             .wine_log, .web_gpu, .accounts, .pad_sdl, .rec_mode, .notch_fit, .refresh_hz, .log_keep_days, .log_max_gb, .dl_limit: return "0"
         case .extra_args, .env_vars, .game_lang, .start_preset, .proxy, .dl_hours: return ""
         }
     }

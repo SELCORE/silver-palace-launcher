@@ -97,6 +97,7 @@ if [ "$PART" = 0 ]; then for core in ${SHELL_ONLY:+shell} $([ -n "${SHELL_ONLY:-
   off; apply $core 0 $ALL; ok "all off: what the player had is back" "$(values)" "144.000000 dx12 0  "
   ok "  no marks left" "$(ls -A "$H" | grep -c 'applied\|rec-fps')" 0
   played; apply $core 1 rec; LC_ALL=C sed 's/FrameRateLimit=.*/FrameRateLimit=90.000000/' "$GUS" > "$T/x"; cp "$T/x" "$GUS"; off; apply $core 0 rec; ok "changed in the game meanwhile: that one stays" "$(now "$GUS" FrameRateLimit)" 90.000000
+  fresh; echo 'SystemSettings|r.FidelityFX.FI.Load|' > "$H/.fsr-fg-applied"; apply $core 0 fsr_fg; ok "the game's file is gone: nothing to take out, no error" "$(ls "$H/.fsr-fg-applied" "$H/logs/soft-errors.txt" "$ENG" 2>/dev/null)" ""
 done; fi
 
 # a cut anywhere, then the next start, then everything off: the player's own values have to be back
