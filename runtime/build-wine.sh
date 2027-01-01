@@ -3740,6 +3740,71 @@ print('silver_writecopy_private: done')
 PY
 }
 
+# Programs ask the text services (msctf) which keyboard is active, and Wine said "not implemented". Unreal Engine games take
+# that as "no input method I know": they leave the letters that are still being put together to the system, which shows them
+# nowhere over a full-screen game, and only the finished text arrives (Korean in the chat stayed invisible until Space).
+# Windows answers with the keyboard layout when no text service is active. That is every input method here: the Mac's reach
+# programs through IMM, which already passes on every step (ci-imecomp, wine-ime.yml).
+silver_active_keyboard() { # <wine source>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-active-keyboard v1'
+idl, c = d + '/include/msctf.idl', d + '/dlls/msctf/inputprocessor.c'
+src = {p: open(p, encoding='utf-8').read() for p in (idl, c)}
+if mark in src[c]:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-active-keyboard' in src[c] or 'TF_IPP_FLAG_ACTIVE' in src[idl]:
+    sys.exit('ERROR: msctf has another or a partial silver-active-keyboard: run fetch for a new tree')
+
+def edit(path, old, new):
+    if src[path].count(old) != 1:
+        sys.exit('ERROR: %s is not as silver_active_keyboard expects: %s' % (path, old.strip().splitlines()[0]))
+    src[path] = src[path].replace(old, new)
+
+layout = 'cpp_quote("#define TF_PROFILETYPE_KEYBOARDLAYOUT  0x0002")\n'
+edit(idl, layout, layout + """cpp_quote("#define TF_IPP_FLAG_ACTIVE                     0x00000001")
+cpp_quote("#define TF_IPP_FLAG_ENABLED                    0x00000002")
+""")
+edit(c, """        TF_INPUTPROCESSORPROFILE *pProfile)
+{
+    static int once;
+
+    if (!once++)
+    {
+        InputProcessorProfiles *This = impl_from_ITfInputProcessorProfileMgr(iface);
+        FIXME("(%p)->(%s %p)\\n", This, debugstr_guid(catid), pProfile);
+    }
+
+    return E_NOTIMPL;
+}
+""", """        TF_INPUTPROCESSORPROFILE *pProfile)
+{
+    InputProcessorProfiles *This = impl_from_ITfInputProcessorProfileMgr(iface);
+
+    TRACE("(%p)->(%s %p)\\n", This, debugstr_guid(catid), pProfile);
+
+    if (!catid || !pProfile) return E_INVALIDARG;
+    if (!IsEqualGUID(catid, &GUID_TFCAT_TIP_KEYBOARD)) return E_NOTIMPL;
+
+    /* The host's input methods reach programs through IMM, so for them it is always a keyboard layout that is active.
+     * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+    memset(pProfile, 0, sizeof(*pProfile));
+    pProfile->dwProfileType = TF_PROFILETYPE_KEYBOARDLAYOUT;
+    pProfile->hkl = GetKeyboardLayout(0);
+    pProfile->langid = LOWORD(pProfile->hkl);
+    pProfile->catid = *catid;
+    pProfile->dwFlags = TF_IPP_FLAG_ACTIVE | TF_IPP_FLAG_ENABLED;
+    return S_OK;
+}
+""")
+for path, text in src.items():
+    open(path, 'w', encoding='utf-8').write(text)
+print('applied ' + mark)
+PY
+}
+
 IFS= read -r -d '' SILVER_EDITS <<'EOF' || true
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
@@ -3821,6 +3886,7 @@ silver_window_walk server/window.c|wineserver: asking for the neighbours of a wi
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
 silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
+silver_active_keyboard .|msctf: a program that asks for the active keyboard gets the keyboard layout, so Unreal Engine games draw Korean, Japanese and Chinese letters while they are typed
 silver_dwrite_fonts dlls/dwrite|dwrite: threads that lay out text at the same time no longer crash on the shared list of installed fonts
 silver_work_queues dlls/rtworkq/queue.c|rtworkq: a video player that closes its work queue from its last callback no longer freezes the program, and a serial queue no longer keeps all that went through it
 silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty

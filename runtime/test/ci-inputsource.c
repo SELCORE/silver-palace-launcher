@@ -14,7 +14,7 @@ int main( int argc, char **argv )
     int i, rc = 0;
     for (i = 1; i < argc; i++)
     {
-        BOOL all = !strcmp( argv[i], "list" );
+        Boolean all = !strcmp( argv[i], "list" );
         CFStringRef id = CFStringCreateWithCString( NULL, argv[i], kCFStringEncodingUTF8 );
         CFDictionaryRef want = all ? NULL : CFDictionaryCreate( NULL, (const void **)&kTISPropertyInputSourceID, (const void **)&id, 1,
                                                                 &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks );
