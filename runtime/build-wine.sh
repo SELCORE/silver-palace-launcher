@@ -3948,6 +3948,7 @@ silver_event_keep server/queue.c|events of a window that is already gone still a
 silver_handle_reuse dlls/win32u/window.c|win32u: a window that closes no longer wipes the window, menu, cursor or input context that another thread made at that moment
 silver_big_free dlls/ntdll/unix/virtual.c|ntdll: while one thread gives a big piece of memory back, the other threads can still allocate, free and ask about memory (they waited until all of it was gone)
 silver_flush_unlocked dlls/ntdll/unix/virtual.c|ntdll: while a mapped file is written back, the other threads can still allocate, free and ask about memory (56 to 99 ms for 512 MB)
+silver_reg_lines server/registry.c|wineserver: saving the registry, which every program waits for, writes binary values a line at a time instead of one call per byte
 silver_fast_copy dlls/ntdll/string.c|ntdll: copying and comparing memory 10 to 20 times faster (it went byte by byte), for growing big heap blocks, RtlMoveMemory and RtlCompareMemory
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
@@ -8719,6 +8720,70 @@ s = s[:end] + '    if (silver_reset) madvise( base, size, MADV_DONTNEED );\n' + 
 open(p, 'w').write(s)
 print('applied ' + mark)
 PYEOF
+}
+
+# The server writes the registry as text every 30 s when something changed, and every Wine program waits for it meanwhile.
+# Binary values (the certificates are hundreds of KB) took one fprintf per byte. Whole lines now, the file stays the same.
+silver_reg_lines() {
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding='utf-8').read()
+if 'silver-reg-lines v1' in text:
+    print('already')
+    sys.exit(0)
+old = """    for (i = 0; i < value->len; i++)
+    {
+        count += fprintf( f, "%02x", *((unsigned char *)value->data + i) );
+        if (i < value->len-1)
+        {
+            fputc( ',', f );
+            if (++count > 76)
+            {
+                fprintf( f, "\\\\\\n  " );
+                count = 2;
+            }
+        }
+    }
+    fputc( '\\n', f );
+"""
+new = """    /* silver-reg-lines v1: a line at a time, one call per byte kept the whole server busy */
+    for (i = 0; i < value->len; i++)
+    {
+        static const char digits[] = "0123456789abcdef";
+        unsigned char byte = *((unsigned char *)value->data + i);
+
+        if (pos > sizeof(line) - 8)
+        {
+            fwrite( line, 1, pos, f );
+            pos = 0;
+        }
+        line[pos++] = digits[byte >> 4];
+        line[pos++] = digits[byte & 15];
+        count += 2;
+        if (i < value->len-1)
+        {
+            line[pos++] = ',';
+            if (++count > 76)
+            {
+                memcpy( line + pos, "\\\\\\n  ", 4 );
+                pos += 4;
+                count = 2;
+            }
+        }
+    }
+    line[pos++] = '\\n';
+    fwrite( line, 1, pos, f );
+"""
+head = """static void dump_value( const struct key_value *value, FILE *f )
+{
+    unsigned int i, dw;
+"""
+if text.count(old) != 1 or text.count(head) != 1:
+    sys.exit('the place for silver_reg_lines is not in ' + path)
+text = text.replace(old, new).replace(head, head + "    char line[1024];\n    size_t pos = 0;\n")
+open(path, 'w', encoding='utf-8').write(text)
+PY
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers
