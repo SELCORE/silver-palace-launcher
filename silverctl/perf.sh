@@ -210,20 +210,20 @@ live_sample() { # <게임 pid>  lhl loff lfr(감시꾼의 변수)를 이어 쓰�
 midnight() { date -j -v0H -v0M -v0S +%s 2>/dev/null || date -d "$(date +%Y-%m-%d)" +%s; }   # 오늘 0시 (앞은 맥, 뒤는 리눅스의 date)
 # <지금> [status]  플레이 시간과 최근 5판의 FPS, 전력, 온도 줄. status면 playtime_last 줄은 빼요 (앱의 상태 확인에는 안 써요)
 playtime_lines() {
-  local now="$1" t0 os="" log=/dev/null last=1
+  local now="$1" t0 os="" v="" log=/dev/null last=1
   [ "${2:-}" != status ] || last=0
   t0="$(midnight)"
   if [ -f "$PLAY_LOG" ] && [ -r "$PLAY_LOG" ]; then log="$PLAY_LOG"; fi
-  if [ -f "$PLAY_OPEN" ]; then read -r os _ 2>/dev/null < "$PLAY_OPEN" || true; fi   # 열려 있는 판은 지금까지로 쳐요
+  if [ -f "$PLAY_OPEN" ]; then read -r os _ v 2>/dev/null < "$PLAY_OPEN" || true; [[ ! "$v" =~ ^[0-9]+$ ]] || os="$v"; fi   # 열려 있는 판은 지금까지로 쳐요
   LC_ALL=C awk -v t0="$t0" -v w0="$((now - 7 * 86400))" -v os="$os" -v now="$now" -v last="$last" '
-      function add(a, b,   s) {
+      function add(a, b, part,   s) {
         if (a !~ /^[0-9]+$/ || b !~ /^[0-9]+$/ || length(a) > 12 || length(b) > 12 || !(b + 0 > a + 0)) return
-        a += 0; b += 0; tot += b - a; n++
+        a += 0; b += 0; tot += b - a; if (part != "slept") n++
         s = (a > t0 + 0 ? a : t0 + 0); if (b > s) today += b - s
         s = (a > w0 + 0 ? a : w0 + 0); if (b > s) week += b - s
         if (b > le) { le = b; ld = b - a }
       }
-      { add($1, $2) }
+      { add($1, $2, $3) }
       END { if (os != "") add(os, now)
             printf "playtime_total=%d\nplaytime_today=%d\nplaytime_week=%d\nplaytime_sessions=%d\n", tot, today, week, n
             if (last) printf "playtime_last=%d %d\n", le, ld }' < "$log"

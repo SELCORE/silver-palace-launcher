@@ -2,8 +2,8 @@
 # play-state: the files and limits a running game is watched with
 
 # play가 게임을 켜면 감시꾼(play-watch)이 뒤에서 따로 돌아요. 런처를 꺼도 계속 돌고, 게임이 꺼지면 같이 끝나요.
-#   playtime/sessions.log  끝난 판마다 "<시작> <끝>" (epoch 초)
-#   playtime/open          지금 판 "<시작> <마지막으로 본 때>" (감시꾼이 죽으면 이 값으로 닫아요)
+#   playtime/sessions.log  끝난 판마다 "<시작> <끝>" (epoch 초). 판 중간에 맥이 잠들면 그때까지를 "<시작> <끝> slept"로 따로 (판 수에는 안 세요)
+#   playtime/open          지금 판 "<시작> <마지막으로 본 때> [맥이 깨어난 때]" (감시꾼이 죽으면 이 값으로 닫아요)
 #   playtime/hung          게임이 멈춘 것 같을 때 "<때> <보고서 파일>"
 #   playtime/picture-still 게임이 맨 앞인데 새 그림이 안 나와요 (freeze.sh)
 #   playtime/auto-quit     멈춘 게임을 자동으로 끈 마지막 때
@@ -46,5 +46,6 @@ MEM_GUARD_CRIT=40   # macOS 메모리 압박이 '위험'(4)이면 이만큼(%)�
 MEM_GUARD_EVERY=5   # 창이 뜨기 전에는 이만큼(초)마다 재요
 MEM_RECORD_SECS=600 # 설정 mem_guard=0이면 아무것도 멈추지 않고 이만큼(초) 동안 적기만 해요 (문제 보고에 실려요)
 GAME_RESPAWN_WAIT=25   # 게임 프로세스가 없어진 뒤 이만큼(초) 다시 뜨는지 봐요 (핫픽스를 받은 게임은 스스로 다시 켜져요: 맥에서 9~11초)
+SLEEP_GAP=90        # 3초마다 보는 감시꾼이 이만큼(초) 넘게 못 봤으면 그동안 맥이 잠들었던 거예요 (뚜껑을 닫음)
 PERF_EVERY=60       # 게임하는 동안 이만큼(초)마다 성능(게임 메모리, CPU, FPS)을 한 줄 적어요
 PERF_EARLY=5        # 게임 창이 뜬 뒤 이만큼(분)은 '타이틀과 로그인'으로, 그 뒤는 '플레이 중'으로 묶어요 (어디에 있는지는 몰라요)

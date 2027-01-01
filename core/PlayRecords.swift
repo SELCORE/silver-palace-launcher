@@ -16,6 +16,11 @@ struct PlayRecords {
     }
 
     var openSince: Text { (folder / "open").record[0] }
+    /// Where the open game's play time counts from: its start, or when the Mac last woke up (the time before that is in sessions.log).
+    var openCountedFrom: Text {
+        let woke = (folder / "open").record[2]
+        return woke.isAllDigits ? woke : openSince
+    }
     var isHung: Bool { (folder / "hung").isFile }
     private var gpuStall: Path { folder / "gpu-stall" }
     var isGPUStalled: Bool { gpuStall.isFile }
@@ -89,20 +94,20 @@ struct PlayRecords {
     }
 }
 
-/// How long was played, from sessions.log ("<start> <end>" a line) and the game that is still open.
+/// How long was played, from sessions.log ("<start> <end>" a line, with "slept" when the Mac went to sleep and the game went on later) and the game that is still open.
 struct Playtime {
     private(set) var total = 0, today = 0, week = 0, sessions = 0
     private(set) var last = (end: 0, length: 0)
 
     init(_ records: PlayRecords) {
         let now = records.now, dayStart = midnight(before: now), weekStart = now - 7 * PlayRecords.day
-        for line in (records.folder / "sessions.log").lines { add(line.fields[0], line.fields[1], dayStart, weekStart) }
-        if !records.openSince.isEmpty { add(records.openSince, Text(now), dayStart, weekStart) }
+        for line in (records.folder / "sessions.log").lines { add(line.fields[0], line.fields[1], dayStart, weekStart, goesOn: line.fields[2] == "slept") }
+        if !records.openSince.isEmpty { add(records.openCountedFrom, Text(now), dayStart, weekStart) }
     }
-    private mutating func add(_ from: Text, _ to: Text, _ dayStart: Int, _ weekStart: Int) {
+    private mutating func add(_ from: Text, _ to: Text, _ dayStart: Int, _ weekStart: Int, goesOn: Bool = false) {
         guard let a = from.count(digits: 12), let b = to.count(digits: 12), b > a else { return }
         if b > last.end { last = (b, b - a) }
-        total &+= b - a; sessions += 1   // &+: absurd times in a damaged file must not stop the status
+        total &+= b - a; sessions += goesOn ? 0 : 1   // &+: absurd times in a damaged file must not stop the status
         today &+= max(0, b - max(a, dayStart))
         week &+= max(0, b - max(a, weekStart))
     }

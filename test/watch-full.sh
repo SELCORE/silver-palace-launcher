@@ -19,7 +19,7 @@ fi
 export CORE_DIR="" SILVER_CORE=shell; if [ -n "${CORE_FILE:-}" ]; then cp "$CORE_FILE" "$T/silvercore"; CORE_DIR="$T"; SILVER_CORE=only; fi
 # the watcher and the app's status command, both real. a look every second, and a sign of life every 4
 printf '%s\n' '. "$1"; GAME_PAT="FakeGame-$2-$RUN-x"; GAME_WINDOW_PAT="$GAME_PAT"; GAME_STARTER_PAT="$GAME_PAT"; LAUNCHER_PAT="FakeLauncher-$2-$RUN-x"; [ -z "$CORE_DIR" ] || SELF_DIR="$CORE_DIR"' \
-  'wine_running() { game_up; }; spwin() { return 1; }; front_pid() { echo 1; }; PERF_EVERY=6; LIVE_EVERY=4; MEM_GUARD_EVERY=3; HANG_CHECKS=2; HANG_QUIET=2; GAME_RESPAWN_WAIT=2' \
+  'wine_running() { game_up; }; spwin() { return 1; }; front_pid() { echo 1; }; SLEEP_GAP="${NAP:-90}"; PERF_EVERY=6; LIVE_EVERY=4; MEM_GUARD_EVERY=3; HANG_CHECKS=2; HANG_QUIET=2; GAME_RESPAWN_WAIT=2' \
   'wine_mem_sample() { echo "900 900 1 1"; }; game_pids_wine() { game_pid; }; wine_pids_lsof() { game_pid; }; mem_guard_over() { return 1; }; watch_start() { :; }' 'eval "$3"' > "$T/run.sh"
 fn() { ( cd "$T/$1" && HOME="$T/$1/user" SILVER_HOME="$T/$1/home" /bin/bash "$T/run.sh" "$T/lib.sh" "$1" "$2" ) 2>&1; }
 lock() { find "$T/$1/home" \( -type f -exec chmod a-w {} + \) -o -type d -exec chmod a-w {} +; }
@@ -35,7 +35,9 @@ played() { awk -v s="$(cat "$T/$1/start")" '{ n++; a = $1 - s; d = $2 - $1 } END
 middle() { game middle 46; watch middle & sleep 7; lock middle; sleep 33; alive middle > "$T/middle/during"; cat "$T/middle/home/playtime/game.pid" > "$T/middle/seen"; free middle; wait; }   # over a sign of life (30 s)
 end() { game end 38; watch end & sleep 34; lock end; wait; fn end cmd_status > "$T/end/status"; echo $? > "$T/end/status-rc"; fn end cmd_download_status > "$T/end/dl"; echo $? > "$T/end/dl-rc"; free end; fn end cmd_status > /dev/null; }
 begin() { game begin 14; lock begin; watch begin & sleep 5; free begin; wait; }
-middle & end & begin & wait
+# the lid is closed for a while: the whole mac stops, and so does the watcher
+nap() { game nap 30; NAP=6; export NAP; watch nap & sleep 9; local p; p="$(cat "$T/nap/home/playtime/watch.pid")"; kill -STOP "$p"; sleep 12; kill -CONT "$p"; sleep 4; cat "$T/nap/home/playtime/open" > "$T/nap/seen"; wait; }
+middle & end & begin & nap & wait
 
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
@@ -48,4 +50,7 @@ ok "  and the download status" "$(cat "$T/end/dl-rc")$(grep '^오류' "$T/end/dl
 r="$(played end)"; ok "  the session is written down once there is room ($r s)" "${r% *}" "1 from the start"
 [ -z "${SHOW:-}" ] || for n in middle end begin; do echo "--- $n"; cat "$T/$n/out"; ls -la "$T/$n/home/playtime"; done
 r="$(played begin)"; ok "full when the game starts: the watcher comes as soon as there is room ($r s)" "$(cat "$T/begin/rc") ${r%% *}" "0 1"
+r="$(awk '{ t += $2 - $1; if ($3 == "slept") s++; else n++ } END { print s + 0, n + 0, (t >= 11 && t <= 22 ? "without the sleep" : "played " t) }' "$T/nap/home/playtime/sessions.log")"
+ok "the mac sleeps with the game open: that isn't play time" "$r" "1 1 without the sleep"
+ok "  the game still began when it began" "$([ "$(cut -d' ' -f1 "$T/nap/seen")" -le $(($(cat "$T/nap/start") + 4)) ] && wc -w < "$T/nap/seen" | tr -d ' ')" 3
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

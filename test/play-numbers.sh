@@ -40,9 +40,9 @@ records() { # <round>  records with a word here and there that doesn't belong. t
     chop $h[-1] if @h && rand() < .3; out("hud", @h);
     out("sensors-series", map { join(" ", w(1798000000 + $_ * 10), map { rand() < .2 ? "-" : w(sprintf("%.1f", rand(99))) } 1 .. 4) . "\n" } 1 .. int(rand(60)));
     out("session-stats", map { join("|", w(1798000000 + int(rand(9)) * 100), (qw(sp16 sp17))[rand 2], (qw(d3dmetal dxmt))[rand 2], "12", "4.0", (qw(3456x2234 -))[rand 2], w(int(rand(50))), w(int(rand(120))), w(int(rand(60))), w(int(rand(16000))), w(int(rand(17000))), w(int(rand(900))), 0) . "\n" } 1 .. int(rand(45))) if rand() < .9;
-    out("sessions.log", map { my $a = $now - int(rand(900000)); (rand() < $bad ? "$a$now" : w($a)) . " " . (rand() < $bad ? "${now}1" : w($a + int(rand(9000)))) . "\n" } 1 .. int(rand(20)));
+    out("sessions.log", map { my $a = $now - int(rand(900000)); (rand() < $bad ? "$a$now" : w($a)) . " " . (rand() < $bad ? "${now}1" : w($a + int(rand(9000)))) . (rand() < .2 ? " " . w("slept") : "") . "\n" } 1 .. int(rand(20)));
     out("fps-history", map { join(" ", $now, w(int(rand(120))), w(int(rand(60))), w(int(rand(90))), rand() < .7 ? map({ rand() < .3 ? "-" : w(sprintf("%.1f", rand(90))) } 1 .. 4) : ()) . "\n" } 1 .. int(rand(9))) if rand() < .9;
-    out("open", ($now - 500) . " " . $now . "\n") if rand() < .3;' "$1" "$P" "$NOW"
+    out("open", ($now - 500) . " " . $now . (rand() < .5 ? " " . w($now - 100) : "") . "\n") if rand() < .3;' "$1" "$P" "$NOW"
 }
 NOW="$(date +%s)"
 one() { # <round>
@@ -63,4 +63,6 @@ for core in $SIDES; do
   is "$core: a game in the averages" "$(run $core 'fps_history_lines; core_fact x y; core_answer fps-history fps_history_lines' | uniq)" "55 30 2 5.5 - 65 70"
   is "$core: a game in words" "$(run $core 'perf_summary "$PERF_SERIES" 5' | tail -n 1)" "After that (playing: field, combat): 3 min, game memory avg 5.3 GB, peak 9.8 GB, CPU avg 200% (100% = one core), power avg CPU 5.5 W GPU ? W, hottest CPU 65 C GPU 70 C, FPS avg 55, lowest second 30, GPU 9.0 ms a frame (2 min in front with Metal HUD)"
 done
+printf '%s\n' "1000 1600 slept" "9000 9300" > "$P/sessions.log"; echo "$((NOW - 9000)) $NOW $((NOW - 50))" > "$P/open"
+for core in $SIDES; do is "$core: the mac slept with the game open: not play time, and still one game" "$(AT="$NOW" run $core cmd_playtime | sed -n 's/^playtime_\(total\|sessions\|last\)=//p' | tr '\n' ',')" "950,2,$NOW 50,"; done
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

@@ -9,9 +9,10 @@ watch_start() {
   return 0
 }
 play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디스크 가득) 열린 채로 두고 1: 다음에 play_close_stale이 다시 해요
-  local s="" e=""
+  local s="" e="" w=""
   [ -f "$PLAY_OPEN" ] || return 0
-  read -r s e 2>/dev/null < "$PLAY_OPEN" || true
+  read -r s e w 2>/dev/null < "$PLAY_OPEN" || true
+  [[ ! "$w" =~ ^[0-9]+$ ]] || s="$w"   # 잠들기 전까지는 이미 적었어요
   if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then
     { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
   fi
@@ -88,8 +89,14 @@ hang_mark() { # <pid> <cpu> <게임 로그>
   } 2>/dev/null | redact > "$f"
   echo "$(date +%s) $f" > "$HUNG_FLAG"
 }
-play_open_mark() { write_from "$PLAY_OPEN" echo "$start $now" || missed "write down that the game is open"; }   # cmd_play_watch의 start, now. 못 적으면 앞의 것이 남아요
+play_open_mark() { write_from "$PLAY_OPEN" echo "$start $now${woke:+ $woke}" || missed "write down that the game is open"; }   # cmd_play_watch의 start, now, woke. 못 적으면 앞의 것이 남아요
+play_slept() { # <깨어난 때>  게임을 켠 채 맥이 잠든 시간은 논 시간이 아니에요: 잠들기 전까지를 적고 깨어난 때부터 다시 세요
+  if { printf '%s %s slept\n' "${woke:-$start}" "$now" >> "$PLAY_LOG"; } 2>/dev/null; then woke=$1
+  else missed "leave the time the mac slept out of the play time"; return 0; fi
+  now=$1; play_open_mark; hb=$1
+}
 cmd_play_watch() {
+  local woke=""
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
   local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
@@ -113,7 +120,8 @@ cmd_play_watch() {
   for i in $(seq 120); do game_up && break; sleep 3; done
   if ! game_up; then play_session_close; notch_watch_end; rm -f "$WATCH_PID"; return 0; fi
   now="$(date +%s)"
-  [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
+  [ -f "$PLAY_OPEN" ] && read -r start seen woke 2>/dev/null < "$PLAY_OPEN" || true
+  [[ "$woke" =~ ^[0-9]+$ ]] || woke=""
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
   play_open_mark; hb=$now
   rm -f "$HUNG_FLAG"; freeze_begin
@@ -136,6 +144,7 @@ cmd_play_watch() {
   while [ -n "$pid" ] || game_up || game_respawned; do   # 방금 본 게임은 3초 뒤에 다시 봐요. 안 보이면 여기서 한 번 더 확인해요
     sleep 3
     t="$(date +%s)"; watch_look "$t"; pid="$look_pid"; [ -n "$pid" ] || continue
+    if [ $warm = 0 ] && [ $((t - now)) -gt $SLEEP_GAP ]; then play_slept "$t"; fi
     now=$t   # 판의 끝은 게임을 마지막으로 본 때예요
     if [ $((now - hb)) -ge 30 ]; then
       play_open_mark; hb=$now
