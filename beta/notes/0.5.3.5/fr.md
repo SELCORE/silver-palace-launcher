@@ -3,4 +3,5 @@
 - Deux brefs accrocs graphiques très espacés ne sont plus pris pour un jeu figé.
 - Le temps de jeu ne compte plus les moments où ton Mac était en veille avec le jeu ouvert, et une partie n’est plus comptée deux fois. Le temps déjà enregistré ne change pas.
 - Un téléchargement avec limite de vitesse ou horaires définis ne reste plus bloqué si l’outil du lanceur qui le gère se ferme.
+- Si le disque se remplit pendant le téléchargement ou le lancement du jeu, le lanceur ne reste plus bloqué et n'annonce plus un échec alors que le jeu s'est ouvert.
 - Si le jeu tourne moins bien qu’avant ou si le temps de jeu semble faux, dis-le-nous.

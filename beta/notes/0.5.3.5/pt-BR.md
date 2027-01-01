@@ -3,4 +3,5 @@
 - Duas travadinhas gráficas curtas e bem espaçadas não são mais tratadas como jogo congelado.
 - O tempo de jogo não conta mais o período em que o Mac dormiu com o jogo aberto, e uma partida não é mais contada duas vezes. O tempo já registrado não muda.
 - Um download com limite de velocidade ou horário definido não fica mais parado quando o programa auxiliar do launcher fecha.
+- Se o disco encher enquanto o jogo baixa ou abre, o launcher não trava mais nem diz que falhou um jogo que abriu.
 - Se o jogo estiver pior do que antes ou o tempo de jogo parecer errado, avise a gente.

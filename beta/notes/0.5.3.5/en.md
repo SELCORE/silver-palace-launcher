@@ -3,4 +3,5 @@
 - Two short graphics hiccups far apart are no longer taken for a frozen game.
 - Play time no longer counts the time your Mac was asleep with the game open, and one game can't be counted twice any more. Time already recorded stays as it is.
 - A download with a speed limit or set hours no longer gets stuck when the launcher's helper for it quits.
+- A disk that fills up while the game downloads or opens no longer leaves the launcher without an answer, or calls a game that did open a failed start.
 - If the game runs worse than before or the play time looks wrong, tell us.

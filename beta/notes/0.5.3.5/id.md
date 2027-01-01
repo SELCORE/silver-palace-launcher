@@ -3,4 +3,5 @@
 - Dua gangguan grafis singkat yang berjauhan tidak lagi dianggap game macet.
 - Waktu bermain tidak lagi menghitung saat Mac tidur dengan game terbuka, dan satu sesi tidak lagi dihitung dua kali. Waktu yang sudah tercatat tetap sama.
 - Unduhan dengan batas kecepatan atau jam tertentu tidak lagi macet saat program pembantu launcher berhenti.
+- Jika disk penuh saat game diunduh atau dibuka, launcher tidak lagi macet atau menyebut game yang sudah terbuka sebagai gagal dimulai.
 - Kalau game terasa lebih berat dari sebelumnya atau waktu bermain terlihat salah, beri tahu kami.

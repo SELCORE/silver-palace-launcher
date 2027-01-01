@@ -3,4 +3,5 @@
 - Dos tirones gráficos breves y muy separados ya no se toman por un juego congelado.
 - El tiempo de juego ya no cuenta el rato en que tu Mac estuvo en reposo con el juego abierto, y una partida ya no se cuenta dos veces. El tiempo ya registrado no cambia.
 - Una descarga con límite de velocidad u horario ya no se queda parada si se cierra el programa auxiliar del lanzador.
+- Si el disco se llena mientras el juego se descarga o se abre, el lanzador ya no se queda bloqueado ni dice que falló un juego que sí se abrió.
 - Si el juego va peor que antes o el tiempo de juego no cuadra, avísanos.
