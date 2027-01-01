@@ -10,6 +10,7 @@ on:
       - runtime/test/*-bigfree.c
       - runtime/test/sp-standstill.c
       - runtime/test/sp-audiolate.c
+      - runtime/test/sp-manyblocks.c
 
 permissions:
   contents: read
@@ -50,3 +51,5 @@ jobs:
           "$wine" sp-standstill.exe 512 2
           x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-audiolate.exe runtime/test/sp-audiolate.c -lavrt -lole32
           "$wine" sp-audiolate.exe 5 4 || true  # the released one has no avrt yet
+          x86_64-w64-mingw32-gcc -O2 -Wall -static -o sp-manyblocks.exe runtime/test/sp-manyblocks.c
+          "$wine" sp-manyblocks.exe 64000
