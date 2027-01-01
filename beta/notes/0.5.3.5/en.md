@@ -4,4 +4,6 @@
 - Play time no longer counts the time your Mac was asleep with the game open, and one game can't be counted twice any more. Time already recorded stays as it is.
 - A download with a speed limit or set hours no longer gets stuck when the launcher's helper for it quits.
 - A disk that fills up while the game downloads or opens no longer leaves the launcher without an answer, or calls a game that did open a failed start.
+- The ARM64 Wine is now a6-beta20. Fixed cases where a program froze for good or crashed while closing, fewer short hitches while the game frees or saves a lot of memory, and new shaders are prepared faster. Nobody has played it in the game world yet.
+- After the ARM64 Wine update the shaders are prepared once more, so the first start can take longer than usual.
 - If the game runs worse than before or the play time looks wrong, tell us.

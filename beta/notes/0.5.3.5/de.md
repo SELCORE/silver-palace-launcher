@@ -4,4 +4,6 @@
 - Die Spielzeit zählt nicht mehr mit, wenn dein Mac bei offenem Spiel schläft, und eine Runde wird nicht mehr doppelt gezählt. Bereits erfasste Zeit bleibt unverändert.
 - Ein Download mit Tempolimit oder festen Zeiten bleibt nicht mehr stehen, wenn das Hilfsprogramm des Launchers dafür beendet wird.
 - Wenn die Festplatte beim Laden oder Starten des Spiels voll wird, bleibt der Launcher nicht mehr hängen und meldet ein geöffnetes Spiel nicht mehr als fehlgeschlagen.
+- Das ARM64-Wine ist jetzt a6-beta20. Behoben: Fälle, in denen ein Programm endgültig einfror oder beim Beenden abstürzte. Es gibt weniger kurze Hänger, wenn das Spiel viel Speicher freigibt oder sichert, und neue Shader werden schneller vorbereitet. In der Spielwelt hat es noch niemand gespielt.
+- Nach dem Update des ARM64-Wine werden die Shader noch einmal vorbereitet. Der erste Start kann deshalb länger dauern als sonst.
 - Wenn das Spiel schlechter läuft als vorher oder die Spielzeit nicht stimmt, sag uns Bescheid.

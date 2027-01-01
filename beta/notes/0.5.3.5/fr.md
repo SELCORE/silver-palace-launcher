@@ -4,4 +4,6 @@
 - Le temps de jeu ne compte plus les moments où ton Mac était en veille avec le jeu ouvert, et une partie n’est plus comptée deux fois. Le temps déjà enregistré ne change pas.
 - Un téléchargement avec limite de vitesse ou horaires définis ne reste plus bloqué si l’outil du lanceur qui le gère se ferme.
 - Si le disque se remplit pendant le téléchargement ou le lancement du jeu, le lanceur ne reste plus bloqué et n'annonce plus un échec alors que le jeu s'est ouvert.
+- Le Wine ARM64 passe en a6-beta20. Correction de cas où un programme se figeait pour de bon ou plantait à la fermeture, moins de petits à-coups quand le jeu libère ou enregistre beaucoup de mémoire, et les nouveaux shaders sont préparés plus vite. Personne n’y a encore joué dans le monde du jeu.
+- Après la mise à jour du Wine ARM64, les shaders sont préparés une nouvelle fois : le premier lancement peut durer plus longtemps que d’habitude.
 - Si le jeu tourne moins bien qu’avant ou si le temps de jeu semble faux, dis-le-nous.

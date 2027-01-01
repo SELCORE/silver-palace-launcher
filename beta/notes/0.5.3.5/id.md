@@ -4,4 +4,6 @@
 - Waktu bermain tidak lagi menghitung saat Mac tidur dengan game terbuka, dan satu sesi tidak lagi dihitung dua kali. Waktu yang sudah tercatat tetap sama.
 - Unduhan dengan batas kecepatan atau jam tertentu tidak lagi macet saat program pembantu launcher berhenti.
 - Jika disk penuh saat game diunduh atau dibuka, launcher tidak lagi macet atau menyebut game yang sudah terbuka sebagai gagal dimulai.
+- Wine ARM64 sekarang a6-beta20. Memperbaiki kasus program membeku total atau crash saat ditutup, lebih sedikit tersendat sebentar saat game membebaskan atau menyimpan banyak memori, dan shader baru disiapkan lebih cepat. Belum ada yang mencobanya di dunia game.
+- Setelah Wine ARM64 diperbarui, shader disiapkan sekali lagi, jadi pembukaan pertama bisa lebih lama dari biasanya.
 - Kalau game terasa lebih berat dari sebelumnya atau waktu bermain terlihat salah, beri tahu kami.

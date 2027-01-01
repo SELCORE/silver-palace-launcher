@@ -4,4 +4,6 @@
 - O tempo de jogo não conta mais o período em que o Mac dormiu com o jogo aberto, e uma partida não é mais contada duas vezes. O tempo já registrado não muda.
 - Um download com limite de velocidade ou horário definido não fica mais parado quando o programa auxiliar do launcher fecha.
 - Se o disco encher enquanto o jogo baixa ou abre, o launcher não trava mais nem diz que falhou um jogo que abriu.
+- O Wine ARM64 agora é a6-beta20. Corrigidos casos em que um programa congelava de vez ou falhava ao fechar, menos engasgos curtos quando o jogo libera ou salva muita memória, e shaders novos são preparados mais rápido. Ninguém jogou com ele no mundo do jogo ainda.
+- Depois de atualizar o Wine ARM64, os shaders são preparados mais uma vez, então a primeira abertura pode demorar mais que o normal.
 - Se o jogo estiver pior do que antes ou o tempo de jogo parecer errado, avise a gente.
