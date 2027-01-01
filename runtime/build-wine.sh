@@ -3805,6 +3805,75 @@ print('applied ' + mark)
 PY
 }
 
+# A letter that is still being put together lives in two places: in the program's input context and in the Mac's input method.
+# When the program dropped or finished it (chat closed half way) only the first one forgot it, so the next chat began with
+# the old letter: Korean "ha" dropped, then "n" typed gave "han". The same with what the input method keeps from walking
+# around with WASD in Korean mode. Now the input method forgets it too, when the program says so and when an input context
+# without an open letter becomes the active one (one with an open letter goes on with it, for example after Command-Tab).
+silver_ime_leftover() { # <dlls/imm32/ime.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-ime-leftover v1'
+s = open(path, encoding='utf-8').read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-ime-leftover' in s:
+    sys.exit('ERROR: dlls/imm32/ime.c has another silver-ime-leftover: run fetch for a new tree')
+
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/imm32/ime.c is not as silver_ime_leftover expects: ' + old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit("""BOOL WINAPI ImeSetActiveContext( HIMC himc, BOOL flag )
+{
+    TRACE( "himc %p, flag %#x stub!\\n", himc, flag );
+    return TRUE;
+}
+""", """/* The host's input method forgets the letter it is putting together.
+ * Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+static void ime_host_forget( INPUTCONTEXT *ctx )
+{
+    NtUserNotifyIMEStatus( ctx->hWnd, FALSE );
+}
+
+BOOL WINAPI ImeSetActiveContext( HIMC himc, BOOL flag )
+{
+    struct ime_private *priv;
+    INPUTCONTEXT *ctx;
+
+    TRACE( "himc %p, flag %#x\\n", himc, flag );
+
+    if (!flag || !(ctx = ImmLockIMC( himc ))) return TRUE;
+    if ((priv = ImmLockIMCC( ctx->hPrivate )))
+    {
+        if (!priv->in_composition) ime_host_forget( ctx ); /* what it still has is from before */
+        ImmUnlockIMCC( ctx->hPrivate );
+    }
+    ImmUnlockIMC( himc );
+    return TRUE;
+}
+""")
+edit("""            input_context_set_comp_str( ctx, NULL, 0 );
+            if ((msg = ime_set_composition_status( himc, FALSE )))
+                ime_send_message( himc, msg, 0, 0 );
+            break;
+""", """            input_context_set_comp_str( ctx, NULL, 0 );
+            if ((msg = ime_set_composition_status( himc, FALSE )))
+            {
+                ime_host_forget( ctx );
+                ime_send_message( himc, msg, 0, 0 );
+            }
+            break;
+""")
+open(path, 'w', encoding='utf-8').write(s)
+print('applied ' + mark)
+PY
+}
+
 IFS= read -r -d '' SILVER_EDITS <<'EOF' || true
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
@@ -3886,6 +3955,7 @@ silver_window_walk server/window.c|wineserver: asking for the neighbours of a wi
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
 silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
+silver_ime_leftover dlls/imm32/ime.c|imm32: a letter that was still being put together when the chat closed no longer comes back at the start of the next one
 silver_active_keyboard .|msctf: a program that asks for the active keyboard gets the keyboard layout, so Unreal Engine games draw Korean, Japanese and Chinese letters while they are typed
 silver_dwrite_fonts dlls/dwrite|dwrite: threads that lay out text at the same time no longer crash on the shared list of installed fonts
 silver_work_queues dlls/rtworkq/queue.c|rtworkq: a video player that closes its work queue from its last callback no longer freezes the program, and a serial queue no longer keeps all that went through it

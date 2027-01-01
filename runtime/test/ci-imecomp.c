@@ -5,7 +5,7 @@
  * messages. Any other answer leaves them to the system, and nobody draws them.
  *   ci-imecomp.exe <keys> <text at the end, as hex> [ms between keys]
  * _ is space, < backspace, ! return (000a in the text when the program gets it), ~ closes the chat and drops what is being put
- * together, = closes it and keeps that; both open the chat again. With a time between keys only the text at the end counts.
+ * together, = closes it and keeps that; both open the chat again. ( closes it without a word, ) opens it. With a time between keys only the text at the end counts.
  * Exit code 0 = every key showed up at once and the text is right, 1 = not, 2 = the test itself didn't work.
  * x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe ci-imecomp.c -limm32 -lole32 -luuid */
 #define COBJMACROS
@@ -109,6 +109,7 @@ int main( int argc, char **argv )
     const char *k;
     int late = 0, wait = argc > 3 ? atoi( argv[3] ) : 0;
     HIMC chat;
+    BOOL walking = FALSE;
     HWND hwnd;
 
     if (argc < 3) return 2;
@@ -138,6 +139,13 @@ int main( int argc, char **argv )
             printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
             continue;
         }
+        if (*k == '(' || *k == ')')
+        {
+            ImmAssociateContext( hwnd, *k == '(' ? NULL : chat ); pump( 200 );
+            printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
+            walking = *k == '(';
+            continue;
+        }
         wcscpy( before, text ); wcscat( before, making );
         in[0].type = in[1].type = INPUT_KEYBOARD;
         in[0].ki.wVk = in[1].ki.wVk = *k == '_' ? VK_SPACE : *k == '<' ? VK_BACK : *k == '!' ? VK_RETURN : *k;
@@ -147,7 +155,7 @@ int main( int argc, char **argv )
         SendInput( 1, in + 1, sizeof(*in) ); pump( wait ? wait : 400 );
         if (wait) continue;
         printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
-        if (*k != '!' && !wcsncmp( before, text, wcslen( before ) + 1 ) && !making[0]) late++;
+        if (*k != '!' && !walking && !wcsncmp( before, text, wcslen( before ) + 1 ) && !making[0]) late++;
     }
     pump( 500 );
     printf( "%d started, %d ended, %d updates. %d keys showed nothing. text %s, should be %s\n", starts, ends, updates, late, hex( text ), argv[2] );

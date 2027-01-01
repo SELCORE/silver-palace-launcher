@@ -35,7 +35,7 @@ jobs:
           x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe runtime/test/ci-imecomp.c -limm32 -lole32 -luuid
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/${wine%/bin/wine}/lib:/usr/lib"
           "$wine" wineboot -i; "${wine}server" -w || true
-      - name: The fixed msctf.dll
+      - name: The fixed msctf.dll and imm32.dll
         env:
           WORK: ${{ github.workspace }}/wine-work
         run: |
@@ -44,10 +44,11 @@ jobs:
           mkdir build && cd build
           "$WORK/wine-src/configure" --enable-archs=x86_64 --disable-tests --without-freetype --without-gnutls --without-sdl --without-vulkan \
             --without-opengl --without-gstreamer --without-cups --without-ffmpeg --without-krb5 > ../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
-          make -j"$(sysctl -n hw.ncpu)" dlls/msctf/x86_64-windows/msctf.dll > ../make.log 2>&1 || { tail -30 ../make.log; exit 1; }
+          make -j"$(sysctl -n hw.ncpu)" dlls/msctf/x86_64-windows/msctf.dll dlls/imm32/x86_64-windows/imm32.dll > ../make.log 2>&1 || { tail -30 ../make.log; exit 1; }
+          mkdir ../fixed && cp dlls/msctf/x86_64-windows/msctf.dll dlls/imm32/x86_64-windows/imm32.dll ../fixed/
       - name: Type with the real input methods, old and fixed
         run: |
-          wine="$(find "$PWD/w" -path '*/bin/wine' | head -1)"; runtime/test/ci-imecomp.sh "$wine" build/dlls/msctf/x86_64-windows/msctf.dll logs
+          wine="$(find "$PWD/w" -path '*/bin/wine' | head -1)"; runtime/test/ci-imecomp.sh "$wine" fixed logs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
