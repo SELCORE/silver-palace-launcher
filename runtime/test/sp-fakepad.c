@@ -5,6 +5,9 @@
  * drops every pad and attaches <n> new ones in the same step (once per new <seq>), so the old pad's
  * remove and the new pad's add reach winebus back to back.
  * With $SP_FAKEPAD_MOVE=1 the left stick of every pad moves about every millisecond, so reads get data.
+ * $SP_FAKEPAD_RUMBLE_MS=<n> lets every rumble take n ms, like a pad on Bluetooth that answers slowly.
+ * $SP_FAKEPAD_RUMBLE_LOG=<file> gets a line "<low> <high>" for every rumble that arrived.
+ * $SP_FAKEPAD_ID=<hex product> changes the product id (default 028e; Series X on Bluetooth is 0b13).
  * Use it on a copy of the Wine folder with a throwaway prefix, never on the installed one.
  * Linux: copy the real library to libSDL2-real.so in an empty folder, then there
  *   patchelf --set-soname libSDL2-real.so libSDL2-real.so
@@ -20,6 +23,23 @@
 static SDL_JoystickID ids[8];
 static int count, replug_n = -1;
 static long replug_seq, replug_done;
+
+static int number(const char *name, int base, int other)
+{
+    const char *e = getenv(name);
+    return e && *e ? (int)strtol(e, NULL, base) : other;
+}
+
+static int SDLCALL rumble(void *user, Uint16 low, Uint16 high)
+{
+    int ms = number("SP_FAKEPAD_RUMBLE_MS", 10, 0);
+    const char *path = getenv("SP_FAKEPAD_RUMBLE_LOG");
+    FILE *f = path ? fopen(path, "a") : NULL;
+    (void)user;
+    if (f) { fprintf(f, "%u %u\n", low, high); fclose(f); }
+    if (ms) SDL_Delay(ms);
+    return 0;
+}
 
 static int wanted(void)
 {
@@ -60,7 +80,8 @@ static void update(void)
         desc.naxes = SDL_CONTROLLER_AXIS_MAX;
         desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
         desc.vendor_id = 0x045e;
-        desc.product_id = 0x028e;
+        desc.product_id = number("SP_FAKEPAD_ID", 16, 0x028e);
+        desc.Rumble = rumble;
         desc.name = "Silver test pad";
         if ((i = SDL_JoystickAttachVirtualEx(&desc)) < 0)
         {

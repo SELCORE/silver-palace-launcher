@@ -4,7 +4,7 @@ name: wine-linux
 on:
   push:
     branches: ["**"]
-    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/ci-refused*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
+    paths: ["runtime/build-wine.sh", "runtime/patches/wine-*/**", "runtime/test/sp-*", "runtime/test/ci-clock*", "runtime/test/ci-refused*", "runtime/test/ci-padfreeze*", "runtime/test/mac-on-linux.h", ".github/workflows/wine-linux.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
       - name: Build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 clang lld flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev libgnutls28-dev
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 clang lld flex bison ccache libsdl2-dev libfreetype-dev libudev-dev libvulkan-dev libgnutls28-dev patchelf
       - uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
@@ -62,6 +62,8 @@ jobs:
         run: runtime/test/ci-clock.sh "$RUNNER_TEMP/wine"
       - name: A refused socket tries again where the system says no, like macOS
         run: runtime/test/ci-refused.sh "$RUNNER_TEMP/wine"
+      - name: A pad that never answers doesn't stop the game
+        run: runtime/test/ci-padfreeze.sh "$RUNNER_TEMP/wine"
       - name: Broken registry files
         run: runtime/test/sp-regbreak.sh "$RUNNER_TEMP/wine"
       - uses: actions/upload-artifact@v4
