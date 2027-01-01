@@ -75,7 +75,7 @@ reg_files_ok() {
   local f h
   for f in "$PREFIX/system.reg" "$PREFIX/user.reg"; do
     [ -e "$f" ] || continue
-    h=""; IFS= read -r -d '' -n 64 h < "$f" 2>/dev/null || true   # 앞 64글자 안에 그 머리줄이 있어야 해요
+    h=""; IFS= read -r -d '' -n 64 h 2>/dev/null < "$f" || true   # 앞 64글자 안에 그 머리줄이 있어야 해요
     case $'\n'"$h" in *$'\n''WINE REGISTRY Version'*) ;; *) return 1 ;; esac
   done
   return 0

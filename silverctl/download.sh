@@ -47,7 +47,7 @@ dl_sample() {
   proc_fresh || proc_snap
   DLS_bytes=0; DLS_parts=0; DLS_state=""
   game_dir_read; DLS_dir="$REPLY"; DLS_dl="$DLS_dir/Downloading"; now="${DL_AT:-$(date +%s)}"
-  [ -f "$DL_SAMPLE" ] && read -r last lastb changed < "$DL_SAMPLE" 2>/dev/null || true
+  [ -f "$DL_SAMPLE" ] && read -r last lastb changed 2>/dev/null < "$DL_SAMPLE" || true
   [[ "$last" =~ ^[0-9]{1,12}$ && "$lastb" =~ ^[0-9]{1,18}$ ]] || { last=0; lastb=0; changed=0; }   # 없거나 깨진 표본은 첫 표본처럼 다뤄요
   [[ "$changed" =~ ^[0-9]{1,12}$ ]] || changed=0
   last=$((10#$last)); lastb=$((10#$lastb)); changed=$((10#$changed))   # 앞에 0이 붙은 깨진 수(089)는 계산식이 8진수로 읽다가 멈춰요
@@ -164,7 +164,7 @@ dl_applying() { # <게임 폴더> <지금>
   [ -f "$DL_APPLY" ] || return 1
   if game_up; then rm -f "$DL_APPLY"; return 1; fi   # 게임이 켜졌으면 다 푼 거예요
   launcher_up || return 1
-  read -r gone seen < "$DL_APPLY" 2>/dev/null || true
+  read -r gone seen 2>/dev/null < "$DL_APPLY" || true
   [[ "$gone" =~ ^[0-9]{1,12}$ && "$seen" =~ ^[0-9]{1,12}$ ]] || { gone=0; seen=0; }
   gone=$((10#$gone)); seen=$((10#$seen))
   if [ "$gone" -eq 0 ] || [ "$gone" -gt "$now" ] || [ "$seen" -gt "$now" ]; then gone=$now; seen=$now; dl_apply_note "$gone" "$seen"; fi
