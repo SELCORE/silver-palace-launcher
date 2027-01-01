@@ -3,7 +3,9 @@
  * every key what a text box would show. It decides the way Unreal Engine games do: text services are asked for the active
  * keyboard (GetActiveProfile), and only a plain keyboard layout makes the game draw the letters in the making from IMM's
  * messages. Any other answer leaves them to the system, and nobody draws them.
- *   ci-imecomp.exe <keys> <text at the end, as hex>
+ *   ci-imecomp.exe <keys> <text at the end, as hex> [ms between keys]
+ * _ is space, < backspace, ! return (000a in the text when the program gets it), ~ closes the chat and drops what is being put
+ * together, = closes it and keeps that; both open the chat again. With a time between keys only the text at the end counts.
  * Exit code 0 = every key showed up at once and the text is right, 1 = not, 2 = the test itself didn't work.
  * x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe ci-imecomp.c -limm32 -lole32 -luuid */
 #define COBJMACROS
@@ -44,6 +46,9 @@ static LRESULT CALLBACK proc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
     WCHAR s[64] = {0};
     switch (msg)
     {
+    case WM_KEYDOWN:
+        if (wp == VK_RETURN) add( L"\n" );
+        break;
     case WM_CHAR:
         if (wp >= ' ') { s[0] = wp; add( s ); }
         return 0;
@@ -102,7 +107,8 @@ int main( int argc, char **argv )
 {
     WNDCLASSW wc = { .lpfnWndProc = proc, .lpszClassName = L"imecomp", .hbrBackground = (HBRUSH)(COLOR_WINDOW + 1) };
     const char *k;
-    int late = 0;
+    int late = 0, wait = argc > 3 ? atoi( argv[3] ) : 0;
+    HIMC chat;
     HWND hwnd;
 
     if (argc < 3) return 2;
@@ -116,23 +122,34 @@ int main( int argc, char **argv )
     printf( "focus %d, foreground %d\n", GetFocus() == hwnd, GetForegroundWindow() == hwnd );
     draws = ask_text_services();
     printf( "the program %s\n", draws ? "draws the letters in the making" : "leaves the letters in the making to the system" );
-    ImmAssociateContext( hwnd, ImmCreateContext() );  /* the chat opens */
+    ImmAssociateContext( hwnd, chat = ImmCreateContext() );  /* the chat opens */
     pump( 300 );
 
     for (k = argv[1]; *k; k++)
     {
         WCHAR before[320];
         INPUT in[2] = {{0}};
+        if (*k == '~' || *k == '=')
+        {
+            ImmNotifyIME( chat, NI_COMPOSITIONSTR, *k == '~' ? CPS_CANCEL : CPS_COMPLETE, 0 );
+            pump( 200 );
+            ImmAssociateContext( hwnd, NULL ); pump( 200 );
+            ImmAssociateContext( hwnd, chat ); pump( 200 );
+            printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
+            continue;
+        }
         wcscpy( before, text ); wcscat( before, making );
         in[0].type = in[1].type = INPUT_KEYBOARD;
         in[0].ki.wVk = in[1].ki.wVk = *k == '_' ? VK_SPACE : *k == '<' ? VK_BACK : *k == '!' ? VK_RETURN : *k;
         in[0].ki.wScan = in[1].ki.wScan = MapVirtualKeyW( in[0].ki.wVk, MAPVK_VK_TO_VSC );
         in[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        SendInput( 1, in, sizeof(*in) ); pump( 60 );
-        SendInput( 1, in + 1, sizeof(*in) ); pump( 400 );
+        SendInput( 1, in, sizeof(*in) ); pump( wait ? wait : 60 );
+        SendInput( 1, in + 1, sizeof(*in) ); pump( wait ? wait : 400 );
+        if (wait) continue;
         printf( "  %c  text %s making %s\n", *k, hex( text ), hex( making ) );
         if (*k != '!' && !wcsncmp( before, text, wcslen( before ) + 1 ) && !making[0]) late++;
     }
+    pump( 500 );
     printf( "%d started, %d ended, %d updates. %d keys showed nothing. text %s, should be %s\n", starts, ends, updates, late, hex( text ), argv[2] );
     if (!updates) { printf( "the input method never said anything, is it on?\n" ); return 2; }
     return late || strcmp( hex( text ), argv[2] );
