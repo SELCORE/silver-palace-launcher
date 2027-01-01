@@ -11,7 +11,7 @@ cp "$dll" "$LOGS/old.dll"
 typed() { # <name> <keys> <text as hex> -> exit code of the program
   local pid i=60
   WINEDEBUG=+imm,+msctf "$WINE" ci-imecomp.exe "$2" "$3" > "$LOGS/$1.txt" 2> "$LOGS/$1.trace" & pid=$!
-  sleep 3   # the input method only talks to the app in front, and a program started from a script isn't
+  sleep 4   # the input method only talks to the app in front, and a program started from a script isn't
   osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" || echo "could not bring $1 to the front"
   sleep 1; echo "in front: $(lsappinfo info -only name "$(lsappinfo front)")"
   sleep 5; screencapture -x "$LOGS/$1.png" || true
@@ -19,16 +19,22 @@ typed() { # <name> <keys> <text as hex> -> exit code of the program
   [ $i -gt 0 ] || { echo "no end in sight, killed"; kill $pid; }
   wait $pid
 }
-try() { # <name> <input source> <parent source> <keys> <text as hex>
+one() { # <name> <old|new> <exit code it should have> <keys> <text as hex>
   local rc
+  if [ "$2" = old ]; then cp "$LOGS/old.dll" "$dll"; else cp "$FIXED" "$dll"; fi
+  typed "$1-$2" "$4" "$5"; rc=$?; sed 's/^/    /' "$LOGS/$1-$2.txt"
+  [ $rc = "$3" ] && { echo "ok    $1, $2 msctf.dll: exit code $rc"; return; }
+  echo "BAD   $1, $2 msctf.dll: exit code $rc, should be $3"; failed=1
+  grep -E 'post_ime_update|im_set_text|ImeProcessKey himc|NotifyIME|SetOpenStatus|ImmAssociate' "$LOGS/$1-$2.trace" | cut -c1-170 | tail -50 | sed 's/^/      /'
+}
+try() { # <name> <input source> <parent source> <keys> <text as hex>
   ./ci-inputsource "$3" "$2"
-  cp "$LOGS/old.dll" "$dll"; typed "$1-old" "$4" "$5"; rc=$?; sed 's/^/    /' "$LOGS/$1-old.txt"
-  [ $rc = 1 ] && echo "ok    $1, old msctf.dll: fails as in the game" || { echo "BAD   $1, old msctf.dll: exit code $rc, should be 1"; failed=1; }
-  cp "$FIXED" "$dll"; typed "$1-new" "$4" "$5"; rc=$?; sed 's/^/    /' "$LOGS/$1-new.txt"
-  [ $rc = 0 ] && echo "ok    $1, fixed msctf.dll" || { echo "BAD   $1, fixed msctf.dll: exit code $rc"; failed=1; }
+  one "$1" old 1 "$4" "$5"; one "$1" new 0 "$4" "$5"
 }
 KO=com.apple.inputmethod.Korean JA=com.apple.inputmethod.Kotoeri.RomajiTyping ZH=com.apple.inputmethod.SCIM
 try korean $KO.2SetKorean $KO GKSRMF_ d55cae000020
+one korean-again new 0 GKSRMF_ d55cae000020
+one korean-again-2 new 0 GKSRMF_ d55cae000020
 try korean-backspace $KO.2SetKorean $KO GKS\<_ d5580020
 try japanese $JA.Japanese $JA KANA! 304b306a
 try chinese $ZH.ITABC $ZH NI_ 4f60
