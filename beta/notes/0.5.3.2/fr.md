@@ -1,6 +1,0 @@
-- Sur un MacBook avec encoche, le jeu peut rester sous l'encoche. Activez Réglages > Graphismes > « Afficher le jeu sous l'encoche ». C'est désactivé au départ. Une fois activé, les zones à côté de l'encoche restent noires et le jeu met un peu plus de temps à démarrer. L'écran redevient normal à la fin du jeu.
-- Les réglages sont plus courts. Les groupes peu utilisés tiennent sur une ligne, cliquez pour les ouvrir. « Trouver le jeu » est maintenant entièrement dans l'onglet Jeu.
-- Le launcher travaille moins en arrière-plan pendant que vous jouez.
-- Si le disque est plein ou si une opération est coupée en route, le launcher garde l'ancien état de vos réglages graphiques et de vos instantanés, puis réessaie.
-- La fin d'un journal manquait parfois. C'est corrigé.
-- Si vous ne trouvez pas un réglage, ou si l'image est bizarre avec le réglage de l'encoche, dites-le-nous.

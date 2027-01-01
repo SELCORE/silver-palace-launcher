@@ -1,3 +1,0 @@
-- O interior do launcher (status, ajustes, troca de Wine, início do jogo) agora usa código reescrito. Se o código novo falhar, o antigo assume na hora. A aparência continua igual.
-- O launcher consegue encontrar e importar um jogo que você já baixou com outro app. Se a importação falhar, o jogo que você tinha continua intacto. “Aplicar ajustes recomendados” agora também desliga o ray tracing e a geração de quadros do FSR e limpa suas variáveis de ambiente. Programas que ficavam no Mac depois que o Wine caía são removidos na próxima vez que você iniciar o jogo.
-- Com esta versão, inicie o jogo, entre na sua conta e jogue um pouco. Ainda não testamos login e jogo com o código novo. Se não abrir ou algum ajuste estiver errado, avise a gente.

@@ -1,4 +1,0 @@
-- L'installation tient maintenant sur un seul écran. Un clic sur le bouton d'installation applique des réglages adaptés à votre Mac, installe Rosetta, Wine et D3DMetal, puis enchaîne sur le téléchargement du jeu. En cliquant, vous acceptez la licence Apple de D3DMetal.
-- Les messages qui revenaient à chaque lancement du jeu ne s'affichent plus qu'une fois. Les fermer suffit. Si le jeu plante encore, c'est noté dans le journal au lieu d'ouvrir une fenêtre.
-- Le téléchargement affiche la vitesse moyenne sur une minute et, la première fois, une progression et un temps restant approximatifs. Il n'affiche plus 0 Mo/s alors que tout va bien.
-- Nous n'avons pas encore testé une installation complète ni un vrai téléchargement du jeu avec cette version. Si vous êtes bloqué ou si une fenêtre revient sans cesse, dites-le-nous.

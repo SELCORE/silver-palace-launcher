@@ -1,5 +1,0 @@
-- Tiga masalah saat “Tampilkan game di bawah notch” menyala sudah diperbaiki.
-- Kalau game ditutup lalu langsung dibuka lagi, layar bisa kembali ke tinggi penuh saat game sedang dimulai.
-- Kadang resolusi game tidak berubah ke tinggi di bawah notch.
-- Saat game dimulai ulang setelah pembaruan, resolusinya bisa tidak cocok dengan layar.
-- Kalau layar terlihat aneh saat pengaturan notch menyala, beri tahu kami.

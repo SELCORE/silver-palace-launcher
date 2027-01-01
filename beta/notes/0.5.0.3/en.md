@@ -1,3 +1,0 @@
-- The inside of the launcher (status, settings, changing Wine, starting the game) runs on newly written code now. If the new code fails, the old code takes over right away. It looks the same as before.
-- The launcher can find a game you already downloaded with another app and bring it in. If that fails, the game you had stays. “Apply recommended settings” now also turns off ray tracing and FSR frame generation and clears your own environment variables. Programs left on the Mac after Wine died are cleared away the next time you start the game.
-- Please press Play, log in and play a bit with this one. We haven't tried login and play with the new code ourselves yet. If it doesn't start or a setting looks wrong, tell us.

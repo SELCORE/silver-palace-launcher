@@ -1,4 +1,0 @@
-- Penyiapan awal sekarang hanya satu layar. Tekan tombol instal sekali, lalu pengaturan untuk Mac ini diterapkan, Rosetta, Wine, dan D3DMetal dipasang, dan lanjut ke unduhan game. Dengan menekannya, Anda menyetujui lisensi Apple untuk D3DMetal.
-- Pemberitahuan yang dulu muncul setiap kali memulai game kini hanya muncul sekali. Menutupnya juga dihitung sudah dilihat. Kalau game crash lagi, itu dicatat di log, bukan di jendela.
-- Unduhan menampilkan kecepatan rata-rata satu menit, dan pada unduhan pertama juga perkiraan kemajuan serta sisa waktu. Tidak lagi menampilkan 0 MB/s saat unduhan berjalan normal.
-- Kami belum mencoba instalasi baru secara penuh atau unduhan game sungguhan dengan versi ini. Kalau macet atau jendela yang sama terus muncul, beri tahu kami.

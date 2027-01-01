@@ -1,2 +1,0 @@
-- Log langsung dan riwayat sekarang mengikuti bahasa launcher. Beberapa baris seperti "Launcher resmi sudah ditutup" atau "Sudah versi terbaru" tadinya muncul dalam bahasa Korea apa pun bahasanya, sekarang sudah diperbaiki.
-- Semua dari 0.4.5.6 masih ada.

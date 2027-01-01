@@ -1,5 +1,0 @@
-- Fixed three problems with “Show the game below the notch” turned on.
-- If you quit the game and started it again right away, the screen could go back to full height while the game was starting.
-- Sometimes the game's resolution didn't change to the height below the notch.
-- When the game restarted after an update, its resolution could be wrong for the screen.
-- If the screen looks wrong with the notch setting on, tell us.

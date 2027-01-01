@@ -1,6 +1,0 @@
-- Di MacBook yang punya notch, game bisa ditampilkan hanya di bawahnya. Nyalakan Pengaturan > Grafis > “Tampilkan game di bawah notch”. Awalnya mati. Kalau dinyalakan, area di samping notch menjadi hitam dan game sedikit lebih lama terbuka. Layar kembali seperti semula setelah game selesai.
-- Pengaturan jadi lebih singkat. Grup yang jarang dipakai dilipat jadi satu baris, klik untuk membukanya. “Mencari game” sekarang semuanya ada di tab Game.
-- Launcher bekerja lebih sedikit di latar belakang selama kamu bermain.
-- Kalau disk penuh atau ada yang terputus di tengah jalan, launcher menyimpan keadaan lama pengaturan grafis dan snapshot, lalu mencoba lagi.
-- Bagian akhir log kadang hilang. Sudah diperbaiki.
-- Kalau ada pengaturan yang tidak kamu temukan, atau layar terlihat aneh saat pengaturan notch menyala, beri tahu kami.

@@ -1,4 +1,0 @@
-- Die Einrichtung passt jetzt auf einen Bildschirm. Ein Druck auf die Installationstaste setzt passende Einstellungen für deinen Mac, installiert Rosetta, Wine und D3DMetal und macht mit dem Download des Spiels weiter. Damit akzeptierst du Apples Lizenz für D3DMetal.
-- Hinweise, die bei jedem Spielstart wiederkamen, erscheinen jetzt nur noch einmal. Auch Schließen zählt als gelesen. Stürzt das Spiel erneut ab, steht das im Protokoll statt in einem Fenster.
-- Der Download zeigt die Geschwindigkeit als Durchschnitt über eine Minute, beim ersten Download auch ungefähr Fortschritt und Restzeit. Er zeigt nicht mehr 0 MB/s an, obwohl alles läuft.
-- Eine komplette Neuinstallation und einen echten Spiel-Download haben wir damit noch nicht durchgespielt. Wenn du hängen bleibst oder ein Fenster immer wiederkommt, sag uns Bescheid.

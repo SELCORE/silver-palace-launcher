@@ -1,6 +1,0 @@
-- Auf einem MacBook mit Notch kann das Spiel unterhalb der Notch bleiben. Einschalten: Einstellungen > Grafik > „Spiel unterhalb der Notch anzeigen“. Am Anfang ist das aus. Ist es an, bleiben die Bereiche neben der Notch schwarz, und das Spiel startet etwas langsamer. Nach dem Spiel ist der Bildschirm wieder wie vorher.
-- Die Einstellungen sind kürzer. Selten gebrauchte Gruppen sind auf eine Zeile eingeklappt, ein Klick öffnet sie. „Spiel suchen“ ist jetzt komplett im Tab „Spiel“.
-- Der Launcher arbeitet weniger im Hintergrund, während du spielst.
-- Ist die Festplatte voll oder bricht etwas mittendrin ab, behält der Launcher den alten Stand deiner Grafikeinstellungen und Snapshots und versucht es noch einmal.
-- Manchmal fehlte das Ende eines Protokolls. Das ist behoben.
-- Wenn du eine Einstellung nicht findest oder das Bild mit der Notch-Einstellung falsch aussieht, sag uns Bescheid.
