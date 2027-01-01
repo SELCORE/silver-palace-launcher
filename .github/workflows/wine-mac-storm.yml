@@ -67,12 +67,14 @@ jobs:
         with:
           path: ccache
           key: wine-mac-storm-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: The 32-bit storm that hung once, again and again
+      - name: Broken images, they froze the whole program on macOS
         env:
           WINEMSYNC: "1"
-          STORM_ONLY: sp-memstorm 6 - 100 25
+          STORM_ONLY: sp-memstorm 6 badimage,regs 1 6
           STORM_PATIENCE: "50"
-        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 i686
+        run: |
+          cc -O1 -o selfread runtime/test/sp-selfread.c; mkdir empty; ./selfread empty 20
+          runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 20 i686 x86_64
       - name: Numbers to put next to the ones of the released Wine (wine-mac-mem)
         if: always()
         env:
@@ -88,7 +90,9 @@ jobs:
             echo "== dying, $a"; "$wine" "dying-$a.exe" 200 || true
             $a-w64-mingw32-gcc -O2 -static -o "exitrace-$a.exe" runtime/test/sp-exitrace.c
             echo "== quits while its threads work, $a"; "$wine" "exitrace-$a.exe" 200 || true
+            $a-w64-mingw32-gcc -O2 -static -o "heapgone-$a.exe" runtime/test/sp-heapgone.c
           done
+          echo "== heap left locked"; "$wine" heapgone-x86_64.exe heapgone-i686.exe || true
           for t in "bigfree 1024 4" "standstill 512 2" "audiolate 5 4" "manyblocks 64000"; do
             read -r name args <<< "$t"; echo "== $name"
             x86_64-w64-mingw32-gcc -O2 -static -o "$name.exe" "runtime/test/sp-$name.c" -lpsapi -lavrt -lole32
