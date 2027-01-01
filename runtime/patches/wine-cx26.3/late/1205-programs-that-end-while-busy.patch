@@ -1,0 +1,238 @@
+ntdll, wow64, win32u: a program that ends while its threads are busy ends the right way. five things:
+- a thread that was ending and got killed at the same moment was counted twice, so the whole process could be gone before
+  its last thread was done (wrong exit code, work at exit cut off)
+- the process heap is locked while the other threads are ended, like windows does, or the code that runs at exit gets a
+  heap that was left halfway through an allocation. the same for the 64-bit heap under a 32-bit program, that one hung
+- the list of screens no longer asserts when it can't add a gpu, a dying thread can't
+- old gpu entries are removed while the lock is still held, not after
+- a killed thread that waits for the loader lock no longer writes an error every millisecond
+test: sp-exitmix.c
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/heap.c
++++ b/dlls/ntdll/heap.c
+@@ -2316,6 +2316,38 @@
+ }
+ 
+ 
++/* take the process heap before the other threads are ended. The owner of the lock may be gone already
++ * (TerminateThread), so don't wait for one that keeps it: a lock that changes hands is alive. */
++BOOL heap_lock_for_exit(void)
++{
++    RTL_CRITICAL_SECTION *cs = &process_heap->cs;
++    HANDLE owner = NULL, current;
++    LARGE_INTEGER delay;
++    int i;
++
++    for (i = 0; i < 1000; i++)
++    {
++        if (RtlTryEnterCriticalSection( cs )) return TRUE;
++        current = ReadPointerAcquire( &cs->OwningThread );
++        if (!owner) owner = current;
++        else if (current && current != owner)
++        {
++            RtlEnterCriticalSection( cs );
++            return TRUE;
++        }
++        delay.QuadPart = -10000;
++        NtDelayExecution( FALSE, &delay );
++    }
++    WARN( "the process heap is locked by thread %p that doesn't let go\n", owner );
++    return FALSE;
++}
++
++void heap_unlock_for_exit(void)
++{
++    RtlLeaveCriticalSection( &process_heap->cs );
++}
++
++
+ /***********************************************************************
+  *           RtlUnlockHeap   (NTDLL.@)
+  *
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4652,10 +4652,15 @@
+  */
+ void WINAPI RtlExitUserProcess( DWORD status )
+ {
++    BOOL locked;
++
+     RtlEnterCriticalSection( &loader_section );
+     RtlAcquirePebLock();
+     exit_code = status;
++    /* as on Windows: a thread ended halfway through an allocation leaves a broken heap to the code that runs at exit */
++    locked = heap_lock_for_exit();
+     NtTerminateProcess( 0, status );
++    if (locked) heap_unlock_for_exit();
+     LdrShutdownProcess();
+     for (;;) NtTerminateProcess( GetCurrentProcess(), status );
+ }
+--- a/dlls/ntdll/ntdll_misc.h
++++ b/dlls/ntdll/ntdll_misc.h
+@@ -121,6 +121,10 @@
+     while (len--) *dst++ = (unsigned char)*src++;
+ }
+ 
++/* heap */
++extern BOOL heap_lock_for_exit(void);
++extern void heap_unlock_for_exit(void);
++
+ /* FLS data */
+ extern TEB_FLS_DATA *fls_alloc_data(void);
+ extern void heap_thread_detach(void);
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -294,6 +294,8 @@
+ }
+ 
+ 
++static inline BOOL silver_futex_doomed(void);
++
+ /******************************************************************************
+  *      RtlpWaitForCriticalSection   (NTDLL.@)
+  */
+@@ -315,6 +317,8 @@
+ 
+         if (status == STATUS_WAIT_0) break;
+         if (status != WAIT_TIMEOUT) return status;
++        /* ended while it starts up, it asks every millisecond (see RtlWaitOnAddress): nothing to report */
++        if (silver_futex_doomed()) continue;
+ 
+         timeout = (TRACE_ON(relay) ? 300 : 60);
+ 
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -1559,12 +1559,23 @@
+ 
+ #endif
+ 
++/* for a thread that ends: SIGQUIT as well, which is not in server_block_set. A kill that came after the thread
++ * had taken itself out of nb_threads took it out a second time, and the whole process ended too early. */
++static void block_last_signals(void)
++{
++    sigset_t set = server_block_set;
++
++    sigaddset( &set, SIGQUIT );
++    pthread_sigmask( SIG_BLOCK, &set, NULL );
++}
++
++
+ /***********************************************************************
+  *           abort_thread
+  */
+ void abort_thread( int status )
+ {
+-    pthread_sigmask( SIG_BLOCK, &server_block_set, NULL );
++    block_last_signals();
+     if (InterlockedDecrement( &nb_threads ) <= 0) abort_process( status );
+     {
+         struct ntdll_thread_data *thread_data = ntdll_get_thread_data();  /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-dead-stacks v4 */
+@@ -1600,7 +1611,7 @@
+     static void *prev_teb;
+     TEB *teb;
+ 
+-    pthread_sigmask( SIG_BLOCK, &server_block_set, NULL );
++    block_last_signals();
+ 
+     if (InterlockedDecrement( &nb_threads ) <= 0) exit_process( status );
+ #ifdef __APPLE__
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -1843,7 +1843,11 @@
+ 
+     TRACE( "name %s, state_flags %#x\n", name, state_flags );
+ 
+-    assert( !list_empty( &gpus ) );
++    if (list_empty( &gpus ))  /* add_gpu failed, for example in a process that is ending */
++    {
++        WARN( "No GPU\n" );
++        return;
++    }
+     gpu = LIST_ENTRY( list_tail( &gpus ), struct gpu, entry );
+ 
+     /* in virtual desktop mode, report all physical sources as detached */
+@@ -1968,7 +1972,11 @@
+     char buffer[MAX_PATH];
+     char monitor_id_string[16];
+ 
+-    assert( !list_empty( &sources ) );
++    if (list_empty( &sources ))  /* add_source failed */
++    {
++        WARN( "No source\n" );
++        return;
++    }
+     source = LIST_ENTRY( list_tail( &sources ), struct source, entry );
+ 
+     if (!(monitor = calloc( 1, sizeof(*monitor) ))) return;
+@@ -2161,7 +2169,11 @@
+     TRACE( "current %s, host_modes_count %u, host_modes %p, param %p\n", debugstr_devmodew( current ),
+            host_modes_count, host_modes, param );
+ 
+-    assert( !list_empty( &sources ) );
++    if (list_empty( &sources ))  /* add_source failed */
++    {
++        WARN( "No source\n" );
++        return;
++    }
+     source = LIST_ENTRY( list_tail( &sources ), struct source, entry );
+ 
+     if (emulate_modeset)
+@@ -2221,6 +2233,9 @@
+ 
+ static void release_display_manager_ctx( struct device_manager_ctx *ctx )
+ {
++    /* still under the mutex: cleaning up used to take away the keys of a GPU that another process was adding */
++    if (ctx->gpu_count) cleanup_devices();
++
+     if (ctx->mutex)
+     {
+         release_display_device_init_mutex( ctx->mutex );
+@@ -2228,7 +2243,6 @@
+     }
+ 
+     if (!list_empty( &sources )) last_query_display_time = 0;
+-    if (ctx->gpu_count) cleanup_devices();
+ 
+     while (!list_empty( &ctx->vulkan_gpus ))
+     {
+@@ -2639,7 +2653,11 @@
+     add_gpu( NULL, &pci_id, NULL, ctx );
+     add_source( "Default", source_flags, system_dpi, ctx );
+ 
+-    assert( !list_empty( &sources ) );
++    if (list_empty( &sources ))  /* add_source failed */
++    {
++        WARN( "No source\n" );
++        return STATUS_UNSUCCESSFUL;
++    }
+     source = LIST_ENTRY( list_tail( &sources ), struct source, entry );
+ 
+     if (!read_source_mode( source->key, ENUM_CURRENT_SETTINGS, &mode ))
+@@ -2698,7 +2716,11 @@
+     UINT modes_count;
+     struct gpu *gpu;
+ 
+-    assert( !list_empty( &gpus ) );
++    if (list_empty( &gpus ))  /* add_gpu failed, for example in a process that is ending */
++    {
++        WARN( "No GPU\n" );
++        return STATUS_UNSUCCESSFUL;
++    }
+     gpu = LIST_ENTRY( list_tail( &gpus ), struct gpu, entry );
+ 
+     if (list_empty( &sources )) physical = NULL;
+--- a/dlls/wow64/process.c
++++ b/dlls/wow64/process.c
+@@ -1166,7 +1166,10 @@
+     NTSTATUS status;
+ 
+     if (!handle && pBTCpuProcessTerm) pBTCpuProcessTerm( handle, FALSE, 0 );
++    /* every 32-bit call takes its memory from the 64-bit heap: no thread may be ended halfway through that */
++    if (!handle) RtlLockHeap( GetProcessHeap() );
+     status = NtTerminateProcess( handle, exit_code );
++    if (!handle) RtlUnlockHeap( GetProcessHeap() );
+     if (!handle && pBTCpuProcessTerm) pBTCpuProcessTerm( handle, TRUE, status );
+     return status;
+ }
