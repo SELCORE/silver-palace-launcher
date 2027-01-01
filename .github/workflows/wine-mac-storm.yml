@@ -86,6 +86,8 @@ jobs:
           for a in x86_64 i686; do
             $a-w64-mingw32-gcc -O2 -static -o "dying-$a.exe" runtime/test/sp-dying.c
             echo "== dying, $a"; "$wine" "dying-$a.exe" 200 || true
+            $a-w64-mingw32-gcc -O2 -static -o "exitrace-$a.exe" runtime/test/sp-exitrace.c
+            echo "== quits while its threads work, $a"; "$wine" "exitrace-$a.exe" 200 || true
           done
           for t in "bigfree 1024 4" "standstill 512 2" "audiolate 5 4" "manyblocks 64000"; do
             read -r name args <<< "$t"; echo "== $name"
