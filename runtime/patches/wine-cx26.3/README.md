@@ -44,3 +44,4 @@ late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and h
 - 1208 ntdll: a thread killed inside of stdio, opendir, localtime and so on ends when the call is over, programs that read the process list while they end crashed or hung (ours)
 - 1209 ntdll, wow64: the wait for the 64-bit heap when a 32-bit program ends has a limit (ours)
 - 1210 ntdll, wow64: threads killed while they ask the system for something: time zone lock, pthread_once, 64-bit heap of 32-bit programs (ours)
+- 1211 ntdll: a file read into a mapping of itself stands in the macOS kernel for ever, images with overlapping sections did that (ours)

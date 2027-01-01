@@ -2,7 +2,11 @@
  * cc -O1 -o sp-selfread sp-selfread.c; ./sp-selfread <an empty folder> [children [mode]]
  *
  * Each child makes a file, maps a part of it and reads another part (or the same one) into the mapping, again and again
- * with other places and sizes. mode 1 goes over a buffer. A child that makes no step for 3 s is named with what it did. */
+ * with other places and sizes, over a buffer. A child that makes no step for 3 s is named with what it did.
+ *
+ * Mode "direct" reads right into the mapping. It can't, every child stands in the kernel within a few steps (macOS 27,
+ * x86_64 and arm64) when it reads the very part that is mapped there, AND NOTHING BUT A RESTART OF THE MAC ENDS THEM.
+ * Only for a Mac that nobody needs, like those of github. */
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -75,7 +79,7 @@ static void child( int seed, int detour )
 
 int main( int argc, char **argv )
 {
-    int i, stands = 0, count = argc > 2 ? atoi( argv[2] ) : 20, detour = argc > 3 && atoi( argv[3] );
+    int i, stands = 0, count = argc > 2 ? atoi( argv[2] ) : 20, detour = argc <= 3 || strcmp( argv[3], "direct" );
 
     setvbuf( stdout, NULL, _IONBF, 0 );
     step = mmap( NULL, PAGE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0 );
