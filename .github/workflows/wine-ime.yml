@@ -1,0 +1,55 @@
+name: wine-ime
+# Letters in the making (korean, japanese, chinese) have to show up in the game's chat. Needs the Mac's own input methods.
+on:
+  push:
+    paths: [".github/workflows/wine-ime.yml", "runtime/test/ci-imecomp*", "runtime/test/ci-inputsource.c"]
+permissions:
+  contents: read
+concurrency:
+  group: wine-ime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ime:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      GH_TOKEN: ${{ github.token }}
+      WINEPREFIX: ${{ github.workspace }}/prefix
+      WINEDLLOVERRIDES: mscoree,mshtml=
+      WINEDEBUG: "-all"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Input sources
+        run: |
+          clang -Wall -o ci-inputsource runtime/test/ci-inputsource.c -framework Carbon
+          ./ci-inputsource list | grep -iE 'korean|kotoeri|japan|itabc|now'
+      - name: Wine
+        run: |
+          brew install mingw-w64 > /dev/null
+          softwareupdate --install-rosetta --agree-to-license || true
+          gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w
+          wine="$(find w -path '*/bin/wine' | head -1)"; echo "WINE=$PWD/$wine" >> "$GITHUB_ENV"
+          echo "DYLD_FALLBACK_LIBRARY_PATH=$PWD/${wine%/bin/wine}/lib:/usr/lib" >> "$GITHUB_ENV"
+          find w -name 'msctf.dll' -o -name 'imm32.dll'
+          x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe runtime/test/ci-imecomp.c -limm32 -lole32 -luuid
+          export DYLD_FALLBACK_LIBRARY_PATH="$PWD/${wine%/bin/wine}/lib:/usr/lib"
+          "$wine" wineboot -i; "${wine}server" -w || true
+      - name: Korean
+        run: |
+          ./ci-inputsource com.apple.inputmethod.Korean com.apple.inputmethod.Korean.2SetKorean
+          WINEDEBUG=+imm,+msctf "$WINE" ci-imecomp.exe GKSRMF_ d55cae000020 > out.txt 2> trace.txt & pid=$!
+          sleep 12; screencapture -x screen.png || true
+          for i in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 1; done; kill $pid 2>/dev/null || true
+          wait $pid || echo "exit code $?"
+          cat out.txt; grep -vE 'AddRef|Release' trace.txt | tail -60 | cut -c1-250
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ime
+          path: |
+            out.txt
+            trace.txt
+            screen.png
