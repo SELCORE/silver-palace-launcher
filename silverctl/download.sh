@@ -250,7 +250,9 @@ cmd_dl_govern() {
     now="$(date +%s)"
     # 실행기 pid는 30초마다 다시 찾아요 (이 런처의 Wine인지 보려면 lsof를 써서 느려요). 멈춘 채로는 바꾸지 않아요
     if [ $stopped = 0 ] && [ $((now - pt)) -ge 30 ]; then
-      pids="$(for p in $(launcher_pids); do pid_ours "$p" && echo "$p"; done | tr '\n' ' ')"; pt=$now
+      pids="$(for p in $(launcher_pids); do pid_ours "$p" && echo "$p"; done | tr '\n' ' ')"
+      if [ $pt = 0 ] && [ ! -f "$PAUSED_FLAG" ]; then stopped=1; fi   # 앞의 것이 실행기를 멈춘 채로 죽었을 수 있어요: 처음 한 번은 깨워요
+      pt=$now
     fi
     # 숨김 지기가 멈춰 둔 실행기, 사용자가 보고 있는 실행기 창(멈추면 창이 굳어요), 게임 중, 게임시작 중에는 손대지 않아요
     if [ -f "$PAUSED_FLAG" ] || [ -f "$SHOW_FLAG" ] || game_up || play_starting || [ ! -d "$dl" ]; then gov_cont; rm -f "$DL_HELD"; sleep 3; continue; fi

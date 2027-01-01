@@ -169,7 +169,11 @@ cmd_launcher_keeper() {
     # 게임시작이 실행기를 쓰는 동안에는 spwin /start가 창을 숨기고, 끄거나 멈추지도 않아요
     if play_starting; then sleep 3; continue; fi
     # 예약 시간 밖이라 멈춰 둔 실행기에는 창 도우미를 부르지 않아요 (멈춘 프로세스의 창을 만지면 기다리기만 해요)
-    if [ -f "$DL_HELD" ]; then sleep 5; continue; fi
+    dl_govern_ensure   # 받는 도중에 죽었으면 멈춰 둔 실행기를 깨울 사람이 없어서 받기가 그대로 서 있어요
+    if [ -f "$DL_HELD" ]; then
+      if dl_govern_wanted; then sleep 5; else rm -f "$DL_HELD"; launcher_resume; fi
+      continue
+    fi
     # 숨긴 실행기에 뜬 기기 사양 알림을 닫고 창을 숨겨요 (Wine 프로세스 하나로 둘 다). 사용자가 실행기를 보는 중이면 아무것도
     # 누르지 않아요: 같은 크기의 다른 안내 창일 수도 있고, 보는 사람이 직접 닫으면 돼요
     [ -f "$SHOW_FLAG" ] || device_note hide >/dev/null 2>&1 || true

@@ -32,6 +32,26 @@ ok "speed limit: the launcher is really paused" "$(grep -c -- -STOP "$T/signals"
 h=$((10#$(date +%H))); ok "outside the hours: runs to the end" "$(gov "dl_hours=$(( (h + 2) % 24 ))-$(( (h + 3) % 24 ))")" "done"
 ok "outside the hours: paused" "$(grep -c -- -STOP "$T/signals" 2>/dev/null | awk '{print ($1 > 0)}')" 1
 
+# the governor dies (killed, out of memory) while it holds the launcher still: real processes, the keeper has to notice
+held() { # <setting line> <held file yes/no>  prints the launcher's state after a while
+  local l k g i; echo "$1" > "$H/settings.conf"; mkdir -p "$G/Downloading"; echo x > "$G/Downloading/part"; rm -f "$H/.dl-govern.pid" "$H/.dl-held" "$H/.launcher-keeper.pid"
+  sleep 60 & l=$!; kill -STOP $l
+  [ "$2" = no ] || echo 3 > "$H/.dl-held"
+  cat > "$T/ctl.sh" <<X
+. "$T/lib.sh"; SELF="$T/ctl.sh"; launcher_up() { kill -0 $l 2>/dev/null; }; launcher_pids() { launcher_up && echo $l; }; pid_ours() { true; }; game_up() { false; }; game_dir() { echo "$G"; }
+dl_state() { echo downloading; }; device_note() { :; }; keep_awake_on() { :; }; dl_history_see() { :; }; play_starting() { false; }
+case "\$1" in dl-govern) cmd_dl_govern ;; launcher-keeper) cmd_launcher_keeper ;; esac
+X
+  /bin/bash "$T/ctl.sh" launcher-keeper > /dev/null 2>&1 & k=$!
+  for ((i = 0; i < 80; i++)); do case "$(ps -o state= -p $l)" in T*) sleep 0.1 ;; *) break ;; esac; done
+  ps -o state= -p $l | cut -c1
+  g="$(cat "$H/.dl-govern.pid" 2>/dev/null)"; kill -KILL $l $k $g 2>/dev/null; wait $l $k 2>/dev/null
+  rm -f "$G"/Downloading/*
+}
+ok "the governor died with the launcher held for the speed limit: it goes on" "$(held dl_limit=5 no 2>/dev/null)" S
+ok "held for the hours, and the hours were taken away: it goes on" "$(held dl_limit=0 yes 2>/dev/null)" S
+ok "held for the hours, and now they are open: it goes on" "$(held "dl_hours=$h-$(( (h + 2) % 24 ))" yes 2>/dev/null)" S
+
 echo "== display change next to battery quiet and recording mode"
 ini() { printf '[/Script/Engine.GameUserSettings]\r\nResolutionSizeX=%s\r\nResolutionSizeY=%s\r\nFrameRateLimit=%s.000000\r\n' "$1" "$2" "$3" > "$INI"; }
 fps() { tr -d '\r' < "$INI" | awk -F'[=.]' '/^FrameRateLimit/ {print $2}'; }
