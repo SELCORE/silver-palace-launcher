@@ -5,7 +5,7 @@
 # 언리얼 엔진이 묻는 방식에 답하는지를 찍어요. "ZERO"로 시작하는 줄이 문제예요. 창을 띄우지 않고 아무것도 바꾸지 않아요.
 # 스스로 25초 안에 끝나고, 여기서도 40초까지만 기다려요. 결과는 logs/gfx-probe-*.txt에 남고 문제 보고에 들어가요.
 gfx_probe_exe() { res_exe spgfx.exe; }
-gfx_probe_run() { w "$1" 2>&1 | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+gfx_probe_run() { w "$1" 2>&1 | LC_ALL=C tr -d '\r'; return "${PIPESTATUS[0]}"; }
 cmd_gfx_probe() {
   local e f rc=0 p lw
   e="$(gfx_probe_exe)" || die "그래픽 점검 파일(spgfx.exe)이 없어요."
@@ -28,30 +28,45 @@ cmd_gfx_probe() {
 }
 
 # GitHub 이슈에 붙일 보고서를 영어로 만들어요. 개인 정보(이메일, 사용자 이름, 홈 폴더, -Key 같은 실행 토큰, 긴 토큰)는 가려요.
+# 앱의 기록 화면에서 복사할 때도 이걸 거쳐요 (./silverctl.sh redact). 거기에는 사용자가 붙인 계정 이름이 든 명령 줄이 있어요.
 # macOS의 GPU 오류 이름은 40자가 넘어서 긴 토큰으로 가려졌어요 (이슈 #22). 앞부분이 그 이름이면 뒤에 표시(\001)를 넣어 끊고,
 # 가린 다음 표시를 지워요. 이름 뒤에 긴 토큰이 붙어 있으면 그건 그대로 가려져요.
 REDACT_MARK=$'\001'
-REDACT_SED='s/(-[Kk][Ee][Yy][=:])[^[:space:]"&;,]+/\1<hidden>/g
+REDACT_SED='s/^([$] silverctl account save ).*/\1<hidden>/
+s/(-[Kk][Ee][Yy][=:])[^[:space:]"&;,]+/\1<hidden>/g
 s/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)[^[:space:]"]+/\1<hidden>/g
 s/(([Tt][Oo][Kk][Ee][Nn]|[Tt][Ii][Cc][Kk][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ii][Gg][Nn][Aa][Tt][Uu][Rr][Ee]|[Ss][Ee][Ss][Ss][Ii][Oo][Nn][A-Za-z_]*)"?[[:space:]]*[=:][[:space:]]*"?)[^[:space:]"&;,]+/\1<hidden>/g
 s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z][A-Za-z]+/<email>/g
 s/(^|[^A-Za-z0-9+=_-])(kIOGPUCommandBufferCallbackError)/\1\2'"$REDACT_MARK"'/g
 s/[A-Za-z0-9+=_-]{40,}/<blob>/g
 s/'"$REDACT_MARK"'//g'
+# sample이 찍은 함수 이름("이름  (in 라이브러리)")도 40자가 넘는 게 많아요. 어디서 멈췄는지가 그 이름이라 같은 표시로 끊어 둬요.
 redact() {
-  R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" awk '
+  local -x LC_ALL=C   # 기록에는 글자가 아닌 바이트도 있어요: 바이트 그대로 다뤄야 awk가 경고하거나 멈추지 않아요
+  R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" R_MARK="$REDACT_MARK" awk '
     function rep(s, a, b,   i, out, ls, la) {   # 대소문자 없이 a를 b로 (정규식 아님)
       if (length(a) < 2) return s
       out = ""; la = tolower(a)
       while ((i = index(tolower(s), la)) > 0) { out = out substr(s, 1, i - 1) b; s = substr(s, i + length(a)) }
       return out s
     }
+    function keep(s,   i, n, out, w, a, m) {   # "  (in " 바로 앞의 이름만
+      if (!index(s, "  (in ")) return s
+      n = split(s, a, "  [(]in "); out = ""
+      for (i = 1; i < n; i++) {
+        match(a[i], /[A-Za-z0-9_]*$/); w = substr(a[i], RSTART); out = out substr(a[i], 1, RSTART - 1)
+        while (length(w) > 24) { out = out substr(w, 1, 24) m1; w = substr(w, 25) }
+        out = out w "  (in "
+      }
+      return out a[n]
+    }
+    BEGIN { m1 = ENVIRON["R_MARK"] }
     {
       $0 = rep($0, ENVIRON["R_HOME"], "~")
       if (length(ENVIRON["R_FULL"]) >= 2) $0 = rep($0, ENVIRON["R_FULL"], "<name>")
       u = ENVIRON["R_USER"]
       if (u != "") { $0 = rep($0, "/Users/" u, "/Users/<user>"); $0 = rep($0, "users/" u, "users/<user>"); $0 = rep($0, "users\\" u, "users\\<user>") }
-      print
+      print keep($0)
     }' | sed -E "$REDACT_SED"
 }
 # 지금 Windows 환경(C:)에 있는 게임과 공식 실행기 파일: 기록된 경로와 달라도 보이게 (이슈 #11)
@@ -68,17 +83,18 @@ exes_on_disk() {
 report_tail() { # <제목> <파일> [줄 수]
   [ -n "$2" ] && [ -f "$2" ] || return 0
   printf '\n### %s (%s)\n```\n' "$1" "$(basename "$2")"
-  tail -n "${3:-40}" "$2" | tr -d '\r' | LC_ALL=C cut -c1-400
+  tail -n "${3:-40}" "$2" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-400 || echo "(can't be read)"
   printf '```\n'
 }
-newest() { ls -t "$@" 2>/dev/null | head -1 || true; }
+newest() { local f=""; IFS= read -r f < <(exec ls -t "$@" 2>/dev/null) || true; [ -z "$f" ] || echo "$f"; }
 # 보고서 맨 앞에 넣는 짧은 요약. 앱이 GitHub 주소에 넣을 때 긴 보고서는 뒤가 잘려서 (주소 길이 제한), 원인을 찾는 데 가장
 # 쓸모 있는 것만 몇 줄씩 먼저 적어요: 메모리 지킴이 기록(하루 안의 것), 그래픽 점검의 ZERO 줄, 진단 기록에서 가장 많이
 # 되풀이된 줄, 게임 로그와 DXMT 로그의 끝. 전체는 아래 절들에 그대로 있어요.
-report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 점검 파일> <진단 기록 요약> <게임 로그> <DXMT 로그>
+report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 점검 파일> <진단 기록 요약> <게임 로그> <DXMT 로그> <멈춤 기록>
   local mq="$1" t="${2:-0}" gfx="$3" dg="$4" gl="$5" dl="$6"
   echo; echo "### Short view (a long report is cut in the GitHub link; everything is repeated in full below)"
   echo '```'
+  if [ -n "$7" ] && [ -n "$(find "$7" -mmin -1440 2>/dev/null)" ]; then freeze_short "$7"; fi
   local src=""
   if [ -n "$mq" ] && [ -f "$mq" ] && [ $(( $(date +%s) - t )) -lt 86400 ]; then
     src="$mq"
@@ -128,8 +144,8 @@ report_short() { # <메모리 보고서 파일> <그 시각 epoch> <그래픽 �
       t { if ($0 ~ /^Game process /) print; else buf[++bn] = $0 }
       END { flush() }' | LC_ALL=C cut -c1-150 || true
   fi
-  if [ -n "$gl" ] && [ -f "$gl" ]; then echo "Game log, last lines:"; tail -n 6 "$gl" | tr -d '\r' | LC_ALL=C cut -c1-170; fi
-  if [ -n "$dl" ] && [ -f "$dl" ]; then echo "DXMT log, last lines:"; tail -n 4 "$dl" | tr -d '\r' | LC_ALL=C cut -c1-170; fi
+  if [ -n "$gl" ] && [ -f "$gl" ]; then echo "Game log, last lines:"; tail -n 6 "$gl" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-170; fi
+  if [ -n "$dl" ] && [ -f "$dl" ]; then echo "DXMT log, last lines:"; tail -n 4 "$dl" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-170; fi
   echo '```'
 }
 # 문제 보고는 공개 이슈로 가요: 환경 변수는 이름만, 프록시는 있는지만 적어요 (값에 토큰이나 비밀번호가 있을 수 있어요)
@@ -143,7 +159,7 @@ report_settings() {
     { print }'
 }
 cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt를 만들고 report=<경로>를 찍어요
-  local app="" f ver gv="" hung="" aq="" mq="" mqt="" mqe=0 sl="" gfx="" ll="" gl="" dl="" dg="" dlog="" gc="" gct="" cr="" crt="" inc="" mg=""
+  local app="" f ver gv="" hung="" aq="" mq="" mqt="" mqe=0 sl="" gfx="" ll="" gl="" dl="" dg="" dlog="" gc="" gct="" cr="" crt="" inc="" mg="" fz="" fzj="" fp="" REPLY
   while [ $# -gt 0 ]; do
     case "$1" in
       --app) app="${2:-}"; shift 2 ;;
@@ -154,14 +170,21 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   [ -n "$app" ] || app="$(app_bundle_path)"
   mkdir -p "$LOG_DIR"; f="$LOG_DIR/report-$(date +%Y%m%d-%H%M%S).txt"
   if [ -n "$inc" ]; then mkdir -p "$INCIDENT_DIR"; f="$INCIDENT_DIR/report-$(date +%Y%m%d-%H%M%S)-${inc:-x}.txt"; fi
+  # 게임이 켜져 있으면 지금 어디에 서 있는지 떠요: 그림은 나오는데 입력만 안 먹는 멈춤은 감시꾼이 못 알아채요 (freeze.sh)
+  if [ -z "$inc" ] && game_up; then
+    first_line "$FREEZE_STILL"
+    ( freeze_save "$(freeze_name report)" "a problem report was made while the game was running$([ -z "$REPLY" ] || echo ', and the picture stood still')" "$(game_pid)" "$REPLY" ) >/dev/null 2>&1 & fzj=$!
+  fi
   # macOS 로그의 GPU 오류 (게임 것만이 아니라 커널의 AGX 줄도): 오래 두지 않아서 보고서를 만들 때 떠 둬요
   mg="${f%.txt}-macos-gpu.log"; macos_gpu_log 45 > "$mg" 2>/dev/null || true
   [ -s "$mg" ] || rm -f "$mg"
+  if [ -n "$fzj" ]; then wait "$fzj" || missed "record where the game stands for the report"; fi
+  fz="$(freeze_files 1)"
   ver="?"; [ -n "$app" ] && ver="$(plist_get "$app" CFBundleShortVersionString)"
   gv="$(game_version)"
-  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG")"
+  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG" 2>/dev/null || true)"
   if [ -f "$MEMQUIT_FLAG" ]; then
-    read -r mqe _ mq < "$MEMQUIT_FLAG" || true; mqt="$(date -r "$mqe" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
+    read -r mqe _ mq 2>/dev/null < "$MEMQUIT_FLAG" || true; mqt="$(date -r "$mqe" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
     [[ "$mqe" =~ ^[0-9]+$ ]] || mqe=0
   fi
   # 그래픽 점검: 게임이 꺼져 있고 Wine이 준비돼 있으면 지금 한 번 돌려요 (몇 초, 길어야 40초). 아니면 가장 최근 것을 써요.
@@ -170,17 +193,18 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   if [ -z "$inc" ] && ! game_up && [ -x "$WINE_DIR/bin/wine" ] && [ -d "$DRIVE_C" ] && gfx_probe_exe >/dev/null; then
     if [ -z "$gfx" ] || [ -n "$(find "$gfx" -mmin +1440 2>/dev/null)" ] ||
        ! head -n 1 "$gfx" | grep -F "engine=$(engine_current) runtime=$(runtime_active) " >/dev/null; then
-      ( cmd_gfx_probe ) >/dev/null 2>&1 || true
+      ( cmd_gfx_probe ) >/dev/null 2>&1 || missed "run the graphics check for the report"
     fi
   fi
   gfx="$(newest "$LOG_DIR"/gfx-probe-*.txt)"; ll="$(newest "$LOG_DIR"/launcher-*.log)"
   gl="$(game_log)"; dl="$(newest "$LOG_DIR"/SilverPalaceClient*_d3d11.log)"
   dlog="$(diag_log_pick)"; [ -n "$dlog" ] || dlog="$ll"
   dg="$(wine_log_digest "$dlog" 60 2>/dev/null || true)"
-  if [ -f "$GPUCRASH_FLAG" ]; then read -r gct _ _ gc < "$GPUCRASH_FLAG" || true; gct="$(date -r "$gct" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
-  if [ -f "$CRASH_FLAG" ]; then read -r crt cr < "$CRASH_FLAG" || true; crt="$(date -r "$crt" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
-  [ -f "$AUTOQUIT_FLAG" ] && aq="$(date -r "$(cat "$AUTOQUIT_FLAG")" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
+  if [ -f "$GPUCRASH_FLAG" ]; then read -r gct _ _ gc 2>/dev/null < "$GPUCRASH_FLAG" || true; gct="$(date -r "$gct" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
+  if [ -f "$CRASH_FLAG" ]; then read -r crt cr 2>/dev/null < "$CRASH_FLAG" || true; crt="$(date -r "$crt" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
+  [ -f "$AUTOQUIT_FLAG" ] && aq="$(date -r "$(cat "$AUTOQUIT_FLAG" 2>/dev/null)" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
   {
+    set +e   # 한 칸을 못 읽어도(권한, 고장 난 디스크) 나머지는 다 적어요: 여기서 멈추면 그 뒤가 통째로 빠지고 zip도 안 만들어졌어요
     # 무슨 일이 있었는지, 다시 생기게 하는 법, 언제는 앱의 문제 보고 창이 GitHub 이슈 양식(.github/ISSUE_TEMPLATE/bug_report.yml)
     # 칸으로 따로 물어요. 이 파일은 그 양식의 'Launcher report' 칸에 들어가요.
     if [ -n "$inc" ]; then echo "### Incident: $inc at $(date '+%Y-%m-%d %H:%M:%S %z') (saved by the launcher right when it happened)"; echo; fi
@@ -202,11 +226,13 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Data folder: $([ -L "$APP_HOME" ] && echo "moved ($(fs_type "$(home_real)"))" || echo default)"
     echo "- Settings: $(report_settings | tr '\n' ' ')"
     echo "- Main display: ${SILVER_DISPLAY:-unknown} (points@scale), Wine Retina mode: $(retina_yn)"
+    echo "- Below the notch: notch_fit=$(setting notch_fit), $(b="$(notch_bin)" && timed 5 "$b" info 2>/dev/null || echo "can't tell"), switched now: $(notch_on && echo yes || echo no)"
     echo "- Default browser (game login opens there): ${SILVER_BROWSER:-unknown}"
     echo
     echo "### State"
     echo "- Game running: $(game_up && echo yes || echo no), official launcher running: $(launcher_up && echo yes || echo no)"
     echo "- Hang detected: $(if [ -n "$hung" ]; then echo "yes, see $(basename "$hung")"; else echo no; fi)"
+    echo "- Freeze records: $(if [ -n "$fz" ]; then echo "$(freeze_files 99 | wc -l | tr -d ' '), newest $(basename "$fz")"; else echo none; fi), picture standing still now: $([ -f "$FREEZE_STILL" ] && game_up && echo yes || echo no)"
     echo "- GPU stall now (macOS ignores the game's GPU work, screen frozen): $([ -f "$GPUSTALL_FLAG" ] && game_up && echo "yes, since $(date -r "$(cat "$GPUSTALL_FLAG")" '+%H:%M:%S' 2>/dev/null || echo '?')" || echo no)"
     if [ -s "$GPU_LIVE" ]; then echo "- macOS GPU errors of the last game: $(LC_ALL=C grep -aoE 'kIOGPUCommandBufferCallbackError[A-Za-z]+' "$GPU_LIVE" | sort | uniq -c | awk '{printf "%s%s x%s", (NR > 1 ? ", " : ""), $2, $1}')"; fi
     if [ -s "$GPU_LIVE" ] && LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE"; then echo "- D3DMetal faults of the last game: $(LC_ALL=C grep -a '\[D3DMetal[]:]' "$GPU_LIVE" | head -n 3 | LC_ALL=C sed 's/.*\[D3DMetal[]:][^]]*\] *//' | LC_ALL=C cut -c1-160 | paste -sd '|' -)"; fi
@@ -217,13 +243,20 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     echo "- Crash record (macOS crash report or Unreal crash folder at the end of a game): $(if [ -n "$cr" ]; then echo "last at ${crt:-?}, see $(basename "$cr")"; else echo never; fi)"
     echo "- Memory guard: $(if [ -n "$mq" ]; then echo "last quit a game with no window at ${mqt:-?}, see $(basename "$mq")"; else echo "never quit a game"; fi)"
     if [ -s "$MEMLOW_FLAG" ]; then echo "- Mac memory ran low while playing (last game): $(awk 'NR == 1 { print $1 }' "$MEMLOW_FLAG" | { read -r t; date -r "$t" '+%H:%M:%S' 2>/dev/null || echo "$t"; }), game $(awk 'NR == 1 { print $2 }' "$MEMLOW_FLAG") MB"; fi
+    if [ -s "$MEMBIG_FLAG" ]; then echo "- The game got very big (last game): $(awk 'NR == 1 { print $1 }' "$MEMBIG_FLAG" | { read -r t; date -r "$t" '+%H:%M:%S' 2>/dev/null || echo "$t"; }), $(awk 'NR == 1 { print $2 }' "$MEMBIG_FLAG") MB"; fi
     echo "- Memory now: $(cmd_memory --short | grep -E '^(guard|mac_mb|pressure|wine_procs|wine_mb|game_mb)=' | tr '\n' ' ')"
-    echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
+    echo "- Download: $(cmd_download_status 2>/dev/null | awk -F= '$1=="state" || $1=="gb" || ($1=="from" || $1=="target") && $2 != "" || $1=="last_result" {printf "%s=%s ", $1, $2}')"
     perf_report
-    report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl"
+    report_short "$mq" "$mqe" "$gfx" "$dg" "$gl" "$dl" "$fz"
     if [ -s "$mg" ]; then report_tail "macOS GPU errors, last 45 min (kernel AGX lines and the game's Metal errors; counts first)" "$mg" 60; fi
+    report_tail "Download history (old version -> new version, size)" "$DL_HISTORY" 20
     report_tail "Setup history (making the Windows environment)" "$SETUP_LOG" 60
+    report_tail "Steps that failed while the launcher went on" "$SOFT_ERRORS" 25
     report_tail "Hang report" "$hung" 30
+    while IFS= read -r fp; do   # 가장 새 것 둘 (긴 sample은 zip에만)
+      [ -n "$fp" ] || continue
+      printf '\n### Where the game stood when it froze (%s)\n```\n' "$(basename "$fp")"; freeze_brief "$fp" | LC_ALL=C cut -c1-900; printf '```\n'
+    done <<< "$(freeze_files 2)"
     report_tail "GPU hang report" "$gc" 100
     report_tail "Crash record" "$cr" 80
     report_tail "Memory guard report" "$mq" 120
@@ -236,7 +269,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     if [ -z "$dg" ] || [ "$dlog" != "$ll" ]; then report_tail "Official launcher log" "$ll" 20; fi   # 진단 기록이면 아래 요약이 대신해요
     # 실버 와인이 스스로 남기는 줄 (silver-dxmt-vram: 그래픽 메모리 값, silver-tzpoll: …). 게임은 공식 실행기의 자식이라
     # 이 줄들은 실행기 로그에 찍혀요. 로그 끝에 없을 수 있어서 따로 뽑아요 (같은 줄은 한 번만, 12줄까지).
-    sl="$(grep -aE 'silver-[a-z-]+:' "$dlog" 2>/dev/null | tr -d '\r' | LC_ALL=C cut -c1-300 | awk '!seen[$0]++ && ++n <= 12' || true)"
+    sl="$(grep -aE 'silver-[a-z-]+:' "$dlog" 2>/dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-300 | awk '!seen[$0]++ && ++n <= 12' || true)"
     if [ -n "$sl" ]; then printf '\n### Silver Wine notes in the official launcher log\n```\n%s\n```\n' "$sl"; fi
     report_tail "Game log" "$gl" 60
     report_tail "FSR frame generation -> MetalFX bridge log (fsr_metalfx)" "$LOG_DIR/fsrmfx.log" 30
@@ -250,10 +283,11 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     if [ -n "$gfx" ] && [ -f "$gfx" ]; then report_tail "Graphics check-up (./silverctl.sh gfx-probe)" "$gfx" 120; fi
     if [ -n "$dg" ]; then
       printf '\n### Diagnostic log (%s)\n```\n%s\n```\n' "$(basename "$dlog")" "$dg"
-      printf '\n### Diagnostic log, first lines\n```\n'; head -n 40 "$dlog" | tr -d '\r' | LC_ALL=C cut -c1-220; printf '```\n'
+      printf '\n### Diagnostic log, first lines\n```\n'; head -n 40 "$dlog" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-220; printf '```\n'
     fi
     report_tail "DXMT log" "$dl" 30
     report_tail "DXMT DXGI log" "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)" 20
+    true
   } 2>/dev/null | redact > "$f"
   echo "report=$f"
   local z; if z="$(REPORT_MG="$mg" report_zip "$f" "$hung" "$gc" "$mq" "$gfx" "$ll" "$dlog" "$gl" "$dl")"; then echo "report_zip=$z"; fi
@@ -265,7 +299,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
 INCIDENT_DIR="$LOG_DIR/incidents"
 INCIDENT_KEEP=10
 incident_capture() { # <종류>
-  ( cmd_report --incident "$1" ) >/dev/null 2>&1 || true
+  ( cmd_report --incident "$1" ) >/dev/null 2>&1 || missed "save a report of the $1"
 }
 incidents_prune() {
   local z
@@ -336,11 +370,11 @@ cmd_report_upload() { # <zip> [<한 줄 설명>]
 # 끝 REPORT_ZIP_LINES줄만 넣고, 그래도 크면 줄 수를 줄여서 다시 만들어요.
 REPORT_ZIP_LINES=20000
 REPORT_ZIP_MAX=24000000
-report_zip_add() { # <파일> [이름]  끝 $n줄을 가려서 $d/report/logs/에 넣어요 (report_zip 안에서만, UTF-16 로그도 읽히게 NUL은 지워요)
+report_zip_add() { # <파일> [이름] [head]  끝(head면 앞) $n줄을 가려서 $d/report/logs/에 넣어요 (report_zip 안에서만, UTF-16 로그도 읽히게 NUL은 지워요)
   [ -n "$1" ] && [ -f "$1" ] || return 0
   local name="${2:-$(basename "$1")}"
   [ ! -e "$d/report/logs/$name" ] || return 0
-  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | tail -n "$n" | LC_ALL=C redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
+  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
 }
 report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래픽 점검> <실행기 로그> <진단 로그> <게임 로그> <DXMT 로그>  zip 경로를 찍어요
   local f="$1" d z n="$REPORT_ZIP_LINES" p crash
@@ -349,11 +383,12 @@ report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래
   crash="$(ue_crash_globs | while IFS= read -r p; do echo "$(stat -f%m "$p" 2>/dev/null || echo 0) $p"; done | sort -rn | head -n 1 | cut -d' ' -f2-)"
   while :; do
     rm -rf "${d:?}/report"; mkdir -p "$d/report/logs"
-    cp "$f" "$d/report/report.txt"
+    cp "$f" "$d/report/report.txt" || { rm -rf "$d"; return 1; }
     report_zip_add "$6"; report_zip_add "$7"
     while IFS= read -r p; do report_zip_add "$p"; done < <(ls -t "$LOG_DIR"/launcher-*.log 2>/dev/null | head -n 2; ls -t "$LOG_DIR"/play-*.log 2>/dev/null | head -n 3)
     [ -z "$8" ] || report_zip_add "$8" "game-$(basename "$8")"
-    report_zip_add "$LOG_DIR/fsrmfx.log"
+    report_zip_add "$LOG_DIR/fsrmfx.log"; report_zip_add "$SOFT_ERRORS"
+    while IFS= read -r p; do report_zip_add "$p" "" head; done <<< "$(freeze_files 4)"
     report_zip_add "$2"; report_zip_add "$3"; report_zip_add "$4"; report_zip_add "$5"
     report_zip_add "$9"; report_zip_add "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)"
     report_zip_add "$PERF_SERIES" perf-series.txt; report_zip_add "$PERF_SERIES.prev" perf-series-before.txt

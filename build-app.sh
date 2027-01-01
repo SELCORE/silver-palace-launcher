@@ -16,11 +16,17 @@ esac
 # .noindex: macOS leaves such a folder out of Spotlight and Launch Services. in plain build/ every old clone added one more
 # launcher to the search results.
 APP="build/app.noindex/$APP_NAME.app"
-SWIFT_STRICT=() C_STRICT=(); if [ "${STRICT:-0}" = 1 ]; then SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror); fi
+SWIFT_STRICT=() C_STRICT=()
+if [ "${STRICT:-0}" = 1 ]; then
+  SWIFT_STRICT=(-warnings-as-errors) C_STRICT=(-Werror)
+  # the texts the app really looks up, straight from the compiler (checked right after the build)
+  rm -rf build/strings; mkdir -p build/strings; SWIFT_STRICT+=(-emit-localized-strings -emit-localized-strings-path "$PWD/build/strings")
+fi
 rm -rf "$APP" "build/$APP_NAME.app"   # lint: ok visible-app the second one is where older versions of this script put it
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc ${SWIFT_STRICT[@]+"${SWIFT_STRICT[@]}"} -O -parse-as-library -target arm64-apple-macos14.0 \
   -o "$APP/Contents/MacOS/SilverPalaceLauncher" app/*.swift
+if [ "${STRICT:-0}" = 1 ]; then python3 app/Localization/check-strings.py --compiled build/strings; fi
 cp silverctl.sh "$APP/Contents/Resources/silverctl.sh"; chmod +x "$APP/Contents/Resources/silverctl.sh"
 app/licenses.sh "$APP/Contents/Resources/licenses"
 cp update-finish.sh "$APP/Contents/Resources/update-finish.sh"
@@ -38,6 +44,12 @@ clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fno-objc-arc -dynamiclib -arch 
 # spsensors: CPU/GPU power (IOReport) and temperature (SMC) every 10 s while the game runs, no admin password (perf-series, main screen)
 clang -O2 -Wall -arch arm64 -mmacosx-version-min=14.0 -framework IOKit -framework CoreFoundation \
   -o "$APP/Contents/Resources/spsensors" app/spsensors.c
+# spdiscord: runs next to the game as silverpalace.exe so Discord notices the game
+clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fobjc-arc -arch arm64 -mmacosx-version-min=14.0 -framework AppKit \
+  -o "$APP/Contents/Resources/spdiscord" app/spdiscord.m
+# spnotch: switches the screen to the mode below the notch while the game runs (setting notch_fit)
+clang ${C_STRICT[@]+"${C_STRICT[@]}"} -O2 -Wall -fobjc-arc -arch arm64 -mmacosx-version-min=14.0 -framework AppKit \
+  -o "$APP/Contents/Resources/spnotch" app/spnotch.m
 # Translations: app/Localization/<code>.lproj (Localizable.strings for the UI; the app name stays English)
 for d in app/Localization/*.lproj; do [ -d "$d" ] && ditto "$d" "$APP/Contents/Resources/$(basename "$d")"; done
 # spwin.exe: Win32 helper run inside Wine that hides the official launcher window (needs mingw-w64: brew install mingw-w64)

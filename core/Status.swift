@@ -57,6 +57,7 @@ func status(_ facts: Facts, home: Home, settings: Settings) throws -> Report {
     out.put("auto_quit_at", play.autoQuitAt)
     out.put("mem_quit", play.memoryQuit)
     out.put("mem_low", play.memoryLow)
+    out.put("mem_big", play.memoryBig)
     out.put("gpu_crash", play.gpuCrash)
     out.put("gpu_hangs", play.gpuHangs)
     out.put("metal4_reset", play.metal4ResetAt)
@@ -73,11 +74,7 @@ func status(_ facts: Facts, home: Home, settings: Settings) throws -> Report {
     out.put("shader_warm_due", try facts.flag("shader_warm_due"))
     out.put("shader_warm_running", try facts.flag("shader_warm_running"))
 
-    let time = Playtime(play)
-    out.put("playtime_total", time.total)
-    out.put("playtime_today", time.today)
-    out.put("playtime_week", time.week)
-    out.put("playtime_sessions", time.sessions)
+    Playtime(play).write(to: &out)
     RecentGames(play.folder / "fps-history").write(to: &out)
     return out
 }

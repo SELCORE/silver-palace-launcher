@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · **Português (Brasil)** · [Bahasa Indonesia](FAQ.id.md)
 
-Procure o seu problema. Cada resposta traz a causa, a solução e o ajuste certo (launcher 0.5.0). Abra os ajustes com o botão **Ajustes** na tela principal ou com ⌘,. São sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, e **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Não sabe por onde começar? Aperte **Solução de problemas > Corrigir automaticamente** e depois **Só verificar**. Se não resolver, relate o problema ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
+Procure o seu problema. Cada resposta traz a causa, a solução e o ajuste certo (launcher 0.5.0). Abra os ajustes com o botão **Ajustes** na tela principal ou com ⌘,. São sete abas: **Geral**, **Gráficos**, **Jogo** e **Espaço** para o dia a dia, e **Solução de problemas**, **Avançado** e **Experimental** para resolver problemas. Os ajustes pouco usados ficam recolhidos em uma linha, clique para abrir. Não sabe por onde começar? Aperte **Solução de problemas > Corrigir automaticamente** e depois **Só verificar**. Se não resolver, relate o problema ou pergunte no [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Antes de começar](#antes-de-começar) (9)
 - [Instalação e download](#instalação-e-download) (18)
@@ -35,7 +35,7 @@ Para diminuir o risco, não mexa na aba **Experimental**. Ray tracing, MetalFX p
 
 - **Chip**: só Apple Silicon (M1 ou mais novo). Macs com Intel não funcionam.
 - **macOS**: o 27 é o recomendado. Também está confirmado que o jogo abre do 26.6 em diante. No 26.2 e no 15.5 a janela do jogo nunca apareceu. Do 26.3 ao 26.5 ainda não há relatos. O launcher em si abre a partir do macOS 14.
-- **Memória**: 16 GB ou mais é o recomendado. Não há relatos com 8 GB, deve ficar bem apertado.
+- **Memória**: o mínimo é 16 GB. Com 8 GB é muito difícil jogar: em um M2 com 8 GB, uma pessoa teve só cerca de 1 a 10 FPS, mesmo com **Máquinas modestas** ligado e os gráficos no mínimo.
 - **Espaço livre**: cerca de 124 GB para o primeiro download, mais alguns GB para o Wine e o ambiente Windows.
 - **Rosetta 2**: obrigatório.
 
@@ -199,7 +199,7 @@ O espaço livre era lido errado em caminhos de discos externos. Foi corrigido no
 O launcher perdeu o lugar onde o jogo está. Antes de baixar de novo, tente nesta ordem. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Se usa disco externo, confira se está conectado
-- Aperte **Avançado > Encontrar o jogo > Procurar novamente** (com o launcher aberto ele também procura sozinho a cada 30 segundos)
+- Aperte **Jogo > Encontrar o jogo > Procurar novamente** (com o launcher aberto ele também procura sozinho a cada 30 segundos)
 - No mesmo lugar, escolha o programa do jogo com **Escolher executáveis manualmente**
 - Se a pasta do jogo está em outro lugar, use **Jogo > Importar pasta do jogo…**
 
@@ -225,11 +225,11 @@ Se nada disso ajudar, baixe o dmg e substitua o app no Aplicativos. O jogo e os 
 
 ### 30. A versão nova está com problema. Posso voltar?
 
-Pode, a versão de antes da atualização fica guardada. Aperte o botão de voltar na parte de atualização do launcher, na aba **Geral**. Se você nunca atualizou pelo app, o botão não aparece. Depois conte o que estava errado para a gente corrigir.
+Pode, a versão de antes da atualização fica guardada. Aperte o botão com a versão em **Solução de problemas > Voltar para uma versão anterior**. Se você nunca atualizou pelo app, o botão não aparece. Depois conte o que estava errado para a gente corrigir.
 
 ### 31. Como os patches do jogo são instalados?
 
-Aperte **Jogar**. O launcher oficial procura um patch e baixa. Quando terminar, aperte **Jogar** de novo. Para olhar antes, aperte **Verificar atualizações do jogo** na tela principal.
+Aperte **Jogar**. O launcher oficial procura um patch e baixa. Quando terminar, aperte **Jogar** de novo. Para olhar antes, aperte **Atualizar tudo** na tela principal.
 
 Com **Avançado > Início do jogo e launcher oficial > Procurar patches do jogo automaticamente** ligado (padrão), ele também verifica e baixa a cada 6 horas enquanto a janela está fechada, o launcher está na barra de menus e o Mac está na tomada.
 
@@ -302,7 +302,7 @@ Ainda estamos procurando a causa exata.
 ### 44. O jogo fecha logo depois de abrir
 
 - Atualize o launcher para a 0.4.6 ou mais nova. Antes, o ray tracing podia continuar ligado nos ajustes do jogo mesmo desligado no launcher, e o jogo caía em menos de um minuto. Já foi corrigido.
-- Ligue **Solução de problemas > Modo para Macs mais fracos** e tente de novo. Se funcionar, a causa é um ajuste gráfico.
+- Escolha **Máquinas modestas** em **Gráficos > Modo de desempenho** e tente de novo. Se funcionar, a causa é um ajuste gráfico.
 - Se você escreveu algo em **Avançado > Variáveis de ambiente**, apague.
 - Se continuar fechando, relate o problema logo em seguida. Assim vão junto os dados da sua última sessão.
 
@@ -412,19 +412,20 @@ Tente um de cada vez, começando pelo que mais ajuda.
 - Jogue mais algumas vezes. No começo fica lento por causa da criação dos shaders.
 - Desligue **Gráficos > Tela > Resolução Retina (mais nítida, porém mais pesada)**
 - Use um upscaler no jogo (DLSS, TSR, FSR) com qualidade Equilibrado ou Desempenho
-- Aperte **Equilibrado** ou **Silencioso** em **Gráficos > Gráficos do jogo**
+- Aperte **Equilibrado** ou **Silencioso** em **Gráficos > Modo de desempenho**
 - No jogo, baixe a névoa volumétrica, a iluminação e as sombras
 - Ligue na tomada, tire do modo de pouca energia e feche apps pesados como o navegador
 
 ### 63. O que os botões Silencioso, Equilibrado e Desempenho mudam?
 
-Só o limite de FPS e o nível de qualidade no arquivo de ajustes do jogo. Resolução, anti-aliasing e geração de quadros não mudam.
+Os três primeiros mudam só o limite de FPS e o nível de qualidade no arquivo de ajustes do jogo. Resolução, anti-aliasing e geração de quadros não mudam. **Máquinas modestas** também desliga recursos pesados como MetalFX e ray tracing.
 
 - **Silencioso**: 60 FPS, qualidade baixa. Bom para as ventoinhas e a bateria.
-- **Equilibrado**: 60 FPS, qualidade média
-- **Desempenho**: 120 FPS, qualidade alta
+- **Equilibrado**: 60 FPS, qualidade média. Muda para “Silencioso” ao iniciar na bateria.
+- **Desempenho**: 120 FPS, qualidade alta. Muda para “Silencioso” ao iniciar na bateria.
+- **Máquinas modestas**: 60 FPS, qualidade baixa. Recursos pesados desligados, com o Wine leve.
 
-Se os botões estão cinza, o jogo está aberto ou ainda não existe arquivo de ajustes. Abra o jogo uma vez, feche e tente de novo. Os ajustes antigos ficam salvos, e **Voltar** logo abaixo traz de volta.
+Se os botões estão cinza, o jogo está aberto. Feche e aperte de novo. Se o jogo nunca foi aberto, os gráficos entram na segunda vez. Os ajustes antigos do jogo ficam salvos, e **Voltar** logo abaixo traz de volta. Se você mudou coisas em separado e não é nenhum dos quatro, nenhum botão fica aceso e a linha abaixo diz o que está diferente.
 
 ### 64. Como vejo os FPS?
 
@@ -475,7 +476,7 @@ Depois de congelar, esperar não resolve. Use **Forçar encerramento**.
 
 ### 72. As cutscenes travam ou a imagem fica quebrada
 
-Primeiro ligue **Solução de problemas > Modo para Macs mais fracos**. Esse botão sozinho desliga Metal 4, MetalFX, ray tracing e a geração de quadros FSR, diminui a memória gráfica, coloca os gráficos do jogo em **Silencioso** e escolhe o Wine leve. Ao desligar, seus ajustes voltam.
+Primeiro escolha **Máquinas modestas** em **Gráficos > Modo de desempenho**. Um toque desliga Metal 4, MetalFX, ray tracing e a geração de quadros FSR, diminui a memória gráfica, deixa os gráficos do jogo como em **Silencioso** e usa o Wine leve. **Voltar aos ajustes de antes de “Máquinas modestas”** traz seus ajustes de volta.
 
 Se melhorar, ligue uma coisa de cada vez para achar a causa.
 
@@ -491,7 +492,7 @@ Desligue **Resolução Retina (mais nítida, porém mais pesada)**. Quando a esc
 
 ### 75. O notch do MacBook cobre o topo do jogo
 
-A tela cheia também usa a área ao lado do notch. O launcher ainda não tem um ajuste para deixar a imagem abaixo dele. Se incomodar, use o modo janela no jogo.
+A tela cheia também usa a área ao lado do notch. Ligue **Gráficos > Tela > Mostrar o jogo abaixo do notch** nos ajustes e reinicie o jogo. As faixas ao lado do notch ficam pretas enquanto você joga, e a tela volta ao normal quando o jogo fecha. A opção só aparece em Macs com notch.
 
 ### 76. Dá para usar ray tracing?
 
@@ -595,13 +596,13 @@ Nos ajustes do jogo. O launcher não mexe nas vozes. Ao escolher uma nova, o jog
 
 É normal quando o jogo usa toda a GPU, mas dá para baixar bastante. No Mac do desenvolvedor, as ventoinhas ficaram quietas depois de limitar a 60 FPS, desligar a geração de quadros e deixar o modo de energia no Automático.
 
-- Aperte **Silencioso** em **Gráficos > Gráficos do jogo**, ou coloque o limite de FPS do jogo em 60
+- Aperte **Silencioso** em **Gráficos > Modo de desempenho**, ou coloque o limite de FPS do jogo em 60
 - Em **Ajustes do Sistema > Bateria**, mude o modo de energia de alta potência para Automático
 - Deixe **Avançado > Início do jogo e launcher oficial > Fechar o launcher oficial quando a janela do jogo abrir** ligado. Senão o launcher oficial fica ocupando um núcleo da CPU
 
 ### 96. Quero jogar mais tempo na bateria
 
-Ligue **Gráficos > Gráficos do jogo > Usar “Silencioso” na bateria**. Abrindo na bateria, ele usa 60 FPS e qualidade baixa. Abrindo na tomada, seus ajustes voltam. Tirar da tomada no meio do jogo não muda na hora. Diminuir o brilho também ajuda.
+Ligue **Gráficos > Modo de desempenho > Usar “Silencioso” na bateria**. Abrindo na bateria, ele usa 60 FPS e qualidade baixa. Abrindo na tomada, seus ajustes voltam. Tirar da tomada no meio do jogo não muda na hora. Diminuir o brilho também ajuda.
 
 ### 97. 16 GB de memória ou menos, e engasga ou fecha
 
@@ -610,7 +611,7 @@ Ligue **Gráficos > Gráficos do jogo > Usar “Silencioso” na bateria**. Abri
 - Baixe a qualidade das texturas no jogo
 - Desligue **Resolução Retina (mais nítida, porém mais pesada)**
 
-Para fazer tudo de uma vez, ligue **Solução de problemas > Modo para Macs mais fracos**.
+Para fazer tudo de uma vez, escolha **Máquinas modestas** em **Gráficos > Modo de desempenho**.
 
 ### 98. Quanto mais eu jogo, mais lento fica
 
@@ -622,7 +623,7 @@ O relatório traz memória, CPU e FPS de cada minuto da última sessão, então 
 
 ### 99. O que muda no Wine leve?
 
-Ele tira partes que o jogo quase não usa. Escolha em **Avançado** > Wine > **Tipo**. O download tem cerca de 56 MB (o normal, uns 295 MB) e economiza cerca de 1 GB de disco. Não aumenta os FPS. Se der problema, volte para **Padrão** quando quiser. O jogo e o login continuam.
+Ele tira partes que o jogo quase não usa. Escolha em **Gráficos > Modo de desempenho > Escolher em separado > Tipo de Wine**. O download tem cerca de 56 MB (o normal, uns 295 MB) e economiza cerca de 1 GB de disco. Não aumenta os FPS. Se der problema, volte para **Padrão** quando quiser. O jogo e o login continuam.
 
 ### 100. Devo usar o Modo de Jogo do macOS?
 

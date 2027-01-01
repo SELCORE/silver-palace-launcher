@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · **Français** · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Cherche ton problème. Chaque réponse donne la cause, la solution et le réglage concerné (lanceur 0.5.0). Ouvre les réglages avec le bouton **Réglages** de l'écran principal ou ⌘,. Il y a sept onglets : **Général**, **Graphismes**, **Jeu** et **Stockage** pour tous les jours, **Dépannage**, **Avancé** et **Expérimental** pour le dépannage. Tu ne sais pas par où commencer ? Appuie sur **Dépannage > Réparer automatiquement**, puis sur **Vérifier seulement**. Si ça ne suffit pas, signale le problème ou demande sur [Discord](https://discord.gg/y9mxJv2ctT).
+Cherche ton problème. Chaque réponse donne la cause, la solution et le réglage concerné (lanceur 0.5.0). Ouvre les réglages avec le bouton **Réglages** de l'écran principal ou ⌘,. Il y a sept onglets : **Général**, **Graphismes**, **Jeu** et **Stockage** pour tous les jours, **Dépannage**, **Avancé** et **Expérimental** pour le dépannage. Les réglages peu utilisés sont repliés sur une ligne, clique dessus pour les ouvrir. Tu ne sais pas par où commencer ? Appuie sur **Dépannage > Réparer automatiquement**, puis sur **Vérifier seulement**. Si ça ne suffit pas, signale le problème ou demande sur [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Avant de commencer](#avant-de-commencer) (9)
 - [Installation et téléchargement](#installation-et-téléchargement) (18)
@@ -35,7 +35,7 @@ Pour limiter le risque, ne touche pas à l'onglet **Expérimental**. Le ray trac
 
 - **Puce** : Apple Silicon uniquement (M1 ou plus récent). Les Mac Intel ne marchent pas.
 - **macOS** : 27 est recommandé. Le jeu démarre aussi à partir de 26.6, c'est confirmé. Sous 26.2 et 15.5, la fenêtre du jeu n'est jamais apparue. Aucun retour pour 26.3 à 26.5. Le lanceur lui-même s'ouvre à partir de macOS 14.
-- **Mémoire** : 16 Go ou plus recommandés. Aucun retour avec 8 Go, ce sera sûrement très juste.
+- **Mémoire** : 16 Go minimum. Avec 8 Go, le jeu est difficilement jouable : sur un M2 avec 8 Go, quelqu'un n'a eu qu'environ 1 à 10 FPS, même avec **Configuration modeste** activé et les graphismes au plus bas.
 - **Espace libre** : environ 124 Go pour le premier téléchargement, plus quelques Go pour Wine et l'environnement Windows.
 - **Rosetta 2** : indispensable.
 
@@ -199,7 +199,7 @@ L'espace libre était mal lu pour les chemins de disques externes. C'est corrig�
 Le lanceur ne sait plus où est le jeu. Avant de retélécharger, essaie dans cet ordre. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Avec un disque externe, vérifie qu'il est branché
-- Appuie sur **Avancé > Trouver le jeu > Rechercher à nouveau** (il cherche aussi tout seul toutes les 30 secondes tant qu'il est ouvert)
+- Appuie sur **Jeu > Trouver le jeu > Rechercher à nouveau** (il cherche aussi tout seul toutes les 30 secondes tant qu'il est ouvert)
 - Au même endroit, choisis le programme du jeu avec **Choisir les exécutables manuellement**
 - Si le dossier du jeu est ailleurs, utilise **Jeu > Importer un dossier du jeu…**
 
@@ -225,11 +225,11 @@ Toujours rien ? Télécharge le dmg et remplace l'app dans Applications. Ton jeu
 
 ### 30. La nouvelle version pose problème. Je peux revenir en arrière ?
 
-Oui, la version d'avant la mise à jour est conservée. Appuie sur le bouton de retour dans la partie mise à jour du lanceur de l'onglet **Général**. Si tu n'as jamais fait de mise à jour depuis l'app, le bouton n'apparaît pas. Ensuite, signale ce qui n'allait pas pour qu'on puisse le corriger.
+Oui, la version d'avant la mise à jour est conservée. Appuie sur le bouton avec la version dans **Dépannage > Revenir à une version précédente**. Si tu n'as jamais fait de mise à jour depuis l'app, le bouton n'apparaît pas. Ensuite, signale ce qui n'allait pas pour qu'on puisse le corriger.
 
 ### 31. Comment s'installent les patchs du jeu ?
 
-Appuie sur **Jouer**. Le lanceur officiel cherche un patch et le télécharge. Une fois fini, appuie encore sur **Jouer**. Pour vérifier à l'avance, utilise **Rechercher des mises à jour du jeu** sur l'écran principal.
+Appuie sur **Jouer**. Le lanceur officiel cherche un patch et le télécharge. Une fois fini, appuie encore sur **Jouer**. Pour vérifier à l'avance, utilise **Tout mettre à jour** sur l'écran principal.
 
 Si **Avancé > Lancement du jeu et lanceur officiel > Rechercher les correctifs du jeu automatiquement** est activé (par défaut), il vérifie et télécharge aussi toutes les 6 heures quand la fenêtre est fermée, que le lanceur est dans la barre des menus et que le Mac est branché.
 
@@ -302,7 +302,7 @@ On cherche encore la cause exacte.
 ### 44. Le jeu se ferme peu après le lancement
 
 - Mets le lanceur à jour en 0.4.6 ou plus. Avant, le ray tracing pouvait rester activé dans les réglages du jeu même coupé dans le lanceur, et le jeu plantait en moins d'une minute. C'est corrigé.
-- Active **Dépannage > Mode basse config** et réessaie. Si ça marche, un réglage graphique est en cause.
+- Choisis **Configuration modeste** dans **Graphismes > Mode de performances** et réessaie. Si ça marche, un réglage graphique est en cause.
 - Si tu as écrit quelque chose dans **Avancé > Variables d'environnement**, vide le champ.
 - S'il se ferme encore, signale le problème juste après. Le rapport contiendra les données de ta dernière session.
 
@@ -412,19 +412,20 @@ Essaie une chose à la fois, en commençant par la plus efficace.
 - Joue encore quelques fois. Au début, la création des shaders ralentit tout.
 - Désactive **Graphismes > Affichage > Résolution Retina (plus net mais plus lourd)**
 - Utilise un upscaler dans le jeu (DLSS, TSR, FSR) en qualité Équilibré ou Performance
-- Appuie sur **Équilibré** ou **Silencieux** dans **Graphismes > Graphismes du jeu**
+- Appuie sur **Équilibré** ou **Silencieux** dans **Graphismes > Mode de performances**
 - Dans le jeu, baisse le brouillard volumétrique, l'éclairage et les ombres
 - Branche le Mac, coupe le mode économie d'énergie et ferme les apps lourdes comme le navigateur
 
 ### 63. Que changent les boutons Silencieux, Équilibré et Performances ?
 
-Seulement la limite de FPS et le niveau de qualité dans le fichier de réglages du jeu. La résolution, l'anticrénelage et la génération d'images ne changent pas.
+Les trois premiers ne changent que la limite de FPS et le niveau de qualité dans le fichier de réglages du jeu. La résolution, l'anticrénelage et la génération d'images ne changent pas. **Configuration modeste** coupe aussi les fonctions lourdes comme MetalFX et le ray tracing.
 
 - **Silencieux** : 60 FPS, qualité basse. Bien pour les ventilateurs et la batterie.
-- **Équilibré** : 60 FPS, qualité moyenne
-- **Performances** : 120 FPS, qualité haute
+- **Équilibré** : 60 FPS, qualité moyenne. Passe à « Silencieux » au lancement sur batterie.
+- **Performances** : 120 FPS, qualité haute. Passe à « Silencieux » au lancement sur batterie.
+- **Configuration modeste** : 60 FPS, qualité basse. Fonctions lourdes coupées, avec le Wine allégé.
 
-Si les boutons sont gris, le jeu tourne ou n'a pas encore de fichier de réglages. Lance le jeu une fois, quitte-le et réessaie. Tes anciens réglages sont sauvegardés, et **Revenir** juste en dessous les remet.
+Si les boutons sont gris, le jeu tourne. Quitte-le et appuie à nouveau. Si le jeu n'a jamais été lancé, les graphismes s'appliquent au deuxième lancement. Tes anciens réglages du jeu sont sauvegardés, et **Revenir** juste en dessous les remet. Si tu as changé des choses à part et qu'aucun des quatre ne correspond, aucun bouton n'est allumé et la ligne en dessous dit ce qui diffère.
 
 ### 64. Comment voir les FPS ?
 
@@ -475,7 +476,7 @@ Une fois figé, attendre ne sert à rien. Utilise **Forcer à quitter**.
 
 ### 72. Les cinématiques se bloquent ou l'image est abîmée
 
-Active d'abord **Dépannage > Mode basse config**. Ce seul bouton coupe Metal 4, MetalFX, le ray tracing et la génération d'images FSR, réduit la mémoire graphique, met les graphismes du jeu sur **Silencieux** et prend le Wine allégé. En le désactivant, tu retrouves tes réglages.
+Choisis d'abord **Configuration modeste** dans **Graphismes > Mode de performances**. Un seul bouton coupe Metal 4, MetalFX, le ray tracing et la génération d'images FSR, réduit la mémoire graphique, règle les graphismes du jeu comme **Silencieux** et utilise le Wine allégé. **Revenir aux réglages d'avant « Configuration modeste »** remet tes réglages.
 
 Si ça va mieux, réactive les options une par une pour trouver la cause.
 
@@ -491,7 +492,7 @@ Désactive **Résolution Retina (plus net mais plus lourd)**. Quand l'échelle d
 
 ### 75. L'encoche du MacBook cache le haut du jeu
 
-Le plein écran utilise aussi l'espace autour de l'encoche. Le lanceur n'a pas encore de réglage pour garder l'image en dessous. Si ça te gêne, passe le jeu en mode fenêtré.
+Le plein écran utilise aussi l'espace autour de l'encoche. Active **Graphismes > Affichage > Afficher le jeu sous l'encoche** dans les réglages et relance le jeu. Les bandes à côté de l'encoche restent noires pendant que tu joues, et l'écran redevient normal quand le jeu se ferme. L'option n'apparaît que sur les Mac avec une encoche.
 
 ### 76. Je peux utiliser le ray tracing ?
 
@@ -595,13 +596,13 @@ Dans les réglages du jeu. Le lanceur ne touche pas aux voix. Si tu en choisis u
 
 C'est normal quand le jeu utilise tout le GPU, mais tu peux réduire ça de beaucoup. Sur le Mac du développeur, les ventilateurs sont devenus discrets après avoir limité à 60 FPS, coupé la génération d'images et mis le mode d'énergie sur Automatique.
 
-- Appuie sur **Silencieux** dans **Graphismes > Graphismes du jeu**, ou mets la limite de FPS du jeu à 60
+- Appuie sur **Silencieux** dans **Graphismes > Mode de performances**, ou mets la limite de FPS du jeu à 60
 - Dans **Réglages Système > Batterie**, passe le mode d'énergie de haute puissance à Automatique
 - Garde **Avancé > Lancement du jeu et lanceur officiel > Quitter le lanceur officiel dès que la fenêtre du jeu est ouverte** activé. Sinon, le lanceur officiel occupe un cœur de CPU en permanence
 
 ### 96. Je veux jouer plus longtemps sur batterie
 
-Active **Graphismes > Graphismes du jeu > Utiliser « Silencieux » sur batterie**. Un lancement sur batterie passe à 60 FPS et en qualité basse, un lancement branché remet tes réglages. Débrancher en pleine partie ne change rien tout de suite. Baisser la luminosité aide aussi.
+Active **Graphismes > Mode de performances > Utiliser « Silencieux » sur batterie**. Un lancement sur batterie passe à 60 FPS et en qualité basse, un lancement branché remet tes réglages. Débrancher en pleine partie ne change rien tout de suite. Baisser la luminosité aide aussi.
 
 ### 97. 16 Go de mémoire ou moins, et ça saccade ou plante
 
@@ -610,7 +611,7 @@ Active **Graphismes > Graphismes du jeu > Utiliser « Silencieux » sur batterie
 - Baisse la qualité des textures dans le jeu
 - Désactive **Résolution Retina (plus net mais plus lourd)**
 
-Pour tout faire d'un coup, active **Dépannage > Mode basse config**.
+Pour tout faire d'un coup, choisis **Configuration modeste** dans **Graphismes > Mode de performances**.
 
 ### 98. Plus je joue, plus ça ralentit
 
@@ -622,7 +623,7 @@ Les rapports contiennent la mémoire, le CPU et les FPS minute par minute de ta 
 
 ### 99. Qu'est-ce que le Wine allégé change ?
 
-Il retire des parties que le jeu utilise à peine. Tu le choisis dans **Avancé** > Wine > **Type**. Le téléchargement fait environ 56 Mo (environ 295 Mo pour le standard) et il économise environ 1 Go de disque. Il n'augmente pas les FPS. En cas de souci, reviens à **Standard** quand tu veux. Ton jeu et ta connexion restent.
+Il retire des parties que le jeu utilise à peine. Tu le choisis dans **Graphismes > Mode de performances > Choisir séparément > Type de Wine**. Le téléchargement fait environ 56 Mo (environ 295 Mo pour le standard) et il économise environ 1 Go de disque. Il n'augmente pas les FPS. En cas de souci, reviens à **Standard** quand tu veux. Ton jeu et ta connexion restent.
 
 ### 100. Faut-il utiliser le mode Jeu de macOS ?
 

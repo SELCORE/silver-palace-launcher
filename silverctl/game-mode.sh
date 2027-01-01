@@ -20,7 +20,7 @@ game_mode_force_begin() {
   local g; g="$(gamepolicyctl_bin)"; [ -n "$g" ] || return 0
   # 표시를 먼저 남겨요. 명령이 오류 코드를 내도 게임 모드가 고정됐을 수 있어서, 게임이 끝나면 언제나 자동으로 돌려놔요
   # (고정된 채로 남으면 Spotlight 색인도 멈춰요).
-  mkdir -p "$PLAY_DIR"; : > "$GM_FORCED"
+  mkdir -p "$PLAY_DIR"; { : > "$GM_FORCED"; } 2>/dev/null || return 0   # 표시를 못 남기면 아무도 못 돌려놔요
   if "$g" game-mode set on >/dev/null 2>&1; then game_mode_note "forced on"; else game_mode_note "forcing it on failed (code $?)"; fi
   return 0
 }

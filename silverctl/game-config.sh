@@ -39,6 +39,11 @@ keep_original() { # <설정 파일> <백업 이름>  처음 바꾸기 전 원본
   mkdir -p "$BACKUP_DIR" && cp -p "$1" "$BACKUP_DIR/$2.tmp" 2>/dev/null && mv -f "$BACKUP_DIR/$2.tmp" "$BACKUP_DIR/$2" && return 0
   rm -f "$BACKUP_DIR/$2.tmp"; return 1
 }
+ini_all() { # <설정 파일> <함수> [인자…]  여러 값을 한꺼번에: 옆의 복사본에 다 쓴 다음에만 바꿔 넣어요. 함수는 복사본을 맨 끝 인자로 받고, 하나라도 못 쓰면 실패해야 해요
+  local f="$1" t="$1.all.$$"; shift
+  if cp -p "$f" "$t" 2>/dev/null && "$@" "$t" && mv -f "$t" "$f" 2>/dev/null; then return 0; fi
+  rm -f "$t"; return 1
+}
 ini_get() { # <파일> <섹션> <키>  그 섹션의 값을 찍어요 (없으면 빈 줄). 줄 끝 CR은 떼요
   ini_awk -v sec="[$2]" -v key="$3" '{ sub(/\r$/, "") } /^\[/ { s = ($0 == sec) }
     s && index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' "$1" 2>/dev/null || true
@@ -51,14 +56,25 @@ preset_values() { # <quiet|balanced|performance>  "프레임제한 품질단계 
 }
 PRESET_SG="ViewDistance Shadow GlobalIllumination Reflection PostProcess Effects Foliage Shading Landscape"   # 품질 단계를 함께 맞추는 sg 묶음
 preset_write() { # <프리셋>
-  local f vals fps q t g
+  local f vals fps q t
   f="$(gus_file)"; vals="$(preset_values "$1")"; read -r fps q t <<< "$vals"
   [ -f "$f" ] || die "게임 설정 파일이 아직 없어요. 게임을 한 번 켰다가 꺼 주세요."
-  ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$fps.000000"
-  for g in $PRESET_SG; do
-    ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$q"
-  done
-  ini_set "$f" ScalabilityGroups sg.TextureQuality "$t"
+  game_values_put "$f" "$(preset_lines "$fps" "$q" "$t")" || die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$f"   # lint: ok dies-in-or only with SILVER_CORE=only, for tests
+}
+preset_lines() { # <프레임 제한> <품질 단계> <텍스처 단계>
+  local g
+  echo "g.FrameRateLimit=$1.000000"
+  for g in $PRESET_SG; do echo "g.sg.${g}Quality=$2"; done
+  echo "g.sg.TextureQuality=$3"
+}
+game_values_put() { # <GameUserSettings.ini> <g.키=값 줄들>  여러 값을 한 번에 써요: 다 쓰거나, 하나도 안 바꿔요 (Swift 판: core/SharedSettings.swift)
+  local CORE_FACTS=""
+  if core_on; then core_fact file "$1"; core_fact values "$2"; if core_do put-game-values; then return 0; fi; fi
+  ini_all "$1" game_values_set "$2"
+}
+game_values_set() { # <g.키=값 줄들> <설정 파일>
+  local kv k
+  while IFS= read -r kv; do k="${kv%%=*}"; k="${k#g.}"; ini_set "$2" "$(profile_gus_sec "$k")" "$k" "${kv#*=}" || return 1; done <<< "$1"
 }
 cmd_preset() { # <quiet|balanced|performance>
   local p="${1:?프리셋}"
@@ -70,44 +86,71 @@ cmd_preset() { # <quiet|balanced|performance>
   [ -z "$(setting start_preset)" ] || cmd_set start_preset "" >/dev/null   # 처음 설정에서 고른 프리셋은 이제 안 써요
   echo "preset=$p"
 }
-# 저사양 호환 (고급 탭 단추 하나): 게임이 멈추거나 그래픽이 깨질 때 먼저 해 볼 값을 한꺼번에 켜요. 켜기 전 값은 low-spec.saved에
+# 저사양 모드 (고급 탭 단추 하나): 게임이 멈추거나 그래픽이 깨질 때 먼저 해 볼 값을 한꺼번에 켜요. 켜기 전 값은 low-spec.saved에
 # 적어 두고 off로 그대로 돌려요. 게임 그래픽은 ‘조용히’ 프리셋 (그 전 게임 설정은 수동 백업으로 떠 둬요). 저사양 Wine으로
 # 바꾸는 건 내려받기가 있어서 앱이 따로 해요 (runtime_suggest=lite).
 LOW_SPEC_SAVED="$APP_HOME/low-spec.saved"
 LOW_SPEC_SET="metal4=0 metalfx=0 raytracing=0 fsr_metalfx=0 vram_cap=1 metal_hud=0 wine_log=0 mem_guard=1 launcher_close=1"
+setting_back() { # <이름> <값>  적어 둔 값으로 돌려요. 지금 못 쓰면 1. 이제는 안 받는 값이면(그 Wine이 없어졌거나) 기록만 남기고 넘어가요
+  if ( cmd_set "$1" "$2" ) >/dev/null 2>&1 </dev/null; then return 0; fi
+  missed "set $1 back to '$2'"
+  ( cmd_set "$1" "$(setting "$1")" ) >/dev/null 2>&1 </dev/null   # 쓸 수는 있나요
+}
+low_spec_settings_back() { # 저사양이 바꿔 둔 설정만 켜기 전 값으로 (게임 그래픽과 Wine 종류는 빼고). 하나라도 못 쓰면 1, 기록은 부른 쪽이 지워요
+  local k v bad=0
+  while IFS='=' read -r k v; do
+    case " $LOW_SPEC_SET " in *" $k="*) setting_back "$k" "$v" || bad=1 ;; esac
+  done < "$LOW_SPEC_SAVED"
+  return $bad
+}
 cmd_low_spec() { # <on|off>
-  local kv k v b=""
+  local kv k v b="" bad=0 again=0
   game_up && die "게임을 끈 뒤에 바꿔 주세요."
   case "${1:-}" in
     on)
-      if [ ! -f "$LOW_SPEC_SAVED" ]; then
+      if [ -f "$LOW_SPEC_SAVED" ]; then again=1; else
         mkdir -p "$APP_HOME"
+        # 배터리 때문에 ‘조용히’로 바꿔 둔 상태면, 그 전 원래 설정 백업(POWER_MARK)을 되돌릴 자리로 써요.
+        # 백업을 못 뜨면 켜지 않아요: 되돌릴 자리 없이 켜면, 나중에 껐을 때 그래픽이 ‘조용히’로 남고 아무도 몰라요
+        if [ -f "$POWER_MARK" ] && [ -d "$BACKUP_DIR/$(cat "$POWER_MARK")" ]; then b="backup=$(cat "$POWER_MARK")"
+        elif ! b="$( (config_backup manual) 2>/dev/null)" && [ -f "$(gus_file)" ]; then
+          die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
+        fi
         {
           for kv in $LOW_SPEC_SET; do k="${kv%%=*}"; echo "$k=$(setting "$k")"; done
           echo "runtime_flavor=$(setting runtime_flavor)"
           echo "start_preset=$(setting start_preset)"
-          # 배터리 때문에 ‘조용히’로 바꿔 둔 상태면, 그 전 원래 설정 백업(POWER_MARK)을 되돌릴 자리로 써요
-          if [ -f "$POWER_MARK" ] && [ -d "$BACKUP_DIR/$(cat "$POWER_MARK")" ]; then echo "config_backup=$(cat "$POWER_MARK")"
-          elif b="$( (config_backup manual) 2>/dev/null)"; then echo "config_${b}"; fi
+          [ -z "$b" ] || echo "config_$b"
         } | write_file "$LOW_SPEC_SAVED" || die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
         # FSR 다리가 Engine.ini에 넣은 값의 기록도 떠 둬요: 끌 때 Engine.ini를 백업으로 되돌리면 그 값도 돌아와서 기록이 다시 맞아요
-        rm -f "$APP_HOME/low-spec.fsrmark"; [ ! -f "$FSR_FG_MARK" ] || cp -p "$FSR_FG_MARK" "$APP_HOME/low-spec.fsrmark"
+        rm -f "$APP_HOME/low-spec.fsrmark"; [ ! -f "$FSR_FG_MARK" ] || cp -p "$FSR_FG_MARK" "$APP_HOME/low-spec.fsrmark" || { rm -f "$LOW_SPEC_SAVED"; die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"; }
       fi
-      [ -z "$(setting start_preset)" ] || cmd_set start_preset "" >/dev/null   # 처음 설정에서 고른 프리셋이 ‘조용히’를 덮지 않게
+      # 처음 설정에서 고른 프리셋이 ‘조용히’를 덮지 않게. 게임 설정 파일이 아직 없으면 생긴 뒤에 ‘조용히’를 넣어요
+      if [ ! -f "$(gus_file)" ]; then cmd_set start_preset quiet >/dev/null
+      elif [ -n "$(setting start_preset)" ]; then cmd_set start_preset "" >/dev/null; fi
       for kv in $LOW_SPEC_SET; do cmd_set "${kv%%=*}" "${kv#*=}" >/dev/null; done
-      if ( preset_write quiet ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=quiet"; else echo "preset=skipped"; fi
+      # 이미 켜져 있었으면 그 뒤에 게임에서 바꾼 그래픽은 어디에도 없어요: 덮기 전에 떠 둬요
+      if [ $again = 1 ] && [ -f "$(gus_file)" ] && [ "$(perf_preset_of "$(preset_lines_of "$(gus_file)")")" = quiet ]; then again=0; fi
+      if ( [ $again = 0 ] || config_backup auto; preset_write quiet ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=quiet"; else echo "preset=skipped"; fi
       if lite_ready && ! runtime_custom && [ "$(setting runtime_flavor)" = standard ]; then echo "runtime_suggest=lite"; fi   # 직접 깐 Wine은 안 바꿔요
       echo "low_spec=on" ;;
     off)
       [ -f "$LOW_SPEC_SAVED" ] || { echo "low_spec=off"; return 0; }
       while IFS='=' read -r k v; do
         case "$k" in
-          config_backup) if ( cmd_config_restore "$v" ) >/dev/null 2>&1 && [ -f "$APP_HOME/low-spec.fsrmark" ]; then mv "$APP_HOME/low-spec.fsrmark" "$FSR_FG_MARK"; fi ;;
-          start_preset) [ -z "$v" ] || cmd_set start_preset "$v" >/dev/null 2>&1 || true ;;
+          config_backup)
+            if ( cmd_config_restore "$v" ) >/dev/null 2>&1; then
+              [ ! -f "$APP_HOME/low-spec.fsrmark" ] || mv "$APP_HOME/low-spec.fsrmark" "$FSR_FG_MARK" || bad=1
+            else
+              missed "put the game settings $v back after low spec"
+              [ -z "$(find "$BACKUP_DIR/$v" -type f -print 2>/dev/null)" ] || bad=1   # 백업을 지웠으면 돌아갈 데가 없어요
+            fi ;;
+          start_preset) [ "$v" = "$(setting start_preset)" ] || setting_back start_preset "$v" || bad=1 ;;
           runtime_flavor) runtime_custom || [ "$v" = "$(setting runtime_flavor)" ] || echo "runtime_suggest=$v" ;;
-          *) case " $LOW_SPEC_SET " in *" $k="*) cmd_set "$k" "$v" >/dev/null 2>&1 || true ;; esac ;;
         esac
       done < "$LOW_SPEC_SAVED"
+      low_spec_settings_back || bad=1
+      [ $bad = 0 ] || die "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)."   # 켜기 전 값의 기록은 둬요: 다시 누르면 이어서 돌려요
       rm -f "$LOW_SPEC_SAVED" "$APP_HOME/low-spec.fsrmark"
       echo "low_spec=off" ;;
     *) die "low-spec 뒤에 on 또는 off를 주세요." ;;
@@ -115,16 +158,19 @@ cmd_low_spec() { # <on|off>
 }
 # 배터리라서 ‘조용히’로 바꿔 둔 값(프레임 제한과 품질 단계)만 백업 값으로 돌려요. 그 사이에 바꾼 다른 설정(해상도 등)은 그대로 둬요
 preset_restore() { # <백업 id>
-  local b="$BACKUP_DIR/$1/$GUS_REL" f g v
+  local b="$BACKUP_DIR/$1/$GUS_REL" f
   f="$(gus_file)"
   [ -f "$b" ] && [ -f "$f" ] || return 1
   game_up && return 1
-  ( config_backup auto ) >/dev/null 2>&1 || true
-  v="$(ini_get "$b" /Script/Engine.GameUserSettings FrameRateLimit)"
-  [ -z "$v" ] || ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$v"
+  ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
+  b="$(preset_lines_of "$b")"
+  [ -z "$b" ] || game_values_put "$f" "$b"
+}
+preset_lines_of() { # <백업한 설정 파일>  거기 있는 값만
+  local g v
+  v="$(ini_get "$1" /Script/Engine.GameUserSettings FrameRateLimit)"; [ -z "$v" ] || echo "g.FrameRateLimit=$v"
   for g in $PRESET_SG Texture; do
-    v="$(ini_get "$b" ScalabilityGroups "sg.${g}Quality")"
-    [ -z "$v" ] || ini_set "$f" ScalabilityGroups "sg.${g}Quality" "$v"
+    v="$(ini_get "$1" ScalabilityGroups "sg.${g}Quality")"; [ -z "$v" ] || echo "g.sg.${g}Quality=$v"
   done
 }
 config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>-<종류>/ 아래로 떠 둬요. auto는 최근 10개만 남겨요
@@ -135,7 +181,9 @@ config_backup() { # [auto|battery|manual]  게임 설정 파일을 backups/<때>
   while [ -e "$BACKUP_DIR/$id" ]; do sleep 1; id="$(date +%Y%m%d-%H%M%S)-$kind"; done   # 같은 초에 두 번이면 1초 기다려요
   for f in $CONFIG_FILES; do
     [ -f "$src/$f" ] || continue
-    mkdir -p "$BACKUP_DIR/$id/$(dirname "$f")"; cp -p "$src/$f" "$BACKUP_DIR/$id/$f"; n=$((n + 1))
+    # 반쪽 백업을 남기지 않아요: 나중에 그걸로 되돌리면 게임 설정이 깨져요
+    { mkdir -p "$BACKUP_DIR/$id/$(dirname "$f")" && cp -p "$src/$f" "$BACKUP_DIR/$id/$f"; } || { rm -rf "${BACKUP_DIR:?}/$id"; die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$BACKUP_DIR"; }
+    n=$((n + 1))
   done
   [ "$n" -gt 0 ] || die "백업할 게임 설정 파일이 없어요. 게임을 한 번 켰다가 꺼 주세요."
   if [ "$kind" = auto ]; then   # 데이터 폴더 경로에 빈칸이 있어서 줄 단위로 읽어요
@@ -158,7 +206,7 @@ cmd_config_restore() { # <백업 id>
   # 되돌릴 백업을 먼저 옮겨 두고, 지금 상태를 떠 둬요 (그 자동 백업이 오래된 자동 백업을 지워도 되돌릴 것은 남아요)
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/silver-restore.XXXXXX")" || die "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)."
   cp -Rp "$src/." "$tmp/" 2>/dev/null || { rm -rf "$tmp"; die "설정을 되돌리지 못했어요 (저장 공간이 모자랄 수 있어요)."; }
-  ( config_backup auto ) >/dev/null 2>&1 || true
+  ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
   # 파일마다 옆에 다 쓴 뒤 바꿔 넣어요: 중간에 실패해도 반쪽 설정 파일이 남지 않아요
   for f in $CONFIG_FILES; do
     [ -f "$tmp/$f" ] || continue
@@ -194,7 +242,7 @@ game_lang_apply() {
   [ -n "$cur" ] && [ "$cur" != "$want" ] || return 0
   mkdir -p "$BACKUP_DIR"   # 바꾸기 바로 전 것과, 처음 바꾸기 전 원본을 남겨요
   keep_original "$f" Common.json.original || return 1
-  cp -p "$f" "$BACKUP_DIR/Common.json.before-lang"
+  cp -p "$f" "$BACKUP_DIR/Common.json.before-lang" || missed "back up the game language file"
   # perl은 파일 끝 줄바꿈 유무까지 그대로 둬요 (이 파일은 줄바꿈 없이 끝나요)
   write_from "$f" perl -0777 -pe 's/("140000":\{\s*"value":\s*)\d+/${1}'"$want"'/' "$f" || return 1
   echo "game_lang_applied=$code"
@@ -217,8 +265,8 @@ pad_icons_apply() {
   [ "$cur" != "$want" ] || return 0
   mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
   keep_original "$f" Engine.ini.original || return 1
-  if [ -z "$want" ]; then ini_del "$f" SystemSettings "$PAD_ICON_KEY"
-  else [ -f "$f" ] || : > "$f"; ini_set "$f" SystemSettings "$PAD_ICON_KEY" "$want"; fi
+  if [ -z "$want" ]; then ini_del "$f" SystemSettings "$PAD_ICON_KEY" || return 1
+  else [ -f "$f" ] || : > "$f"; ini_set "$f" SystemSettings "$PAD_ICON_KEY" "$want" || return 1; fi
   echo "pad_icons_applied=$(setting pad_icons)"
 }
 # 게임 안 웹 화면(User Center, 로그인 창)은 Chromium(CEF)이에요. Wine에서는 그 GPU 프로세스가 그래픽을 못 만들어 6번 죽으면
@@ -232,15 +280,16 @@ web_gpu_apply() {
   [ -d "$(dirname "$f")" ] || return 0   # 게임을 처음 켜기 전에는 폴더가 없어요 (다음 게임시작 때 맞춰요)
   if [ "$(setting web_gpu)" = 1 ]; then
     [ -f "$WEB_GPU_MARK" ] || return 0
-    [ ! -f "$f" ] || ini_del "$f" SystemSettings "$WEB_GPU_KEY"
+    [ ! -f "$f" ] || ini_del "$f" SystemSettings "$WEB_GPU_KEY" || return 1   # 표시를 두면 다음에 다시 해요
     rm -f "$WEB_GPU_MARK"; echo "web_gpu_applied=1"; return 0
   fi
   [ "$(ini_get "$f" SystemSettings "$WEB_GPU_KEY")" != 0 ] || return 0
   mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
   keep_original "$f" Engine.ini.original || return 1
   [ -f "$f" ] || : > "$f"
-  [ -e "$WEB_GPU_MARK" ] || : > "$WEB_GPU_MARK"   # 표시가 먼저예요: 쓰고 나서 끊기면 우리가 적은 줄인지 몰라서 못 지워요
-  ini_set "$f" SystemSettings "$WEB_GPU_KEY" 0; echo "web_gpu_applied=0"
+  [ -e "$WEB_GPU_MARK" ] || : > "$WEB_GPU_MARK" || return 1   # 표시가 먼저예요: 쓰고 나서 끊기면 우리가 적은 줄인지 몰라서 못 지워요
+  ini_set "$f" SystemSettings "$WEB_GPU_KEY" 0 || return 1
+  echo "web_gpu_applied=0"
 }
 # FSR 프레임 생성 -> MetalFX (fsr_metalfx): 게임 메뉴에서 프레임 생성을 FSR로 골라도 게임이 켤 때 읽는 Engine.ini의
 # r.FidelityFX.FI.Load가 0으로 남아 FSR 프레임 생성이 안 불려요 (맥 2026-12-19: 1과 r.Streamline.DLSSG.Load=0으로 고치자 돌았어요).
@@ -258,7 +307,7 @@ fsr_fg_apply() {
     [ -f "$FSR_FG_MARK" ] || return 0
     while IFS='|' read -r sec k old; do   # 우리가 바꾼 값을 원래대로 (원래 없던 줄은 지워요)
       [ -n "$k" ] || continue
-      if [ -z "$old" ]; then ini_del "$f" "$sec" "$k"; else ini_set "$f" "$sec" "$k" "$old"; fi
+      if [ -z "$old" ]; then [ ! -f "$f" ] || ini_del "$f" "$sec" "$k" || return 1; else ini_set "$f" "$sec" "$k" "$old" || return 1; fi
     done < "$FSR_FG_MARK"
     rm -f "$FSR_FG_MARK"; echo "fsr_fg_applied=0"; return 0
   fi
@@ -272,8 +321,8 @@ fsr_fg_apply() {
       [ "$old" != "$v" ] || continue
       mkdir -p "$BACKUP_DIR"   # 처음 바꾸기 전 원본을 남겨요
       keep_original "$f" Engine.ini.original || return 1
-      grep -qF "$sec|$k|" "$FSR_FG_MARK" 2>/dev/null || printf '%s|%s|%s\n' "$sec" "$k" "$old" >> "$FSR_FG_MARK"
-      ini_set "$f" "$sec" "$k" "$v"
+      grep -qF "$sec|$k|" "$FSR_FG_MARK" 2>/dev/null || printf '%s|%s|%s\n' "$sec" "$k" "$old" >> "$FSR_FG_MARK" || return 1
+      ini_set "$f" "$sec" "$k" "$v" || return 1
     done < <(ini_sections_of "$f" "$k")
   done
   echo "fsr_fg_applied=1"
@@ -301,10 +350,10 @@ dx_apply() {
     cur="$(ini_get "$f" D3DRHIPreference PreferredRHI)"
     if [ -f "$DX_MARK" ]; then was="$(awk 'NR==1 {print $2}' "$DX_MARK")"; else was="$cur"; fi
     echo "$want${was:+ $was}" | write_file "$DX_MARK" || return 1   # 원래 값부터 적어요: 바꾸고 나서 끊기면 원래 값을 잃어요
-    [ "$cur" = "$want" ] || ini_set "$f" D3DRHIPreference PreferredRHI "$want"
+    [ "$cur" = "$want" ] || ini_set "$f" D3DRHIPreference PreferredRHI "$want" || return 1
   elif [ -f "$DX_MARK" ]; then
     was="$(awk 'NR==1 {print $2}' "$DX_MARK")"
-    if [ -n "$was" ]; then ini_set "$f" D3DRHIPreference PreferredRHI "$was"; else ini_del "$f" D3DRHIPreference PreferredRHI; fi
+    if [ -n "$was" ]; then ini_set "$f" D3DRHIPreference PreferredRHI "$was" || return 1; else ini_del "$f" D3DRHIPreference PreferredRHI || return 1; fi
     rm -f "$DX_MARK"
   fi
 }
@@ -314,8 +363,8 @@ hdr_off_apply() {
   local f; f="$(gus_file)"
   [ -f "$f" ] || return 0
   case "$(ini_get "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput)" in [Tt]rue|1) ;; *) return 0 ;; esac
-  ( config_backup auto ) >/dev/null 2>&1 || true
-  ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput False
+  ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
+  ini_set "$f" /Script/Engine.GameUserSettings bUseHDRDisplayOutput False || return 1
   echo "hdr_off_applied=1"
 }
 # 레이 트레이싱을 런처에서 꺼도 게임 설정 파일의 r.RayTracing.EnableinGame=True는 남아요 (게임 메뉴에는 꺼짐으로 보여도요. 맥 12/22).
@@ -324,8 +373,8 @@ rt_off_apply() {
   local f; f="$(gus_file)"
   [ -f "$f" ] && [ "$(setting raytracing)" != 1 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 || return 0
   case "$(ini_get "$f" RayTracing r.RayTracing.EnableinGame)" in [Tt]rue|1) ;; *) return 0 ;; esac
-  ( config_backup auto ) >/dev/null 2>&1 || true
-  ini_set "$f" RayTracing r.RayTracing.EnableinGame False
+  ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
+  ini_set "$f" RayTracing r.RayTracing.EnableinGame False || return 1
   echo "rt_off_applied=1"
 }
 # 녹화 모드 (설정 rec_mode): 영상을 찍을 때 쓰는 값을 한 번에. 안전 모드 판에서는 쉬어요.
@@ -347,13 +396,13 @@ rec_apply() {
     if [ -z "$ours" ] || [ "$cur" != "$ours" ]; then was="$cur"; fi
     echo "$want $was" | write_file "$REC_MARK" || return 1   # 원래 값부터 적어요 (dx_apply와 같은 까닭)
     if [ "$cur" != "$want" ]; then
-      ( config_backup auto ) >/dev/null 2>&1 || true
-      ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$want"
+      ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
+      ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$want" || return 1
     fi
     echo "rec_fps_applied=${want%%.*}"
   elif [ -n "$ours" ]; then
     if [ "$cur" = "$ours" ] && [ "$was" != "$ours" ]; then   # 넣기 전에 줄이 없었으면 우리가 넣은 줄을 지워요
-      if [ -n "$was" ]; then ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$was"; else ini_del "$f" /Script/Engine.GameUserSettings FrameRateLimit; fi
+      if [ -n "$was" ]; then ini_set "$f" /Script/Engine.GameUserSettings FrameRateLimit "$was" || return 1; else ini_del "$f" /Script/Engine.GameUserSettings FrameRateLimit || return 1; fi
       echo "rec_fps_restored=${was%%.*}"
     fi
     rm -f "$REC_MARK"
@@ -367,31 +416,40 @@ game_settings_apply() { # <dx|rt_off|hdr_off|game_lang|pad_icons|web_gpu|fsr_fg|
     CORE_FACTS=""; core_fact steps "$*"; core_fact saved "$(saved_dir)"; core_flag fsr_bridge fsr_bridge_on; core_flag recording rec_on
     if core_do game-settings; then return 0; fi
   fi
-  for s in "$@"; do ( "${s}_apply" ) >/dev/null 2>&1 || true; done
+  for s in "$@"; do ( "${s}_apply" ) >/dev/null 2>&1 || missed "apply $s to the game settings"; done
 }
 fsr_bridge_on() { fsr_metalfx_dir >/dev/null; }
 # 처음 설정에서 고른 그래픽 프리셋: 게임 설정 파일은 게임을 한 번 켜야 생겨서, 그다음 게임시작 때 한 번만 적용하고 지워요
 start_preset_apply() {
   local p; p="$(setting start_preset)"
   [ -n "$p" ] && [ -f "$(gus_file)" ] || return 0
-  ( config_backup auto ) >/dev/null 2>&1 || true
-  preset_write "$p" || return 0
+  ( config_backup auto ) >/dev/null 2>&1 || missed "back up the game settings before a change"
+  preset_write "$p"   # 못 쓰면 고른 것을 두고 여기서 끝나요 (다음 게임시작 때 다시 해요)
   cmd_set start_preset "" >/dev/null
 }
 # 게임시작 직전: 배터리면 ‘조용히’로 바꾸고 원래 설정을 떠 둬요. 전원을 다시 꽂고 켜면 그 설정으로 되돌려요 (power_preset=1)
 power_preset() {
-  [ "$(setting power_preset)" = 1 ] && [ -f "$(gus_file)" ] || return 0
-  if on_battery; then
+  local on; on="$(setting power_preset)"
+  { [ "$on" = 1 ] || [ -f "$POWER_MARK" ]; } && [ -f "$(gus_file)" ] || return 0
+  if [ "$on" = 1 ] && on_battery; then
     [ -f "$POWER_MARK" ] && return 0
     local id; id="$( (config_backup battery) 2>/dev/null | sed -n 's/^backup=//p')" || id=""
     [ -n "$id" ] || return 0
-    preset_write quiet && echo "$id" > "$POWER_MARK" && note "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요."
+    # 표시가 먼저예요: 바꾸고 나서 못 적으면 원래대로 돌아갈 길이 없어요
+    echo "$id" | write_file "$POWER_MARK" || { missed "note the graphics to go back to"; return 0; }
+    if ! ( preset_write quiet ) >/dev/null 2>&1; then missed "set the quiet graphics on battery"; rm -f "$POWER_MARK"; return 0; fi
+    note "배터리라서 그래픽을 ‘조용히’로 켜요. 전원을 연결하고 켜면 원래대로 돌아가요."
   elif [ -f "$POWER_MARK" ]; then
-    local id; id="$(cat "$POWER_MARK")"
-    if ( preset_restore "$id" ) >/dev/null 2>&1; then note "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요."; fi
-    rm -f "$POWER_MARK"
+    if power_undo; then note "전원이 연결되어 그래픽 설정을 원래대로 되돌렸어요."; fi
   fi
   return 0
+}
+power_undo() { # ‘조용히’로 바꾸기 전 그래픽으로. 못 되돌리면 표시를 둬서 다음 게임시작 때 다시 해요
+  local id; id="$(cat "$POWER_MARK")"
+  if ( preset_restore "$id" ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; return 0; fi
+  missed "put the graphics from before battery back ($id)"
+  [ -f "$BACKUP_DIR/$id/$GUS_REL" ] || rm -f "$POWER_MARK"   # 백업을 지웠으면 돌아갈 데가 없어요
+  return 1
 }
 # 전원이 바뀐 순간 (앱이 macOS 전원 알림을 받으면 불러요): 게임이 꺼져 있으면 게임시작을 기다리지 않고 바로 ‘조용히’로 바꾸거나
 # 되돌려요. 게임 중이면 게임 설정 파일을 건드리지 않고 (게임이 끌 때 다시 써요) power_switch=game만 찍어요.

@@ -167,7 +167,7 @@ wineboot_run() { # <-i|-u>  Windows 환경을 만들거나(-i) 지금 Wine에 �
   [ $rc != 124 ] || wine_end
   return $rc
 }
-prefix_fit() { [ ! -d "$DRIVE_C" ] || wineboot_run -u >/dev/null 2>&1 || true; }   # 환경을 지금 Wine에 맞춰요 (환경이 없으면 할 일이 없어요)
+prefix_fit() { [ ! -d "$DRIVE_C" ] || wineboot_run -u >/dev/null 2>&1 || missed "fit the Windows environment to this Wine (wineboot -u)"; }   # 환경을 지금 Wine에 맞춰요 (환경이 없으면 할 일이 없어요)
 reg_add() { WINEDLLOVERRIDES="mscoree,mshtml=${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" timed 120 w reg add "$@" /f >/dev/null 2>&1 || die "레지스트리 설정 실패: %s" "$*"; }
 # 앱에서는 첫 화면의 큰 단추(설치 시작/준비 시작)가 setup을 돌려요. 그래서 명령 이름 대신 그 단추를 알려요.
 need_wine()   { [ -x "$WINE_DIR/bin/wine" ] || die "게임 실행 도구가 아직 준비되지 않았어요. 첫 화면의 큰 단추를 눌러 준비해 주세요."; }
@@ -178,7 +178,7 @@ need_start()  { need_prefix; wine_orphans_clear; }   # 게임이나 공식 실�
 # 마지막으로 쓴 값은 Windows 환경 안에 적어 둬서, 환경을 새로 만들면 다시 써요.
 APPLIED="$PREFIX/.silver-applied"
 applied_put() { # <키\이름> <값>  레지스트리에 넣은 값을 적어 둬요 (다음에는 Wine을 켜지 않고 건너뛰게)
-  { grep -vF "$1=" "$APPLIED" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } | write_file "$APPLIED" || true
+  { grep -vF "$1=" "$APPLIED" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } | write_file "$APPLIED" || true   # lint: ok swallowed the value is written again next time
 }
 reg_set() { # <키> <이름> <y|n 같은 문자열 값>
   local id="$1\\$2"
@@ -216,6 +216,9 @@ apply_settings() {
   # 런타임의 ImeFallback(아주르 런처 패치, 실버 와인에도 있어요)이 그 창의 키를 먼저 입력기에 보내 완성된 글자로 넘겨요.
   for exe in SilverPalaceClient-Win64-Shipping.exe SilverPalaceClient.exe; do
     reg_set "HKCU\\Software\\Wine\\AppDefaults\\$exe\\Mac Driver" ImeFallback "$(yn game_hangul)"
+    # Wine은 맥의 Option 키를 아예 안 넘겨요. 게임은 Alt(커서 보이기)를 다른 키로 못 바꾸게 해 둬서 왼쪽 Option이 그 일을 해요.
+    # 게임 창에만 써요: 공식 실행기에서는 Option으로 특수문자를 칠 수 있게. 오른쪽 Option은 게임에서도 그대로예요.
+    reg_set "HKCU\\Software\\Wine\\AppDefaults\\$exe\\Mac Driver" LeftOptionIsAlt "$(yn left_opt_alt)"
   done
   # 컨트롤러 호환 (설정 pad_sdl, YAAGL과 같은 값): 패드를 원시 HID 대신 SDL로 읽어요. 실버 와인 sp10부터는 SDL이 있으면
   # 듀얼센스는 이미 SDL로 읽어서, 다른 패드가 안 잡히거나 버튼이 이상할 때 켜 봐요. winebus는 Wine이 켜질 때 읽어요.

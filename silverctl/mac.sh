@@ -50,7 +50,7 @@ macos_major_read() { macos_load; local M="${MACOS_V%%.*}"; if [[ "$M" =~ ^[0-9]+
 on_battery() { grep -q "'Battery Power'" < <(pmset -g batt 2>/dev/null); }   # 파이프로 받으면 grep -q가 먼저 끝나서 pmset이 SIGPIPE로 실패할 수 있어요
 # 맥 사양 진단 (처음 켜는 사람용, 설정 > 그래픽에서도): 칩, 메모리, GPU 코어, 팬 없는 에어인지, 배터리, 화면을 읽고 어울리는 설정을
 # 골라 줘요. 읽기만 하다가 --apply면 그 값을 한 번에 넣어요. 계정 정지 위험이 있는 실험 설정(tpshell, 레이 트레이싱, 프레임 생성,
-# MetalFX)은 고르지 않아요. 찍는 줄: spec_*=, tier=low|mid|high, rec_<설정>=<값> (preset은 게임 그래픽 프리셋)
+# MetalFX)은 고르지 않아요. 찍는 줄: spec_*=, tier=low|mid|high, rec_<설정>=<값> (preset은 게임 그래픽 프리셋, perf는 이 값들이 뜻하는 성능 설정)
 AIR_MODELS=" MacBookAir10,1 Mac14,2 Mac14,15 Mac15,12 Mac15,13 Mac16,12 Mac16,13 "   # M1-M4 에어 (모두 팬이 없어요)
 mac_air() { # 이 맥이 Apple Silicon 맥북 에어인가요. 모르는 모델 번호는 system_profiler의 모델 이름으로 한 번 보고 적어 둬요
   local m c="$APP_HOME/.mac-air" v=""
@@ -71,22 +71,24 @@ has_battery() { grep -q InternalBattery < <(pmset -g batt 2>/dev/null); }
 # 추천 설정은 초기화이기도 해요: 계정 정지 위험이 있거나 게임이 튕기기 쉬운 것과 직접 넣은 환경 변수를 꺼요. 지금 켜져 있는 것의
 # 이름을 rec_off로 알려서 앱이 넣기 전에 보여 줘요.
 RECOMMENDED_OFF="raytracing=0 fsr_metalfx=0 env_vars="
-recommended_off_now() { # 지금 켜져 있어서 꺼질 것의 이름
+recommended_off_now() { # <추천하는 Wine 종류>  지금 켜져 있어서 꺼질 것의 이름
   local kv out=""
   for kv in $RECOMMENDED_OFF; do [ "$(setting "${kv%%=*}")" = "${kv#*=}" ] || out="$out ${kv%%=*}"; done
-  [ ! -f "$LOW_SPEC_SAVED" ] || out="$out low_spec"
+  [ "$1" = lite ] || [ ! -f "$LOW_SPEC_SAVED" ] || out="$out low_spec"
   echo "${out# }"
 }
-# 예전 값을 적어 둔 곳에서도 꺼요: 안 그러면 저사양 호환을 끄거나 arm64 Wine에서 돌아올 때 방금 끈 것이 다시 켜져요
-recommended_forget() {
-  local kv k v
-  if [ -f "$ARM64_SETTINGS" ]; then
+# 예전 값을 적어 둔 곳에서도 꺼요: 안 그러면 저사양 모드을 끄거나 arm64 Wine에서 돌아올 때 방금 끈 것이 다시 켜져요
+recommended_forget() { # <추천하는 Wine 종류>
+  local kv k v f
+  for f in "$ARM64_SETTINGS" "$LOW_SPEC_SAVED"; do
+    [ -f "$f" ] || continue
     for kv in $RECOMMENDED_OFF; do
-      ! grep -q "^${kv%%=*}=" "$ARM64_SETTINGS" || write_from "$ARM64_SETTINGS" sed "s/^${kv%%=*}=.*/$kv/" "$ARM64_SETTINGS" ||
+      ! LC_ALL=C grep -q "^${kv%%=*}=" "$f" || write_from "$f" env LC_ALL=C sed "s/^${kv%%=*}=.*/$kv/" "$f" ||
         die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
     done
-  fi
-  # 저사양 호환이 바꿔 둔 값 중에 추천 설정이 정하지 않는 것(MetalFX 등)은 켜기 전으로 돌려요: 기록만 지우면 꺼진 채로 남아요
+  done
+  [ "$1" != lite ] || return 0   # 저사양을 추천하는 맥: 켜기 전으로 돌아갈 기록은 그대로 둬요
+  # 저사양 모드이 바꿔 둔 값 중에 추천 설정이 정하지 않는 것(MetalFX 등)은 켜기 전으로 돌려요: 기록만 지우면 꺼진 채로 남아요
   if [ -f "$LOW_SPEC_SAVED" ]; then
     while IFS='=' read -r k v; do
       case "$k=$v" in metalfx=[01]|metal_hud=[01]|launcher_close=[01]|wine_log=[012]) [ "$(setting "$k")" = "$v" ] || cmd_set "$k" "$v" >/dev/null </dev/null ;; esac
@@ -119,24 +121,28 @@ cmd_mac_check() { # [--apply]
   echo "spec_macos=$(macos_version)"; echo "spec_air=$air"; echo "spec_battery=$bat"
   echo "spec_display=${SILVER_DISPLAY:-}"; echo "spec_refresh=${SILVER_REFRESH:-}"; echo "spec_free_gb=$(( ${free:-0} / 1073741824 ))"
   echo "tier=$tier"
-  echo "rec_preset=$preset"; echo "rec_retina=$retina"; echo "rec_vram_cap=$vcap"; echo "rec_runtime_flavor=$flavor"
+  echo "rec_preset=$preset"; if [ "$flavor" = lite ]; then echo "rec_perf=low"; else echo "rec_perf=$preset"; fi; echo "rec_retina=$retina"; echo "rec_vram_cap=$vcap"; echo "rec_runtime_flavor=$flavor"
   echo "rec_power_preset=$bat"; echo "rec_bg_fps=$bgf"; echo "rec_metal4=0"; echo "rec_display_auto=1"; echo "rec_mem_guard=1"
-  echo "rec_off=$(recommended_off_now)"
+  echo "rec_off=$(recommended_off_now "$flavor")"
   [ $apply = 1 ] || return 0
-  recommended_forget
+  recommended_forget "$flavor"
   for kv in $RECOMMENDED_OFF "retina=$retina" "vram_cap=$vcap" "power_preset=$bat" "bg_fps=$bgf" "metal4=0" "display_auto=1" "mem_guard=1"; do
     k="${kv%%=*}"; v="${kv#*=}"
     [ "$(setting "$k")" = "$v" ] || cmd_set "$k" "$v" >/dev/null   # 못 쓰면 다 넣었다고 하지 않고 그 오류로 끝나요
   done
   # Wine 종류: 이미 깔린 Wine은 앱이 바꿔 끼워요 (내려받기가 있어서). 아직이면 설정만 바꿔서 처음 준비할 때 그 판을 받아요
   if [ "$flavor" != "$(setting runtime_flavor)" ] && ! runtime_custom; then
-    if [ -x "$WINE_DIR/bin/wine" ]; then echo "runtime_suggest=$flavor"; else cmd_set runtime_flavor "$flavor" >/dev/null 2>&1 || true; fi
+    if [ -x "$WINE_DIR/bin/wine" ]; then echo "runtime_suggest=$flavor"; else ( cmd_set runtime_flavor "$flavor" ) >/dev/null 2>&1 || missed "choose the $flavor Wine"; fi
   fi
   # 게임 그래픽: 게임 설정 파일이 있고 게임이 꺼져 있으면 바로, 아직 없으면 처음 게임시작 때 (start_preset)
+  # 저사양을 추천하면 성능 설정의 저사양과 똑같이 넣어요 (MetalFX 끄기까지. 안 그러면 넣자마자 ‘직접 맞춘 설정’으로 보여요)
   if game_up; then echo "preset=skipped"
+  elif [ "$flavor" = lite ]; then
+    cmd_low_spec on > /dev/null
+    if [ -f "$(gus_file)" ]; then echo "preset=quiet"; else echo "preset=start"; fi
   elif [ -f "$(gus_file)" ]; then
     if ( config_backup auto >/dev/null 2>&1; preset_write "$preset" ) >/dev/null 2>&1; then rm -f "$POWER_MARK"; echo "preset=$preset"; else echo "preset=skipped"; fi
-  else cmd_set start_preset "$preset" >/dev/null 2>&1 || true; echo "preset=start"; fi
+  else cmd_set start_preset "$preset" >/dev/null; echo "preset=start"; fi
   mkdir -p "$APP_HOME"; date +%s > "$APP_HOME/.mac-checked"
   echo "mac_check=applied"
 }

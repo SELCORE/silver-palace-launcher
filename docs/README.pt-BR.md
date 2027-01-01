@@ -26,7 +26,7 @@ São estimativas, não limites testados. Elas seguem os relatos da tabela [Compa
 | | Mínimo (estimativa) | Recomendado (estimativa) | Testado |
 |---|---|---|---|
 | Chip | M1 Pro, M2 Pro, M3 ou M4 | M3 Max, M4 Pro, M5 Pro ou mais novo | M5 Pro (GPU de 16 núcleos) |
-| Memória | 16 GB (Macs com 8 GB provavelmente não rodam bem) | 24 GB ou mais | |
+| Memória | 16 GB (com 8 GB é muito difícil jogar, um M2 teve cerca de 1 a 10 FPS segundo um relato) | 24 GB ou mais | |
 | macOS | 26.6 | 27 ou mais novo | 27 |
 | Espaço livre | 115 GB para o jogo + cerca de 1 GB para o Wine | O mesmo, com folga para patches | |
 | Silver Wine | Leve (download de cerca de 56 MB, cerca de 1 GB a menos no disco; não é mais rápido) | Padrão | Ambos |
@@ -49,7 +49,7 @@ O que jogadores e o desenvolvedor viram nos próprios Macs. Uma linha por relato
 | Mac17,2 | M5 | 16 GB | 26.2 | DXMT, D3DMetal | ❌ A janela do jogo não abre | A memória cresce cerca de 125 MB por segundo e a janela nunca abre, nos dois motores | [#5](https://github.com/SELCORE/silver-palace-launcher/issues/5), [#6](https://github.com/SELCORE/silver-palace-launcher/issues/6) |
 | Mac16,6 | M4 Max | 36 GB | 15.5 | D3DMetal 3.0 | ❌ A janela do jogo não abre | A memória cresce cerca de 100 MB por segundo até 27 GB e a janela nunca abre | [#9](https://github.com/SELCORE/silver-palace-launcher/issues/9) |
 
-Ainda sem relatos: macOS 26.3 a 26.5, Macs com 8 GB, chips M1 e M2 básicos, e FPS e memória no campo e em combate. **Adicione o seu Mac:** ative **Ajustes > Gráficos > Metal HUD**, jogue um tempo com o jogo na frente e depois escolha **Relatar um problema > Funciona: compartilhar os resultados do meu Mac**. O relatório traz seu Mac, macOS e ajustes, além de memória, CPU e FPS de cada minuto da última partida (os primeiros 5 minutos depois que a janela abre, normalmente título e login, são contados à parte). Sem Metal HUD, só memória e CPU.
+Ainda sem relatos: macOS 26.3 a 26.5, chips M1 e M2 básicos com 16 GB, e FPS e memória no campo e em combate. **Adicione o seu Mac:** ative **Ajustes > Gráficos > Metal HUD**, jogue um tempo com o jogo na frente e depois escolha **Relatar um problema > Funciona: compartilhar os resultados do meu Mac**. O relatório traz seu Mac, macOS e ajustes, além de memória, CPU e FPS de cada minuto da última partida (os primeiros 5 minutos depois que a janela abre, normalmente título e login, são contados à parte). Sem Metal HUD, só memória e CPU.
 
 ## Instalação
 
@@ -91,7 +91,7 @@ Abas do dia a dia:
 
 Abas **Para solução de problemas** (normalmente não precisa mexer):
 
-- **Avançado**: Modo para Macs mais fracos, fechar automaticamente jogo travado, log de diagnóstico, reparar launcher, relatar problema, verificação, Wine (padrão/leve), procurar o jogo, cache de shaders, variáveis de ambiente e proxy, início do jogo e launcher oficial, Modo de Jogo do macOS, limite de memória gráfica em Macs de 16 GB, apagar logs automaticamente, desinstalar
+- **Avançado**: fechar automaticamente jogo travado, log de diagnóstico, reparar launcher, relatar problema, verificação, Wine (padrão/leve), procurar o jogo, cache de shaders, variáveis de ambiente e proxy, início do jogo e launcher oficial, Modo de Jogo do macOS, limite de memória gráfica em Macs de 16 GB, apagar logs automaticamente, desinstalar
 - **Experimental**: recursos pouco testados ou que podem levar a banimento da conta: compatibilidade tpshell, Metal 4, ray tracing, geração de quadros FSR via MetalFX, Wine arm64 (sem Rosetta), troca de conta. Só ative se souber o que eles fazem.
 
 ## Recursos úteis
@@ -123,6 +123,6 @@ O launcher procura uma versão nova ao abrir e a cada 30 minutos. Com **Ajustes 
 - Se a tela do jogo estiver preta ou parecer travada, clique na janela do jogo para trazê-la para a frente. Coberta por outras janelas, ela para de desenhar.
 - **Avançado > Verificação > Verificar tudo** verifica Wine, ambiente Windows, arquivos do jogo, espaço livre, launcher oficial e conexão com a internet sem mudar nada, e mostra um botão de correção quando dá.
 - Se não resolver, tente **Avançado > Reparar launcher**. Ele fecha os processos do Wine que sobraram e arruma de novo o Wine, o ambiente Windows e os arquivos gráficos (sem mexer nos arquivos do jogo).
-- Se o jogo travar em cenas ou os gráficos aparecerem quebrados, ligue **Avançado > Modo para Macs mais fracos**.
+- Se o jogo travar em cenas ou os gráficos aparecerem quebrados, ligue **Gráficos > Modo de desempenho > Máquinas modestas**.
 - Se ainda não funcionar, envie por **Relatar um problema…** um relatório em inglês, sem dados pessoais, como issue no GitHub. A descrição pode ser em português. Se estiver tudo funcionando, conte pra gente com **Funciona: compartilhar os resultados do meu Mac**.
 - Perguntas frequentes: [FAQ](FAQ.pt-BR.md). Detalhes técnicos (linha de comando, build, runtime do Wine): [README em inglês](../README.md).

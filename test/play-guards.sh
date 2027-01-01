@@ -62,14 +62,14 @@ line='2026-12-20 22:07:41.1 Df wine[1:2] (IOGPUFamily) Execution of the command 
 tmo="${line/SubmissionsIgnored/Timeout}"
 # <seconds between checks> <what each check adds> ; prints flag time or none
 watch() { rm -f "$P/gpu-stall"; : > "$P/gpu-live.log"; echo 999999 > "$P/gpu-live.pid"
-  fn 'gls_first=""; gls_n=0; now=1000; for a in '"$1"'; do case $a in I) echo "$L" >> "$GPU_LIVE" ;; T) echo "$O" >> "$GPU_LIVE" ;; F) awk -v l="$L" "BEGIN { for (i = 0; i < 60000; i++) print l }" >> "$GPU_LIVE" ;; esac; gpu_live_check $now; now=$((now + 5)); done; cat "$GPUSTALL_FLAG" 2>/dev/null || echo none'; }
+  fn 'gls_first=""; gls_n=0; now=1000; for a in '"$1"'; do case $a in I) echo "$L" >> "$GPU_LIVE" ;; T) echo "$O" >> "$GPU_LIVE" ;; F) awk -v l="$L" "BEGIN { for (i = 0; i < 60000; i++) print l }" >> "$GPU_LIVE" ;; esac; watch_look $now; gpu_live_check $now; now=$((now + 5)); done; cat "$GPUSTALL_FLAG" 2>/dev/null || echo none'; }
 export L="$line" O="$tmo"
 ok "quiet log" "$(watch '- - - -')" none
 ok "one timeout that recovers" "$(watch 'T - - - -')" none
 ok "a short burst that ends" "$(watch 'I - - - -')" none
 ok "keeps being ignored: flagged after 10 s" "$(watch 'T I I I I')" 1015
 ok "flood: flagged at once" "$(watch 'F - -')" 1000
-ok "no log file: no error" "$(rm -f "$P/gpu-live.log" "$P/gpu-stall"; fn 'gls_first=""; gls_n=0; gpu_live_check 5; echo rc=$?')" "rc=0"
+ok "no log file: no error" "$(rm -f "$P/gpu-live.log" "$P/gpu-stall"; fn 'gls_first=""; gls_n=0; watch_look 5; gpu_live_check 5; echo rc=$?')" "rc=0"
 ok "stop leaves other programs alone" "$(sleep 30 & p=$!; echo $p > "$P/gpu-live.pid"; fn gpu_live_stop; kill -0 $p && echo alive; kill $p)" alive
 ok "odd pid is refused" "$(echo 'x; rm' > "$P/gpu-live.pid"; fn 'gpu_live_stop; gpu_live_start abc; echo rc=$?')" "rc=0"
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]

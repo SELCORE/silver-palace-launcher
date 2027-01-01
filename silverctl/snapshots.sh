@@ -15,7 +15,7 @@ SNAP_DAY=86400
 snap_load() { # <id>  meta를 SM_* 변수로 (상태 확인이 자주 불러서 프로그램을 안 띄워요)
   local k v
   SM_kind="" SM_when=0 SM_game="" SM_wine="" SM_arch="" SM_ok=0
-  while IFS='=' read -r k v; do
+  while IFS='=' read -r k v || [ -n "$k" ]; do
     case "$k" in kind) SM_kind="$v" ;; when) SM_when="$v" ;; game) SM_game="$v" ;; wine) SM_wine="$v" ;; arch) SM_arch="$v" ;; ok) SM_ok="$v" ;; esac
   done 2>/dev/null < "$SNAP_DIR/$1/meta" || return 1
   [[ "$SM_when" =~ ^[0-9]+$ ]] || SM_when=0
@@ -53,14 +53,24 @@ snap_make() { # <종류>  Wine이 꺼져 있을 때만 불러요. 만든 id를 �
     sleep 1
   done
   echo "$$" > "$tmp/pid"
-  if snap_fill "$tmp" && printf 'kind=%s\nwhen=%s\ngame=%s\nwine=%s\nengine=%s\narch=%s\nok=%s\n' "$kind" "$(date +%s)" "$(game_version)" \
-       "$(runtime_active)" "$(engine_current)" "$arch" "$ok" > "$tmp/meta" 2>/dev/null \
-     && mv "$tmp" "$SNAP_DIR/$id"; then echo "$id"; return 0; fi
+  if snap_finish "$id" "kind=$kind"$'\n'"when=$(date +%s)"$'\n'"game=$(game_version)"$'\n'"wine=$(runtime_active)"$'\n'"engine=$(engine_current)"$'\n'"arch=$arch"$'\n'"ok=$ok"; then
+    echo "$id"; return 0
+  fi
   rm -rf "${SNAP_DIR:?}/.part-${id:?}"; return 1
+}
+snap_finish() { # <id> <meta에 적을 줄들>  .part-<id>를 채우고 제 이름을 줘요. 하다 만 것을 다시 불러도 돼요 (Swift 판이 도중에 죽었을 때)
+  local tmp="$SNAP_DIR/.part-$1"
+  if core_on; then
+    CORE_FACTS=""; core_fact snapshot "$1"; core_fact about "$2"; core_fact saved "$(saved_dir)"
+    if core_do make-snapshot; then return 0; fi
+  fi
+  if [ ! -d "$tmp" ] && [ -f "$SNAP_DIR/$1/meta" ]; then return 0; fi
+  snap_fill "$tmp" && printf '%s\n' "$2" 2>/dev/null > "$tmp/meta" && mv "$tmp" "$SNAP_DIR/$1"
 }
 snap_fill() { # <만드는 폴더>
   local t="$1" f src
-  chmod 700 "$t"   # 레지스트리에 로그인 흔적이 있을 수 있어요
+  rm -rf "${t:?}/windows" "${t:?}/reg" "${t:?}/state" "${t:?}/game" "${t:?}/meta"
+  chmod 700 "$t" || return 1   # 레지스트리에 로그인 흔적이 있을 수 있어요
   mkdir -p "$t/reg" "$t/state" "$t/game" || return 1
   clone_dir "$DRIVE_C/windows" "$t/windows" 2>/dev/null || return 1
   for f in $SNAP_REGS; do [ ! -f "$PREFIX/$f" ] || cp -p "$PREFIX/$f" "$t/reg/$f" 2>/dev/null || return 1; done
@@ -72,11 +82,16 @@ snap_fill() { # <만드는 폴더>
   done
 }
 snap_drop() { # <id>  이름부터 바꿔서 반쯤 지워진 것이 목록에 남지 않게
+  rm -rf "${SNAP_DIR:?}/.drop-${1:?}"
   mv "${SNAP_DIR:?}/${1:?}" "${SNAP_DIR:?}/.drop-${1:?}" 2>/dev/null || return 1
   rm -rf "${SNAP_DIR:?}/.drop-${1:?}"
 }
 snap_prune() { # [지우지 않을 id] [업데이트 전 것 가운데 남길 새것 수, 기본 3]
   local id k seen=$'\n' n=0 kinds=0 keep="${1:-}" top="${2:-3}"
+  if core_on; then
+    CORE_FACTS=""; core_fact keep "$keep"; core_fact top "$top"
+    if core_do prune-snapshots; then return 0; fi
+  fi
   # 업데이트 전 것: 새것 3개, 그리고 그보다 오래됐어도 게임·Wine 판이 다른 것은 판마다 가장 새것 하나씩 (판 네 가지까지)
   while IFS= read -r id; do
     { [ -n "$id" ] && snap_load "$id"; } || continue
@@ -108,22 +123,32 @@ snap_auto() {
     if [ "$age" -ge 0 ] && [ "$age" -lt $SNAP_DAY ]; then return 0; fi
     [ "$(fs_type "$APP_HOME")" = apfs ] || return 0   # 복제가 안 되는 디스크에서는 판이 바뀔 때만 떠요 (통째로 복사돼요)
   fi
-  snap_make patch >/dev/null || return 0
+  snap_make patch >/dev/null || return 0   # lint: ok dies-in-or everyone calls this in ( ), a start goes on without a snapshot
   snap_prune
 }
 snap_before_wine() { # Wine을 바꾸기 직전에
   { [ -d "$DRIVE_C/windows" ] && prefix_ok; } || return 0
   prefix_stop
-  snap_make wine >/dev/null || return 0
+  snap_make wine >/dev/null || return 0   # lint: ok dies-in-or everyone calls this in ( ), a start goes on without a snapshot
   snap_prune
 }
 snap_check_id() {
   case "$1" in ""|*[!0-9a-z-]*) die "그런 스냅샷이 없어요: %s" "$1" ;; esac
   [ -f "$SNAP_DIR/$1/meta" ] || die "그런 스냅샷이 없어요: %s" "$1"
 }
+snap_settings() { # <스냅샷의 settings.conf> <Wine 종류>  없으면(그때는 다 기본값) Wine 종류 한 줄만
+  [ ! -f "$1" ] || LC_ALL=C grep -av '^runtime_flavor=' "$1" || [ $? = 1 ] || return 1
+  printf 'runtime_flavor=%s\n' "$2"
+}
 snap_put() { # <id>  파일만 바꿔요 (Wine은 안 켜요). 중간에 끊겨도 다시 부르면 끝나요
   local s="$SNAP_DIR/$1" f dst fl
+  if core_on; then
+    CORE_FACTS=""; core_fact snapshot "$1"; core_fact saved "$(saved_dir)"
+    if core_do put-snapshot; then return 0; fi
+  fi
   { [ -d "$DRIVE_C" ] && [ -d "$s/windows" ]; } || return 1
+  # 지난번에 두 이름 사이에서 끊겼으면 쓰던 것부터 제자리에: 이번에 자리가 모자라서 못 해도 환경이 없는 채로 남지 않아요
+  if [ ! -d "$DRIVE_C/windows" ] && [ -d "$DRIVE_C/windows.snap-old" ]; then mv "$DRIVE_C/windows.snap-old" "$DRIVE_C/windows" || return 1; fi
   # 먼저 새 파일을 모두 옆에 만들어요: 자리가 모자라면 여기서 멈추고, 쓰던 것은 하나도 안 바뀌어요
   rm -rf "${DRIVE_C:?}/windows.snap-new"
   clone_dir "$s/windows" "${DRIVE_C:?}/windows.snap-new" 2>/dev/null || { rm -rf "${DRIVE_C:?}/windows.snap-new"; return 1; }
@@ -143,8 +168,7 @@ snap_put() { # <id>  파일만 바꿔요 (Wine은 안 켜요). 중간에 끊겨�
   # 런처 설정: Wine 종류는 지금 깔린 Wine과 짝이라 지금 값을 둬요
   fl="$(setting runtime_flavor)"
   for f in $SNAP_STATE; do
-    if [ "$f" = settings.conf ]; then   # 스냅샷에 없으면(그때는 다 기본값) Wine 종류 한 줄만 남겨요
-      { grep -v '^runtime_flavor=' "$s/state/$f" 2>/dev/null || true; printf 'runtime_flavor=%s\n' "$fl"; } | write_file "$APP_HOME/$f" || return 1
+    if [ "$f" = settings.conf ]; then write_from "$APP_HOME/$f" snap_settings "$s/state/$f" "$fl" || return 1
     elif [ -f "$s/state/$f" ]; then
       { cp -p "$s/state/$f" "$APP_HOME/$f.snap-new" && mv -f "$APP_HOME/$f.snap-new" "$APP_HOME/$f"; } 2>/dev/null || return 1
     else rm -f "${APP_HOME:?}/${f:?}"; fi
@@ -174,7 +198,8 @@ snap_guard() { # <명령>  main이 불러요: 되돌리는 중이면 게임을 �
   rmdir "$lock" 2>/dev/null || true
   return 0
 }
-cmd_snapshots() { # 목록: snapshot=<id>|<종류>|<때>|<게임 판>|<Wine>|<되돌릴 수 있으면 1>
+cmd_snapshots() { CORE_FACTS=""; core_answer snapshots snapshots_lines; }
+snapshots_lines() { # 목록: snapshot=<id>|<종류>|<때>|<게임 판>|<Wine>|<되돌릴 수 있으면 1>
   local id arch; arch="$(runtime_arch)"
   while IFS= read -r id; do
     { [ -n "$id" ] && snap_load "$id"; } || continue
@@ -212,7 +237,7 @@ cmd_snapshot() { # make | restore <id> | delete <id>
       snap_prune "$id"
       echo "$$ $id" | write_file "$SNAP_JOURNAL" || die "스냅샷으로 되돌리지 못했어요. 원래 상태는 그대로예요."
       if ! snap_put "$id"; then
-        echo "$$ $undo" | write_file "$SNAP_JOURNAL" || true
+        echo "$$ $undo" | write_file "$SNAP_JOURNAL" || true   # lint: ok swallowed the old journal stays, and the next command finishes that restore
         if snap_put "$undo"; then rm -f "${SNAP_JOURNAL:?}"; die "스냅샷으로 되돌리지 못했어요. 원래 상태는 그대로예요."; fi
         die "스냅샷으로 되돌리지 못했어요. 저장 공간을 비우고 런처를 다시 열면 마저 정리해요."
       fi

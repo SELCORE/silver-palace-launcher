@@ -72,7 +72,7 @@ cmd_shader_cache() { # info | backup [--to <파일>] | restore [<파일>] | impo
       # shellcheck disable=SC2086
       ( cd "$c" && COPYFILE_DISABLE=1 tar -czf "$f.part" -C "$tmp" silver-shaders.txt -C "$c" $rels ) || { rm -rf "$f.part" "$tmp"; die "셰이더 캐시를 묶지 못했어요."; }
       rm -rf "$tmp"
-      mv "$f.part" "$f"
+      mv "$f.part" "$f" || { rm -f "$f.part"; die "셰이더 캐시를 묶지 못했어요."; }
       if [ "${2:-}" != --to ]; then
         ls -1t "$SHADER_BK_DIR"/*.tar.gz 2>/dev/null | tail -n +$((SHADER_BK_KEEP + 1)) | while IFS= read -r r; do rm -f "$r"; done
       fi
@@ -93,7 +93,8 @@ cmd_shader_cache() { # info | backup [--to <파일>] | restore [<파일>] | impo
       n=0
       for r in $SHADER_RELS; do
         [ -d "$tmp/$r" ] || continue
-        mkdir -p "$(dirname "$c/$r")"; rm -rf "${c:?}/$r"; mv "$tmp/$r" "$c/$r"; n=$((n + 1))
+        { mkdir -p "$(dirname "$c/$r")" && rm -rf "${c:?}/$r" && mv "$tmp/$r" "$c/$r"; } || { rm -rf "$tmp"; die "셰이더 캐시를 풀지 못했어요."; }
+        n=$((n + 1))
       done
       rm -rf "$tmp"
       [ "$n" -gt 0 ] || die "묶음 안에 게임 셰이더 캐시가 없어요."
@@ -154,7 +155,7 @@ cmd_shader_warm() { # [--skip]  --skip: 이번 업데이트는 데우지 않고 
     say "게임 닫기"
     spwin /closegame >/dev/null 2>&1 || true
     for i in $(seq 40); do game_up || break; sleep 1; done
-    if game_up; then cmd_stop >/dev/null 2>&1 || true; fi
+    if game_up; then ( cmd_stop ) >/dev/null 2>&1 || missed "stop the game after warming the shaders"; fi
   fi
   shader_warm_mark; if ! shader_long; then shader_built_mark; fi
   echo "shader_warm=done"

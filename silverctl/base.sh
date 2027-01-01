@@ -16,7 +16,7 @@ fmt() {
 say()  { printf '\n==> %s\n' "$(fmt "$@")"; }
 warn() { printf '주의: %s\n' "$(fmt "$@")" >&2; }
 SILVER_ERR=""   # 마지막 오류 문장 (준비가 실패하면 기록에 남겨요: setup_end)
-die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; : > "$SILVER_DIED" 2>/dev/null || true; printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
+die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; printf '%s\n' "$SILVER_ERR" > "$SILVER_DIED" 2>/dev/null || true; printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
 # 예상하지 못한 실패: set -e로 멈추면 오류 줄 없이 끝나서 앱이 아무것도 알려 주지 못해요. 마지막으로 실패한 명령의 줄을
 # 기억해 두었다가(ERR, 함수 안에서도) 끝날 때 오류 한 줄로 알려요. die로 끝났거나(이미 오류 줄이 있어요), 3(space_check)이거나,
 # 신호로 꺼졌거나(128 이상, 앱의 멈추기), 하위 셸이면 말하지 않아요. 하위 셸의 die는 변수가 돌아오지 않아서 표시 파일로 알려요
@@ -43,6 +43,16 @@ silver_report() { # <끝 코드>
 trap 'SILVER_FAIL="${BASH_SOURCE[0]##*/}:${LINENO}: ${BASH_COMMAND:0:160}"' ERR
 trap 'silver_report $?' EXIT
 set -E
+# 안 돼도 부른 일은 이어 가는 것 뒤에 || true 대신 붙여요: 무엇이 왜 안 됐는지 한 줄 남아서 문제 보고에 들어가요 (그래서 영어로 적어요).
+# 까닭은 하위 셸의 die가 표시 파일에 적어 둔 문장이에요. 그 표시는 지워요: 남겨 두면 나중에 진짜로 멈출 때 아무 말도 못 해요.
+SOFT_ERRORS="$LOG_DIR/soft-errors.txt"
+missed() { # <무엇을 (영어)>  늘 0이에요
+  local rc=$? REPLY
+  first_line "$SILVER_DIED"; rm -f "$SILVER_DIED" 2>/dev/null || true
+  { mkdir -p "$LOG_DIR" && printf '%s could not %s (code %s)%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$rc" "${REPLY:+: $REPLY}" >> "$SOFT_ERRORS"; } 2>/dev/null || true
+  if [ "$(file_size "$SOFT_ERRORS")" -gt 60000 ]; then trim_file "$SOFT_ERRORS" 200; fi
+  return 0
+}
 # 작은 글 파일을 통째로 바꿀 때: 표준 입력을 옆 파일에 다 쓴 다음에만 바꿔 넣어요 (디스크가 가득 차도 반쪽 파일이 남지 않아요)
 write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
   write_from "$1" cat
@@ -50,10 +60,10 @@ write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
 # 같은 일이지만 글을 만드는 명령이 도중에 죽어도 안 바꿔요 (파이프로 받으면 반쪽 글이 들어와도 끝난 줄 알아요)
 write_from() { # <파일> <명령...>
   local f="$1" t="$1.tmp.$$"; shift
-  if "$@" > "$t" 2>/dev/null && mv -f "$t" "$f" 2>/dev/null; then return 0; fi
+  if { [ ! -d "$f" ] && "$@" > "$t" && mv -f "$t" "$f"; } 2>/dev/null; then return 0; fi   # 폴더면 mv가 그 안에 넣고 됐다고 해요
   rm -f "$t" 2>/dev/null; return 1
 }
-trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # <파일> <줄 수>  끝의 몇 줄만 남겨요
+trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # <파일> <줄 수>  끝의 몇 줄만 남겨요  # lint: ok swallowed the log stays long, the next trim does it
 
 # 값을 찍지 않고 REPLY에 담아요: 프로그램도 하위 셸도 띄우지 않아요. REPLY는 다음 도우미가 바로 덮어쓰니 받자마자
 # 다른 변수로 옮겨요. 이름이 _read로 끝나는 함수가 이 꼴이고, 같은 이름에서 _read를 뺀 함수는 그 값을 찍어요.
@@ -61,7 +71,7 @@ trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # 
 first_line() { # <파일> [못 읽을 때 값]  작은 글 파일의 첫 줄 ($(cat 파일) 대신). 빈 파일이면 빈칸
   REPLY="${2-}"
   [ -f "$1" ] && [ -r "$1" ] || return 0
-  IFS= read -r REPLY < "$1" 2>/dev/null || true
+  IFS= read -r REPLY 2>/dev/null < "$1" || true
 }
 kv_read() { # <파일> <이름>  "이름=값" 줄의 값 (그 이름의 첫 줄만. 끝에 줄바꿈이 없는 마지막 줄도 읽어요)
   local l
@@ -117,7 +127,7 @@ download() { # <주소> <파일> <이름> [보낼 머리줄 파일 (베타 코�
   return $rc
 }
 secs_since() { if [ -n "$1" ]; then awk -v a="$1" -v b="$2" 'BEGIN {printf "%.1f", (a - b) / 1000}'; else echo -; fi; }   # <ms> <기준 ms> → 초
-file_size() { local n; n="$(wc -c < "$1" 2>/dev/null | tr -d ' ' || true)"; echo "${n:-0}"; }
+file_size() { local n=""; { read -r n < <(exec wc -c < "$1"); } 2>/dev/null || true; echo "${n:-0}"; }
 flag_since() { local t; t="$(awk '{print $1; exit}' "$1" 2>/dev/null || true)"; [[ "$t" =~ ^[0-9]{1,12}$ ]] && [ "$t" -ge "$2" ]; }   # <표시 파일> <때>
 kb_of() { { du -sk "$@" 2>/dev/null || true; } | awk '{s += $1} END {print s + 0}'; }
 # Finder에서 켠 앱에는 LANG이 없고, 그러면 맥의 df와 lsof가 한글 이름을 ?나 \x..로 바꿔 찍어서 경로가 안 맞아요 (맥 2026-12-22)

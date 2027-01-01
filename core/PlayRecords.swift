@@ -8,7 +8,7 @@ struct PlayRecords {
 
     /// The records of a file that start with a time, from `since` on.
     private func recent(_ name: Text, since: Int) -> [Fields] {
-        (folder / name).lines.map(\.fields).filter { ($0[0].wholeNumber ?? -1) >= since }
+        (folder / name).lines.map(\.fields).filter { ($0[0].count(digits: 12) ?? -1) >= since }   // longer: two times that ran together
     }
     /// An empty record stays empty, a short one keeps its place for the words that are missing.
     private func words(_ n: Int, of record: Fields) -> Text {
@@ -28,6 +28,8 @@ struct PlayRecords {
     var memoryQuit: Text { words(2, of: (folder / "mem-quit").record) }
     /// "<when> <game MB>": this Mac's memory ran nearly full while the last game was played.
     var memoryLow: Text { (folder / "mem-low").firstLine ?? "" }
+    /// "<when> <game MB>": the last game grew to a size where it tends to stutter.
+    var memoryBig: Text { (folder / "mem-big").firstLine ?? "" }
     var gpuCrash: Text { words(3, of: (folder / "gpu-crash").record) }
     var gpuHangs: Text {
         .joined(recent("gpu-hangs", since: now - 14 * Self.day).map { .joined([$0[0], $0[1], $0[2]], by: ":") }, by: ",")
@@ -90,6 +92,7 @@ struct PlayRecords {
 /// How long was played, from sessions.log ("<start> <end>" a line) and the game that is still open.
 struct Playtime {
     private(set) var total = 0, today = 0, week = 0, sessions = 0
+    private(set) var last = (end: 0, length: 0)
 
     init(_ records: PlayRecords) {
         let now = records.now, dayStart = midnight(before: now), weekStart = now - 7 * PlayRecords.day
@@ -97,10 +100,17 @@ struct Playtime {
         if !records.openSince.isEmpty { add(records.openSince, Text(now), dayStart, weekStart) }
     }
     private mutating func add(_ from: Text, _ to: Text, _ dayStart: Int, _ weekStart: Int) {
-        guard let a = from.wholeNumber, let b = to.wholeNumber, b > a else { return }
+        guard let a = from.count(digits: 12), let b = to.count(digits: 12), b > a else { return }
+        if b > last.end { last = (b, b - a) }
         total &+= b - a; sessions += 1   // &+: absurd times in a damaged file must not stop the status
         today &+= max(0, b - max(a, dayStart))
         week &+= max(0, b - max(a, weekStart))
+    }
+    func write(to out: inout Report) {
+        out.put("playtime_total", total)
+        out.put("playtime_today", today)
+        out.put("playtime_week", week)
+        out.put("playtime_sessions", sessions)
     }
 }
 

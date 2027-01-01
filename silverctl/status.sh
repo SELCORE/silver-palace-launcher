@@ -30,7 +30,7 @@ cmd_status() {
   if [ -d "$INSTALLER_DIR" ] && installer_any; then inst="$(installer_find)"; fi
   if wine_running; then
     local DL_PEEK=1   # 받는 중인지는 보기만 해요 (dl_sample)
-    if launcher_releasable; then wine=idle; else wine=busy; fi
+    if launcher_releasable || leftover_wine; then wine=idle; else wine=busy; fi
   elif procs_named && [ -n "$(wine_orphans)" ]; then wine=leftover; fi
   if shader_warm_due; then due=1; fi
   if warm_running; then warm=1; fi
@@ -68,7 +68,7 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   first_line "$RUNTIME_UPDATED" 0; echo "runtime_updated_at=$REPLY"
   if prefix_ok && [ ! -f "$PREFIX_PENDING" ]; then echo "prefix=있음"; else echo "prefix=없음"; fi   # drive_c만 있고 시스템 파일이 없으면 없음: 준비 시작이 다시 만들어요 (이슈 #17)
   v=0
-  if [ -s "$APP_HOME/exes.conf" ]; then
+  if [ -f "$APP_HOME/exes.conf" ] && [ -s "$APP_HOME/exes.conf" ]; then
     while IFS= read -r l || [ -n "$l" ]; do case "$l" in game=*|launcher=*) echo "$l"; v=1 ;; esac; done 2>/dev/null < "$APP_HOME/exes.conf" || true
   fi
   if [ "$v" = 0 ]; then echo "game="; echo "launcher="; fi
@@ -85,7 +85,7 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
     *) echo "running=0"; echo "wine_busy=0" ;;
   esac
   flag01 home_moved test -L "$APP_HOME"
-  v=""; if [ -f "$PLAY_OPEN" ]; then read -r v _ < "$PLAY_OPEN" 2>/dev/null || true; fi
+  v=""; if [ -f "$PLAY_OPEN" ]; then read -r v _ 2>/dev/null < "$PLAY_OPEN" || true; fi
   echo "play_open=$v"
   flag01 game_hung test -f "$HUNG_FLAG"
   flag01 gpu_stall test -f "$GPUSTALL_FLAG"
@@ -96,26 +96,28 @@ status_lines() {   # cmd_status의 변수(now, gup, wine, …)를 봐요
   echo "gpu_stall_after=$gsa"
   first_line "$AUTOQUIT_FLAG" 0; echo "auto_quit_at=$REPLY"
   local mqt="" mqm=""
-  if [ -f "$MEMQUIT_FLAG" ]; then read -r mqt mqm _ < "$MEMQUIT_FLAG" || true; fi
+  if [ -f "$MEMQUIT_FLAG" ]; then read -r mqt mqm _ 2>/dev/null < "$MEMQUIT_FLAG" || true; fi
   echo "mem_quit=${mqt:+$mqt $mqm}"   # "<때> <MB>"
   v=""; if [ -f "$MEMLOW_FLAG" ]; then first_line "$MEMLOW_FLAG"; v="$REPLY"; fi
   echo "mem_low=$v"   # "<때> <게임 MB>": 마지막 판에서 노는 동안 맥 메모리가 거의 찼어요
+  v=""; if [ -f "$MEMBIG_FLAG" ]; then first_line "$MEMBIG_FLAG"; v="$REPLY"; fi
+  echo "mem_big=$v"   # "<때> <게임 MB>": 마지막 판에서 게임이 멈칫거리기 쉬운 크기까지 커졌어요
   local gct="" gcm="" gc4=""
-  if [ -f "$GPUCRASH_FLAG" ]; then read -r gct gcm gc4 _ < "$GPUCRASH_FLAG" || true; fi
+  if [ -f "$GPUCRASH_FLAG" ]; then read -r gct gcm gc4 _ 2>/dev/null < "$GPUCRASH_FLAG" || true; fi
   echo "gpu_crash=${gct:+$gct $gcm $gc4}"   # "<때> <그때 MetalFX 0/1> <그때 Metal 4 0/1>"
   # 최근 2주 GPU 멈춤 "<때>:<MetalFX>:<Metal 4>,..." (앱이 두 번째 멈춤 뒤 게임시작 때 끄자고 물어봐요)
-  v=""; if [ -f "$GPU_HANGS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$GPU_HANGS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && length($1) <= 12 && $1 >= t0 {printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3}' "$GPU_HANGS" 2>/dev/null || true)"; fi
   echo "gpu_hangs=$v"
-  v=""; if [ -f "$METAL4_RESET" ]; then read -r v l _ < "$METAL4_RESET" 2>/dev/null || true; [ "$l" = 1 ] || v=""; fi
+  v=""; if [ -f "$METAL4_RESET" ]; then read -r v l _ 2>/dev/null < "$METAL4_RESET" || true; [ "$l" = 1 ] || v=""; fi
   echo "metal4_reset=$v"   # "<때>": 켜 두었던 Metal 4를 한 번 끈 때 (없으면 빈칸). 파일은 "<때> <1|0>" 한 줄이에요
   local crt=""
-  if [ -f "$CRASH_FLAG" ]; then read -r crt _ < "$CRASH_FLAG" || true; fi
+  if [ -f "$CRASH_FLAG" ]; then read -r crt _ 2>/dev/null < "$CRASH_FLAG" || true; fi
   echo "crash=${crt}"   # "<때>": 마지막으로 크래시 기록이 남은 판
   # "<때> <원인>": 지난 판이 꺼진 원인 (앱이 한 번 알리고 고치는 단추를 보여요). 2주 지난 건 내보내지 않아요
-  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$CAUSE_FLAG" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 14 * 86400 ))" '$1 ~ /^[0-9]+$/ && length($1) <= 12 && $1 >= t0 { print $1, $2; exit }' "$CAUSE_FLAG" 2>/dev/null || true)"; fi
   echo "crash_cause=$v"
   # 최근 24시간에 잘못 끝난 판 "<때>:<원인>:<안전 0/1>,..." (보통 판에서 되풀이되면 앱이 안전 모드를 권해요)
-  v=""; if [ -f "$BAD_ENDS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
+  v=""; if [ -f "$BAD_ENDS" ]; then v="$(LC_ALL=C awk -v t0="$(( now - 86400 ))" '$1 ~ /^[0-9]+$/ && length($1) <= 12 && $1 >= t0 { printf "%s%s:%s:%s", (n++ ? "," : ""), $1, $2, $3 + 0 }' "$BAD_ENDS" 2>/dev/null || true)"; fi
   echo "bad_ends=$v"
   if [ -f "$SAFE_RUN" ] && [ "$gup" = 1 ]; then echo "safe_run=1"; else echo "safe_run=0"; fi   # 지금 켜진 게임이 안전 모드예요
   v=""; if [ -f "$SAFE_RESULT" ]; then v="$(LC_ALL=C awk 'NR == 1 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($3 == "ok" || $3 == "bad") { print $1, $2, $3 }' "$SAFE_RESULT" 2>/dev/null || true)"; fi
@@ -148,14 +150,27 @@ game_version_read() {
   [ -f "$f" ] || f="$(find "$REPLY" -maxdepth 4 -path '*Saved/Version/Version.txt' 2>/dev/null | head -1 || true)"
   REPLY=""
   [ -n "$f" ] && [ -f "$f" ] || return 0
-  IFS= read -r -d '' -n 40 v < "$f" 2>/dev/null || true   # 앞 40글자, 줄바꿈은 빼요
+  IFS= read -r -d '' -n 40 v 2>/dev/null < "$f" || true   # 앞 40글자, 줄바꿈은 빼요
   v="${v//$'\r'/}"; REPLY="${v//$'\n'/}"
 }
 game_version() { local REPLY; game_version_read; printf '%s' "$REPLY"; }
-# 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 winecfg나 터미널 같은 Wine 도구도 쓰지 않을 때
+# 이 런처의 Wine에서 누가 켠 프로그램이 돌고 있나요? Wine이 스스로 켜는 것과 게임, 공식 실행기에 딸린 것이 아니면 다 그래요
+# (메모장도요: 이름을 아는 도구만 세면 저절로 하는 업데이트가 쓰던 프로그램을 꺼요). 이름만 맞는 건 다른 Wine 것이어도 비켜 줘요
+WINE_OWN='^"?([a-z]:\\windows\\(system32|syswow64)\\)?((services|winedevice|plugplay|svchost|rpcss|conhost|start|spoolsv|tabtip|winemenubuilder|dllhost|wmiprvse)\.exe"?( |$)|explorer\.exe"? /desktop)'
+wine_program_open() {
+  local pid args
+  pgrep -if '(winecfg|regedit|cmd|wineboot|winetricks|explorer /desktop|control|taskmgr)(\.exe)?( |$)|(setup|install)[^/\\]*\.exe' >/dev/null 2>&1 && return 0
+  while read -r pid args; do
+    case "$args" in *SilverPalace*|*"Silver Palace"*|*AntiCheatExpert*) continue ;; esac
+    if grep -qiE "$WINE_OWN" <<< "$args"; then continue; fi
+    if pid_ours "$pid"; then return 0; fi
+  done < <(proc_list '\.[Ee][Xx][Ee]')
+  return 1
+}
+# 남은 Wine: 게임과 실행기, 게임시작 없이 wineserver만 떠 있고 누가 켠 프로그램도 없을 때.
+# 다시 켜질 게임을 기다리는 중이거나 다른 명령이 Wine을 바꾸는 중이어도 아니에요. wine_idle이 이걸 보고 꺼요
 leftover_wine() {
-  wine_running && ! game_up && ! launcher_up && ! play_starting \
-    && ! pgrep -if '(winecfg|regedit|cmd|wineboot|winetricks|explorer /desktop|control|taskmgr)(\.exe)?( |$)' >/dev/null 2>&1
+  wine_running && ! game_up && ! launcher_up && ! play_starting && ! watch_alive && ! change_live && ! prefix_making && ! wine_program_open
 }
 cmd_diagnose() {
   local g="" l="" v free need st net

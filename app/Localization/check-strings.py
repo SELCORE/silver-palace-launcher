@@ -6,6 +6,10 @@
 - Every translation uses the same format specifiers as its key (%1$@ and %@ count as the same).
 - Every Korean string literal in app/*.swift has an entry, except Text(verbatim:) text, silverctl protocol values
   (PROTOCOL below) and lines marked "l10n: ignore".
+- A number put straight into a text ("\\(count)") is looked up as %lld, a string as %@. When the entry says the other one the
+  lookup finds nothing and the player sees Korean in every language, so both have to agree. Here only the clear cases are seen
+  (Int(...), x ?? 60, a.count; String(...), Fmt...). The app build with STRICT=1 knows all types and writes the keys that the
+  compiler really looks up: check-strings.py --compiled build/strings compares those one by one.
 - Every Korean message template silverctl.sh prints through say/warn/die/note/progress has an entry.
 - So does every Korean word silverctl.sh passes to them as an argument ("${x:-못 찾음}" or '실패'): the app translates
   arguments too, but only when they are a key.
@@ -13,6 +17,7 @@
   passes as a message argument (the key appears in silverctl.sh as written).
 """
 import glob
+import json
 import os
 import re
 import sys
@@ -74,8 +79,8 @@ def normalize(s):
     return SPEC.sub(lambda m: "%" if m.group(2) == "%" else "\0", s)
 
 
-def read_swift_string(src, i):
-    """Reads a "..." literal starting after its opening quote. Interpolations \\(...) become \\0."""
+def read_swift_string(src, i, values=None):
+    """Reads a "..." literal starting after its opening quote. Interpolations \\(...) become \\0, their code goes to values."""
     buf = []
     while i < len(src):
         c = src[i]
@@ -83,6 +88,7 @@ def read_swift_string(src, i):
             nxt = src[i + 1]
             if nxt == "(":
                 depth, i = 1, i + 2
+                start = i
                 while depth:
                     ch = src[i]
                     if ch == '"':
@@ -91,6 +97,8 @@ def read_swift_string(src, i):
                     depth += {"(": 1, ")": -1}.get(ch, 0)
                     i += 1
                 buf.append("\0")
+                if values is not None:
+                    values.append(src[start:i - 1])
                 continue
             buf.append({"n": "\n", "t": "\t"}.get(nxt, nxt))
             i += 2
@@ -118,13 +126,34 @@ def swift_literals(path):
             i = len(src) if j < 0 else j + 3
         elif src[i] == '"':
             start = i
-            text, i = read_swift_string(src, i + 1)
+            values = []
+            text, i = read_swift_string(src, i + 1, values)
             no = src.count("\n", 0, start) + 1
             verbatim = src[max(0, start - 12):start].rstrip().endswith("verbatim:")
             if HANGUL.search(text) and not verbatim and "l10n: ignore" not in lines[no - 1]:
-                out.append((no, text))
+                out.append((no, text, values))
         else:
             i += 1
+    return out
+
+
+def value_kind(code):
+    """What an interpolated value is, where the code alone shows it: "lld" (a whole number), "@" (text) or None."""
+    if re.match(r"(String\(|Fmt\.)", code):
+        return "@"
+    if re.match(r"U?Int(64|32)?\(", code) or re.search(r"(\?\?\s*-?\d+|\.count)$", code):
+        return "lld"
+    return None
+
+
+def compiled_keys(folder):
+    """The keys the compiler wrote down (swiftc -emit-localized-strings): one json file for each source file."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(folder, "**", "*.stringsdata"), recursive=True)):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        name = os.path.basename(data.get("source", path))
+        out += [(name, e["key"]) for table in data.get("tables", {}).values() for e in table]
     return out
 
 
@@ -215,15 +244,20 @@ def main():
                     errors.append(f"{lang}: {k!r}: the settings path should read {table['설정']} > {table[t]}")
             if "%s" in k:   # L10n.message looks silverctl templates up with %s turned into %@
                 errors.append(f"{lang}: {k!r}: write %@ instead of %s in keys")
-    known = {normalize(k) for k in en}
+    known = {}
+    for k in en:
+        known.setdefault(normalize(k), []).append(specs(k))
     used = set()
     for path in sorted(glob.glob(os.path.join(ROOT, "app", "*.swift"))):
-        for no, text in swift_literals(path):
+        for no, text, values in swift_literals(path):
             used.add(text)
             if text in PROTOCOL:
                 continue
             if text not in known:
                 errors.append(f"{os.path.relpath(path)}:{no}: no translation for {text!r}")
+            elif not any(all(value_kind(v) in (None, want) for v, want in zip(values, kinds)) for kinds in known[text]):
+                errors.append(f"{os.path.relpath(path)}:{no}: number or text? {text!r} has {known[text][0]} in the tables, the code gives "
+                              f"{[value_kind(v) or '?' for v in values]}. Write String(...) around a number, or %lld in every table")
     source = ""
     for ctl in [os.path.join(ROOT, "silverctl.sh"), os.path.join(ROOT, "update-finish.sh"), *sorted(glob.glob(os.path.join(ROOT, "silverctl", "*.sh")))]:
         name = os.path.relpath(ctl, ROOT)
@@ -240,6 +274,15 @@ def main():
     for k in sorted(en):
         if normalize(k) not in used and k not in source:
             errors.append(f"en: {k!r} is not used anymore (remove it from every language)")
+    if "--compiled" in sys.argv:
+        keys = compiled_keys(sys.argv[sys.argv.index("--compiled") + 1])
+        korean = [(name, k) for name, k in keys if HANGUL.search(k)]
+        if len(korean) < 300:   # the app has far more: the compiler wrote nothing, or somewhere else
+            errors.append(f"only {len(korean)} texts from the compiler, was the app built with STRICT=1?")
+        for name, k in sorted(set(korean)):
+            if k not in en:
+                errors.append(f"{name}: the app looks up {k!r}, no table has exactly that")
+        print(f"{len(korean)} lookups from the compiler")
     if errors:
         print("\n".join(errors))
         print(f"\n{len(errors)} problem(s)")

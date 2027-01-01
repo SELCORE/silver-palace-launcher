@@ -11,6 +11,19 @@ stage_new="$parent/.${bundle%.app}.update-new.app" stage_old="$parent/.${bundle%
 result() { printf '%s\n' "$*" > "$dir/result"; echo "$*"; }
 running() { ps -axo comm= | grep -F "$app/Contents/MacOS/" >/dev/null; }
 move_app() { for _ in $(seq 10); do mv "$app" "$stage_old" 2>/dev/null && return 0; sleep 0.3; done; return 1; }   # 막 켰던 앱은 잠깐 못 옮길 수 있어요
+# 새 앱(stage_new)을 앱 자리에 놓고 있던 앱은 stage_old로 빼요. 1: 지금 앱을 못 옮겼어요, 2: 새 앱을 못 넣어서 도로 뒀어요
+# 둘을 한 번에 맞바꿔요: 이름을 두 번 바꾸면 그 사이에 전원이 나갔을 때 앱이 없어요 (맥에서 24번 끊어서 1번 나왔어요)
+put_in() {
+  if [ -x "$dir/swap" ]; then
+    for _ in $(seq 10); do
+      "$dir/swap" exchange "$stage_new" "$app" >/dev/null 2>&1
+      case $? in 0) mv "$stage_new" "$stage_old"; return 0 ;; 1) sleep 0.3 ;; *) break ;; esac   # 1: 막 켰던 앱이라 잠깐 막혔을 수 있어요. 나머지는 이 디스크나 맥에서 안 되는 거예요
+    done
+  fi
+  move_app || return 1
+  mv "$stage_new" "$app" 2>/dev/null && return 0
+  mv "$stage_old" "$app"; return 2
+}
 undo_new() { if [ "$kind" = back ]; then mv "$stage_new" "$new" 2>/dev/null || rm -rf "$stage_new"; else rm -rf "$stage_new"; fi; }
 trap '' HUP INT TERM   # 앱을 끄고 바로 로그아웃해도 이름을 바꾸는 사이에 끊겨서 앱이 없어지지 않게
 if [ -n "$pid" ]; then
@@ -29,15 +42,15 @@ if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
   result "fail 런처가 꺼지지 않아서 업데이트를 그만뒀어요."; relaunch=0
 elif ! mv "$new" "$stage_new" 2>/dev/null; then
   rm -rf "$stage_new"; result "fail 새 런처를 런처 폴더에 넣지 못했어요."
-elif ! move_app; then
-  undo_new; result "fail 지금 런처를 옮기지 못했어요."
-elif mv "$stage_new" "$app" 2>/dev/null; then
+elif put_in; then
   if [ "$kind" = update ] && [ -n "$prev" ] && rm -rf "$prev" && mkdir -p "$prev" && mv "$stage_old" "$prev/$bundle" 2>/dev/null; then :
   else rm -rf "$stage_old" 2>/dev/null || mv "$stage_old" "$HOME/.Trash/${bundle%.app} (old).app" 2>/dev/null; fi
   rm -rf "$dir/new.noindex"
   if [ "$kind" = back ]; then result "back $ver $from"; else result "ok $ver"; fi
+elif [ $? = 1 ]; then
+  undo_new; result "fail 지금 런처를 옮기지 못했어요."
 else
-  mv "$stage_old" "$app"; undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
+  undo_new; result "fail 새 런처로 바꾸지 못해서 원래 런처로 되돌렸어요."
 fi
 rmdir "$lock" 2>/dev/null; trap - EXIT   # 이 뒤는 지켜보기만 해요: 새 런처가 다시 업데이트하려 해도 막지 않게
 [ "$relaunch" != 0 ] || exit 0
@@ -69,9 +82,8 @@ mkdir "$lock" 2>/dev/null || exit 0; trap 'rmdir "$lock" 2>/dev/null' EXIT
 rm -rf "$stage_new" "$stage_old"
 mv "$prev/$bundle" "$stage_new" 2>/dev/null || exit 0
 if running; then mv "$stage_new" "$prev/$bundle"; exit 0; fi   # 그사이에 떴어요 (느린 맥이거나 사람이 열었어요): 켜진 앱 밑에서 바꾸지 않아요
-if ! move_app; then mv "$stage_new" "$prev/$bundle"; exit 0; fi
-if mv "$stage_new" "$app" 2>/dev/null; then
+if put_in; then
   rm -rf "$stage_old"; result "back $old $ver"   # 이전 런처가 이걸 읽고 그 새 버전을 다시 깔지 않아요
   open "${how[@]}"
-else mv "$stage_old" "$app"; mv "$stage_new" "$prev/$bundle" 2>/dev/null; fi
+else mv "$stage_new" "$prev/$bundle" 2>/dev/null; fi
 exit 0

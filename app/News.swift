@@ -34,7 +34,7 @@ final class OfficialNews: ObservableObject {
         if let fresh = await fetch(), !fresh.isEmpty {
             items = fresh
             try? FileManager.default.createDirectory(at: cacheFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(fresh).write(to: cacheFile, options: .atomic)
+            Missed.log("keep the news") { try JSONEncoder().encode(fresh).write(to: cacheFile, options: .atomic) }
         } else if items.isEmpty {
             items = manifestItems()
         }

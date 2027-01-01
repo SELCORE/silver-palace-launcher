@@ -2,7 +2,7 @@
 
 **English** · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · [Bahasa Indonesia](FAQ.id.md)
 
-Look for your symptom. Each answer says why it happens, how to fix it and which setting it is (written for launcher 0.5.0). Open Settings with the **Settings** button on the main screen or ⌘,. There are seven tabs: **General**, **Graphics**, **Game** and **Storage** for everyday use, **Troubleshooting**, **Advanced** and **Experimental** for troubleshooting. No idea where to start? Press **Troubleshooting > Fix Automatically**, then **Check Only**. Still stuck? Send a problem report or ask on [Discord](https://discord.gg/y9mxJv2ctT).
+Look for your symptom. Each answer says why it happens, how to fix it and which setting it is (written for launcher 0.5.0). Open Settings with the **Settings** button on the main screen or ⌘,. There are seven tabs: **General**, **Graphics**, **Game** and **Storage** for everyday use, **Troubleshooting**, **Advanced** and **Experimental** for troubleshooting. Settings you rarely need are folded into one line, click it to open. No idea where to start? Press **Troubleshooting > Fix Automatically**, then **Check Only**. Still stuck? Send a problem report or ask on [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Before you start](#before-you-start) (9)
 - [Installing and downloading](#installing-and-downloading) (18)
@@ -35,7 +35,7 @@ To keep the risk down, leave the **Experimental** tab alone. Ray tracing, FSR fr
 
 - **Chip**: Apple silicon only (M1 or newer). Intel Macs don't work.
 - **macOS**: 27 is recommended. The game was also confirmed to start on 26.6 and newer. On 26.2 and 15.5 the game window never showed up. No reports yet for 26.3 to 26.5. The launcher app itself opens on macOS 14 and up.
-- **Memory**: 16 GB or more recommended. Nobody has reported on 8 GB, expect it to be very tight.
+- **Memory**: 16 GB is the minimum. 8 GB is too little to really play: someone with an 8 GB M2 got about 1 to 10 FPS, even with **Low-spec** on and the lowest graphics.
 - **Free space**: about 124 GB for the first game download, plus a few GB for Wine and the Windows environment.
 - **Rosetta 2**: required.
 
@@ -199,7 +199,7 @@ It misread the free space on external disk paths. That's fixed in Silver Wine sp
 It lost track of where the game is. Before downloading again, try these in order. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - If you use an external disk, check that it's connected
-- Press **Advanced > Finding the Game > Search Again** (it also looks by itself every 30 seconds while open)
+- Press **Game > Finding the Game > Search Again** (it also looks by itself every 30 seconds while open)
 - Pick the game's exe with **Choose Executables Manually** in the same place
 - If the game folder is somewhere else, use **Game > Import Game Folder…**
 
@@ -225,11 +225,11 @@ If nothing helps, download the dmg and replace the app in Applications. Your gam
 
 ### 30. The new version acts up. Can I go back?
 
-Yes, the version before the last update is kept. Use the roll back button in the launcher update part of **General**. If you never updated from inside the app, the button isn't there. Please send a report about what went wrong after going back, so it can be fixed.
+Yes, the version before the last update is kept. Press the button with the version under **Troubleshooting > Go Back to an Earlier Version**. If you never updated from inside the app, the button isn't there. Please send a report about what went wrong after going back, so it can be fixed.
 
 ### 31. How do I get game patches?
 
-Press **Play**. The official launcher checks for a patch and downloads it if there is one. When it's done, press **Play** again. To check ahead of time press **Check for Game Updates** on the main screen.
+Press **Play**. The official launcher checks for a patch and downloads it if there is one. When it's done, press **Play** again. To check ahead of time press **Update All** on the main screen.
 
 With **Advanced > Game Start and Official Launcher > Check for game patches automatically** on (default), it also checks every 6 hours while the window is closed, the launcher is in the menu bar and the Mac is plugged in.
 
@@ -302,7 +302,7 @@ We're still looking for the exact cause.
 ### 44. The game quits shortly after starting
 
 - Update the launcher to 0.4.6 or newer. Ray tracing could stay on in the game's own settings even with it off in the launcher, and crash within a minute. That's fixed.
-- Turn on **Troubleshooting > Low-spec mode** and try again. If that works, it's a graphics setting.
+- Pick **Low-spec** in **Graphics > Performance mode** and try again. If that works, it's a graphics setting.
 - If you put anything in **Advanced > Environment variables**, clear it.
 - Still quitting? Send a report right after it happens, it includes the log of the last session.
 
@@ -412,19 +412,20 @@ Try these one at a time, biggest effect first.
 - Play a few more sessions. It's slow at first while shaders are built.
 - Turn off **Graphics > Display > Retina resolution (sharper but heavier)**
 - Use an upscaler in the game (DLSS, TSR, FSR) and set it to balanced or performance
-- Press **Balanced** or **Quiet** in **Graphics > Game graphics**
+- Press **Balanced** or **Quiet** in **Graphics > Performance mode**
 - Lower volumetric fog, lighting and shadows in the game
 - Plug in, turn off Low Power Mode, close heavy apps like browsers
 
 ### 63. What do the quiet, balanced and performance buttons change?
 
-Only the frame limit and quality levels in the game's settings file. Resolution, anti-aliasing and frame generation stay the same.
+The first three change only the frame limit and quality levels in the game's settings file. Resolution, anti-aliasing and frame generation stay the same. **Low-spec** also turns off heavy features like MetalFX and ray tracing.
 
 - **Quiet**: 60 FPS, low quality. Good for fan noise and battery.
-- **Balanced**: 60 FPS, medium quality
-- **Performance**: 120 FPS, high quality
+- **Balanced**: 60 FPS, medium quality. Switches to ‘Quiet’ when you start on battery.
+- **Performance**: 120 FPS, high quality. Switches to ‘Quiet’ when you start on battery.
+- **Low-spec**: 60 FPS, low quality. Heavy features off, with the low-spec Wine.
 
-If the buttons are greyed out, the game is running or there's no settings file yet. Start the game once, quit it and try again. Your old settings are backed up, and **Roll Back** right below brings them back.
+If the buttons are greyed out, the game is running. Quit it and press again. If the game has never been started, the graphics go in at its second start. Your old game settings are backed up, and **Roll Back** right below brings them back. If you changed things one by one and it's none of the four, no button is lit and the line below says what differs.
 
 ### 64. How do I see my FPS?
 
@@ -475,7 +476,7 @@ Once it's frozen, waiting won't fix it. Use **Force Quit**.
 
 ### 72. It freezes in cutscenes or the graphics are broken
 
-Try **Troubleshooting > Low-spec mode** first. One switch turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics to **Quiet** and picks the low-spec Wine. Turning it off brings back exactly what you had.
+Pick **Low-spec** in **Graphics > Performance mode** first. One press turns off Metal 4, MetalFX, ray tracing and FSR frame generation, lowers graphics memory, sets game graphics like **Quiet** and uses the low-spec Wine. **Go back to the settings before Low-spec** brings back exactly what you had.
 
 If it helped, turn things back on one at a time to find the culprit.
 
@@ -491,7 +492,7 @@ Turn off **Retina resolution (sharper but heavier)**. When macOS display scaling
 
 ### 75. The MacBook notch covers the top of the game
 
-Full screen uses the area next to the notch too. The launcher doesn't have a setting to keep the game below it yet. If it bothers you, switch to windowed mode in the game.
+Full screen uses the area next to the notch too. Turn on **Graphics > Display > Show the game below the notch** in the settings and restart the game. The strips beside the notch stay black while you play, and the screen goes back to normal when the game ends. The switch only shows up on Macs with a notch.
 
 ### 76. Can I use ray tracing?
 
@@ -595,13 +596,13 @@ In the game's settings. The launcher doesn't change voices. The game may downloa
 
 That's normal when a game uses the whole GPU, but you can cut it down a lot. On the developer's Mac the fans went quiet after capping FPS at 60, turning frame generation off and setting the energy mode to automatic.
 
-- Press **Quiet** in **Graphics > Game graphics**, or set the in-game frame limit to 60
+- Press **Quiet** in **Graphics > Performance mode**, or set the in-game frame limit to 60
 - In **System Settings > Battery**, change the energy mode from High Power to Automatic
 - Keep **Advanced > Game Start and Official Launcher > Quit the official launcher once the game window is up** on, or the official launcher keeps one CPU core busy
 
 ### 96. I want to play longer on battery
 
-Turn on **Graphics > Game graphics > Use ‘Quiet’ on battery**. Starting on battery switches to 60 FPS and low quality, and starting plugged in again brings your settings back. It doesn't change in the middle of a session when you unplug. Lowering the screen brightness helps too.
+Turn on **Graphics > Performance mode > Use ‘Quiet’ on battery**. Starting on battery switches to 60 FPS and low quality, and starting plugged in again brings your settings back. It doesn't change in the middle of a session when you unplug. Lowering the screen brightness helps too.
 
 ### 97. I have 16 GB of memory or less and it stutters or quits
 
@@ -610,7 +611,7 @@ Turn on **Graphics > Game graphics > Use ‘Quiet’ on battery**. Starting on b
 - Lower texture quality in the game
 - Turn off **Retina resolution (sharper but heavier)**
 
-To do it all at once, turn on **Troubleshooting > Low-spec mode**.
+To do it all at once, pick **Low-spec** in **Graphics > Performance mode**.
 
 ### 98. It gets slower the longer I play
 
@@ -622,7 +623,7 @@ Reports include memory, CPU and FPS for every minute of the last session, so sen
 
 ### 99. What's different about the low-spec Wine?
 
-It's a version without the parts the game rarely uses. Pick it in **Advanced** > Wine > **Type**. The download is about 56 MB (standard: about 295 MB) and it saves about 1 GB on disk. It doesn't raise FPS. If something breaks, switch back to **Standard** any time. Your game and login stay.
+It's a version without the parts the game rarely uses. Pick it in **Graphics > Performance mode > Choose separately > Wine type**. The download is about 56 MB (standard: about 295 MB) and it saves about 1 GB on disk. It doesn't raise FPS. If something breaks, switch back to **Standard** any time. Your game and login stay.
 
 ### 100. Should I turn on macOS Game Mode?
 

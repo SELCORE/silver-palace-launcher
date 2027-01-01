@@ -34,9 +34,11 @@ struct Text: Hashable, ExpressibleByStringLiteral {
     /// The words between spaces and tabs.
     var fields: Fields { Fields(words: bytes.split { $0 == .space || $0 == .tab }.map { Text($0) }) }
 
+    /// Digits only, as many as there are.
+    var isAllDigits: Bool { !isEmpty && bytes.allSatisfy(\.isDigit) }
     /// Only the digits 0 to 9, at least one. nil also when the number is too large to be a time or a count.
     var wholeNumber: Int? {
-        guard !bytes.isEmpty, bytes.allSatisfy(\.isDigit) else { return nil }
+        guard isAllDigits else { return nil }
         return Int(String(decoding: bytes, as: UTF8.self))
     }
     /// A whole number of at most this many digits. Longer ones are damage, not a time or a size.

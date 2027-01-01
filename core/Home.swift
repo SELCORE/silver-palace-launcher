@@ -10,6 +10,8 @@ struct Home {
     var wineChangedAt: Path { root / ".runtime-updated" }
     var executables: Path { root / "exes.conf" }
     var prefix: WindowsFolder { WindowsFolder(folder: root / "prefix", pending: root / ".prefix-bring-back") }
+    var windows: Path { prefix.folder / "drive_c/windows" }
+    var snapshots: Path { root / "snapshots" }
     var d3dmetal: Path { root / "engines/d3dmetal" }
     var engineChosenForUser: Path { root / ".engine-auto" }
     var lowSpec: Path { root / "low-spec.saved" }
