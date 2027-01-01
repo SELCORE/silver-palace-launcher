@@ -46,8 +46,10 @@ translator_reg_lines() { # <DLL 이름>  그 번역기로 바꾼 system.reg. 값
   LC_ALL=C awk -v v="@=\"$1\"" 'BEGIN { k = "Software\\\\Microsoft\\\\Wow64\\\\amd64"; h = tolower("[" k "]") }
     /^\[/ { on = index(tolower($0), h) == 1; if (on) { print; if (!done) print v; done = 1; next } }
     on && /^@=/ { next }
+    /^;; End$/ && !done { add() }   # Silver Wine은 이 줄이 맨 끝에 없으면 망가진 파일로 보고 예전 것으로 바꿔요
     { print }
-    END { if (!done) printf "\n[%s] 0\n%s\n", k, v }' "$PREFIX/system.reg"
+    END { if (!done) add() }
+    function add() { printf "\n[%s] 0\n%s\n", k, v; done = 1 }' "$PREFIX/system.reg"
 }
 translator_files() { # copy: 다른 것만 다시 넣어요. check: 다 같은지만 봐요
   local lw="$WINE_DIR/lib" s d

@@ -84,6 +84,8 @@ on arm64 $'@="xtajit64.dll"\n"other"="1"'; apply; ok "other values of the key st
 on arm64 '"other"="1"'; apply; ok "key without a value" "$(now)" apple
 on; LC_ALL=C sed 's/Wow64\\\\amd64/WOW64\\\\AMD64/' "$P/system.reg" > "$P/r"; mv "$P/r" "$P/system.reg"; apply; ok "capital letters" "$(now) $(grep -ci 'amd64\]' "$P/system.reg")" "apple 1"
 on; printf '\n[Software\\\\X] 1\n"b"="\377\376\200"\n' >> "$P/system.reg"; apply; ok "bytes that are no utf-8 stay" "$(now) $(LC_ALL=C grep -c "$(printf '\377\376\200')" "$P/system.reg")" "apple 1"
+on arm64 -; echo ";; End" >> "$P/system.reg"; apply; ok "no key yet, and a file that has its last line keeps it last" "$(now) $(tail -1 "$P/system.reg") $(grep -c "^;; End" "$P/system.reg")" "apple ;; End 1"
+on; echo ";; End" >> "$P/system.reg"; apply; ok "the same with the key there" "$(now) $(tail -1 "$P/system.reg") $(grep -c "amd64\]" "$P/system.reg")" "apple ;; End 1"
 on; rm "$P/system.reg"; ok "no registry file yet: quiet" "$(apply) $([ -e "$P/system.reg" ] && echo made)" " "
 
 echo "== not the time for it"
