@@ -2,7 +2,7 @@
  * a few threads at once: media foundation's work queues, timers, events and samples (videos), directwrite (text in
  * the official launcher), web sockets, name lookups, lists of processes and modules while they change, window event hooks, the
  * input method, gdi+ and function tables made at run time (v8, .net). Exit codes: sp-storm.h.
- * x86_64-w64-mingw32-gcc -O2 -static -o sp-libstorm.exe sp-libstorm.c -lws2_32 -lwinhttp -lmfplat -lmfuuid -ldwrite -lgdiplus -limm32 -lole32 -luuid -luser32 -lgdi32 -ldbghelp */
+ * x86_64-w64-mingw32-gcc -O2 -static -o sp-libstorm.exe sp-libstorm.c -lws2_32 -lwinhttp -lmfplat -lmfuuid -lgdiplus -limm32 -lcrypt32 -lole32 -luuid -luser32 -lgdi32 -ladvapi32 */
 #define COBJMACROS
 #include <winsock2.h>
 #include <ws2tcpip.h>

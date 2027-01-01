@@ -3805,6 +3805,7 @@ silver_first_class dlls/win32u|win32u: a program no longer freezes at its first 
 silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, addresses, slim locks and thread pool timers end on time (up to 2 ms late on macOS), also when the clock is set back
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_pool_waits dlls/ntdll/threadpool.c|ntdll: a thread pool wait (RegisterWaitForSingleObject) no longer misses its signal when another wait is changed or taken back at that moment
+silver_event_keep server/queue.c|events of a window that is already gone still arrive (SetWinEventHook)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
 silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
@@ -7930,6 +7931,32 @@ with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
 PY
+}
+
+# A window event (SetWinEventHook) waits in the queue of the thread that asked for it. When its window was one of
+# that same thread and went away before the thread looked, the server dropped the event together with the window's
+# messages, so "window destroyed" never arrived at all. A dropped "scrolling starts" event even counted as WM_QUIT,
+# both have number 0x12. Windows delivers them, so they stay.
+silver_event_keep() {
+  python3 - "$1" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+mark = 'silver-event-keep v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit()
+old = """            struct message *msg = LIST_ENTRY( ptr, struct message, entry );
+            if (msg->win == win)
+            {
+                if (msg->msg == WM_QUIT && !queue->quit_message)
+"""
+if s.count(old) != 1:
+    sys.exit('silver_event_keep: anchor not found')
+s = s.replace(old, old.replace('if (msg->win == win)', 'if (msg->win == win && msg->type != MSG_WINEVENT) /* ' + mark + ' */'))
+open(p, 'w').write(s)
+print('applied ' + mark)
+PYEOF
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers
