@@ -275,7 +275,7 @@ extension Runner {
         }
         if shaderWarming { return }   // 셰이더 미리 데우기가 닫은 게임이에요: 런처를 끄거나 창을 바꾸지 않아요
         switch UserDefaults.standard.string(forKey: "afterGame") ?? "restore" {
-        case "quit": NSApp.terminate(nil)
+        case "quit": Self.quit()
         case "restore": showMainWindow()
         default: break
         }

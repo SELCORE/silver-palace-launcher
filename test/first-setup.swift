@@ -216,6 +216,11 @@ import SwiftUI
         before("1", status: "runtime_update=1\n"); d.set(true, forKey: "autoPlay")
         if failed > 0 { exit(1) }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in put("quit", "") }
+        // with a sheet open, as when the update is pressed next to the controller check
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; sheet.isReleasedWhenClosed = false; w.orderFrontRegardless(); w.beginSheet(sheet); wait(1)
+        print("  a sheet is open: \(w.attachedSheet != nil), holds a quit back: \(sheet.preventsApplicationTerminationWhenModal)")
         r.updateEverything(); wait(10); print("  FAIL still here: \(card())"); exit(1)
     }
     /// The app that opens after the swap: same settings, next version.

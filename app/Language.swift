@@ -105,7 +105,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
                        Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
         guard Missed.log("start the helper that reopens the launcher", p.run) else { return }   // stay open: nothing would bring it back
-        NSApp.terminate(nil)
+        Runner.quit()
     }
 
 }

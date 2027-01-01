@@ -48,7 +48,7 @@ extension Runner {
             guard ok else { return }
             if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
             NSWorkspace.shared.recycle([URL(fileURLWithPath: self.appPath)]) { _, _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { Self.quit() } }
             }
         }
     }
