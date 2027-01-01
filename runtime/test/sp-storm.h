@@ -1,6 +1,6 @@
 /* The part that the storm tests share (sp-kernstorm, sp-appstorm): a few threads pick random actions until the
  * time is up. Each action checks its own results with CHECK( condition, value, value ). When a thread makes no
- * progress for 30 s, storm() prints what each of them is stuck in.
+ * progress for 30 s, storm() prints what each of them is stuck in and the last CHECK it got past.
  * storm() ends the program: 0 = fine, 1 = hung, 2 = no such action, 3 = wrong results (listed). */
 #include <windows.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@ struct storm_op { const char *name; void (*func)( void ); };
 struct state
 {
     unsigned int rnd;
-    int id, op;
+    int id, op, line;       /* line: the last CHECK that it came to */
     LONG count, seq;
     char dir[MAX_PATH];    /* the thread's own folder for temporary files */
 };
@@ -41,7 +41,14 @@ static void bad( const char *what, unsigned long a, unsigned long b )
     printf( "WRONG in %s: %s (%lu, %lu), error %lu\n", op_name( self->op ), what, a, b, error );
     LeaveCriticalSection( &print_cs );
 }
-#define CHECK( cond, a, b ) do { if (!(cond)) bad( #cond, (unsigned long)(ULONG_PTR)(a), (unsigned long)(ULONG_PTR)(b) ); } while (0)
+static void passed( int line )
+{
+    DWORD error = GetLastError();  /* the next check may be about it */
+
+    if (self) self->line = line;
+    SetLastError( error );
+}
+#define CHECK( cond, a, b ) do { if (cond) passed( __LINE__ ); else bad( #cond, (unsigned long)(ULONG_PTR)(a), (unsigned long)(ULONG_PTR)(b) ); } while (0)
 
 static unsigned int rnd( unsigned int max )
 {
@@ -56,6 +63,7 @@ static DWORD WINAPI worker( void *arg )
     {
         LARGE_INTEGER begin, end;
 
+        self->line = 0;
         self->op = used_ops[rnd( used_count )];
         QueryPerformanceCounter( &begin );
         storm_ops[self->op].func();
@@ -126,7 +134,7 @@ static void storm( int argc, char **argv, const struct storm_op *ops, int count 
             {
                 printf( "HUNG after %lu ms, seed %u:\n", GetTickCount() - start, seed );
                 for (int j = 0; j < threads; j++)
-                    printf( "  thread %d: %s, %lu ms\n", j, op_name( states[j].op ), GetTickCount() - since[j] );
+                    printf( "  thread %d: %s, last check in line %d, %lu ms\n", j, op_name( states[j].op ), states[j].line, GetTickCount() - since[j] );
                 TerminateProcess( GetCurrentProcess(), 1 );
             }
         }
