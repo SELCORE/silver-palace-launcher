@@ -42,6 +42,7 @@ s/[A-Za-z0-9+=_-]{40,}/<blob>/g
 s/'"$REDACT_MARK"'//g'
 # sample이 찍은 함수 이름("이름  (in 라이브러리)")도 40자가 넘는 게 많아요. 어디서 멈췄는지가 그 이름이라 같은 표시로 끊어 둬요.
 redact() {
+  local -x LC_ALL=C   # 기록에는 글자가 아닌 바이트도 있어요: 바이트 그대로 다뤄야 awk가 경고하거나 멈추지 않아요
   R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" R_MARK="$REDACT_MARK" awk '
     function rep(s, a, b,   i, out, ls, la) {   # 대소문자 없이 a를 b로 (정규식 아님)
       if (length(a) < 2) return s
@@ -373,7 +374,7 @@ report_zip_add() { # <파일> [이름] [head]  끝(head면 앞) $n줄을 가려�
   [ -n "$1" ] && [ -f "$1" ] || return 0
   local name="${2:-$(basename "$1")}"
   [ ! -e "$d/report/logs/$name" ] || return 0
-  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | LC_ALL=C redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
+  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
 }
 report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래픽 점검> <실행기 로그> <진단 로그> <게임 로그> <DXMT 로그>  zip 경로를 찍어요
   local f="$1" d z n="$REPORT_ZIP_LINES" p crash

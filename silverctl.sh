@@ -101,7 +101,7 @@ done
 
 main() {
   local c="${1:-status}"; shift || true
-  if [ "$c" = redact ]; then LC_ALL=C redact; return; fi   # 글만 다뤄요: 데이터 폴더가 없거나 다른 명령이 도는 중이어도 돼요
+  if [ "$c" = redact ]; then redact; return; fi   # 글만 다뤄요: 데이터 폴더가 없거나 다른 명령이 도는 중이어도 돼요
   move_guard "$c"   # 맨 먼저: 옮기다 끊긴 데이터 폴더를 되살린 다음에 봐야, 베타 앱이 빈 줄 알고 새로 복제하지 않아요
   beta_home_seed
   runtime_select
