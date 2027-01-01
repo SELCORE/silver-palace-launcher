@@ -72,7 +72,7 @@ launcher_kill() {
 # (깨운 뒤에 멈춰 두지 않게)
 launcher_pause() {
   local p
-  local q; for q in $(launcher_pids); do pid_ours "$q" && echo "$q"; done > "$PAUSED_FLAG"   # 다른 Wine의 실행기는 멈추지 않아요
+  local q; for q in $(launcher_pids); do pid_ours "$q" && echo "$q"; done 2>/dev/null > "$PAUSED_FLAG" || { rm -f "$PAUSED_FLAG"; missed "note the launcher to pause"; return 0; }   # 다른 Wine의 실행기는 멈추지 않아요. 못 적으면 깨울 사람이 몰라서 안 멈춰요
   while read -r p; do kill -STOP "$p" 2>/dev/null || true; done < "$PAUSED_FLAG"
   if launcher_wanted; then launcher_resume; fi
 }
@@ -153,14 +153,18 @@ wine_stop_used() {
 # 실행기가 떠 있는 동안 창을 숨겨 두고, 받기가 끝나면(또는 받을 게 없으면) 실행기를 꺼요.
 cmd_launcher_keeper() {
   local start seen=0 done_n=0 i st dlh_on=0 dlh_name="" dlh_max=0
-  start="$(date +%s)"; echo $$ > "$KEEPER_PID"
+  if keeper_lost; then return 0; fi
+  start="$(date +%s)"; echo $$ > "$KEEPER_PID"; sleep 1
+  if keeper_lost; then return 0; fi   # 둘이 같은 때에 켜졌으면 나중에 적은 쪽만 남아요
   for i in $(seq 20); do launcher_up && break; sleep 1; done   # 막 켠 실행기가 프로세스 목록에 뜰 때까지
   # 실행기가 스스로 다시 켜지는 짧은 틈(자체 업데이트 같은)은 5초 더 기다려 봐요
   while launcher_up || { sleep 5; launcher_up; }; do
+    if keeper_lost; then return 0; fi   # 실행기를 껐다 켜는 사이에 새 지킴이가 떴어요: 표시들은 그쪽 것이라 두고 물러나요
     # 멈춰 둔 실행기는 깨우거나 끄는 쪽이 표시를 지워요. 그동안은 프로세스 목록을 찾지 않고 런처 앱과 멈춘 pid만 봐요.
     # 앱이 꺼지면 깨워서 꺼요. 실행기가 다른 이유로 꺼졌으면 바깥 고리가 알아채고 끝나요.
     if [ -f "$PAUSED_FLAG" ]; then
       while [ -f "$PAUSED_FLAG" ] && paused_alive; do
+        if keeper_lost; then return 0; fi
         warm_active || play_starting || { launcher_kill; break 2; }
         sleep 3
       done
@@ -195,8 +199,8 @@ cmd_launcher_keeper() {
         # 받은 게 있으면 끝나고 30초 뒤에, 받을 게 없었으면 5분 동안 아무 일이 없을 때 꺼요 (앱이 꺼진 뒤 남은, 미리 켜 둔
         # 실행기는 받은 게 없으면 바로 꺼요)
         elif { [ -f "$WARM_FLAG" ] && [ $seen = 0 ]; } || keeper_settled 300; then
-          if [ $seen = 1 ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받기 끝" > "$DL_RESULT"
-          elif [ ! -f "$WARM_FLAG" ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받을 업데이트 없음" > "$DL_RESULT"; fi
+          if [ $seen = 1 ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받기 끝" > "$DL_RESULT" || missed "note that the download ended"
+          elif [ ! -f "$WARM_FLAG" ]; then echo "ok $(date +%Y-%m-%d\ %H:%M) 받을 업데이트 없음" > "$DL_RESULT" || missed "note that there was no update"; fi
           launcher_kill
           break
         fi ;;
@@ -204,12 +208,14 @@ cmd_launcher_keeper() {
     sleep 3
   done
   if [ "$dlh_on" = 1 ]; then dl_history_add stopped "$dlh_name" "$dlh_max"; fi   # 다 받기 전에 실행기가 꺼졌어요
+  if keeper_lost; then return 0; fi
   # 실행기가 꺼지면(창의 X로 닫아도) ‘실행기 보기’와 미리 켜 둔 상태도 지워요. 다음에 켤 때는 다시 숨긴 채로 시작해요.
   rm -f "$KEEPER_PID" "$SHOW_FLAG" "$WARM_FLAG" "$PAUSED_FLAG"
 }
 # 숨김 지기가 보는 실행기가 할 일을 마쳤나요: 받은 게 있으면 끝나고 30초(10번) 지났을 때, 없었으면 켜고 <초>가 지났을 때
 # (cmd_launcher_keeper의 seen, done_n, start를 읽어요)
 keeper_settled() { if [ "$seen" = 1 ]; then [ "$done_n" -ge 10 ]; else [ $(( $(date +%s) - start )) -ge "$1" ]; fi; }
+keeper_lost() { pid_file_lost "$KEEPER_PID" launcher-keeper; }   # 다른 지킴이가 맡았나요
 keeper_ensure() { # 숨김 지기가 없으면 띄워요
   dl_govern_ensure
   pid_file_runs "$KEEPER_PID" launcher-keeper && return 0

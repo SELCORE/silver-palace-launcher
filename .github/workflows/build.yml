@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [alt-key, arm64-shader-store, beta-merge, broken-files, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, pad-check, parts, perf-mode, play-guards, play-numbers, play-signs, poll-cost, poll-gate, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, watch-twice, who-is-the-game, wine-orphans, wine-recovery]
+        test: [alt-key, arm64-shader-store, beta-merge, broken-files, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, keeper, licenses, mem-low, notch, pad-check, parts, perf-mode, play-guards, play-numbers, play-signs, poll-cost, poll-gate, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, watch-twice, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost and watch-cost count the processes with it, wine-recovery, game-settings and snapshots kill at a file command)
