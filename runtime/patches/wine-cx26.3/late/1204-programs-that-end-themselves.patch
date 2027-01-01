@@ -1,0 +1,131 @@
+ntdll: a program that ends itself no longer crashes on the way out. wine turned all of its internal locks off at that
+moment as if only one thread was left, but the others end a little later and can be in the middle of a memory call. now
+the locks go on to work, and only when one was left behind by a thread that is gone (about a second) they are turned off.
+a thread that was killed in its first moments took the whole program with it (linux, fs register) or faulted in the
+signal handler, and one that waited for the loader lock meanwhile asked for it at full speed. test: sp-exitrace.c
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -1044,7 +1044,14 @@
+     unlock_futex_queue( queue );
+ 
+     /* killed while it held the lock: take the entry out again, then end */
+-    ret = silver_futex_doomed() ? STATUS_TIMEOUT : exit_wait_alert( timeout );
++    if (!silver_futex_doomed()) ret = exit_wait_alert( timeout );
++    else if (!silver_futex_flags()[2]) ret = STATUS_TIMEOUT;
++    else
++    {
++        /* killed while it starts: it still needs the loader lock to end, so it asks again and again. Not at full speed. */
++        LARGE_INTEGER pause = {.QuadPart = -10000};
++        ret = exit_wait_alert( &pause );
++    }
+ 
+     /* We may have already been removed by a call to RtlWakeAddressSingle() or RtlWakeAddressAll(). */
+     lock_futex_queue( queue, FALSE );
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -65,6 +65,7 @@
+ #endif
+ #include <unistd.h>
+ #include <poll.h>
++#include <sched.h>
+ #ifdef __APPLE__
+ #include <crt_externs.h>
+ #include <spawn.h>
+@@ -99,6 +100,7 @@
+ USHORT supported_machines[8] = { 0 };
+ USHORT native_machine = 0;
+ BOOL process_exiting = FALSE;
++BOOL silver_exit_unlocked = FALSE;
+ 
+ timeout_t server_start_time = 0;  /* time of server startup */
+ 
+@@ -151,6 +153,22 @@
+     exit(1);
+ }
+ 
++/* take a lock while the program ends (silver-exit-locks v1), the thread that has it may be gone */
++BOOL silver_exit_lock( pthread_mutex_t *mutex )
++{
++    unsigned int i;
++
++    for (i = 0; i < 10000 && !silver_exit_unlocked; i++)  /* about a second */
++    {
++        if (!pthread_mutex_trylock( mutex )) return TRUE;
++        if (i < 50) sched_yield();
++        else usleep( 100 );
++    }
++    if (!silver_exit_unlocked) WARN( "lock %p was left behind, going on without locks\n", mutex );
++    silver_exit_unlocked = TRUE;
++    return FALSE;
++}
++
+ /* the thread was killed while it held an ntdll lock: fail its server calls, end it when it lets go */
+ BOOL silver_section_doom(void)  /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-kill-in-section v3 */
+ {
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -913,7 +913,9 @@
+     if (fs32_sel)
+     {
+         struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&get_current_teb()->GdiTebBatch;
+-        arch_prctl( ARCH_SET_FS, ((struct amd64_thread_data *)thread_data->cpu_data)->pthread_teb );
++        void *pthread_teb = ((struct amd64_thread_data *)thread_data->cpu_data)->pthread_teb;
++        /* NULL: the thread is just starting, fs is still right (Silver Palace, silver-early-signal v1) */
++        if (pthread_teb) arch_prctl( ARCH_SET_FS, pthread_teb );
+     }
+ #elif defined __APPLE__
+     /* When in a syscall, CS will be the kernel's selector (0x07, SYSCALL_CS in xnu source)
+@@ -936,6 +938,7 @@
+ {
+ #ifdef __linux__
+     if (fs32_sel &&
++        get_syscall_frame() &&  /* no frame: the thread is just starting and runs no program code yet */
+         !is_inside_signal_stack( (void *)RSP_sig(sigcontext )) &&
+         !is_inside_syscall( RSP_sig(sigcontext) ))
+         __asm__ volatile( "movw %0,%%fs" :: "r" (fs32_sel) );
+@@ -2806,7 +2809,7 @@
+ 
+     if (silver_init_doom( NtCurrentTeb() )) return;  /* starting up, holds the loader lock (Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-kill-in-thread-init v1) */
+     if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
+-    if (!is_inside_syscall( RSP_sig(ucontext) )) user_mode_abort_thread( 0, get_syscall_frame() );
++    if (get_syscall_frame() && !is_inside_syscall( RSP_sig(ucontext) )) user_mode_abort_thread( 0, get_syscall_frame() );
+     abort_thread( 0 );
+ }
+ 
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -477,21 +477,28 @@
+ 
+ extern BOOL silver_section_doom(void);
+ 
++/* Silver Palace (runtime/patches in silver-palace-launcher), silver-exit-locks v1: a program that ends still has its other
++ * threads for a moment, they end when they let go of their locks. So the locks go on to work. Only when one was left
++ * behind by a thread that is gone do they all stop to work, as they did right away before. */
++extern BOOL silver_exit_unlocked;
++extern BOOL silver_exit_lock( pthread_mutex_t *mutex );
++
+ static inline void mutex_lock( pthread_mutex_t *mutex )
+ {
+     struct ntdll_thread_data *data;
+ 
+-    if (process_exiting) return;
++    if (silver_exit_unlocked) return;
+     /* counted before it is taken: a kill between taking it and counting it left it taken for ever */
+     if ((data = silver_lock_data())) data->silver_locks++;  /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-kill-in-libc v1 */
+-    pthread_mutex_lock( mutex );
++    if (!process_exiting) pthread_mutex_lock( mutex );
++    else if (!silver_exit_lock( mutex ) && data) data->silver_locks--;
+ }
+ 
+ static inline void mutex_unlock( pthread_mutex_t *mutex )
+ {
+     struct ntdll_thread_data *data;
+ 
+-    if (process_exiting) return;
++    if (silver_exit_unlocked) return;
+     pthread_mutex_unlock( mutex );
+     if ((data = silver_lock_data()) && data->silver_locks > 0 && !--data->silver_locks && data->silver_doomed)
+         abort_thread( 0 );  /* killed while it held a lock: it holds none any more */

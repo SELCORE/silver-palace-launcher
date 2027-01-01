@@ -183,7 +183,9 @@ static LONG (WINAPI *lock_loader)( ULONG, ULONG *, ULONG_PTR * );
 static LONG (WINAPI *unlock_loader)( ULONG, ULONG_PTR );
 static DWORD WINAPI with_lock( void *arg )
 {
-    while (!stop)
+    int r;
+
+    for (r = 0; r < rounds * 30 && !stop; r++)   /* bounded: without that it fills the pool faster than it empties */
     {
         ULONG_PTR magic;
         ULONG result;

@@ -37,3 +37,4 @@ late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and h
 - 1201 ntdll: a memory call with a result pointer that can't be written stopped every other thread, mapping a section without malloc
 - 1202 server: a program that ended itself through its job crashed the server, a call into a program that crashed waited forever
 - 1203 ntdll: ten thread pool faults, threads waited for each other forever or the program ended (ours: no cancel callback without a cancel)
+- 1204 ntdll: crashes of a program that ends itself while its threads work, threads killed in their first moments (ours)
