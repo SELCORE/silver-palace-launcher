@@ -27,6 +27,8 @@
 #                              the anti-cheat may treat it as tampering: use it only if needed.
 # Silver Wine's own: winemac.drv hands a hidden, minimized, covered or off-Space window at most
 #   WINE_SILVER_HIDDEN_FPS (default 60, 0 = off) Metal drawables a second (silver_hidden_pacing).
+#   The first frame after that waits for a gap of WINE_SILVER_RETURN_GAP ms (default 150, 0 = off), so
+#   AMD's frame generation does not go on at the hidden speed for 10-18 s (silver_return_gap).
 #   winemac.drv's Retina mode takes the display mode Wine started in and the same mode at another
 #   refresh rate (60 Hz <-> 120 Hz) for one, so the desktop keeps its size (silver_retina_refresh).
 #   The hidden official launcher has no Dock icon unless one of its windows is on screen
@@ -124,10 +126,15 @@
 #   ends the prefix or every later change of the settings. The one before it is kept as *.reg.bak (silver_reg_backup).
 # - wineserver: waitable timers, WM_TIMER and sleeps that an APC may end wake on time on macOS, not up to 2 ms late
 #   (silver_server_timers). So do condition variables, WaitOnAddress, thread pool timers and timeSetEvent (silver_alert_waits).
+# - wineserver: a TCP socket whose connection was refused can try again. macOS says "already connected" to every later try
+#   (silver_connect_again), and a program that already waits for the answer in select or WSAPoll gets the refusal
+#   (silver_late_refusal).
 # - ntdll, win32u: when the system clock is changed, thread pool timers and waits (silver_pool_clock) and waits for messages
 #   (silver_message_wait) take as long as they should.
 # - ntdll: a folder that could not be read any more, a deleted one for example, crashed the call that lists it and hung all later
 #   ones of the program (silver_dir_lock).
+# - ntdll, kernelbase: a program reads the memory it really uses and how far the swap of macOS can grow, not its address space and the swap
+#   files of the moment (silver_memory_numbers).
 # - ntdll, kernelbase: a program file with broken headers no longer freezes the program that asks for its version, stays in
 #   use until it ends or costs it 2 GB of memory (silver_broken_file).
 # - secur32: credentials with an own certificate were never freed whole, the key stayed (silver_tls_key_leak).
@@ -1738,6 +1745,105 @@ print('applied ' + mark)
 PY
 }
 
+# What a program reads about memory was wrong on macOS in two places. The memory it uses itself (PagefileUsage) was the size of
+# its whole address space, hundreds of GB with Rosetta and the graphics memory in it; it is what it wrote to, in memory or
+# compressed or swapped, as Wine says on Linux. And the page file was as large as the swap files macOS had made so far, so a
+# program saw almost no room behind the free memory. macOS makes more of them when it needs them, as Windows does with a page
+# file it manages itself: say how far that can go, at most as much as the Mac has memory and half of the free disk.
+# Also every Wine left out PrivateUsage, the program that asked for it read what was there before.
+silver_memory_numbers() { # <dlls>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-memory-numbers v1'
+where = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+files = {
+'ntdll/unix/process.c': (
+("""        pvmi->VirtualSize = info.resident_size + info.virtual_size;
+        pvmi->PagefileUsage = info.virtual_size;
+        pvmi->WorkingSetSize = info.resident_size;
+        pvmi->PeakWorkingSetSize = info.resident_size_max;
+    }
+""", """        pvmi->VirtualSize = info.resident_size + info.virtual_size;
+        pvmi->PagefileUsage = info.virtual_size;
+        pvmi->WorkingSetSize = info.resident_size;
+        pvmi->PeakWorkingSetSize = info.resident_size_max;
+    }
+#ifdef TASK_VM_INFO  /* """ + where + """ */
+    {
+        static ULONG64 peak;  /* two threads at once: either value is right */
+        task_vm_info_data_t vm;
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+
+        if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count ) == KERN_SUCCESS)
+        {
+            pvmi->PagefileUsage = vm.internal + vm.compressed;
+            if (peak < pvmi->PagefileUsage) peak = pvmi->PagefileUsage;
+            pvmi->PeakPagefileUsage = peak;
+        }
+    }
+#endif
+"""),
+),
+'ntdll/unix/system.c': (
+("""# include <mach/vm_map.h>
+""", """# include <mach/vm_map.h>
+# include <sys/mount.h>  /* """ + mark + """ */
+"""),
+("""                totalswap = swap.xsu_total;
+                freeswap = swap.xsu_avail;
+            }
+""", """                totalswap = swap.xsu_total;
+                freeswap = swap.xsu_avail;
+#ifdef __APPLE__  /* """ + where + """ */
+                {
+                    struct statfs disk;
+                    unsigned long long more;
+
+                    if (!statfs( "/System/Volumes/VM", &disk ) || !statfs( "/private/var/vm", &disk ))
+                    {
+                        more = (unsigned long long)disk.f_bavail * disk.f_bsize / 2;
+                        if (more > totalram) more = totalram;
+                        totalswap += more;
+                        freeswap += more;
+                    }
+                }
+#endif
+            }
+"""),
+),
+'kernelbase/debug.c': (
+("""    pmc->PeakPagefileUsage = vmc.PeakPagefileUsage;
+    return TRUE;
+""", """    pmc->PeakPagefileUsage = vmc.PeakPagefileUsage;
+    if (count >= sizeof(*pmc) + sizeof(SIZE_T))  /* """ + where + """ */
+    {
+        /* PROCESS_MEMORY_COUNTERS_EX, which our psapi.h doesn't have: PrivateUsage comes next */
+        pmc->cb = sizeof(*pmc) + sizeof(SIZE_T);
+        *(SIZE_T *)(pmc + 1) = vmc.PagefileUsage;
+    }
+    return TRUE;
+"""),
+),
+}
+texts = {}
+for name in files:
+    with open(sys.argv[1] + '/' + name, encoding='utf-8') as f:
+        texts[name] = f.read()
+if all(mark in s for s in texts.values()):
+    print('already ' + mark)
+    sys.exit(0)
+for name, edits in files.items():
+    for old, new in edits:
+        if texts[name].count(old) != 1:
+            sys.exit('ERROR: %s: %r is not where silver_memory_numbers expects it' % (name, old.strip().splitlines()[0]))
+        texts[name] = texts[name].replace(old, new)
+for name, s in texts.items():
+    with open(sys.argv[1] + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
 # A C++ program can keep an error (std::current_exception) and throw it again later, often in another thread: std::future,
 # std::async and the parallel tasks of Visual C++ all work that way. What is thrown belongs to the catch block, which destroys
 # it at its end. Wine threw the kept object itself, so it was destroyed there and again with the last std::exception_ptr: its
@@ -2152,6 +2258,167 @@ edit('kernelbase/version.c', [("""    DWORD len, section_size, data_size, resDir
         resSection = NULL;
 """), ("""    if (data_size < section_size) memset( (char *)resSection + data_size, 0, section_size - data_size );
 """, "")])
+PY
+}
+
+# A TCP socket whose connection was refused could not try again: macOS answers every later connect() on it with
+# EISCONN (measured on macOS 27 without Wine: 458 of 458), so the program heard "already connected" and then found no
+# connection. Windows and Linux let it try as often as it wants, and programs that wait for a server do just that. Such
+# a socket now gets a new one of the Mac's under the same number, with the options and the address the program gave it.
+# Programs keep their own copy of the number once they may (allow_fd_caching), so they may only after the connection
+# stands and not while it is being made.
+silver_connect_again() { # <server/sock.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-connect-again v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+edits = (
+("""    int                 peer_addr_len; /* peer name length */
+""", """    int                 peer_addr_len; /* peer name length */
+    union unix_sockaddr own_addr;    /* what the program bound it to, for silver_new_unix_socket */
+    socklen_t           own_addr_len;
+"""),
+("""    sock->bound = 0;
+""", """    sock->bound = 0;
+    sock->own_addr_len = 0;
+"""),
+("""        if (!getsockname( unix_fd, &bind_addr.addr, &unix_len ))
+        {
+            /* store the interface""", """        if (!getsockname( unix_fd, &bind_addr.addr, &unix_len ))
+        {
+            sock->own_addr = bind_addr;
+            sock->own_addr_len = unix_len;
+            /* store the interface"""),
+("""static int accept_into_socket( struct sock *sock, struct sock *acceptsock )
+{
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: macOS never connects a
+ * socket again after a connection that failed (EISCONN). Put a new one in its place, under the same number. */
+static int silver_new_unix_socket( struct sock *sock )
+{
+    static const struct { int level, name; } options[] =
+    {
+        { SOL_SOCKET, SO_KEEPALIVE }, { SOL_SOCKET, SO_OOBINLINE }, { SOL_SOCKET, SO_LINGER },
+        { SOL_SOCKET, SO_RCVBUF }, { SOL_SOCKET, SO_SNDBUF }, { SOL_SOCKET, SO_REUSEADDR },
+#ifdef SO_REUSEPORT
+        { SOL_SOCKET, SO_REUSEPORT },
+#endif
+        { IPPROTO_TCP, TCP_NODELAY },
+#ifdef TCP_KEEPALIVE  /* how macOS calls TCP_KEEPIDLE */
+        { IPPROTO_TCP, TCP_KEEPALIVE },
+#endif
+#ifdef TCP_KEEPIDLE
+        { IPPROTO_TCP, TCP_KEEPIDLE },
+#endif
+#ifdef TCP_KEEPINTVL
+        { IPPROTO_TCP, TCP_KEEPINTVL },
+#endif
+#ifdef TCP_KEEPCNT
+        { IPPROTO_TCP, TCP_KEEPCNT },
+#endif
+        { IPPROTO_IP, IP_TTL }, { IPPROTO_IP, IP_TOS },
+#ifdef IP_DONTFRAG
+        { IPPROTO_IP, IP_DONTFRAG },
+#endif
+#ifdef IP_BOUND_IF
+        { IPPROTO_IP, IP_BOUND_IF },
+#endif
+#ifdef IPV6_V6ONLY
+        { IPPROTO_IPV6, IPV6_V6ONLY },
+#endif
+        { IPPROTO_IPV6, IPV6_UNICAST_HOPS },
+#ifdef IPV6_DONTFRAG
+        { IPPROTO_IPV6, IPV6_DONTFRAG },
+#endif
+    };
+    int unix_fd = get_unix_fd( sock->fd ), family = get_unix_family( sock->family ), new_fd, ret;
+    char value[64];
+    unsigned int i;
+    socklen_t len;
+
+    if ((new_fd = socket( family, SOCK_STREAM, get_unix_protocol( sock->family, sock->proto ) )) == -1) return 0;
+    fcntl( new_fd, F_SETFL, O_NONBLOCK );
+    for (i = 0; i < ARRAY_SIZE(options); i++)
+    {
+        if (options[i].level == (family == AF_INET6 ? IPPROTO_IP : IPPROTO_IPV6)) continue;
+        len = sizeof(value);
+        if (!getsockopt( unix_fd, options[i].level, options[i].name, value, &len ))
+            setsockopt( new_fd, options[i].level, options[i].name, value, len );
+    }
+    set_fd_events( sock->fd, -1 );  /* the main loop has to meet the new one, sock_reselect does that */
+    ret = dup2( new_fd, unix_fd );
+    close( new_fd );
+    if (ret == -1) return 0;
+    if (sock->own_addr_len && bind( unix_fd, &sock->own_addr.addr, sock->own_addr_len )) return 0;
+    return 1;
+}
+
+static int accept_into_socket( struct sock *sock, struct sock *acceptsock )
+{
+"""),
+("""            ret = connect( unix_fd, &unix_addr.addr, unix_len );
+        }
+
+        if (ret < 0 && errno == EACCES""", """            ret = connect( unix_fd, &unix_addr.addr, unix_len );
+        }
+        if (ret < 0 && errno == EISCONN && sock->state == SOCK_UNCONNECTED && is_tcp_socket( sock ) &&
+            silver_new_unix_socket( sock ))
+            ret = connect( unix_fd, &unix_addr.addr, unix_len );
+
+        if (ret < 0 && errno == EACCES"""),
+("""        /* a connected or connecting socket can no longer be accepted into */
+        allow_fd_caching( sock->fd );
+""", """        /* a connected socket can no longer be accepted into, and it stays the one it is */
+        if (!ret || !is_tcp_socket( sock )) allow_fd_caching( sock->fd );
+"""),
+("""            sock->state = SOCK_CONNECTED;
+            sock->connect_time = current_time;
+            sock->errors[AFD_POLL_BIT_CONNECT_ERR] = 0;
+""", """            sock->state = SOCK_CONNECTED;
+            sock->connect_time = current_time;
+            sock->errors[AFD_POLL_BIT_CONNECT_ERR] = 0;
+            allow_fd_caching( sock->fd );
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit('ERROR: server/sock.c: %r is there %d times, not once as silver_connect_again expects it'
+                 % (old.strip().splitlines()[0], s.count(old)))
+for old, new in edits:
+    s = s.replace(old, new)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+# macOS says only POLLHUP for a connection that was refused (kqueue EV_EOF, poll 0x10; Linux adds POLLERR), and the server
+# told that to WSAEventSelect and ConnectEx only. A select or WSAPoll that was already waiting never ended, which is every
+# refusal from a server that isn't this machine. One that asked after the refusal found the stored error.
+silver_late_refusal() { # <server/sock.c>
+  python3 -I - "$1" <<'PY'
+import sys
+mark = 'silver-late-refusal v1'
+with open(sys.argv[1], encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+old = """            sock->state = SOCK_UNCONNECTED;
+            event &= ~POLLOUT;
+"""
+new = old + """            /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """:
+             * macOS says only POLLHUP here, the polls that wait want the error */
+            if (error) event |= POLLERR;
+"""
+if s.count(old) != 1:
+    sys.exit('ERROR: server/sock.c: the end of a failed connection is there %d times, not once as silver_late_refusal expects it'
+             % s.count(old))
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    f.write(s.replace(old, new))
+print('applied ' + mark)
 PY
 }
 
@@ -3474,6 +3741,7 @@ PY
 IFS= read -r -d '' SILVER_EDITS <<'EOF' || true
 silver_tpshell_retarget dlls/kernel32/module.c|misc/0010 retargeted to SilverPalaceClient(-Win64-Shipping).exe, on only with WINE_SILVER_TPSHELL=1
 silver_hidden_pacing dlls/winemac.drv|winemac.drv: hidden windows get at most WINE_SILVER_HIDDEN_FPS (default 60) drawables a second
+silver_return_gap dlls/winemac.drv|winemac.drv: frame generation is at full speed at once when a hidden game window can be seen again
 silver_retina_refresh dlls/winemac.drv|winemac.drv: Retina mode ignores the refresh rate when it looks for the display mode Wine started in
 silver_launcher_dock dlls/winemac.drv|winemac.drv: the official launcher has a Dock icon only while one of its windows is on screen (WINE_SILVER_LAUNCHER_DOCK=1 turns it off)
 silver_fullscreen_dock dlls/winemac.drv|winemac.drv: while a full-screen window is on screen the app hides the Dock and the menu bar, so the screen edges do not bring them up (WINE_SILVER_FULLSCREEN_DOCK=1 turns it off)
@@ -3535,11 +3803,14 @@ silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, 
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
+silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
 silver_error_twice dlls|msvcp140, concrt140, msvcr100-120: a c++ error that is thrown again in another thread (std::exception_ptr, tasks) is destroyed once, not twice, and std::future and assigning it no longer leak it
 silver_joystick_id dlls/dinput/joystick_hid.c|dinput: a controller that comes back is the same one as before for DirectInput programs, not a new one without its settings
 silver_sound_start dlls/winmm/waveform.c|winmm: two threads that use sound for the first time together both get the whole device list, and a new output device (headphones) no longer crashes a program that unloaded winmm
 silver_broken_file dlls|ntdll, kernelbase: a program file with broken headers (a download that stopped) gives an error, looking at its version could freeze the whole program, keep the file in use until the program ended or fill 2 GB of memory
 silver_bad_size dlls/ntdll/unix/server.c|ntdll: a size that reaches into memory that isn't there gives an error (registry, pipes, window classes), the thread and everything that waited for it hung for ever
+silver_connect_again server/sock.c|wineserver: a TCP socket whose connection was refused can try again (macOS said "already connected" from then on)
+silver_late_refusal server/sock.c|wineserver: a program that already waits in select or WSAPoll hears that its connection was refused, on macOS it waited for ever
 silver_server_timers server/fd.c|wineserver: waitable timers, window timers and alertable sleeps end on time (macOS ended its wait for the next timer up to 2 ms late)
 silver_window_walk server/window.c|wineserver: asking for the neighbours of a window that is just being made or closed no longer loops for ever (every program froze); such a window has none
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
@@ -6728,6 +6999,103 @@ once('d3dmetal_objc.m', r'^([ \t]*)- \(id<CAMetalDrawable>\) nextDrawable\n\1\{\
 for name, s in src.items():
     with open(d + '/' + name, 'w', encoding='utf-8') as f:
         f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Coming back to the game after a few seconds in another app it ran at ~35 FPS and needed 10-18 s to
+# get back to 60 and more, with the GPU half idle. AMD's frame generation spaces its frames by the
+# average of the last 10 real frames and the game waits for those frames, so an average filled while
+# the hidden-window cap held the game (silver_hidden_pacing) keeps the game slow and only shrinks a
+# little with each frame. It throws the average away after a gap of more than 0.1 s, so the first
+# frame after the window can be seen again is held until such a gap is there.
+# WINE_SILVER_RETURN_GAP=<ms> (default 150, at most 1000, 0 = off). Test: runtime/test/return-gap.sh.
+silver_return_gap() { # <dlls/winemac.drv>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1] + '/d3dmetal_objc.m'
+mark = 'silver-return-gap v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-return-gap' in s:
+    sys.exit('ERROR: dlls/winemac.drv/d3dmetal_objc.m has another silver-return-gap: run fetch for a new tree')
+
+def once(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/winemac.drv/d3dmetal_objc.m: silver-hidden-pacing v1 is not the way silver-return-gap expects')
+    s = s.replace(old, new)
+
+once('static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last)\n{\n', """\
+/* %s: frame generation that spaces its frames by the average of the last ones stays slow for
+ * 10-18 s after the window was hidden, because the game waits for the frames it spaces. AMD's forgets
+ * the average after a gap of more than 0.1 s: the least time between the last hidden frame and the
+ * first one that can be seen. WINE_SILVER_RETURN_GAP in ms, 0 turns it off. */
+static uint64_t silver_return_gap(void)
+{
+    static uint64_t cached = UINT64_MAX;
+    uint64_t gap = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+
+    if (gap == UINT64_MAX)
+    {
+        const char *s = getenv("WINE_SILVER_RETURN_GAP");
+        long ms = s && *s ? strtol(s, NULL, 10) : 150;
+
+        gap = ms > 0 && ms <= 1000 ? ms * 1000000ull : 0;
+        __atomic_store_n(&cached, gap, __ATOMIC_RELAXED);
+    }
+    return gap;
+}
+
+static BOOL silver_layer_hidden(CAMetalLayer *layer)
+{
+    id delegate = layer.delegate;
+    NSWindow *window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
+
+    return [window isKindOfClass:[WineWindow class]] && ![(WineWindow *)window silverPresentShown];
+}
+
+/* held: frames in a row that waited for the cap. 3 are enough to slow the average down. */
+static void silver_pace_hidden(CAMetalLayer *layer, uint64_t *last, unsigned int *held)
+{
+""" % mark)
+once('    uint64_t interval = silver_hidden_interval(), prev, now, due;\n    id delegate;\n    NSWindow *window;\n',
+     '    uint64_t interval = silver_hidden_interval(), prev, now, due;\n'
+     '    unsigned int waited = __atomic_load_n(held, __ATOMIC_RELAXED);\n')
+once("""\
+    if (prev && now < due)
+    {
+        delegate = layer.delegate;
+        window = [delegate isKindOfClass:[NSView class]] ? [(NSView *)delegate window] : nil;
+        if ([window isKindOfClass:[WineWindow class]] && ![(WineWindow *)window silverPresentShown])
+        {
+""", """\
+    if (prev && (now < due || waited))
+    {
+        if (!silver_layer_hidden(layer))
+        {
+            if (waited >= 3)
+            {
+                due = prev + silver_return_gap();
+                while (now < due)
+                {
+                    silver_wait(due - now);
+                    now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                }
+            }
+            if (waited) __atomic_store_n(held, 0, __ATOMIC_RELAXED);
+        }
+        else if (now < due)
+        {
+            if (waited < 3) __atomic_store_n(held, waited + 1, __ATOMIC_RELAXED);
+""")
+once('for silver_pace_hidden */\n', 'for silver_pace_hidden */\n    unsigned int silverHeld;  /* ' + mark + ' */\n')
+once('silver_pace_hidden(self, &silverLastNext);', 'silver_pace_hidden(self, &silverLastNext, &silverHeld);')
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
 print('applied ' + mark)
 PY
 }
