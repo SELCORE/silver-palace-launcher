@@ -3947,6 +3947,7 @@ silver_pool_waits dlls/ntdll/threadpool.c|ntdll: a thread pool wait (RegisterWai
 silver_event_keep server/queue.c|events of a window that is already gone still arrive (SetWinEventHook)
 silver_handle_reuse dlls/win32u/window.c|win32u: a window that closes no longer wipes the window, menu, cursor or input context that another thread made at that moment
 silver_big_free dlls/ntdll/unix/virtual.c|ntdll: while one thread gives a big piece of memory back, the other threads can still allocate, free and ask about memory (they waited until all of it was gone)
+silver_flush_unlocked dlls/ntdll/unix/virtual.c|ntdll: while a mapped file is written back, the other threads can still allocate, free and ask about memory (56 to 99 ms for 512 MB)
 silver_fast_copy dlls/ntdll/string.c|ntdll: copying and comparing memory 10 to 20 times faster (it went byte by byte), for growing big heap blocks, RtlMoveMemory and RtlCompareMemory
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
@@ -8659,6 +8660,65 @@ edit(sys.argv[2], [
 """),
 ])
 PY
+}
+
+# FlushViewOfFile held the program's memory lock until the system had taken all of it: 56 to 99 ms for 512 MB on a mac,
+# and no other thread could allocate, free or ask about memory meanwhile. Only the look-up needs the lock. The same for
+# MEM_RESET on macOS, where it takes nothing away (on linux it does, so there it stays as it is).
+# Test: runtime/test/sp-standstill.c.
+silver_flush_unlocked() {
+  python3 - "$1" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+mark = 'silver-flush-unlocked v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit()
+def swap(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('silver_flush_unlocked: anchor not found: ' + old)
+    s = s.replace(old, new)
+
+swap("""        if (!*size_ptr) *size_ptr = view->size;
+        *addr_ptr = addr;
+#ifdef MS_ASYNC
+        if (msync( ROUND_ADDR( addr, host_page_mask ), ROUND_SIZE( addr, *size_ptr, host_page_mask ), MS_ASYNC ))
+            status = STATUS_NOT_MAPPED_DATA;
+#endif
+    }
+    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+""", """        if (!*size_ptr) *size_ptr = view->size;
+        *addr_ptr = addr;
+    }
+    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+#ifdef MS_ASYNC
+    /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: without the lock, this can take long */
+    if (!status && msync( ROUND_ADDR( addr, host_page_mask ), ROUND_SIZE( addr, *size_ptr, host_page_mask ), MS_ASYNC ))
+        status = STATUS_NOT_MAPPED_DATA;
+#endif
+""")
+swap("""        else madvise( base, size, MADV_DONTNEED );
+""", """#ifdef __APPLE__
+        else silver_reset = TRUE;  /* """ + mark + """: below, without the lock */
+#else
+        else madvise( base, size, MADV_DONTNEED );
+#endif
+""")
+# the function that MEM_RESET is in: its variables, and after it lets the lock go
+at = s.index('silver_reset = TRUE')
+top = s.rindex('    struct file_view *view;\n', 0, at)
+s = s[:top] + '    BOOL silver_reset = FALSE;\n' + s[top:]
+at = s.index('silver_reset = TRUE')
+leave = '    server_leave_uninterrupted_section( &virtual_mutex, &sigset );\n'
+end = s.index(leave, at) + len(leave)
+if '\n}\n' in s[at:end]:
+    sys.exit('silver_flush_unlocked: the end of the function is not as expected')
+s = s[:end] + '    if (silver_reset) madvise( base, size, MADV_DONTNEED );\n' + s[end:]
+open(p, 'w').write(s)
+print('applied ' + mark)
+PYEOF
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers

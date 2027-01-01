@@ -25,11 +25,18 @@ managers="$("$WINE" tasklist | tr -d '\r' | grep -c '^services.exe')"   # two of
 "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null || { echo "the prefix does not work"; exit 2; }
 "$SERVER" -k; "$SERVER" -w  # explorer would keep the old driver
 
+where_stuck() { # on a mac: what the wineserver and the last program of this prefix are waiting for
+  [ "$(uname)" = Darwin ] && command -v sample > /dev/null || return 0
+  local p; for p in $(pgrep -x wineserver | tail -1) $pid; do
+    sample "$p" 1 -mayDie -file "$TMP/sample" > /dev/null 2>&1 || sudo -n sample "$p" 1 -mayDie -file "$TMP/sample" > /dev/null 2>&1 || continue
+    echo "      --- process $p"; sed -n '/^Call graph/,/^Total number/p' "$TMP/sample" | cut -c1-170 | head -130 | sed 's/^/      /'
+  done
+}
 run() { # <program> <args>...
-  local out="$TMP/out" rc pid left=$((SECONDS_EACH + 120))
+  local out="$TMP/out" rc pid left=$((SECONDS_EACH + ${STORM_PATIENCE:-120}))
   "$WINE" "$@" > "$out" 2>/dev/null & pid=$!
   while kill -0 $pid 2>/dev/null && [ $left -gt 0 ]; do sleep 1; left=$((left - 1)); done
-  if [ $left = 0 ]; then echo "      no end in sight, killed"; "$SERVER" -k9; sleep 1; kill -9 $pid 2>/dev/null; fi   # the server itself can be the one that hangs
+  if [ $left = 0 ]; then echo "      no end in sight, killed"; where_stuck; "$SERVER" -k9; sleep 1; kill -9 $pid 2>/dev/null; fi   # the server itself can be the one that hangs
   wait $pid 2>/dev/null; rc=$?
   if [ $rc = 0 ]; then echo "ok    ${1##*/} (${1%/*}) ${*:2}" | sed "s|$TMP/||"
   else failed=$((failed + 1)); echo "BAD   ${1##*/} ${*:2}: exit code $rc"; tr -d '\r' < "$out" | sed 's/^/      /' | head -40; fi
@@ -68,6 +75,11 @@ for arch in "$@"; do
   cc -o sp-sysstorm.exe "$HERE/sp-sysstorm.c" -lbcrypt -lcrypt32 -lwintrust -liphlpapi -lsetupapi -lole32 -loleaut32 -luuid -lwbemuuid -lshell32 -lversion -lpowrprof -lavrt -lws2_32 -ladvapi32 -lshlwapi -lwininet -lsecur32
   x86_64-w64-mingw32-gcc -O2 -Wall -DSP_SYS "${ddk[@]}" -nostdlib -Wl,--dynamicbase -Wl,--subsystem,native -Wl,-e,DriverEntry \
     -o sp-drvstorm.sys "$HERE/sp-drvstorm.c" -lntoskrnl || { echo "can't build the driver"; exit 2; }
+  if [ -n "${STORM_ONLY:-}" ]; then   # "<program> <threads> <ops> <first seed> <rounds>": the same storm again and again
+    read -r name threads which first rounds <<< "$STORM_ONLY"
+    for ((seed = first; seed < first + rounds; seed++)); do run "$TMP/$arch/$name.exe" "$SECONDS_EACH" "$threads" "$seed" "$which"; done
+    continue
+  fi
   run "$TMP/$arch/sp-exitwait.exe" 1
   run "$TMP/$arch/sp-closewalk.exe"
   run "$TMP/$arch/sp-classrace.exe" 300

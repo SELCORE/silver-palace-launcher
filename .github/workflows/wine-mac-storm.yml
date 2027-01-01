@@ -71,3 +71,10 @@ jobs:
         env:
           WINEMSYNC: "1"
         run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
+      - name: The 32-bit storm that hung once, again and again
+        if: always()
+        env:
+          WINEMSYNC: "1"
+          STORM_ONLY: sp-memstorm 6 - 100 25
+          STORM_PATIENCE: "50"
+        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 i686
