@@ -3907,6 +3907,7 @@ silver_pad_nowait dlls/xinput1_3/main.c|xinput: the thread that watches the cont
 silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW accepts a Mac disk's mount folder (Z:\Volumes\<disk>\) that GetVolumePathNameW gives as a volume root, and GetVolumePathNameW ends that root with a backslash
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_audio_device dlls/winecoreaudio.drv|winecoreaudio: latency questions go to the output device in use, so they no longer fail once the headphones that the sound started on are gone
+silver_audio_moment dlls/winecoreaudio.drv|winecoreaudio: while headphones are connected or taken off, a playing stream still gets its latency (no error that stops a game's sound), and a program that starts at that moment waits for the device, half a second at most
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
 silver_native_fullscreen dlls/winemac.drv|winemac.drv: the game's window can go into a full-screen Space of its own (green button, Window > Enter Full Screen, Ctrl+Cmd+F), windowed or full screen (WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off)
 silver_cursor_hold dlls/winemac.drv|winemac.drv: in a full-screen game a mouse move over another app's overlay no longer brings the hidden Mac cursor back, and a cursor the game wants hidden is hidden again within 0.5 s if it shows (silver-cursor: lines in the log; WINE_SILVER_CURSOR_HOLD=0 turns it off)
@@ -8126,6 +8127,103 @@ s = s.replace(old, """            req->handle = wine_server_user_handle( hwnd );
 open(p, 'w').write(s)
 print('applied ' + mark)
 PYEOF
+}
+
+# --- sound: the moment when the output device changes --------------------------------------------------
+#
+# While headphones go or come, macOS can't answer questions about the device for a moment. winecoreaudio passed that on as
+# a failure: a playing stream got an error for its latency (4 of 8 runs of wine-mac.yml), and a program that stops at errors
+# stopped its sound for good; one that started right then got no sound format or "device gone". The last known latency is
+# the answer now, and a device that macOS has just named gets up to half a second to be ready.
+# Test: runtime/test/sp-audiofollow.c with ci-audiofollow.sh, on virtual devices.
+silver_audio_moment() { # <dlls/winecoreaudio.drv>
+  python3 -I - "$1/coreaudio.c" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+mark = 'silver-audio-moment v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+def swap(name, old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/winecoreaudio.drv/coreaudio.c is not as expected (silver-audio-moment): ' + name)
+    s = s.replace(old, new)
+
+swap('stream', '    BOOL silver_float, silver_dry, silver_log;\n',
+     '    BOOL silver_float, silver_dry, silver_log;\n'
+     '    UInt32 silver_latency;  /* ' + mark + ': the last one macOS gave, in frames */\n')
+swap('latency function', 'static NTSTATUS unix_get_latency(void *args)\n{\n',
+     'static NTSTATUS unix_get_latency(void *args)\n{\n'
+     '    /* ' + mark + ': macOS has no answer while the device changes, the stream plays on */\n')
+a = s.index('static NTSTATUS unix_get_latency(void *args)')
+b = s.index('\n}\n', a)
+body = s[a:b]
+for old, new in ((
+"""        WARN("Couldn't get _Latency property: %x\\n", (int)sc);
+        params->result = osstatus_to_hresult(sc);
+        return STATUS_SUCCESS;
+    }
+
+    params->result = ca_get_max_stream_latency(stream, &stream_latency);
+    if(FAILED(params->result)){
+        return STATUS_SUCCESS;
+    }
+
+    latency += stream_latency;
+""",
+"""        WARN("Couldn't get _Latency property: %x\\n", (int)sc);
+        latency = stream->silver_latency;
+    }else if(FAILED(ca_get_max_stream_latency(stream, &stream_latency)))
+        latency = stream->silver_latency;
+    else
+        stream->silver_latency = latency += stream_latency;
+
+"""),):
+    if body.count(old) != 1:
+        sys.exit('ERROR: dlls/winecoreaudio.drv/coreaudio.c is not as expected (silver-audio-moment): latency')
+    body = body.replace(old, new)
+s = s[:a] + body + s[b:]
+i = s.index('static AudioDeviceID dev_id_from_device(const char *device)')
+j = s.index('\n}\n', i) + 3
+s = s[:j] + """
+/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: a device that has just been
+ * connected can have a name before it has a sample rate and streams; wait for that, half a second at most */
+static AudioDeviceID silver_ready_device(const char *device, EDataFlow flow)
+{
+    AudioObjectPropertyAddress addr = { .mElement = 0 };
+    AudioDeviceID id;
+    Float64 rate;
+    UInt32 size;
+    int i;
+
+    for(i = 0; ; ++i){
+        id = dev_id_from_device(device);
+        addr.mScope = get_scope(flow);
+        addr.mSelector = kAudioDevicePropertyNominalSampleRate;
+        size = sizeof(rate);
+        if(id != kAudioObjectUnknown && AudioObjectGetPropertyData(id, &addr, 0, NULL, &size, &rate) == noErr && rate > 0){
+            addr.mSelector = kAudioDevicePropertyStreams;
+            size = 0;
+            if(AudioObjectGetPropertyDataSize(id, &addr, 0, NULL, &size) == noErr && size) return id;
+        }
+        if(i == 10) return id;
+        usleep(50000);
+    }
+}
+""" + s[j:]
+for f, old in (('static NTSTATUS unix_get_mix_format(void *args)', 'dev_id_from_device(params->device)'),
+               ('static NTSTATUS unix_create_stream(void *args)', 'dev_id_from_device(params->device)')):
+    a = s.index(f + '\n{'); b = s.index('\n}\n', a)
+    if s[a:b].count(old) != 1:
+        sys.exit('ERROR: dlls/winecoreaudio.drv/coreaudio.c is not as expected (silver-audio-moment): ' + f)
+    s = s[:a] + s[a:b].replace(old, 'silver_ready_device(params->device, params->flow)') + s[b:]
+if '#include <unistd.h>' not in s:
+    swap('include', '#include <mach/mach_time.h>', '#include <unistd.h>\n#include <mach/mach_time.h>')
+open(path, 'w', encoding='utf-8').write(s)
+print('applied ' + mark)
+PY
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers
