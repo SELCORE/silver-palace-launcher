@@ -23,6 +23,8 @@ managers="$("$WINE" tasklist | tr -d '\r' | grep -c '^services.exe')"   # two of
 [ "$managers" = 1 ] || { echo "BAD   wineboot -i left $managers service managers running, not one"; failed=1; }
 "$SERVER" -w
 "$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null || { echo "the prefix does not work"; exit 2; }
+# a program that crashes would wait for a click on a window that nobody sees, and say nothing about where
+"$WINE" reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 "$SERVER" -k; "$SERVER" -w  # explorer would keep the old driver
 
 where_stuck() { # on a mac: what the wineserver and the last program of this prefix are waiting for
@@ -34,12 +36,12 @@ where_stuck() { # on a mac: what the wineserver and the last program of this pre
 }
 run() { # <program> <args>...
   local out="$TMP/out" rc pid left=$((SECONDS_EACH + ${STORM_PATIENCE:-120}))
-  "$WINE" "$@" > "$out" 2>/dev/null & pid=$!
+  "$WINE" "$@" > "$out" 2> "$TMP/err" & pid=$!
   while kill -0 $pid 2>/dev/null && [ $left -gt 0 ]; do sleep 1; left=$((left - 1)); done
   if [ $left = 0 ]; then echo "      no end in sight, killed"; where_stuck; "$SERVER" -k9; sleep 1; kill -9 $pid 2>/dev/null; fi   # the server itself can be the one that hangs
   wait $pid 2>/dev/null; rc=$?
   if [ $rc = 0 ]; then echo "ok    ${1##*/} (${1%/*}) ${*:2}" | sed "s|$TMP/||"
-  else failed=$((failed + 1)); echo "BAD   ${1##*/} ${*:2}: exit code $rc"; tr -d '\r' < "$out" | sed 's/^/      /' | head -40; fi
+  else failed=$((failed + 1)); echo "BAD   ${1##*/} ${*:2}: exit code $rc"; grep -a 'Unhandled' "$TMP/err" | head -5 | sed 's/^/      /'; tr -d '\r' < "$out" | sed 's/^/      /' | head -60; fi
 }
 for arch in "$@"; do
   mkdir "$TMP/$arch"; cd "$TMP/$arch" || exit 2
