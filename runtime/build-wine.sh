@@ -3804,6 +3804,7 @@ silver_class_lock dlls/win32u|win32u: a window class is registered and removed i
 silver_first_class dlls/win32u|win32u: a program no longer freezes at its first window when another thread is loading a DLL that registers a window class at that moment
 silver_alert_waits dlls/ntdll/unix/sync.c|ntdll: waits for condition variables, addresses, slim locks and thread pool timers end on time (up to 2 ms late on macOS), also when the clock is set back
 silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go on when the system clock is set back (an hour back was an hour without a callback)
+silver_pool_waits dlls/ntdll/threadpool.c|ntdll: a thread pool wait (RegisterWaitForSingleObject) no longer misses its signal when another wait is changed or taken back at that moment
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
 silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
@@ -3819,6 +3820,8 @@ silver_window_walk server/window.c|wineserver: asking for the neighbours of a wi
 silver_window_leaks dlls/win32u|win32u: a window inside another program's window (the browser of a launcher) gives its old picture back when it gets a new size or closes, and the icon bitmaps made for every window that is shown are deleted
 silver_clipboard_leak dlls/user32/clipboard.c|user32: every GetClipboardData no longer keeps the memory it used to fetch the data
 silver_text_cache dlls/gdi32/uniscribe|gdi32: two threads that use a font for the first time at the same moment no longer break the list of text caches (crash, or every later text waited for ever)
+silver_dwrite_fonts dlls/dwrite|dwrite: threads that lay out text at the same time no longer crash on the shared list of installed fonts
+silver_work_queues dlls/rtworkq/queue.c|rtworkq: a video player that closes its work queue from its last callback no longer freezes the program, and a serial queue no longer keeps all that went through it
 silver_http_chunk dlls/winhttp|winhttp: an answer whose first piece is a single byte no longer arrives empty
 silver_dsound_release dlls/dsound|dsound: DirectSound opened by one thread while another one closes the last use of the same device no longer gets that dying device (crash later on)
 silver_sound_missing .|xaudio2: opening the sound without an output device (or while it goes away) fails with an error instead of crashing the program
@@ -7248,6 +7251,681 @@ once("""\
 """)
 once('for silver_pace_hidden */\n', 'for silver_pace_hidden */\n    unsigned int silverHeld;  /* ' + mark + ' */\n')
 once('silver_pace_hidden(self, &silverLastNext);', 'silver_pace_hidden(self, &silverLastNext, &silverHeld);')
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# DirectWrite keeps one list of the installed fonts for the whole program and lets it go with its last user. A
+# thread that asked for it at that moment got the dying one and worked on freed memory (sp-libstorm dwrite: a crash in
+# seconds with 4 threads). Both sides take the factory's lock now, and a list on its way out is not handed out
+# again. The font fallback is made once, and a font's table is only shown to others once it is read whole.
+silver_dwrite_fonts() { # <dlls/dwrite>
+  python3 -I - "$1" <<'PY'
+import sys
+d = sys.argv[1]
+mark = 'silver-dwrite-fonts v1'
+src = {n: open(d + '/' + n, encoding='utf-8').read() for n in ('main.c', 'font.c')}
+if all(mark in s for s in src.values()):
+    print('already ' + mark)
+    sys.exit(0)
+if any('silver-dwrite-fonts' in s for s in src.values()):
+    sys.exit('ERROR: dlls/dwrite has another or a partial silver-dwrite-fonts: run fetch for a new tree')
+
+def edit(name, old, new):
+    if src[name].count(old) != 1:
+        sys.exit('ERROR: dlls/dwrite/%s is not as silver-dwrite-fonts expects: %s' % (name, old.strip().splitlines()[0]))
+    src[name] = src[name].replace(old, new)
+
+edit('font.c', """\
+        *obj = iface;
+        IDWriteFontCollection3_AddRef(iface);
+        return S_OK;
+""", """\
+        struct dwrite_fontcollection *collection = impl_from_IDWriteFontCollection3(iface);
+
+        /* %s: its last user is letting go of it right now */
+        if (InterlockedIncrement(&collection->refcount) == 1)
+        {
+            InterlockedDecrement(&collection->refcount);
+            *obj = NULL;
+            return E_FAIL;
+        }
+        *obj = iface;
+        return S_OK;
+""" % mark)
+edit('font.c', """\
+    HRESULT hr;
+
+    if (table->data || !table->exists)
+        return table->data;
+
+    table->exists = FALSE;
+    hr = IDWriteFontFace5_TryGetFontTable(fontface, tag, (const void **)&table->data, &table->size, &table->context,
+        &table->exists);
+    if (FAILED(hr) || !table->exists) {
+        TRACE("Font does not have %s table\\n", debugstr_fourcc(tag));
+        return NULL;
+    }
+
+    return table->data;
+""", """\
+    struct dwrite_fonttable read = {0};
+    HRESULT hr;
+
+    if (table->data || !table->exists)
+        return table->data;
+
+    /* %s: other threads look at *table meanwhile */
+    hr = IDWriteFontFace5_TryGetFontTable(fontface, tag, (const void **)&read.data, &read.size, &read.context,
+        &read.exists);
+    if (FAILED(hr) || !read.exists) {
+        TRACE("Font does not have %%s table\\n", debugstr_fourcc(tag));
+        table->exists = FALSE;
+        return NULL;
+    }
+    table->size = read.size;
+    if (InterlockedCompareExchangePointer((void **)&table->data, (void *)read.data, NULL))
+        IDWriteFontFace5_ReleaseFontTable(fontface, read.context);
+    else
+        table->context = read.context;
+
+    return table->data;
+""" % mark)
+edit('main.c', """\
+    if (factory->system_collections[family_model])
+        return IDWriteFontCollection_QueryInterface(factory->system_collections[family_model], riid, out);
+
+    if (FAILED(hr = get_system_fontcollection(&factory->IDWriteFactory7_iface, family_model, &collection)))
+    {
+        WARN("Failed to create system font collection, hr %#lx.\\n", hr);
+        return hr;
+    }
+
+    if (InterlockedCompareExchangePointer((void **)&factory->system_collections[family_model], collection, NULL))
+        IDWriteFontCollection_Release(collection);
+
+    hr = IDWriteFontCollection_QueryInterface(factory->system_collections[family_model], riid, out);
+    IDWriteFontCollection_Release(factory->system_collections[family_model]);
+    return hr;
+""", """\
+    /* %s: the factory holds no reference, so the last user of a collection can be letting go of it. It takes
+     * itself off under this lock, and until then it can't be had any more. */
+    EnterCriticalSection(&factory->cs);
+    if (factory->system_collections[family_model]
+            && SUCCEEDED(IDWriteFontCollection_QueryInterface(factory->system_collections[family_model], riid, out)))
+    {
+        LeaveCriticalSection(&factory->cs);
+        return S_OK;
+    }
+
+    if (FAILED(hr = get_system_fontcollection(&factory->IDWriteFactory7_iface, family_model, &collection)))
+    {
+        LeaveCriticalSection(&factory->cs);
+        WARN("Failed to create system font collection, hr %%#lx.\\n", hr);
+        return hr;
+    }
+    factory->system_collections[family_model] = collection;
+    LeaveCriticalSection(&factory->cs);
+
+    hr = IDWriteFontCollection_QueryInterface(collection, riid, out);
+    IDWriteFontCollection_Release(collection);
+    return hr;
+""" % mark)
+edit('main.c', """\
+    if (factory->eudc_collection)
+        IDWriteFontCollection1_AddRef(factory->eudc_collection);
+    else {
+        IDWriteFontCollection3 *eudc_collection;
+
+        if (FAILED(hr = get_eudc_fontcollection(iface, &eudc_collection)))
+        {
+            *collection = NULL;
+            WARN("Failed to get EUDC collection, hr %#lx.\\n", hr);
+            return hr;
+        }
+
+        if (InterlockedCompareExchangePointer((void **)&factory->eudc_collection, eudc_collection, NULL))
+            IDWriteFontCollection3_Release(eudc_collection);
+    }
+
+    *collection = (IDWriteFontCollection *)factory->eudc_collection;
+""", """\
+    EnterCriticalSection(&factory->cs);
+    if (!factory->eudc_collection || FAILED(IDWriteFontCollection1_QueryInterface(factory->eudc_collection,
+            &IID_IDWriteFontCollection, (void **)collection)))
+    {
+        IDWriteFontCollection3 *eudc_collection;
+
+        if (FAILED(hr = get_eudc_fontcollection(iface, &eudc_collection)))
+        {
+            LeaveCriticalSection(&factory->cs);
+            *collection = NULL;
+            WARN("Failed to get EUDC collection, hr %#lx.\\n", hr);
+            return hr;
+        }
+        factory->eudc_collection = (IDWriteFontCollection1 *)eudc_collection;
+        *collection = (IDWriteFontCollection *)eudc_collection;
+    }
+    LeaveCriticalSection(&factory->cs);
+""")
+edit('main.c', """\
+    if (!factory->fallback)
+    {
+        HRESULT hr = create_system_fontfallback(iface, &factory->fallback);
+        if (FAILED(hr))
+            return hr;
+    }
+""", """\
+    EnterCriticalSection(&factory->cs);
+    if (!factory->fallback)
+    {
+        HRESULT hr = create_system_fontfallback(iface, &factory->fallback);
+        if (FAILED(hr))
+        {
+            LeaveCriticalSection(&factory->cs);
+            return hr;
+        }
+    }
+    LeaveCriticalSection(&factory->cs);
+""")
+edit('main.c', """\
+    for (i = 0; i < ARRAY_SIZE(factory->system_collections); ++i)
+        InterlockedCompareExchangePointer((void **)&factory->system_collections[i], NULL, collection);
+    InterlockedCompareExchangePointer((void **)&factory->eudc_collection, NULL, collection);
+""", """\
+    EnterCriticalSection(&factory->cs);
+    for (i = 0; i < ARRAY_SIZE(factory->system_collections); ++i)
+        InterlockedCompareExchangePointer((void **)&factory->system_collections[i], NULL, collection);
+    InterlockedCompareExchangePointer((void **)&factory->eudc_collection, NULL, collection);
+    LeaveCriticalSection(&factory->cs);
+""")
+for name, s in src.items():
+    with open(d + '/' + name, 'w', encoding='utf-8') as f:
+        f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# Work queues of Media Foundation (videos). Found with sp-libstorm, none of it is fixed in Wine 11.21:
+# - a callback that ends its own queue with its last reference, as Microsoft's own samples do, waited for itself, and
+#   every other thread that used a queue after it: the program froze;
+# - a serial queue kept each of its items, and with it the callback and all that it holds, for good;
+# - a serial queue that was closed right after its last callback was still looked at, in freed memory;
+# - two threads that used one of the system's queues for the first time together made it twice, items got lost;
+# - cancelling a timer said that it was cancelled although it had just fired.
+silver_work_queues() { # <dlls/rtworkq/queue.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-work-queues v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-work-queues' in s:
+    sys.exit('ERROR: dlls/rtworkq/queue.c has another silver-work-queues: run fetch for a new tree')
+
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/rtworkq/queue.c is not as silver-work-queues expects: ' + old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit("""\
+    DWORD target_queue;
+};
+
+static void shutdown_queue(struct queue *queue);
+""", """\
+    DWORD target_queue;
+    LONG refcount;  /* %s: of a user queue, its handle and the items of a serial queue */
+};
+
+static void shutdown_queue(struct queue *queue);
+static void end_user_queue(struct queue *queue);
+static void release_user_queue(struct queue *queue);
+
+/* %s: set on the threads of our pools. They can't wait for the end of their own queue. */
+static DWORD worker_tls = TLS_OUT_OF_INDEXES;
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        DisableThreadLibraryCalls(instance);
+        worker_tls = TlsAlloc();
+    }
+    else if (reason == DLL_PROCESS_DETACH && !reserved) TlsFree(worker_tls);
+    return TRUE;
+}
+
+static void mark_worker(void)
+{
+    TlsSetValue(worker_tls, ULongToPtr(1));
+}
+""" % (mark, mark))
+edit("""\
+    HRESULT hr = RTWQ_E_INVALID_WORKQUEUE;
+    struct queue_handle *entry;
+
+    if (!(queue & RTWQ_CALLBACK_QUEUE_PRIVATE_MASK))
+        return S_OK;
+
+    EnterCriticalSection(&queues_section);
+    entry = get_queue_obj(queue);
+    if (entry && entry->refcount)
+    {
+        if (--entry->refcount == 0)
+        {
+            if (shared_mt_queue == queue) shared_mt_queue = 0;
+            shutdown_queue((struct queue *)entry->obj);
+            free(entry->obj);
+""", """\
+    HRESULT hr = RTWQ_E_INVALID_WORKQUEUE;
+    struct queue_handle *entry;
+    struct queue *ended = NULL;
+
+    if (!(queue & RTWQ_CALLBACK_QUEUE_PRIVATE_MASK))
+        return S_OK;
+
+    EnterCriticalSection(&queues_section);
+    entry = get_queue_obj(queue);
+    if (entry && entry->refcount)
+    {
+        if (--entry->refcount == 0)
+        {
+            if (shared_mt_queue == queue) shared_mt_queue = 0;
+            ended = entry->obj;
+""")
+edit("""\
+            next_free_user_queue = entry;
+        }
+        hr = S_OK;
+    }
+    LeaveCriticalSection(&queues_section);
+    return hr;
+""", """\
+            next_free_user_queue = entry;
+        }
+        hr = S_OK;
+    }
+    LeaveCriticalSection(&queues_section);
+    if (ended) end_user_queue(ended);  /* waits for callbacks, and those may use queues */
+    return hr;
+""")
+# the pool is what other threads look at to see whether a queue is ready
+edit("""\
+    unsigned int max_thread, i;
+
+    queue->pool = CreateThreadpool(NULL);
+""", """\
+    unsigned int max_thread, i;
+    TP_POOL *pool = CreateThreadpool(NULL);
+""")
+edit("    env.Pool = queue->pool;\n", "    env.Pool = pool;\n")
+edit("""\
+    list_init(&queue->pending_items);
+    InitializeCriticalSection(&queue->cs);
+
+    max_thread =""", """\
+
+    max_thread =""")
+edit("""\
+    SetThreadpoolThreadMinimum(queue->pool, 1);
+    SetThreadpoolThreadMaximum(queue->pool, max_thread);
+""", """\
+    SetThreadpoolThreadMinimum(pool, 1);
+    SetThreadpoolThreadMaximum(pool, max_thread);
+    InterlockedExchangePointer((void **)&queue->pool, pool);
+""")
+edit("""\
+    queue->ops = desc->ops;
+    if (SUCCEEDED(queue->ops->init(desc, queue)))
+    {
+        list_init(&queue->pending_items);
+        InitializeCriticalSection(&queue->cs);
+    }
+""", """\
+    queue->ops = desc->ops;
+    queue->refcount = 1;
+    list_init(&queue->pending_items);
+    InitializeCriticalSection(&queue->cs);
+    queue->ops->init(desc, queue);
+""")
+edit("""\
+        EnterCriticalSection(&queues_section);
+        switch (queue_id)
+""", """\
+        EnterCriticalSection(&queues_section);
+        if (queue->pool)  /* another thread was first */
+        {
+            LeaveCriticalSection(&queues_section);
+            *ret = queue;
+            return S_OK;
+        }
+        switch (queue_id)
+""")
+edit("""\
+    struct work_item *item = context;
+    RTWQASYNCRESULT *result = (RTWQASYNCRESULT *)item->result;
+""", """\
+    struct work_item *item = context;
+    RTWQASYNCRESULT *result = (RTWQASYNCRESULT *)item->result;
+
+    mark_worker();
+""")
+for head in ('waiting_item_callback(TP_CALLBACK_INSTANCE *instance, void *context, TP_WAIT *wait,\n        TP_WAIT_RESULT wait_result)',
+             'waiting_item_cancelable_callback(TP_CALLBACK_INSTANCE *instance, void *context, TP_WAIT *wait,\n        TP_WAIT_RESULT wait_result)',
+             'scheduled_item_callback(TP_CALLBACK_INSTANCE *instance, void *context, TP_TIMER *timer)',
+             'scheduled_item_cancelable_callback(TP_CALLBACK_INSTANCE *instance, void *context, TP_TIMER *timer)',
+             'periodic_item_callback(TP_CALLBACK_INSTANCE *instance, void *context, TP_TIMER *timer)'):
+    edit(head + '\n{\n    struct work_item *item = context;\n', head + '\n{\n    struct work_item *item = context;\n\n    mark_worker();\n')
+# the references of an item in a serial queue: the one it is made with (the callback's), the list's, the finalization's
+edit("""\
+            WARN("Failed to grab queue for id %#lx, hr %#lx.\\n", queue->target_queue, hr);
+    }
+
+    LeaveCriticalSection(&queue->cs);
+
+    IUnknown_Release(&item->IUnknown_iface);
+}
+""", """\
+            WARN("Failed to grab queue for id %#lx, hr %#lx.\\n", queue->target_queue, hr);
+    }
+
+    LeaveCriticalSection(&queue->cs);
+
+    IUnknown_Release(&item->IUnknown_iface);  /* the list's */
+    IUnknown_Release(&item->IUnknown_iface);
+    release_user_queue(queue);
+}
+""")
+edit("""\
+static BOOL serial_queue_shutdown(struct queue *queue)
+{
+    unlock_user_queue(queue->target_queue);
+
+    return TRUE;
+}
+""", """\
+static BOOL serial_queue_shutdown(struct queue *queue)
+{
+    return TRUE;  /* what is in the list still runs, release_user_queue() lets go of the target */
+}
+""")
+edit("""\
+    struct work_item *head, *next_item = NULL;
+    struct queue *target_queue;
+    HRESULT hr;
+
+    /* In reply mode""", """\
+    struct work_item *head, *next_item = NULL, *token = NULL;
+    struct queue *target_queue, *previous = NULL;
+    HRESULT hr;
+
+    /* In reply mode""")
+edit("""\
+    EnterCriticalSection(&item->queue->cs);
+    list_remove(&item->entry);
+    LeaveCriticalSection(&item->queue->cs);
+
+    EnterCriticalSection(&queue->cs);
+""", """\
+    EnterCriticalSection(&item->queue->cs);
+    if (!list_empty(&item->entry)) previous = item->queue;
+    list_remove(&item->entry);
+    LeaveCriticalSection(&item->queue->cs);
+    if (previous) IUnknown_Release(&item->IUnknown_iface);
+
+    EnterCriticalSection(&queue->cs);
+""")
+edit("""\
+        next_item = serial_queue_get_next(queue, head);
+        IUnknown_Release(&head->IUnknown_iface);
+    }
+    else
+    {
+        if (list_empty(&queue->pending_items))
+            next_item = item;
+""", """\
+        next_item = serial_queue_get_next(queue, head);
+        token = head;
+    }
+    else
+    {
+        InterlockedIncrement(&queue->refcount);
+        if (list_empty(&queue->pending_items))
+            next_item = item;
+""")
+edit("""\
+            WARN("Failed to grab queue for id %#lx, hr %#lx.\\n", queue->target_queue, hr);
+    }
+
+    LeaveCriticalSection(&queue->cs);
+}
+""", """\
+            WARN("Failed to grab queue for id %#lx, hr %#lx.\\n", queue->target_queue, hr);
+    }
+
+    LeaveCriticalSection(&queue->cs);
+
+    if (previous) release_user_queue(previous);
+    if (token)
+    {
+        IUnknown_Release(&token->IUnknown_iface);
+        IUnknown_Release(&item->IUnknown_iface);
+        release_user_queue(queue);
+    }
+}
+""")
+edit("""\
+static void shutdown_queue(struct queue *queue)
+{
+""", """\
+static void release_user_queue(struct queue *queue)
+{
+    if (InterlockedDecrement(&queue->refcount)) return;
+    if (queue->ops == &serial_queue_ops) unlock_user_queue(queue->target_queue);
+    DeleteCriticalSection(&queue->cs);
+    free(queue);
+}
+
+static void close_user_queue(struct queue *queue)
+{
+    struct work_item *item, *item2;
+
+    queue->ops->shutdown(queue);
+    if (queue->ops != &serial_queue_ops)
+    {
+        EnterCriticalSection(&queue->cs);
+        LIST_FOR_EACH_ENTRY_SAFE(item, item2, &queue->pending_items, struct work_item, entry)
+        {
+            list_remove(&item->entry);
+            IUnknown_Release(&item->IUnknown_iface);
+        }
+        LeaveCriticalSection(&queue->cs);
+    }
+    release_user_queue(queue);
+}
+
+static void CALLBACK close_user_queue_callback(TP_CALLBACK_INSTANCE *instance, void *context)
+{
+    HMODULE module;
+
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (const WCHAR *)close_user_queue_callback, &module))
+        FreeLibraryWhenCallbackReturns(instance, module);
+    close_user_queue(context);
+}
+
+/* %s: closing a pool waits for its callbacks, one of them can be the caller */
+static void end_user_queue(struct queue *queue)
+{
+    HMODULE module;
+
+    if (queue->ops != &serial_queue_ops && worker_tls != TLS_OUT_OF_INDEXES && TlsGetValue(worker_tls)
+            && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (const WCHAR *)close_user_queue_callback, &module))
+    {
+        if (TrySubmitThreadpoolCallback(close_user_queue_callback, queue, NULL)) return;
+        FreeLibrary(module);
+    }
+    close_user_queue(queue);
+}
+
+static void shutdown_queue(struct queue *queue)
+{
+""" % mark)
+edit("""\
+    TP_WAIT *wait_object;
+    TP_TIMER *timer_object;
+    struct work_item *item;
+""", """\
+    TP_WAIT *wait_object;
+    TP_TIMER *timer_object;
+    struct work_item *item;
+    HRESULT hr = RTWQ_E_NOT_FOUND;  /* it ran while we waited */
+""")
+edit("""\
+                IUnknown_Release(&item->IUnknown_iface);
+            }
+            IUnknown_Release(&item->IUnknown_iface);
+            return S_OK;
+""", """\
+                IUnknown_Release(&item->IUnknown_iface);
+                hr = S_OK;
+            }
+            IUnknown_Release(&item->IUnknown_iface);
+            return hr;
+""")
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(s)
+print('applied ' + mark)
+PY
+}
+
+# The thread that waits for a thread pool's wait objects (SetThreadpoolWait, RegisterWaitForSingleObject) is still in its
+# old wait for a moment after one was changed or taken back. A signal that came right then was dropped, so
+# another wait on the same auto-reset event never fired. The old handle was closed meanwhile too, and with its
+# number given to a new event the thread took the signal of a stranger. Now the handle stays open until the old wait
+# is over, and a signal it took by mistake is given back. Wine 11.21 has the same gap. Test: sp-libstorm poolwait.
+silver_pool_waits() { # <dlls/ntdll/threadpool.c>
+  python3 -I - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+mark = 'silver-pool-waits v1'
+with open(path, encoding='utf-8') as f:
+    s = f.read()
+if mark in s:
+    print('already ' + mark)
+    sys.exit(0)
+if 'silver-pool-waits' in s:
+    sys.exit('ERROR: dlls/ntdll/threadpool.c has another silver-pool-waits: run fetch for a new tree')
+
+def edit(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('ERROR: dlls/ntdll/threadpool.c is not as silver-pool-waits expects: ' + old.strip().splitlines()[0])
+    s = s.replace(old, new)
+
+edit("""\
+    HANDLE                  update_event;
+    BOOL                    alertable;
+};
+""", """\
+    HANDLE                  update_event;
+    BOOL                    alertable;
+    HANDLE                 *old_handles;  /* %s: the thread can still wait for them, it closes them */
+    unsigned int            old_count, old_capacity;
+};
+""" % mark)
+edit("""\
+static void CALLBACK waitqueue_thread_proc( void *param )
+{
+""", """\
+/* %s: undo a wait that took a signal not meant for it */
+static void tp_give_signal_back( HANDLE handle )
+{
+    EVENT_BASIC_INFORMATION info;
+
+    if (!NtQueryEvent( handle, EventBasicInformation, &info, sizeof(info), NULL ))
+    {
+        if (info.EventType == SynchronizationEvent) NtSetEvent( handle, NULL );
+    }
+    else if (NtReleaseMutant( handle, NULL )) NtReleaseSemaphore( handle, 1, NULL );
+}
+
+static void tp_close_old_handles( struct waitqueue_bucket *bucket )
+{
+    while (bucket->old_count) NtClose( bucket->old_handles[--bucket->old_count] );
+}
+
+static void CALLBACK waitqueue_thread_proc( void *param )
+{
+""" % mark)
+edit("""\
+        timeout.QuadPart = MAXLONGLONG;
+        num_handles = 0;
+
+        LIST_FOR_EACH_ENTRY_SAFE( wait, next, &bucket->waiting, struct threadpool_object,
+""", """\
+        timeout.QuadPart = MAXLONGLONG;
+        num_handles = 0;
+        tp_close_old_handles( bucket );
+
+        LIST_FOR_EACH_ENTRY_SAFE( wait, next, &bucket->waiting, struct threadpool_object,
+""")
+edit("""\
+                            wait, wait->u.wait.bucket ? "updated" : "destroyed");
+""", """\
+                            wait, wait->u.wait.bucket ? "updated" : "destroyed");
+                    tp_give_signal_back( handles[status - STATUS_WAIT_0] );
+""")
+edit("""\
+    NtClose( bucket->update_event );
+
+    RtlFreeHeap( GetProcessHeap(), 0, bucket );
+    RtlExitUserThread( 0 );
+""", """\
+    NtClose( bucket->update_event );
+    tp_close_old_handles( bucket );
+    RtlFreeHeap( GetProcessHeap(), 0, bucket->old_handles );
+
+    RtlFreeHeap( GetProcessHeap(), 0, bucket );
+    RtlExitUserThread( 0 );
+""")
+edit("""\
+    bucket->objcount = 0;
+    bucket->alertable = alertable;
+""", """\
+    bucket->objcount = 0;
+    bucket->alertable = alertable;
+    bucket->old_handles = NULL;
+    bucket->old_count = bucket->old_capacity = 0;
+""")
+edit("""\
+    if (wait->u.wait.duped_handle)
+    {
+        NtClose( wait->u.wait.duped_handle );
+        wait->u.wait.duped_handle = NULL;
+    }
+""", """\
+    if (wait->u.wait.duped_handle)
+    {
+        struct waitqueue_bucket *bucket = wait->u.wait.bucket;
+
+        if (bucket && array_reserve( (void **)&bucket->old_handles, &bucket->old_capacity,
+                                     bucket->old_count + 1, sizeof(*bucket->old_handles) ))
+        {
+            bucket->old_handles[bucket->old_count++] = wait->u.wait.duped_handle;
+            NtSetEvent( bucket->update_event, NULL );
+        }
+        else NtClose( wait->u.wait.duped_handle );
+        wait->u.wait.duped_handle = NULL;
+    }
+""")
 with open(path, 'w', encoding='utf-8') as f:
     f.write(s)
 print('applied ' + mark)
