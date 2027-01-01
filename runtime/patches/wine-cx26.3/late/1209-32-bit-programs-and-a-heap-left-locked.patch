@@ -1,0 +1,63 @@
+ntdll, wow64: a 32-bit program ends even when a thread that is gone left the 64-bit heap locked
+
+1205 takes that heap before the other threads are ended, and waited for it without an end. Now it is the same wait as in
+64-bit programs, about a second, and when that didn't help nobody waits for a lock any more.
+
+test: sp-heapgone.c (stood there for good before, ends after 1.1 s now)
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4665,6 +4665,18 @@
+     for (;;) NtTerminateProcess( GetCurrentProcess(), status );
+ }
+ 
++#ifdef _WIN64
++/* the same for a 32-bit program, for wow64.dll: take the 64-bit heap before the other threads end, give it back after */
++void CDECL __wine_wow64_exit_heap( BOOL before )
++{
++    static BOOL locked;
++
++    if (before) locked = heap_lock_for_exit();
++    else if (locked) heap_unlock_for_exit();
++    else process_detaching = TRUE;  /* a thread that is gone has the lock: nobody waits for one any more */
++}
++#endif
++
+ /******************************************************************
+  *		LdrShutdownThread (NTDLL.@)
+  *
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -1749,6 +1749,7 @@
+ # Unix interface
+ @ stdcall __wine_unix_spawnvp(long ptr)
+ @ stdcall __wine_ctrl_routine(ptr)
++@ cdecl -arch=win64 -norelay __wine_wow64_exit_heap(long)
+ @ extern -private __wine_syscall_dispatcher
+ @ extern -private __wine_unix_call_dispatcher
+ @ extern -private -arch=arm64ec __wine_unix_call_dispatcher_arm64ec
+--- a/dlls/wow64/process.c
++++ b/dlls/wow64/process.c
+@@ -1155,6 +1155,8 @@
+ }
+ 
+ 
++extern void CDECL __wine_wow64_exit_heap( BOOL before );
++
+ /**********************************************************************
+  *           wow64_NtTerminateProcess
+  */
+@@ -1167,9 +1169,9 @@
+ 
+     if (!handle && pBTCpuProcessTerm) pBTCpuProcessTerm( handle, FALSE, 0 );
+     /* every 32-bit call takes its memory from the 64-bit heap: no thread may be ended halfway through that */
+-    if (!handle) RtlLockHeap( GetProcessHeap() );
++    if (!handle) __wine_wow64_exit_heap( TRUE );
+     status = NtTerminateProcess( handle, exit_code );
+-    if (!handle) RtlUnlockHeap( GetProcessHeap() );
++    if (!handle) __wine_wow64_exit_heap( FALSE );
+     if (!handle && pBTCpuProcessTerm) pBTCpuProcessTerm( handle, TRUE, status );
+     return status;
+ }
