@@ -68,6 +68,6 @@ core_do() { # <명령>  답 없이 일만 하는 명령. 0: Swift 판이 다 했
 }
 core_differs() { # <명령> <셸 판의 답> <Swift 판의 답>  다른 줄만 적어요
   [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null || return 0
-  { echo "== $(date '+%Y-%m-%d %H:%M:%S') $1 (< shell, > swift)"; diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' || true; } >> "$CORE_LOG" 2>/dev/null || true
+  { echo "== $(date '+%Y-%m-%d %H:%M:%S') $1 (< shell, > swift)"; diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' || true; } 2>/dev/null >> "$CORE_LOG" || true
   trim_file "$CORE_LOG" 400
 }

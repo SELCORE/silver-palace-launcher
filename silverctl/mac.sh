@@ -63,7 +63,7 @@ mac_air() { # 이 맥이 Apple Silicon 맥북 에어인가요. 모르는 모델 
     case "$(system_profiler SPHardwareDataType 2>/dev/null | awk -F': ' '/Model Name/ { print $2; exit }')" in
       *"MacBook Air"*) v=1 ;; ?*) v=0 ;; *) return 1 ;;   # 못 읽으면 적지 않고 다음에 다시 봐요
     esac
-    mkdir -p "$APP_HOME"; echo "$m $v" > "$c" 2>/dev/null || true
+    mkdir -p "$APP_HOME"; echo "$m $v" 2>/dev/null > "$c" || true
   fi
   [ "$v" = 1 ]
 }

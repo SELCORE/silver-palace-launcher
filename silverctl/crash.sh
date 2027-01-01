@@ -114,7 +114,7 @@ gpu_live_start() { # <게임 pid>
   # 남긴 0.3초 뒤부터 그림이 멈췄는데 GPU 시간 초과 줄은 없었어요 (줄 머리에 [D3DMetal:…]가 붙어요)
   /usr/bin/log stream --style compact \
     --predicate "processID == $1 AND ((eventMessage CONTAINS \"kIOGPUCommandBuffer\" AND eventMessage CONTAINS \"CallbackError\") OR (subsystem == \"D3DMetal\" AND messageType == fault))" \
-    >> "$GPU_LIVE" 2>/dev/null &
+    2>/dev/null >> "$GPU_LIVE" &
   { echo $! > "$GPU_LIVE_PID"; } 2>/dev/null || kill $! 2>/dev/null   # 못 적으면 나중에 끌 사람이 없어요
 }
 # 버리는 줄이 GPU_STALL_SECS초 넘게 이어지면 화면이 멈춘 걸로 봐요 (한 번 시간을 넘기고 곧 풀리는 판도 있어서 바로 알리지 않아요).
@@ -216,7 +216,7 @@ ips_ours() { # <.ips>  이 런처의 Wine이 남긴 보고서인가요
 ips_summary() { # <.ips>  이 런처의 Wine이 남긴 보고서의 요약
   local f="$1" b ft i img sym loc name
   b="$(mktemp "${TMPDIR:-/tmp}/silver-ips.XXXXXX")" || return 1
-  tail -n +2 "$f" > "$b" 2>/dev/null
+  tail -n +2 "$f" 2>/dev/null > "$b"
   echo "macOS crash report: $(basename "$f")"
   echo "Process: $(ips_get "$b" procName) (parent $(ips_get "$b" parentProc))"
   echo "Exception: $(ips_get "$b" exception.type) $(ips_get "$b" exception.signal); termination: $(ips_get "$b" termination.indicator)"

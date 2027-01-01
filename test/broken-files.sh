@@ -75,7 +75,31 @@ one() { # <number> <file>  prints a line for every command that goes wrong
     done
   done
 }
+# Nothing can be written (full disk), and something is missing at that moment: the app still has to get its answers
+full() { # <number> <what is missing>
+  local d="$T/$1" c rc H L bad; H="$d/home"; L="$H/prefix/drive_c/Games/SilverPalaceLauncherGlobal"; mkdir -p "$d/user"; home "$H"; rm -f "$H/.exes-rescan"
+  case "$2" in
+    game) rm "$L/Silver Palace/SilverPalaceClient.exe" ;;
+    "game, never there") rm -r "$L/Silver Palace"; printf 'game=\nlauncher=%s\n' "$L/Launcher.exe" > "$H/exes.conf" ;;
+    "official launcher") rm "$L/Launcher.exe" ;;
+    "list of programs") rm "$H/exes.conf" ;;
+    "windows folder") rm -rf "$H/prefix" ;;
+    wine) rm -rf "$H/wine" ;;
+    everything) rm -rf "$H"; mkdir "$H" ;;
+    "end of a game") echo "$(($(date +%s) - 3000)) $(($(date +%s) - 2000))" > "$H/playtime/open"; echo 999999 > "$H/playtime/watch.pid"; : > "$H/playtime/gamewin" ;;
+  esac
+  find "$H" \( -type f -exec chmod a-w {} + \) -o -type d -exec chmod a-w {} +
+  for c in $ASK; do
+    HOME="$d/user" SILVER_HOME="$H" timeout 25 /bin/bash "$CTL" "$c" > "$d/out" 2> "$d/err"; rc=$?
+    bad="$(grep -m1 -aE 'line [0-9]+: |^오류|failed_at=' "$d/err" "$d/out" | cut -d: -f2- | LC_ALL=C cut -c1-230)"
+    [ $rc = 0 ] && [ -z "$bad" ] || echo "no room, missing: $2 | $c | rc=$rc | $bad"
+  done
+  chmod -R u+rwx "$H"
+}
 mkdir -p "$T/r"; n=0
+if [ -z "${ONLY:-}" ] || [ "$ONLY" = room ]; then
+  for f in nothing game "game, never there" "official launcher" "list of programs" "windows folder" wine everything "end of a game"; do n=$((n + 1)); ( mkdir -p "$T/$n"; full $n "$f" > "$T/r/$n"; rm -rf "${T:?}/$n" ) & done; wait
+fi
 while IFS= read -r f; do
   case "$f" in *"${ONLY:-}"*) ;; *) continue ;; esac
   n=$((n + 1)); ( mkdir -p "$T/$n"; one $n "$f" > "$T/r/$n"; rm -rf "${T:?}/$n" ) &
@@ -84,4 +108,4 @@ done <<< "$LIST"
 wait
 cat "$T/r/"* | sort > "$T/all"; bad="$(wc -l < "$T/all" | tr -d ' ')"
 cat "$T/all"
-echo "$n files, 12 kinds of rubbish, $(wc -w <<< "$ASK report" | tr -d ' ') commands: $bad went wrong"; [ "$bad" = 0 ]
+echo "$n files or things missing, 12 kinds of rubbish, $(wc -w <<< "$ASK report" | tr -d ' ') commands: $bad went wrong"; [ "$bad" = 0 ]

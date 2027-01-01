@@ -83,9 +83,9 @@ settings_migrate() {
   [ -e "$METAL4_RESET" ] || [ ! -d "$APP_HOME" ] && return 0
   if [ -f "$SETTINGS" ] && grep -qx 'metal4=1' "$SETTINGS" 2>/dev/null; then
     ( cmd_set metal4 0 ) >/dev/null 2>&1 || return 0
-    echo "$(date +%s) 1" > "$METAL4_RESET" 2>/dev/null || true
+    echo "$(date +%s) 1" 2>/dev/null > "$METAL4_RESET" || true
   else
-    echo "$(date +%s) 0" > "$METAL4_RESET" 2>/dev/null || true
+    echo "$(date +%s) 0" 2>/dev/null > "$METAL4_RESET" || true
   fi
   return 0
 }

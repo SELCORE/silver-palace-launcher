@@ -142,7 +142,7 @@ d3dmetal_hint() { # <버전>
 }
 # 고른 게 아니라 D3DMetal 파일이 없어서 런처가 DXMT로 바꾼 표시 (앱이 배너로 알려요). 엔진을 직접 고르면 지워요.
 ENGINE_AUTO="$APP_HOME/.engine-auto"
-engine_auto_dxmt() { cmd_set engine dxmt >/dev/null; date +%s > "$ENGINE_AUTO" 2>/dev/null || true; }
+engine_auto_dxmt() { cmd_set engine dxmt >/dev/null; date +%s 2>/dev/null > "$ENGINE_AUTO" || true; }
 # 게임이 DXMT로 그려질 까닭: auto(D3DMetal이 없어서 런처가 바꿈) missing(설정은 D3DMetal인데 파일이 없음) chosen(직접 고름)
 # arm64(이 Wine은 늘 DXMT). D3DMetal로 그려지거나 다음 게임시작 때 저절로 맞춰지면 빈칸
 dxmt_why_read() {

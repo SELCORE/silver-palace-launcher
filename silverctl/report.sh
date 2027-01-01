@@ -15,7 +15,7 @@ cmd_gfx_probe() {
     echo "Graphics check-up, $(date '+%Y-%m-%d %H:%M:%S %z'): engine=$(engine_current) runtime=$(runtime_active) macOS $(sw_vers -productVersion 2>/dev/null || echo '?') $(sysctl -n hw.model 2>/dev/null || echo '?')"
     timed 40 gfx_probe_run "$e" || rc=$?
     echo "exit=$rc"
-  } > "$f" 2>/dev/null
+  } 2>/dev/null > "$f"
   if [ "$rc" = 124 ]; then   # 시간 안에 안 끝났어요: 이 런처의 Wine으로 확인된 점검 프로세스만 꺼요
     # shellcheck disable=SC2046
     lw=" $(echo $(wine_pids_lsof)) "
@@ -176,7 +176,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     ( freeze_save "$(freeze_name report)" "a problem report was made while the game was running$([ -z "$REPLY" ] || echo ', and the picture stood still')" "$(game_pid)" "$REPLY" ) >/dev/null 2>&1 & fzj=$!
   fi
   # macOS 로그의 GPU 오류 (게임 것만이 아니라 커널의 AGX 줄도): 오래 두지 않아서 보고서를 만들 때 떠 둬요
-  mg="${f%.txt}-macos-gpu.log"; macos_gpu_log 45 > "$mg" 2>/dev/null || true
+  mg="${f%.txt}-macos-gpu.log"; macos_gpu_log 45 2>/dev/null > "$mg" || true
   [ -s "$mg" ] || rm -f "$mg"
   if [ -n "$fzj" ]; then wait "$fzj" || missed "record where the game stands for the report"; fi
   fz="$(freeze_files 1)"
@@ -374,7 +374,7 @@ report_zip_add() { # <파일> [이름] [head]  끝(head면 앞) $n줄을 가려�
   [ -n "$1" ] && [ -f "$1" ] || return 0
   local name="${2:-$(basename "$1")}"
   [ ! -e "$d/report/logs/$name" ] || return 0
-  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
+  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | redact | LC_ALL=C cut -c1-2000 2>/dev/null > "$d/report/logs/$name" || true
 }
 report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래픽 점검> <실행기 로그> <진단 로그> <게임 로그> <DXMT 로그>  zip 경로를 찍어요
   local f="$1" d z n="$REPORT_ZIP_LINES" p crash

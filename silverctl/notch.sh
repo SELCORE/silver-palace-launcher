@@ -48,7 +48,7 @@ notch_begin() { # 게임시작이 해상도를 맞추고 Wine을 켜기 전에 �
   fi
   [ $want = 1 ] || return 0
   rm -f "$NOTCH_SAID"
-  nohup "$b" hold "$NOTCH_PID" </dev/null > "$NOTCH_SAID" 2>/dev/null &
+  nohup "$b" hold "$NOTCH_PID" </dev/null 2>/dev/null > "$NOTCH_SAID" &
   echo $! > "$NOTCH_PID"
   disown 2>/dev/null || true   # 같은 실행에서 도로 끄면 bash가 "Terminated: 15" 줄을 찍어요 (맥)
   for i in $(seq 50); do [ ! -s "$NOTCH_SAID" ] || break; sleep 0.1; done

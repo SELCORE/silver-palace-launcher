@@ -78,7 +78,7 @@ dl_sample() {
   # 예약 시간 밖이라 런처가 멈춰 둔 받기
   if dl_held; then DLS_state=scheduled; changed=$now; fi
   [ "${DL_PEEK:-0}" != 1 ] || return 0
-  [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR"
+  [ -d "$CACHE_DIR" ] || mkdir -p "$CACHE_DIR" 2>/dev/null || return 0   # 적을 자리가 없어도 답은 해요
   # 바꿔치기로 적어요: 그냥 > 로 쓰면 비우고 쓰는 사이에 읽은 다른 명령이 빈 표본을 받아서 받기 상태를 잘못 알아요
   write_from "$DL_SAMPLE" echo "$now $DLS_bytes $changed" || true   # lint: ok swallowed a sample, the next one comes in seconds
 }

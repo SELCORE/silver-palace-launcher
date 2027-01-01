@@ -363,6 +363,8 @@ def scan(path, text, elsewhere=frozenset(), dead=frozenset()):
             add(m.start(), "tr-bytes")
         for m in re.finditer(r"\bread\b[^\n;|&<]*<\s*\"[^\"\n]+\"\s+2>/dev/null", code):
             add(m.start(), "noisy-read")
+        for m in re.finditer(r'(?<![0-9&>])>>?\s*"\$[^"\n]+"\s+2>/dev/null', code):
+            add(m.start(), "noisy-read")
         for m in re.finditer(r"\bpgrep\s+-\w*f\s+['\"]\(?SilverPalace", code):
             add(m.start(), "name-in-arguments")
         for m in re.finditer(r"\bkill\s+(?:-\w+\s+)?\"?\$\((?:cat\b|<)", code):
@@ -435,7 +437,7 @@ SELFTEST = {   # rule: (lines that must be caught, lines that must not)
     "endless-wait": (['wserver -w 2>/dev/null || true', 'WINEDEBUG=-all w wineboot -u'], ['wine_settle', 'wineboot_run -u', 'wserver -k']),
     "name-in-arguments": (["p=$(pgrep -f 'SilverPalaceClient\\.exe')"], ['pgrep -f "$GAME_PAT"', "pgrep -f \"$EXE_AT\"'SilverPalaceClient\\.exe'"]),
     "tr-bytes": (["tail -n 5 f | tr -d '\\r'", "tr -d ' \\t\\r\\n' < f"], ["LC_ALL=C tr -d '\\r' < f", "wc -c < f | tr -d ' '"]),
-    "noisy-read": (['read -r a b < "$F" 2>/dev/null || true'], ['read -r a b 2>/dev/null < "$F" || true', 'grep -q x < "$F" 2>/dev/null']),
+    "noisy-read": (['read -r a b < "$F" 2>/dev/null || true', 'date +%s > "$F" 2>/dev/null || true', 'echo x >> "$F" 2>/dev/null &'], ['date 2>/dev/null > "$F" || true', 'read -r a b 2>/dev/null < "$F" || true', 'grep -q x < "$F" 2>/dev/null']),
     "gnu-sed": ([r"sed -n 's/^a_\(b\|c\)=//p' f", r"sed 's/x\+//' f"], [r"sed -nE 's/^a_(b|c)=//p' f", r"sed -E 's/\|x//' f", r"sed 's/\(a\)b/\1/' f"]),
     "command-sleep": (['sleep() { command sleep 0.4; }', 'x=1; sleep() { case "$1" in 3) command sleep 1 ;; esac; }'], ['sleep() { /bin/sleep 0.4; }', 'have() { command -v "$1"; }']),
     "kill-by-number": (['kill "$(cat "$KEEPER_PID")" 2>/dev/null', 'kill -9 $(cat "$f")'], ['pid_file_kill "$KEEPER_PID" launcher-keeper', 'kill "$pid"']),

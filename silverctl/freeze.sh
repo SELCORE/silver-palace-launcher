@@ -98,7 +98,7 @@ freeze_save() { # <저장할 파일> <까닭 (영어)> <게임 pid> [그림이 �
   freeze_pids "$pid" > "$d/pids"
   while read -r p name; do [ "$p" = "$pid" ] || freeze_sample "$p" "$d/$p" "$secs" "$limit" & old="$old $!"; done < "$d/pids"
   for p in $old; do wait "$p" || true; done
-  freeze_text > "$d/all" 2>/dev/null || rc=1
+  freeze_text 2>/dev/null > "$d/all" || rc=1
   redact < "$d/all" > "$d/out" || rc=1   # 가리지 못했으면 남기지 않아요
   [ $rc != 0 ] || write_from "$f" cat "$d/out" || rc=1
   rm -rf "$d"; rm -f "$FREEZE_BUSY"   # 가리기 전 것이 있는 폴더라, 못 남겼을 때도 꼭 지워요

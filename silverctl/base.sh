@@ -16,7 +16,7 @@ fmt() {
 say()  { printf '\n==> %s\n' "$(fmt "$@")"; }
 warn() { printf '주의: %s\n' "$(fmt "$@")" >&2; }
 SILVER_ERR=""   # 마지막 오류 문장 (준비가 실패하면 기록에 남겨요: setup_end)
-die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; printf '%s\n' "$SILVER_ERR" > "$SILVER_DIED" 2>/dev/null || true; printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
+die()  { SILVER_ERR="$(SILVER_UI=0 fmt "$@")"; printf '%s\n' "$SILVER_ERR" 2>/dev/null > "$SILVER_DIED" || true; printf '오류: %s\n' "$(fmt "$@")" >&2; exit 1; }
 # 예상하지 못한 실패: set -e로 멈추면 오류 줄 없이 끝나서 앱이 아무것도 알려 주지 못해요. 마지막으로 실패한 명령의 줄을
 # 기억해 두었다가(ERR, 함수 안에서도) 끝날 때 오류 한 줄로 알려요. die로 끝났거나(이미 오류 줄이 있어요), 3(space_check)이거나,
 # 신호로 꺼졌거나(128 이상, 앱의 멈추기), 하위 셸이면 말하지 않아요. 하위 셸의 die는 변수가 돌아오지 않아서 표시 파일로 알려요

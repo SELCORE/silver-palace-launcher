@@ -19,7 +19,7 @@ shader_prep_due() { # 이번 판에 셰이더를 새로 만들 것 같나요
   if [ ! -f "$SHADER_BUILT" ] && [ -s "$PLAY_LOG" ] && [ "$(cat "$SHADER_WARM_FILE" 2>/dev/null)" = "$k" ]; then echo "$k" > "$SHADER_BUILT"; fi
   [ "$(cat "$SHADER_BUILT" 2>/dev/null)" != "$k" ]
 }
-shader_built_mark() { shader_warm_key > "$SHADER_BUILT" 2>/dev/null || true; }
+shader_built_mark() { shader_warm_key 2>/dev/null > "$SHADER_BUILT" || true; }
 # arm64 Wine의 DX12는 첫 준비가 훨씬 길어요 (맥 12/21: 24분, 저장분 1.4GB). 저장분이 아직 작으면 앱이 그렇게 알려 주고,
 # 잦아들기 전에 끈 판은 다 만든 걸로 치지 않아서 다음 판에도 알려요.
 KK_FULL_KB=1000000

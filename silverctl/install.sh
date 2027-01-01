@@ -243,7 +243,7 @@ exes_refresh() {
   now="$(date +%s)"; if [ -f "$EXES_RESCAN" ]; then read -r last < "$EXES_RESCAN" || true; fi
   [[ "$last" =~ ^[0-9]+$ ]] || last=0
   [ $((now - last)) -ge 30 ] || return 0
-  echo "$now" > "$EXES_RESCAN"
+  { echo "$now" > "$EXES_RESCAN"; } 2>/dev/null || return 0   # 적지 못하면 상태를 볼 때마다 찾게 돼요: 자리가 나면 찾아요
   EXES_WHY=rescan find_exes >/dev/null 2>&1 || true
 }
 exe_read() { # <game|launcher>  exes.conf에 적힌 경로를 REPLY에 (없으면 먼저 찾아요)

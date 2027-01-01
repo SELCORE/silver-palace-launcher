@@ -171,8 +171,8 @@ fps_history_lines() {
 # 그 1분의 평균 CPU/GPU 전력(W)과 가장 높았던 CPU/GPU 온도(°C)를 붙여요. 못 읽는 맥이면 "-"예요.
 sensors_start() { # 도우미를 켜고 pid를 sp에 둬요 (감시꾼 셸에서 바로 불러요: 도우미는 부모가 없어지면 스스로 꺼져요)
   local b; b="$(res_exe spsensors)" && [ -x "$b" ] || return 0
-  : > "$SENSOR_SERIES" 2>/dev/null || return 0
-  "$b" 10 >> "$SENSOR_SERIES" 2>/dev/null &
+  : 2>/dev/null > "$SENSOR_SERIES" || return 0
+  "$b" 10 2>/dev/null >> "$SENSOR_SERIES" &
   sp=$!
 }
 sensors_since() { # <epoch>  그 뒤 줄들의 "<CPU W 평균> <GPU W 평균> <CPU °C 최고> <GPU °C 최고>" (없으면 "- - - -")
