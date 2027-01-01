@@ -70,7 +70,7 @@ freeze_text() { # freeze_save의 변수를 봐요
   echo "Silver Palace freeze record, $(date '+%Y-%m-%d %H:%M:%S %z')"
   echo "Why: $why"
   if [ -n "$since" ]; then echo "After: $([ -f "$FREEZE_STILL" ] && echo "the picture was still standing when this was written" || echo "the picture came back or the game ended while this was written")"; fi
-  echo "Runtime $(runtime_active), $(engine_current), macOS $(sw_vers -productVersion 2>/dev/null || echo '?')"
+  echo "Runtime $made_by, macOS $(sw_vers -productVersion 2>/dev/null || echo '?')"
   echo "Programs (pid, parent, CPU %, CPU time, memory KB, running for, state):"
   while read -r p name; do echo "$name: $(ps -o pid=,ppid=,%cpu=,time=,rss=,etime=,state= -p "$p" 2>/dev/null || echo "$p is gone")"; done < "$d/pids"
   while read -r p name; do
@@ -87,13 +87,14 @@ freeze_sample() { # <pid> <저장할 곳> <초> <한도>
   if [ $rc = 0 ] && [ -s "$2.raw" ]; then freeze_clean < "$2.raw" > "$2"; else echo " (code $rc)" > "$2.rc"; fi
 }
 freeze_save() { # <저장할 파일> <까닭 (영어)> <게임 pid> [그림이 마지막으로 나온 때] [초] [한도]
-  local f="$1" why="$2" pid="$3" since="${4:-}" secs="${5:-$FREEZE_SECS}" limit="${6:-$FREEZE_LIMIT}" d p name rc=0 old
+  local f="$1" why="$2" pid="$3" since="${4:-}" secs="${5:-$FREEZE_SECS}" limit="${6:-$FREEZE_LIMIT}" d p name rc=0 old made_by
   [[ "$pid" =~ ^[0-9]+$ ]] || return 0
   mkdir -p "$LOG_DIR" "$PLAY_DIR" || return 1
   d="$(mktemp -d "${TMPDIR:-/tmp}/silver-freeze.XXXXXX")" || return 1
   : > "$FREEZE_BUSY" || { rm -rf "$d"; return 1; }
   # 게임부터 바로 떠요: 도우미를 찾는 데 몇 초 걸려서 그 사이에 게임이 꺼질 수 있어요
   freeze_sample "$pid" "$d/$pid" "$secs" "$limit" & old=$!
+  made_by="$(runtime_active), $(engine_current)"   # 지금 적어 둬요: 뜨는 사이에 업데이트가 Wine을 바꿀 수 있어요
   freeze_pids "$pid" > "$d/pids"
   while read -r p name; do [ "$p" = "$pid" ] || freeze_sample "$p" "$d/$p" "$secs" "$limit" & old="$old $!"; done < "$d/pids"
   for p in $old; do wait "$p" || true; done
