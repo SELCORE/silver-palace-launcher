@@ -19,6 +19,9 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       GH_TOKEN: ${{ github.token }}
       WORK: ${{ github.workspace }}/wine-work
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@v4
       - name: A silent sound device
@@ -27,7 +30,7 @@ jobs:
           sudo killall coreaudiod; sleep 5
       - name: Tools, source, and the libraries of the last release
         run: |
-          brew install mingw-w64 bison freetype gnutls sdl2 > /dev/null
+          brew install mingw-w64 bison freetype gnutls sdl2 ccache > /dev/null
           softwareupdate --install-rosetta --agree-to-license || true
           runtime/build-wine.sh fetch > fetch.log 2>&1 || { tail -20 fetch.log; exit 1; }
           gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
@@ -37,22 +40,33 @@ jobs:
           mkdir link; cp "$lib"/*.dylib link/; install_name_tool -id "$PWD/link/libfreetype.6.dylib" link/libfreetype.6.dylib
           codesign -f -s - link/libfreetype.6.dylib
           ln -s libfreetype.6.dylib link/libfreetype.dylib; ln -s libgnutls.30.dylib link/libgnutls.dylib; ln -s libSDL2-2.0.0.dylib link/libSDL2.dylib
+      - uses: actions/cache/restore@v4
+        with:
+          path: ccache
+          key: wine-mac-storm-${{ github.run_id }}
+          restore-keys: wine-mac-storm-
       - name: Build
         run: |
           export PATH="$(brew --prefix bison)/bin:$PATH"; link="$PWD/link"; mkdir build && cd build
           export FREETYPE_CFLAGS="-I$(brew --prefix freetype)/include/freetype2" FREETYPE_LIBS="-L$link -lfreetype"
           export GNUTLS_CFLAGS="-I$(brew --prefix gnutls)/include -I$(brew --prefix nettle)/include" GNUTLS_LIBS="-L$link -lgnutls"
           export SDL2_CFLAGS="-I$(brew --prefix sdl2)/include/SDL2" SDL2_LIBS="-L$link -lSDL2"
-          arch -x86_64 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" CC="clang -arch x86_64" CFLAGS=-O2 CROSSCFLAGS=-O2 \
-            --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --disable-tests --without-vulkan --without-opengl --without-gstreamer \
+          arch -x86_64 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" CC="ccache clang -arch x86_64" \
+            x86_64_CC="ccache x86_64-w64-mingw32-gcc" i386_CC="ccache i686-w64-mingw32-gcc" ac_cv_lib_soname_vulkan=libMoltenVK.dylib CFLAGS=-O2 CROSSCFLAGS=-O2 \
+            --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --disable-tests --without-opengl --without-gstreamer \
             --without-cups --without-ffmpeg --without-krb5 --with-coreaudio > ../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
-          grep -E 'SONAME_LIB(FREETYPE|GNUTLS|SDL2)' include/config.h
-          # one font first: it needs the built sfnt2fon to start, and says why when it can't
-          arch -x86_64 make -j"$(sysctl -n hw.ncpu)" fonts/coure.fon > ../font.log 2>&1 || { tail -20 ../font.log; exit 1; }
+          grep -E 'SONAME_LIB(FREETYPE|GNUTLS|SDL2|VULKAN)' include/config.h
+          # first what broke before: a font needs the built sfnt2fon to start, win32u needs a name for vulkan (never loaded here)
+          arch -x86_64 make -j"$(sysctl -n hw.ncpu)" fonts/coure.fon dlls/win32u/all > ../font.log 2>&1 || { tail -30 ../font.log; exit 1; }
           arch -x86_64 make -k -j"$(sysctl -n hw.ncpu)" > ../make.log 2>&1 || { grep -nE ' error: |ndefined symbol|not loaded|\*\*\* \[' ../make.log | cut -c1-300 | head -40; exit 1; }
           arch -x86_64 make install > ../install.log 2>&1 || { tail -20 ../install.log; exit 1; }
           cp "$LIBS_X86"/*.dylib "$RUNNER_TEMP/wine/lib/"
           cd ..; grep -c 'warning:' make.log || true
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ccache
+          key: wine-mac-storm-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Storms
         env:
           WINEMSYNC: "1"
