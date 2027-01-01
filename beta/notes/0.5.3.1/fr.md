@@ -1,0 +1,5 @@
+- Discord affiche que vous jouez à Silver Palace pendant que le jeu tourne. Il n'y a rien à régler, et le launcher n'envoie rien à Discord. Pour le désactiver : Réglages > Général > « Afficher « En train de jouer » sur Discord ».
+- La fenêtre du journal a un bouton pour copier. Votre nom d'utilisateur, votre e-mail et vos clés de connexion sont masqués avant la copie.
+- Pour la fréquence d'affichage, « Auto » s'affichait en coréen dans toutes les autres langues. C'est corrigé.
+- Si le Mac s'éteint au moment précis où le launcher se met à jour, le launcher ne disparaît plus. Cela vaut à partir de la mise à jour qui suivra celle-ci.
+- Si Discord n'affiche pas Silver Palace pendant que vous jouez, dites-le-nous.

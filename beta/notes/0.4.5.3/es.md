@@ -1,0 +1,10 @@
+- Si tienes dos cuelgues gráficos (la GPU no responde) en partidas con MetalFX o Metal 4 activado, el siguiente inicio te pregunta una vez si quieres apagarlos. Con un clic se cambia y puedes volver a activarlos en los ajustes.
+- Precalentar shaders: después de un cambio del juego, Wine o macOS, el launcher puede abrir el juego solo hasta la pantalla de título, esperar 100 segundos y cerrarlo, para que tu primera partida real vaya con menos tirones. Se elige en los ajustes avanzados. Por defecto es "preguntar", así que nunca arranca solo.
+- Cuando el juego se congela o se cierra, el launcher guarda al momento el informe, los logs y los errores de GPU de macOS de ese instante. Pulsa "Publicar en Discord" en la ventana de informe y va al canal de informes de la beta. Solo se envía cuando lo pulsas y sin datos de inicio de sesión.
+- Deshacer actualizaciones: al actualizar Wine ahora se guarda la versión anterior, y en Ajustes > General puedes volver con un clic. Si el juego se congela o se cierra en los 3 días siguientes a una actualización, el aviso también trae botones para volver atrás Wine o el launcher.
+- Compartir ajustes: Ajustes > General > Compartir ajustes copia tus ajustes gráficos como un solo código SPP1- y carga los de otros. Incluye chip, memoria y versión de macOS, sin cuenta ni rutas.
+- Límite de velocidad y horario de descarga: en Ajustes > Juego puedes poner un tope de velocidad (MB/s) y un horario, por ejemplo de 1 a 7 de la madrugada. Fuera de ese horario espera, o puedes pulsar "Descargar ahora".
+- La ventana de aviso de equipo poco potente del launcher oficial ahora se cierra sola (launcher oculto, instalación, primera descarga).
+- También detecta los cuelgues por errores de D3DMetal con el trazado de rayos activado y te ofrece apagarlo.
+- El Wine beta pasa a sp16-beta2 y el de arm64 a a6-beta2. Los dos solo pasaron pruebas fuera del juego y todavía no se han probado jugando. Deja el trazado de rayos apagado: el cuelgue del 12/20 con trazado de rayos no está arreglado en esta versión.
+- Todo lo de la 0.4.5.2 sigue incluido.

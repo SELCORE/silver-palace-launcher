@@ -1,0 +1,3 @@
+- The launcher is lighter while it just sits there. It looks at the game and the download every few seconds for as long as it's open, from the menu bar too. One look now costs about a fifth of what it did, and when nothing is going on it looks less often. While you play, download or start the game it's as quick as before.
+- Two of those looks never run at the same time anymore, and a download no longer shows up as installing for a moment.
+- Flickering blue lines with D3DMetal 4? Settings now say what to try under the D3DMetal version picker. If the launcher shows something stale or stops updating, please tell us.

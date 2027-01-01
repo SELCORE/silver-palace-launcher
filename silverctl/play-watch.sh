@@ -11,7 +11,7 @@ watch_start() {
 play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디스크 가득) 열린 채로 두고 1: 다음에 play_close_stale이 다시 해요
   local s="" e=""
   [ -f "$PLAY_OPEN" ] || return 0
-  read -r s e < "$PLAY_OPEN" || true
+  read -r s e 2>/dev/null < "$PLAY_OPEN" || true
   if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then
     { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
   fi

@@ -1,0 +1,9 @@
+- One “Update All” button updates the launcher, Wine and the game in turn. It carries on after the launcher reopens, and a card shows what changed.
+- You no longer have to close leftover Wine yourself before an update. If the game is running, the launcher asks before closing it.
+- In Settings > Graphics, “Performance mode” is now one choice: Quiet, Balanced, Performance or Low-spec. The old low-spec switch and the kind of Wine moved there too. Your current settings stay until you pick one.
+- If the game freezes, the launcher writes down on your Mac where it got stuck. This only goes into a report when you use “Report a Problem…”.
+- Before the game starts, the launcher tells you if other apps use a lot of memory. If the game itself uses too much, it suggests a restart.
+- The left Option key now works as Alt in the game, so you can bring up the mouse cursor. You can turn it off in Settings > Game > Input.
+- Settings > Game > “Check Controller…” shows whether your controller is connected and whether its buttons respond. It can't be used while the game is running.
+- The log now says which version a game download goes from and to.
+- If your controller shows up wrong or an update stops halfway, tell us.

@@ -1,0 +1,2 @@
+- Correction du mode Jeu de macOS qui pouvait rester activé après avoir quitté le jeu. Cela n'arrivait qu'avec le réglage qui active le mode Jeu de macOS pendant la partie, et toutes les apps qui n'étaient pas au premier plan étaient ralenties. Le lanceur vérifie maintenant qu'il est bien revenu à la normale et réessaie chaque minute tant qu'il est ouvert.
+- Tout ce qu'il y avait dans la 0.4.7.2 est toujours là.

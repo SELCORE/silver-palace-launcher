@@ -1,0 +1,3 @@
+- Atualizar o Wine ARM64 não faz mais os shaders do DX12 recomeçarem do zero. Se o driver gráfico for o mesmo, os que já foram criados são mantidos. Quando o driver muda, eles são criados mais uma vez.
+- O launcher agora avisa que a primeira preparação de shaders com o Wine ARM64 pode levar mais de 20 minutos, e avisa de novo se você sair antes de terminar.
+- Tudo o que havia na 0.4.7.1 continua aqui.

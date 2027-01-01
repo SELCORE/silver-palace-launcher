@@ -43,7 +43,7 @@ core_try() { # <명령>  Swift 판을 돌리고, 못 했으면 적어 두고 실
 core_child_stop() { # <파일>  죽은 Swift 판이 켜 둔 tar나 cp를 꺼요: 셸 판이 같은 폴더에 다시 하는 동안 옆에서 쓰지 않게
   local p="" name="" i
   [ -f "$1" ] || return 0
-  read -r p name < "$1" 2>/dev/null || true; rm -f "$1"
+  read -r p name 2>/dev/null < "$1" || true; rm -f "$1"
   [[ "$p" =~ ^[0-9]+$ ]] && [ -n "$name" ] || return 0
   case "$(ps -o command= -p "$p" 2>/dev/null)" in *"$name "*) kill -KILL "$p" 2>/dev/null || true ;; *) return 0 ;; esac
   for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do case "$(ps -o stat= -p "$p" 2>/dev/null)" in ''|Z*) break ;; esac; sleep 0.1; done

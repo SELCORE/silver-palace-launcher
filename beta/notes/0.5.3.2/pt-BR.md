@@ -1,0 +1,6 @@
+- Em um MacBook com notch, o jogo pode ficar abaixo dele. Ative Ajustes > Gráficos > “Mostrar o jogo abaixo do notch”. No começo vem desativado. Com a opção ativada, as áreas ao lado do notch ficam pretas e o jogo demora um pouco mais para abrir. A tela volta ao normal quando o jogo termina.
+- Os ajustes ficaram mais curtos. Os grupos pouco usados ficam recolhidos em uma linha; clique para abrir. “Encontrar o jogo” agora fica todo na aba Jogo.
+- O launcher trabalha menos em segundo plano enquanto você joga.
+- Se o disco encher ou algo for interrompido no meio, o launcher mantém o estado anterior dos seus gráficos e snapshots e tenta de novo.
+- Às vezes faltava o final de um registro. Corrigido.
+- Se você não encontrar um ajuste, ou se a tela ficar estranha com a opção do notch, avise a gente.

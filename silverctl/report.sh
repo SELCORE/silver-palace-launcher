@@ -42,6 +42,7 @@ s/[A-Za-z0-9+=_-]{40,}/<blob>/g
 s/'"$REDACT_MARK"'//g'
 # sample이 찍은 함수 이름("이름  (in 라이브러리)")도 40자가 넘는 게 많아요. 어디서 멈췄는지가 그 이름이라 같은 표시로 끊어 둬요.
 redact() {
+  local -x LC_ALL=C   # 기록에는 글자가 아닌 바이트도 있어요: 바이트 그대로 다뤄야 awk가 경고하거나 멈추지 않아요
   R_HOME="$HOME" R_USER="$(id -un 2>/dev/null || true)" R_FULL="$(id -F 2>/dev/null || true)" R_MARK="$REDACT_MARK" awk '
     function rep(s, a, b,   i, out, ls, la) {   # 대소문자 없이 a를 b로 (정규식 아님)
       if (length(a) < 2) return s
@@ -82,7 +83,7 @@ exes_on_disk() {
 report_tail() { # <제목> <파일> [줄 수]
   [ -n "$2" ] && [ -f "$2" ] || return 0
   printf '\n### %s (%s)\n```\n' "$1" "$(basename "$2")"
-  tail -n "${3:-40}" "$2" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-400
+  tail -n "${3:-40}" "$2" | LC_ALL=C tr -d '\r' | LC_ALL=C cut -c1-400 || echo "(can't be read)"
   printf '```\n'
 }
 newest() { local f=""; IFS= read -r f < <(exec ls -t "$@" 2>/dev/null) || true; [ -z "$f" ] || echo "$f"; }
@@ -181,9 +182,9 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   fz="$(freeze_files 1)"
   ver="?"; [ -n "$app" ] && ver="$(plist_get "$app" CFBundleShortVersionString)"
   gv="$(game_version)"
-  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG")"
+  [ -f "$HUNG_FLAG" ] && hung="$(cut -d' ' -f2- "$HUNG_FLAG" 2>/dev/null || true)"
   if [ -f "$MEMQUIT_FLAG" ]; then
-    read -r mqe _ mq < "$MEMQUIT_FLAG" || true; mqt="$(date -r "$mqe" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
+    read -r mqe _ mq 2>/dev/null < "$MEMQUIT_FLAG" || true; mqt="$(date -r "$mqe" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
     [[ "$mqe" =~ ^[0-9]+$ ]] || mqe=0
   fi
   # 그래픽 점검: 게임이 꺼져 있고 Wine이 준비돼 있으면 지금 한 번 돌려요 (몇 초, 길어야 40초). 아니면 가장 최근 것을 써요.
@@ -199,10 +200,11 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
   gl="$(game_log)"; dl="$(newest "$LOG_DIR"/SilverPalaceClient*_d3d11.log)"
   dlog="$(diag_log_pick)"; [ -n "$dlog" ] || dlog="$ll"
   dg="$(wine_log_digest "$dlog" 60 2>/dev/null || true)"
-  if [ -f "$GPUCRASH_FLAG" ]; then read -r gct _ _ gc < "$GPUCRASH_FLAG" || true; gct="$(date -r "$gct" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
-  if [ -f "$CRASH_FLAG" ]; then read -r crt cr < "$CRASH_FLAG" || true; crt="$(date -r "$crt" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
-  [ -f "$AUTOQUIT_FLAG" ] && aq="$(date -r "$(cat "$AUTOQUIT_FLAG")" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
+  if [ -f "$GPUCRASH_FLAG" ]; then read -r gct _ _ gc 2>/dev/null < "$GPUCRASH_FLAG" || true; gct="$(date -r "$gct" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
+  if [ -f "$CRASH_FLAG" ]; then read -r crt cr 2>/dev/null < "$CRASH_FLAG" || true; crt="$(date -r "$crt" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"; fi
+  [ -f "$AUTOQUIT_FLAG" ] && aq="$(date -r "$(cat "$AUTOQUIT_FLAG" 2>/dev/null)" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
   {
+    set +e   # 한 칸을 못 읽어도(권한, 고장 난 디스크) 나머지는 다 적어요: 여기서 멈추면 그 뒤가 통째로 빠지고 zip도 안 만들어졌어요
     # 무슨 일이 있었는지, 다시 생기게 하는 법, 언제는 앱의 문제 보고 창이 GitHub 이슈 양식(.github/ISSUE_TEMPLATE/bug_report.yml)
     # 칸으로 따로 물어요. 이 파일은 그 양식의 'Launcher report' 칸에 들어가요.
     if [ -n "$inc" ]; then echo "### Incident: $inc at $(date '+%Y-%m-%d %H:%M:%S %z') (saved by the launcher right when it happened)"; echo; fi
@@ -285,6 +287,7 @@ cmd_report() { # [--app <런처 앱>] [--incident <종류>]  logs/report-*.txt�
     fi
     report_tail "DXMT log" "$dl" 30
     report_tail "DXMT DXGI log" "$(newest "$LOG_DIR"/SilverPalaceClient*_dxgi.log)" 20
+    true
   } 2>/dev/null | redact > "$f"
   echo "report=$f"
   local z; if z="$(REPORT_MG="$mg" report_zip "$f" "$hung" "$gc" "$mq" "$gfx" "$ll" "$dlog" "$gl" "$dl")"; then echo "report_zip=$z"; fi
@@ -371,7 +374,7 @@ report_zip_add() { # <파일> [이름] [head]  끝(head면 앞) $n줄을 가려�
   [ -n "$1" ] && [ -f "$1" ] || return 0
   local name="${2:-$(basename "$1")}"
   [ ! -e "$d/report/logs/$name" ] || return 0
-  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | LC_ALL=C redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
+  tail -c 40000000 "$1" 2>/dev/null | LC_ALL=C tr -d '\000\r' | "${3:-tail}" -n "$n" | redact | LC_ALL=C cut -c1-2000 > "$d/report/logs/$name" 2>/dev/null || true
 }
 report_zip() { # <보고서> <멈춤> <GPU 멈춤> <메모리 지킴이> <그래픽 점검> <실행기 로그> <진단 로그> <게임 로그> <DXMT 로그>  zip 경로를 찍어요
   local f="$1" d z n="$REPORT_ZIP_LINES" p crash

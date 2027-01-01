@@ -187,6 +187,7 @@ struct SetupModePicker: View {
                 Section("입력") {
                     Toggle("게임 안 글자 입력 보정 (한글·일본어·중국어)", isOn: r.toggle("game_hangul"))
                     Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
+                    Toggle("왼쪽 Option 키를 Alt로 쓰기", isOn: r.toggle("left_opt_alt"))
                     Picker("버튼 그림", selection: r.binding("pad_icons", quiet: true)) {
                         Text("게임 기본").tag("game"); Text(verbatim: "PlayStation").tag("ps"); Text(verbatim: "Xbox").tag("xbox")
                     }

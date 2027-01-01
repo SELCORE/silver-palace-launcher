@@ -1,0 +1,5 @@
+- Discord zeigt jetzt, dass du Silver Palace spielst, solange das Spiel läuft. Du musst nichts einrichten, und der Launcher sendet nichts an Discord. Ausschalten: Einstellungen > Allgemein > „‚Spielt gerade‘ auf Discord zeigen“.
+- Das Protokollfenster hat eine Taste zum Kopieren. Benutzername, E-Mail und Anmeldeschlüssel werden vorher ausgeblendet.
+- Bei der Bildwiederholrate stand „Automatisch“ in allen anderen Sprachen auf Koreanisch. Das ist behoben.
+- Fällt der Strom genau dann aus, wenn sich der Launcher aktualisiert, verschwindet er nicht mehr. Das gilt ab dem nächsten Update nach diesem.
+- Wenn Discord Silver Palace beim Spielen nicht anzeigt, sag uns Bescheid.

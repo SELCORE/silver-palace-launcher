@@ -1,0 +1,2 @@
+- Penyiapan pertama tidak lagi macet di langkah 2. Kalau lingkungan Windows belum lengkap, launcher membuatnya ulang (perbaikan yang sama dengan 0.4.5 biasa). Setelah itu mungkin perlu login lagi.
+- Semua yang ada di 0.4.4.3 tetap ada.

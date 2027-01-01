@@ -166,7 +166,7 @@ on macs with 16 GB or less, D3DMetal would tell the game it can use about two th
 settings:
 - `./silverctl.sh set engine d3dmetal|dxmt`, `set dx auto|11|12`, `set metal_hud 1`
 - `set game_mode_force 1`, `set auto_quit 1`, memory guard is always on since 0.4.3, `set wine_log 0|1` (diagnostic log)
-- `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set launcher_close 0|1`, `set launcher_warm 0|1`, `set launcher_bg 0|1`
+- `set game_hangul 0|1`, `set left_cmd_ctrl 0|1`, `set left_opt_alt 0|1`, `set launcher_close 0|1`, `set launcher_warm 0|1`, `set launcher_bg 0|1`
 - `set tpshell 0|1` - silver wine only. on by default in silverctl, but new app installs since 0.3.27 start with it off. when on, wine gives tencent's protection shell stand-ins for two ntdll functions. ACE might see that as tampering, so your account could get banned. the value is always passed to wine as `WINE_SILVER_TPSHELL` because silver wine builds disagree on what an unset value means
 - `set metalfx 0|1` - D3DMetal only. on by default in silverctl, but new app installs start with it off in first-run setup, after a report of a gpu-timeout quit with metalfx at 4k very high. it passes `D3DM_ENABLE_METALFX=1` so the game's anti-aliasing list offers DLSS, which D3DMetal runs on apple's metalfx upscaler. no idea yet how ACE treats it. the game inherits the value from the official launcher, so changing it quits that launcher right away if it's hidden and idle, otherwise the next play restarts it
 

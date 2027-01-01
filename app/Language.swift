@@ -99,7 +99,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     static var followsGame: Bool { UserDefaults.standard.object(forKey: followGameKey) as? Bool ?? true }
 
     /// Quits and reopens the launcher (a short-lived shell waits for this process to go away first).
-    static func relaunch() {
+    @MainActor static func relaunch() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",

@@ -4,7 +4,7 @@
 # 베타 앱(Beta Silver Palace Launcher.app, build-app.sh CHANNEL=beta)은 이 스크립트 옆에 channel 파일(beta)이 있어요.
 # 정식 앱과 섞이지 않게 데이터 폴더도 따로 쓰고(처음 켤 때 정식 앱 폴더를 APFS로 복제해요, beta_home_seed), 베타 파일(앱 업데이트와
 # 베타 Wine)은 GitHub이 아니라 비공개 베타 서버(beta/worker.js, Cloudflare R2)에서 베타 코드를 보여 주고 받아요 (beta_*).
-CHANNEL=""; if [ -f "$SELF_DIR/channel" ]; then IFS= read -r CHANNEL < "$SELF_DIR/channel" 2>/dev/null || true; fi
+CHANNEL=""; if [ -f "$SELF_DIR/channel" ]; then IFS= read -r CHANNEL 2>/dev/null < "$SELF_DIR/channel" || true; fi
 [ "${CHANNEL//[^a-z]/}" = beta ] && CHANNEL=beta || CHANNEL=stable
 STABLE_HOME_NAME="Silver Palace Launcher"
 if [ "$CHANNEL" = beta ]; then APP_HOME_NAME="Beta Silver Palace Launcher"; else APP_HOME_NAME="$STABLE_HOME_NAME"; fi

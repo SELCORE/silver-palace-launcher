@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, pad-check, parts, perf-mode, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
+        test: [alt-key, arm64-shader-store, beta-merge, broken-files, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, pad-check, parts, perf-mode, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
       - name: strace (poll-cost and watch-cost count the processes with it, wine-recovery, game-settings and snapshots kill at a file command)
@@ -52,7 +52,7 @@ jobs:
         if: ${{ !cancelled() && matrix.test == 'hotfix-restart' }}
         run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/hotfix-restart.sh
       - name: the watcher once more, with the Swift side looking at the game
-        if: ${{ !cancelled() && (matrix.test == 'watch-cost' || matrix.test == 'watch-full') }}
+        if: ${{ !cancelled() && (matrix.test == 'watch-cost' || matrix.test == 'watch-full' || matrix.test == 'broken-files') }}
         run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/${{ matrix.test }}.sh
       - name: runtime-break once more, with the Swift side changing Wine
         if: ${{ !cancelled() && matrix.test == 'wine-recovery' }}
@@ -115,6 +115,8 @@ jobs:
         run: ./test/parts.sh
       - name: Mac tools that fail or stop early, two writers at once (temp folders)
         run: ./test/broken-tools.sh
+      - name: The left Option key is Alt in the game, and only there (fake wine)
+        run: ./test/alt-key.sh
       - name: Break the self update on purpose (temp folders, fake github)
         if: ${{ !cancelled() }}
         run: ./test/self-update.sh 3

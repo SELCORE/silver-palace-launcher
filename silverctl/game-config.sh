@@ -110,13 +110,17 @@ cmd_low_spec() { # <on|off>
     on)
       if [ -f "$LOW_SPEC_SAVED" ]; then again=1; else
         mkdir -p "$APP_HOME"
+        # 배터리 때문에 ‘조용히’로 바꿔 둔 상태면, 그 전 원래 설정 백업(POWER_MARK)을 되돌릴 자리로 써요.
+        # 백업을 못 뜨면 켜지 않아요: 되돌릴 자리 없이 켜면, 나중에 껐을 때 그래픽이 ‘조용히’로 남고 아무도 몰라요
+        if [ -f "$POWER_MARK" ] && [ -d "$BACKUP_DIR/$(cat "$POWER_MARK")" ]; then b="backup=$(cat "$POWER_MARK")"
+        elif ! b="$( (config_backup manual) 2>/dev/null)" && [ -f "$(gus_file)" ]; then
+          die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
+        fi
         {
           for kv in $LOW_SPEC_SET; do k="${kv%%=*}"; echo "$k=$(setting "$k")"; done
           echo "runtime_flavor=$(setting runtime_flavor)"
           echo "start_preset=$(setting start_preset)"
-          # 배터리 때문에 ‘조용히’로 바꿔 둔 상태면, 그 전 원래 설정 백업(POWER_MARK)을 되돌릴 자리로 써요
-          if [ -f "$POWER_MARK" ] && [ -d "$BACKUP_DIR/$(cat "$POWER_MARK")" ]; then echo "config_backup=$(cat "$POWER_MARK")"
-          elif b="$( (config_backup manual) 2>/dev/null)"; then echo "config_${b}"; fi
+          [ -z "$b" ] || echo "config_$b"
         } | write_file "$LOW_SPEC_SAVED" || die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"
         # FSR 다리가 Engine.ini에 넣은 값의 기록도 떠 둬요: 끌 때 Engine.ini를 백업으로 되돌리면 그 값도 돌아와서 기록이 다시 맞아요
         rm -f "$APP_HOME/low-spec.fsrmark"; [ ! -f "$FSR_FG_MARK" ] || cp -p "$FSR_FG_MARK" "$APP_HOME/low-spec.fsrmark" || { rm -f "$LOW_SPEC_SAVED"; die "데이터 폴더에 쓰지 못했어요 (저장 공간이 가득 찼을 수 있어요): %s" "$APP_HOME"; }

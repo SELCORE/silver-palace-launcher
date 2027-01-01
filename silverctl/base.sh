@@ -60,7 +60,7 @@ write_file() { # <파일>  실패하면 원래 파일을 그대로 두고 1
 # 같은 일이지만 글을 만드는 명령이 도중에 죽어도 안 바꿔요 (파이프로 받으면 반쪽 글이 들어와도 끝난 줄 알아요)
 write_from() { # <파일> <명령...>
   local f="$1" t="$1.tmp.$$"; shift
-  if { "$@" > "$t" && mv -f "$t" "$f"; } 2>/dev/null; then return 0; fi
+  if { [ ! -d "$f" ] && "$@" > "$t" && mv -f "$t" "$f"; } 2>/dev/null; then return 0; fi   # 폴더면 mv가 그 안에 넣고 됐다고 해요
   rm -f "$t" 2>/dev/null; return 1
 }
 trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # <파일> <줄 수>  끝의 몇 줄만 남겨요  # lint: ok swallowed the log stays long, the next trim does it
@@ -71,7 +71,7 @@ trim_file() { [ ! -f "$1" ] || write_from "$1" tail -n "$2" "$1" || true; }   # 
 first_line() { # <파일> [못 읽을 때 값]  작은 글 파일의 첫 줄 ($(cat 파일) 대신). 빈 파일이면 빈칸
   REPLY="${2-}"
   [ -f "$1" ] && [ -r "$1" ] || return 0
-  IFS= read -r REPLY < "$1" 2>/dev/null || true
+  IFS= read -r REPLY 2>/dev/null < "$1" || true
 }
 kv_read() { # <파일> <이름>  "이름=값" 줄의 값 (그 이름의 첫 줄만. 끝에 줄바꿈이 없는 마지막 줄도 읽어요)
   local l

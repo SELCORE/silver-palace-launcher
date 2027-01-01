@@ -1,0 +1,3 @@
+- Frame Generation mit MetalFX braucht weniger CPU, wenn es auf 60 oder 40 FPS begrenzt ist. Die Grenze läuft jetzt über VSync statt über eine Warteschleife.
+- Fehlt der Beta-Code oder ist er falsch, erscheint beim Öffnen der App ein Eingabefeld in der Mitte.
+- Klappt der Wine-Wechsel nicht, siehst du jetzt den echten Grund.

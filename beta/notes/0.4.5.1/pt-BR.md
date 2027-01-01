@@ -1,0 +1,2 @@
+- A primeira instalação não trava mais na etapa 2. Se o ambiente Windows ficou incompleto, o launcher cria de novo (mesma correção da 0.4.5 normal). Talvez você precise fazer login de novo depois.
+- Tudo da 0.4.4.3 continua incluído.

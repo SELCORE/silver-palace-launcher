@@ -1,0 +1,2 @@
+- Live-Protokoll und Verlauf folgen jetzt der Launcher-Sprache. Ein paar Zeilen wie „Der offizielle Launcher wurde beendet“ oder „Bereits aktuell“ kamen in jeder Sprache auf Koreanisch, das ist behoben.
+- Alles aus 0.4.5.6 ist weiter drin.

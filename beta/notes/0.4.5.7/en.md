@@ -1,0 +1,2 @@
+- The live log and History now follow the launcher language. A few lines like "Closed the official launcher" or "Already up to date" showed up in Korean no matter what language you picked, that's fixed.
+- Everything from 0.4.5.6 is still in.

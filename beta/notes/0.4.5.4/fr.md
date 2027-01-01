@@ -1,0 +1,3 @@
+- Les mises à jour du lanceur s'installent toutes seules. Une nouvelle version est téléchargée en arrière-plan dès sa sortie, même en jeu, puis remplacée quand la fenêtre est fermée depuis une minute, quand tu quittes le lanceur ou juste à l'ouverture. Jamais pendant une partie ou un téléchargement. Vérification toutes les 30 minutes au lieu de 3 heures, les correctifs arrivent vite.
+- Pour désactiver : Réglages > Général > Mettre à jour le lanceur automatiquement.
+- Tout ce qu'il y avait dans 0.4.5.3 est toujours là.

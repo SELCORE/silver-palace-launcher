@@ -1,0 +1,4 @@
+- El launcher ahora detecta cuando la pantalla del juego se congela por un bloqueo gráfico (la GPU no responde). Es el caso en que sigue sonando pero la imagen se queda quieta, por ejemplo en la pantalla de advertencia.
+- Si se congela en los primeros 5 minutos, el launcher cierra el juego y lo vuelve a abrir solo (como mucho una vez cada 10 minutos). Más tarde te sale un aviso con un botón para forzar el cierre.
+- El aviso también trae botones para desactivar Metal 4, MetalFX o FSR→MetalFX si estaban activados. Los informes de problemas también incluyen el bloqueo.
+- Todo lo de la 0.4.5.1 sigue incluido.

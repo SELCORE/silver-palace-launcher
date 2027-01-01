@@ -1,0 +1,4 @@
+- Der Launcher merkt jetzt, wenn das Spielbild wegen eines Grafikhängers einfriert (GPU reagiert nicht). Das ist der Fall, in dem der Ton weiterläuft, das Bild aber hängt, zum Beispiel auf dem Warnbildschirm.
+- Friert es in den ersten 5 Minuten nach dem Start ein, beendet der Launcher das Spiel und startet es von selbst neu (höchstens einmal alle 10 Minuten). Später bekommst du einen Hinweis mit einem Button zum erzwungenen Beenden.
+- Der Hinweis bietet auch Buttons, um Metal 4, MetalFX oder FSR→MetalFX auszuschalten, falls sie an waren. Problemberichte enthalten den Hänger ebenfalls.
+- Alles aus 0.4.5.1 ist weiterhin dabei.

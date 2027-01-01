@@ -1,0 +1,6 @@
+- On a MacBook with a notch, the game can stay below it. Turn on Settings > Graphics > “Show the game below the notch”. It is off at first. With it on, the areas beside the notch stay black and the game takes a little longer to start. The screen goes back to normal when the game ends.
+- Settings are shorter. Groups you rarely need are folded into one line, click to open them. “Finding the Game” is now all in the Game tab.
+- The launcher does less work in the background while you play.
+- If the disk is full or something gets cut off halfway, the launcher keeps the old state of your graphics settings and snapshots and tries again.
+- The end of a log was sometimes missing. Fixed.
+- If you can't find a setting, or the screen looks wrong with the notch setting on, tell us.

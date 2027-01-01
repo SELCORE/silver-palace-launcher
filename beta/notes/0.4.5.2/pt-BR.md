@@ -1,0 +1,4 @@
+- O launcher agora percebe quando a tela do jogo congela por um travamento gráfico (GPU sem resposta). É o caso em que o som continua mas a imagem fica parada, por exemplo na tela de aviso.
+- Se congelar nos primeiros 5 minutos, o launcher fecha o jogo e abre de novo sozinho (no máximo uma vez a cada 10 minutos). Depois disso aparece um aviso com um botão para forçar o encerramento.
+- O aviso também traz botões para desligar Metal 4, MetalFX ou FSR→MetalFX se estavam ligados. Os relatórios de problema também incluem o travamento.
+- Tudo da 0.4.5.1 continua incluído.

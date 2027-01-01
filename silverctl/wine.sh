@@ -216,6 +216,9 @@ apply_settings() {
   # 런타임의 ImeFallback(아주르 런처 패치, 실버 와인에도 있어요)이 그 창의 키를 먼저 입력기에 보내 완성된 글자로 넘겨요.
   for exe in SilverPalaceClient-Win64-Shipping.exe SilverPalaceClient.exe; do
     reg_set "HKCU\\Software\\Wine\\AppDefaults\\$exe\\Mac Driver" ImeFallback "$(yn game_hangul)"
+    # Wine은 맥의 Option 키를 아예 안 넘겨요. 게임은 Alt(커서 보이기)를 다른 키로 못 바꾸게 해 둬서 왼쪽 Option이 그 일을 해요.
+    # 게임 창에만 써요: 공식 실행기에서는 Option으로 특수문자를 칠 수 있게. 오른쪽 Option은 게임에서도 그대로예요.
+    reg_set "HKCU\\Software\\Wine\\AppDefaults\\$exe\\Mac Driver" LeftOptionIsAlt "$(yn left_opt_alt)"
   done
   # 컨트롤러 호환 (설정 pad_sdl, YAAGL과 같은 값): 패드를 원시 HID 대신 SDL로 읽어요. 실버 와인 sp10부터는 SDL이 있으면
   # 듀얼센스는 이미 SDL로 읽어서, 다른 패드가 안 잡히거나 버튼이 이상할 때 켜 봐요. winebus는 Wine이 켜질 때 읽어요.

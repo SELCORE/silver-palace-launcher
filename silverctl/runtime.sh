@@ -80,7 +80,7 @@ runtime_migrate() { # 예전 판은 그래픽 백업을 engines/ 아래에 뒀�
 # 그래서 한 번만 꺼요: 표시 파일에 그때 시각과 원래 값을 남기고, 그 뒤에 사용자가 다시 켜면 그대로 둬요.
 METAL4_RESET="$APP_HOME/.metal4-reset"   # "<때> <원래 값 1|0>"
 settings_migrate() {
-  [ -f "$METAL4_RESET" ] || [ ! -d "$APP_HOME" ] && return 0
+  [ -e "$METAL4_RESET" ] || [ ! -d "$APP_HOME" ] && return 0
   if [ -f "$SETTINGS" ] && grep -qx 'metal4=1' "$SETTINGS" 2>/dev/null; then
     ( cmd_set metal4 0 ) >/dev/null 2>&1 || return 0
     echo "$(date +%s) 1" > "$METAL4_RESET" 2>/dev/null || true

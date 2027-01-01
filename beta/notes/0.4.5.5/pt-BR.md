@@ -1,0 +1,10 @@
+- Notificações do Mac: você recebe uma quando uma atualização do jogo termina de baixar. Quando sai um novo aviso de manutenção ou atualização no site oficial você é avisado uma vez; depois o launcher procura o patch a cada 15 minutos por 12 horas e avisa de novo quando a manutenção acaba e a atualização chega. Configurações > Geral > Notificações do Mac.
+- Tirar da tomada agora muda os gráficos do jogo para Silencioso na hora (se “Silencioso na bateria” estiver ligado), e ligar de novo desfaz. Se o jogo estiver aberto, muda no próximo Jogar.
+- Uma janela do jogo que você não vê (coberta, minimizada, em outra mesa) desenha no máximo 30 FPS também no Wine normal, antes 60. Configurações > Gráficos > FPS com o jogo oculto.
+- Durante o jogo a barra de menus mostra a cada 10 s os FPS, a maior temperatura de CPU/GPU e a memória do jogo. Desligue em Configurações > Geral. Potência média e temperaturas máximas por partida também aparecem na tela principal.
+- Capturas: ⌘⇧0 abre a pasta, dá para escolher sua própria pasta, e aparece um aviso depois de cada captura, clique para ver o arquivo no Finder.
+- Conecte ou desconecte um monitor e a resolução do jogo se ajusta à nova tela principal no Jogar. Cada tela lembra a última resolução. Se o limite de quadros era igual aos Hz da tela antiga, ele segue a nova. Os Hz agora vêm do modo da tela, então monitores externos mostram certo.
+- Configurações > Jogo > Verificar arquivos do jogo: procura só lendo arquivos faltando ou vazios e partes de download que sobraram. Reparar abre o launcher oficial e o reparo dele baixa de novo só os arquivos danificados. Este launcher nunca mexe nos arquivos do jogo.
+- Na primeira vez aparecem o chip, a memória e os núcleos de GPU do Mac com ajustes recomendados, e a configuração rápida aplica. Também em Configurações > Gráficos > Diagnóstico do Mac.
+- A primeira vez agora tem um botão Instalar só (preparação, launcher oficial, jogo), mais Reparar automaticamente, textos de verificação mais simples e Rosetta instalando por uma janela de senha.
+- Tudo do 0.4.5.4 continua aqui.
