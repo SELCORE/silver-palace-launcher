@@ -360,6 +360,39 @@ static PVOID (WINAPI *pVirtualAlloc2)( HANDLE, PVOID, SIZE_T, ULONG, ULONG, MEM_
 static PVOID (WINAPI *pMapViewOfFile3)( HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER *, ULONG );
 static BOOL (WINAPI *pUnmapViewOfFile2)( HANDLE, PVOID, ULONG );
 
+/* big pieces given back while the other threads allocate: what was not given back keeps its contents, what was is gone,
+ * and committed again it is empty */
+static void op_big( void )
+{
+    SIZE_T pages = 1500 + rnd( 4000 ), from = rnd( pages - 1 ), count = 1 + rnd( pages - from ), gone = 0;
+    BOOL top = rnd( 2 );
+    char *mem = VirtualAlloc( NULL, pages * PAGE, MEM_RESERVE | MEM_COMMIT | (top ? MEM_TOP_DOWN : 0), PAGE_READWRITE ), *again;
+    MEMORY_BASIC_INFORMATION info;
+    ULONG_PTR tag = GetCurrentThreadId() * 65537u;
+
+    if (!mem) return;  /* the 32-bit one can be full */
+    for (SIZE_T i = 0; i < pages; i++) *(ULONG_PTR *)(mem + i * PAGE) = tag + i;
+    CHECK( VirtualFree( mem + from * PAGE, count * PAGE, MEM_DECOMMIT ), from, count );
+    for (SIZE_T i = 0; i < pages; i++)
+    {
+        if (i == from) i += count;
+        if (i < pages && *(ULONG_PTR *)(mem + i * PAGE) != tag + i) gone++;
+    }
+    CHECK( !gone, gone, from );
+    CHECK( VirtualQuery( mem + from * PAGE, &info, sizeof(info) ) && info.State == MEM_RESERVE, info.State, from );
+    CHECK( info.RegionSize == count * PAGE && info.AllocationBase == mem, info.RegionSize, count * PAGE );
+    CHECK( !VirtualFree( mem + PAGE, 0, MEM_RELEASE ) && GetLastError() == ERROR_INVALID_ADDRESS, GetLastError(), 0 );
+    if (rnd( 2 ))
+    {
+        again = VirtualAlloc( mem + from * PAGE, count * PAGE, MEM_COMMIT, PAGE_READWRITE );
+        CHECK( again == mem + from * PAGE, again, mem );
+        gone = 0;
+        if (again) for (SIZE_T i = 0; i < count; i++) if (*(ULONG_PTR *)(again + i * PAGE)) gone++;
+        CHECK( !gone, gone, count );
+    }
+    CHECK( VirtualFree( mem, 0, MEM_RELEASE ), mem, pages );
+}
+
 /* two views of one section side by side in a reserved placeholder: a ring buffer, as sound code makes them */
 static void op_ring( void )
 {
@@ -866,7 +899,7 @@ static const struct storm_op ops[] =
 #ifdef __x86_64__
     { "table", op_table },
 #endif
-    { "watch", op_watch }, { "ring", op_ring }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "badsize", op_badsize }, { "badimage", op_badimage }, { "lockfile", op_lockfile },
+    { "watch", op_watch }, { "ring", op_ring }, { "big", op_big }, { "advise", op_advise }, { "badbuf", op_badbuf }, { "badsize", op_badsize }, { "badimage", op_badimage }, { "lockfile", op_lockfile },
     { "scatter", op_scatter }, { "rename", op_rename }, { "list", op_list }, { "gone", op_gone }, { "notempty", op_notempty }, { "self", op_self }, { "apc2", op_apc2 }, { "many", op_many },
 };
 

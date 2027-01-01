@@ -3945,6 +3945,7 @@ silver_pool_clock dlls/ntdll/threadpool.c|ntdll: thread pool timers and waits go
 silver_pool_waits dlls/ntdll/threadpool.c|ntdll: a thread pool wait (RegisterWaitForSingleObject) no longer misses its signal when another wait is changed or taken back at that moment
 silver_event_keep server/queue.c|events of a window that is already gone still arrive (SetWinEventHook)
 silver_handle_reuse dlls/win32u/window.c|win32u: a window that closes no longer wipes the window, menu, cursor or input context that another thread made at that moment
+silver_big_free dlls/ntdll/unix/virtual.c|ntdll: while one thread gives a big piece of memory back, the other threads can still allocate, free and ask about memory (they waited until all of it was gone)
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
 silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
@@ -8224,6 +8225,110 @@ if '#include <unistd.h>' not in s:
 open(path, 'w', encoding='utf-8').write(s)
 print('applied ' + mark)
 PY
+}
+
+# A program's memory calls all share one lock in Wine, and giving memory back takes the kernel a while per GB. So one
+# VirtualFree of a few GB held up every other thread that allocated, freed or asked about memory until it was done.
+# A piece of more than 4 MB goes back in steps of 4 MB now and the others get in every millisecond: a release gets shorter from its
+# end (the same as releasing the parts one by one), a decommit goes from start to end.
+# Test: runtime/test/sp-bigfree.c (how long the others wait), sp-memstorm.c.
+silver_big_free() {
+  python3 - "$1" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+mark = 'silver-big-free v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit()
+def swap(old, new):
+    global s
+    if s.count(old) != 1:
+        sys.exit('silver_big_free: anchor not found: ' + old)
+    s = s.replace(old, new)
+
+swap("""/***********************************************************************
+ *             NtFreeVirtualMemory   (NTDLL.@)
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """: free or decommit all but the last
+ * step of a big range, and let the other threads at virtual_mutex every millisecond. Returns FALSE when the view is not
+ * what it was any more, then another thread has freed it meanwhile. virtual_mutex must be held by caller. */
+static BOOL silver_free_steps( struct file_view *view, char **base, size_t *size, ULONG type, sigset_t *sigset )
+{
+    static const size_t step = 0x400000;
+    char *view_base = view->base;
+    size_t view_size = view->size;
+    struct timespec start, now;
+
+    /* only plain memory: the others have rules for a partial free */
+    if (view->protect & (VPROT_WRITEWATCH | VPROT_PLACEHOLDER | VPROT_ARM64EC)) return TRUE;
+    if (type == MEM_RELEASE && *size != view_size) return TRUE;
+
+    clock_gettime( CLOCK_MONOTONIC, &start );
+    while (*size > step)
+    {
+        if (type == MEM_RELEASE)
+        {
+            char *from = ROUND_ADDR( *base + *size - 1, step - 1 );
+
+            if (from <= *base) break;
+            if (free_pages( view, from, *base + *size - from )) break;
+            *size = view_size = from - *base;
+        }
+        else
+        {
+            char *to = ROUND_ADDR( *base + step, step - 1 );
+
+            if (decommit_pages( view, *base, to - *base )) break;
+            *size -= to - *base;
+            *base = to;
+        }
+        clock_gettime( CLOCK_MONOTONIC, &now );
+        if ((now.tv_sec - start.tv_sec) * 1000000000ll + now.tv_nsec - start.tv_nsec < 1000000) continue;
+        server_leave_uninterrupted_section( &virtual_mutex, sigset );
+        usleep( 50 );  /* without it this thread has the lock again before a waiting one is awake */
+        server_enter_uninterrupted_section( &virtual_mutex, sigset );
+        clock_gettime( CLOCK_MONOTONIC, &start );
+        if (!(view = find_view( view_base, 0 )) || view->base != view_base || view->size != view_size ||
+            !is_view_valloc( view ))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+
+/***********************************************************************
+ *             NtFreeVirtualMemory   (NTDLL.@)
+""")
+swap("""    case MEM_DECOMMIT:
+        status = decommit_pages( view, base, size );
+        break;
+    case MEM_RELEASE:
+        if (!size) size = view->size;
+        status = free_pages( view, base, size );
+        break;
+""", """    case MEM_DECOMMIT:
+    case MEM_RELEASE:
+    {
+        char *rest = base;
+        size_t rest_size;
+
+        if (!size && type == MEM_RELEASE) size = view->size;
+        rest_size = size ? size : view->size;
+        if (!silver_free_steps( view, &rest, &rest_size, type, &sigset ))
+        {
+            /* of two threads that release the same memory only one may hear that it did */
+            if (type == MEM_RELEASE) status = STATUS_MEMORY_NOT_ALLOCATED;
+            break;
+        }
+        view = find_view( rest, 0 );
+        if (type == MEM_RELEASE) status = free_pages( view, rest, rest_size );
+        else status = decommit_pages( view, rest, rest_size );
+        break;
+    }
+""")
+open(p, 'w').write(s)
+print('applied ' + mark)
+PYEOF
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers
