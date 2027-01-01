@@ -3946,6 +3946,7 @@ silver_pool_waits dlls/ntdll/threadpool.c|ntdll: a thread pool wait (RegisterWai
 silver_event_keep server/queue.c|events of a window that is already gone still arrive (SetWinEventHook)
 silver_handle_reuse dlls/win32u/window.c|win32u: a window that closes no longer wipes the window, menu, cursor or input context that another thread made at that moment
 silver_big_free dlls/ntdll/unix/virtual.c|ntdll: while one thread gives a big piece of memory back, the other threads can still allocate, free and ask about memory (they waited until all of it was gone)
+silver_fast_copy dlls/ntdll/string.c|ntdll: copying and comparing memory 10 to 20 times faster (it went byte by byte), for growing big heap blocks, RtlMoveMemory and RtlCompareMemory
 silver_message_wait dlls/win32u/message.c|win32u: waiting for messages with a timeout goes on for as long as asked when the system clock is changed
 silver_dir_lock dlls/ntdll/unix/file.c|ntdll: listing a folder that was deleted a moment ago gives an error, it crashed inside Wine and every later listing of the program hung
 silver_memory_numbers dlls|ntdll, kernelbase: a program reads how much memory it really uses, not the size of its address space (hundreds of GB on macOS), and a page file that counts the swap files macOS can still make
@@ -8326,6 +8327,173 @@ swap("""    case MEM_DECOMMIT:
         break;
     }
 """)
+open(p, 'w').write(s)
+print('applied ' + mark)
+PYEOF
+}
+
+# ntdll copied and compared memory byte by byte, 10 to 20 times slower than the C runtime next to it. Everything that has
+# no C runtime uses these: growing a big heap block (a copy), RtlMoveMemory, RtlCompareMemory, and ntdll and kernelbase
+# themselves. Now 32 bytes at a time for a copy and 8 for a comparison; buffers may overlap as before and no byte outside
+# of them is read.
+# Test: runtime/test/sp-memcopy.c (every small size, alignment and overlap, the ends next to pages that can't be read).
+silver_fast_copy() {
+  python3 - "$1" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+mark = 'silver-fast-copy v1'
+if mark in s:
+    print('already ' + mark)
+    sys.exit()
+def swap(old, new, count=1):
+    global s
+    if s.count(old) != count:
+        sys.exit('silver_fast_copy: anchor not found: ' + old)
+    s = s.replace(old, new)
+
+swap("""/*********************************************************************
+ *                  memcmp   (NTDLL.@)
+ */
+""", """/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), """ + mark + """ */
+#if defined(__i386__) || (defined(__x86_64__) && !defined(__arm64ec__))
+#define SILVER_FAST_COPY
+
+typedef uint64_t DECLSPEC_ALIGN(1) silver_ui64;
+typedef uint32_t DECLSPEC_ALIGN(1) silver_ui32;
+typedef uint16_t DECLSPEC_ALIGN(1) silver_ui16;
+typedef long long silver_xmm __attribute__((vector_size(16), aligned(1), may_alias));
+
+/* copies n bytes, the buffers may overlap. The ends are read before anything is written, and written last. */
+static inline __attribute__((target("sse2"))) void silver_copy( unsigned char *d, const unsigned char *s, size_t n )
+{
+    if (n > 32)
+    {
+        silver_xmm first, last1, last2, a, b;
+        size_t pos;
+
+        if ((size_t)d - (size_t)s >= n)
+        {
+            first = *(const silver_xmm *)s;
+            last1 = *(const silver_xmm *)(s + n - 32);
+            last2 = *(const silver_xmm *)(s + n - 16);
+            for (pos = 16 - ((size_t)d & 15); pos + 32 < n; pos += 32)
+            {
+                a = *(const silver_xmm *)(s + pos);
+                b = *(const silver_xmm *)(s + pos + 16);
+                *(silver_xmm *)(d + pos) = a;
+                *(silver_xmm *)(d + pos + 16) = b;
+                __asm__ __volatile__( "" );  /* or the compiler makes a call to memcpy of this loop */
+            }
+            *(silver_xmm *)(d + n - 32) = last1;
+            *(silver_xmm *)(d + n - 16) = last2;
+            *(silver_xmm *)d = first;
+        }
+        else
+        {
+            last1 = *(const silver_xmm *)s;
+            last2 = *(const silver_xmm *)(s + 16);
+            first = *(const silver_xmm *)(s + n - 16);
+            for (pos = n - ((size_t)(d + n) & 15); pos > 32; pos -= 32)
+            {
+                a = *(const silver_xmm *)(s + pos - 16);
+                b = *(const silver_xmm *)(s + pos - 32);
+                *(silver_xmm *)(d + pos - 16) = a;
+                *(silver_xmm *)(d + pos - 32) = b;
+                __asm__ __volatile__( "" );
+            }
+            *(silver_xmm *)d = last1;
+            *(silver_xmm *)(d + 16) = last2;
+            *(silver_xmm *)(d + n - 16) = first;
+        }
+    }
+    else if (n >= 16)
+    {
+        silver_xmm a = *(const silver_xmm *)s, b = *(const silver_xmm *)(s + n - 16);
+        *(silver_xmm *)d = a;
+        *(silver_xmm *)(d + n - 16) = b;
+    }
+    else if (n >= 8)
+    {
+        uint64_t a = *(const silver_ui64 *)s, b = *(const silver_ui64 *)(s + n - 8);
+        *(silver_ui64 *)d = a;
+        *(silver_ui64 *)(d + n - 8) = b;
+    }
+    else if (n >= 4)
+    {
+        uint32_t a = *(const silver_ui32 *)s, b = *(const silver_ui32 *)(s + n - 4);
+        *(silver_ui32 *)d = a;
+        *(silver_ui32 *)(d + n - 4) = b;
+    }
+    else if (n >= 2)
+    {
+        uint16_t a = *(const silver_ui16 *)s, b = *(const silver_ui16 *)(s + n - 2);
+        *(silver_ui16 *)d = a;
+        *(silver_ui16 *)(d + n - 2) = b;
+    }
+    else if (n) *d = *s;
+}
+#endif
+
+/* how many bytes at the start are the same, in steps of 8: the rest is for the caller's own loop */
+static inline size_t silver_same( const void *ptr1, const void *ptr2, size_t n )
+{
+    size_t i = 0;
+#ifdef SILVER_FAST_COPY
+    while (n - i >= 8 && *(const silver_ui64 *)((const char *)ptr1 + i) == *(const silver_ui64 *)((const char *)ptr2 + i)) i += 8;
+#endif
+    return i;
+}
+
+
+/*********************************************************************
+ *                  memcmp   (NTDLL.@)
+ */
+""")
+swap("""    const unsigned char *p1, *p2;
+
+    for (p1 = ptr1, p2 = ptr2; n; n--, p1++, p2++)
+""", """    const unsigned char *p1, *p2;
+    size_t same = silver_same( ptr1, ptr2, n );
+
+    for (p1 = (const unsigned char *)ptr1 + same, p2 = (const unsigned char *)ptr2 + same, n -= same; n; n--, p1++, p2++)
+""")
+swap("""    unsigned char *d = dst;
+    const unsigned char *s = src;
+
+    if ((size_t)dst - (size_t)src >= n)
+    {
+        while (n--) *d++ = *s++;
+    }
+    else
+    {
+        d += n - 1;
+        s += n - 1;
+        while (n--) *d-- = *s--;
+    }
+    return dst;
+""", """    unsigned char *d = dst;
+    const unsigned char *s = src;
+
+#ifdef SILVER_FAST_COPY
+    silver_copy( d, s, n );
+#else
+    if ((size_t)dst - (size_t)src >= n)
+    {
+        while (n--) *d++ = *s++;
+    }
+    else
+    {
+        d += n - 1;
+        s += n - 1;
+        while (n--) *d-- = *s--;
+    }
+#endif
+    return dst;
+""", 2)
+swap("""    SIZE_T i = 0;
+    while (i < len && ((const BYTE *)src1)[i]""", """    SIZE_T i = silver_same( src1, src2, len );
+    while (i < len && ((const BYTE *)src1)[i]""")
 open(p, 'w').write(s)
 print('applied ' + mark)
 PYEOF
