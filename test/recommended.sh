@@ -9,8 +9,8 @@ export HOME="$T/user" SILVER_HOME="$T/home0"; mkdir -p "$HOME"
 ./test/one-file.sh --lib "${CTL:-$PWD/silverctl.sh}" > "$T/lib.sh"
 PASS=0 FAIL=0 N=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
-# a real game or launcher on the machine that runs this must not count
-fn() { /bin/bash -c '. "$1"; game_up() { [ -n "${GAME:-}" ]; }; launcher_up() { return 1; }; eval "$2"' _ "$T/lib.sh" "$1" 2>&1; }
+# 24 GB always: on an 8 GB mac low-spec is what gets recommended (test/perf-mode.sh has that one). a real game or launcher on the machine that runs this must not count
+fn() { /bin/bash -c '. "$1"; game_up() { [ -n "${GAME:-}" ]; }; launcher_up() { return 1; }; mac_memory_mb() { echo 24576; }; eval "$2"' _ "$T/lib.sh" "$1" 2>&1; }
 fresh() { N=$((N + 1)); SILVER_HOME="$T/home$N"; S="$SILVER_HOME/settings.conf"; }   # every case gets its own data folder
 risky() { fresh; mkdir "$SILVER_HOME"; printf 'raytracing=1\nfsr_metalfx=1\nenv_vars=D3DM_MTL4=1 A=b*\nproxy=127.0.0.1:7890\ntpshell=1\nengine=dxmt\n' > "$S"; }
 now() { fn 'for k in raytracing fsr_metalfx env_vars; do printf "%s;" "$(setting $k)"; done'; }

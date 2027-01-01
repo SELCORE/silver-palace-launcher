@@ -172,6 +172,7 @@ import SwiftUI
     /// the minute without a download is over
     @MainActor static func minuteOver() {
         let r = Runner.shared; wait(8) { r.gameUpdateWatch != nil && !r.busy }
+        download("done")   // first, or a look that still says the launcher is off ends the watch below at once
         var g = GameUpdateWatch(now: Date().addingTimeInterval(-70)); _ = g.saw(state: "done", launcherUp: true, now: Date().addingTimeInterval(-70)); r.gameUpdateWatch = g
         download("done")
     }
