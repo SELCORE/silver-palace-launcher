@@ -3288,10 +3288,11 @@ import sys
 src = sys.argv[1]
 mark = 'silver-kill-in-thread-init v1'
 tag = 'Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark
+done = {}
 def edit(path, old, new):
     p = src + '/' + path
     s = open(p).read()
-    if mark in s and (old not in s or new in s): return
+    if done.setdefault(path, mark in s): return   # the late patches change these lines again, so only the mark counts
     if s.count(old) != 1: sys.exit('ERROR silver_kill_in_thread_init: anchor not found once in ' + path)
     open(p, 'w').write(s.replace(old, new))
 # PE ntdll: a new thread holds the loader lock while it sends DLL_THREAD_ATTACH; byte 2 of
