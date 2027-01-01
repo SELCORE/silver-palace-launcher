@@ -64,5 +64,5 @@ for core in $SIDES; do
   is "$core: a game in words" "$(run $core 'perf_summary "$PERF_SERIES" 5' | tail -n 1)" "After that (playing: field, combat): 3 min, game memory avg 5.3 GB, peak 9.8 GB, CPU avg 200% (100% = one core), power avg CPU 5.5 W GPU ? W, hottest CPU 65 C GPU 70 C, FPS avg 55, lowest second 30, GPU 9.0 ms a frame (2 min in front with Metal HUD)"
 done
 printf '%s\n' "1000 1600 slept" "9000 9300" > "$P/sessions.log"; echo "$((NOW - 9000)) $NOW $((NOW - 50))" > "$P/open"
-for core in $SIDES; do is "$core: the mac slept with the game open: not play time, and still one game" "$(AT="$NOW" run $core cmd_playtime | sed -n 's/^playtime_\(total\|sessions\|last\)=//p' | tr '\n' ',')" "950,2,$NOW 50,"; done
+for core in $SIDES; do is "$core: the mac slept with the game open: not play time, and still one game" "$(AT="$NOW" run $core cmd_playtime | sed -nE 's/^playtime_(total|sessions|last)=//p' | tr '\n' ',')" "950,2,$NOW 50,"; done
 echo; echo "$PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]
