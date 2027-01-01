@@ -1,0 +1,101 @@
+ntdll: two more things about threads that are ended from outside:
+- a thread ended while it waits for the loader lock steps out of the line. on a busy machine hundreds of them stood there,
+  asked again every millisecond and kept each other (and the program) from getting anywhere for minutes. one that was ended
+  inside the wait notices at once, not when the 5 seconds are over
+- the FLS lock is covered as well when a thread cleans up after itself
+test: sp-killending.c
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4682,12 +4682,12 @@
+     /* don't do any detach calls if process is exiting */
+     if (process_detaching) return;
+ 
+-    RtlProcessFlsData( NtCurrentTeb()->FlsSlots, 1 );
+-
+-    /* as in loader_init: a kill from here on waits until the thread has let go of the loader lock and the heap,
+-     * it is on its way out anyway */
++    /* as in loader_init: a kill from here on waits until the thread has let go of the FLS lock, the loader
++     * lock and the heap, it is on its way out anyway */
+     silver_init_flags()[2] = 1;
+     __asm__ __volatile__( "" ::: "memory" );
++    RtlProcessFlsData( NtCurrentTeb()->FlsSlots, 1 );
++
+     RtlEnterCriticalSection( &loader_section );
+ 
+     if (!NtCurrentTeb()->SkipThreadAttach)
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -294,6 +294,7 @@
+ }
+ 
+ 
++static inline volatile BYTE *silver_futex_flags(void);
+ static inline BOOL silver_futex_doomed(void);
+ 
+ /******************************************************************************
+@@ -318,7 +319,21 @@
+         if (status == STATUS_WAIT_0) break;
+         if (status != WAIT_TIMEOUT) return status;
+         /* ended while it starts up, it asks every millisecond (see RtlWaitOnAddress): nothing to report */
+-        if (silver_futex_doomed()) continue;
++        if (silver_futex_doomed())
++        {
++            LONG count = ReadNoFence( &crit->LockCount );
++
++            /* Still in line for the loader lock, it holds nothing yet: step out and end. Hundreds of them in that line
++             * kept each other from getting anywhere. With a count of 0 the lock was handed to this thread already. */
++            if (crit == NtCurrentTeb()->Peb->LoaderLock && count > 0 &&
++                InterlockedCompareExchange( &crit->LockCount, count - 1, count ) == count)
++            {
++                RtlWakeAddressSingle( &crit->LockSemaphore );  /* in case the wake for the next one came here */
++                silver_futex_flags()[2] = 0;
++                for (;;) NtTerminateThread( NtCurrentThread(), 0 );
++            }
++            continue;
++        }
+ 
+         timeout = (TRACE_ON(relay) ? 300 : 60);
+ 
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -246,7 +246,6 @@
+ }
+ 
+ BOOL silver_init_doom( TEB *teb );  /* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-kill-in-thread-init v1 */
+-static BOOL silver_init_doomed( TEB *teb );
+ 
+ /***********************************************************************
+  *           server_protocol_error
+@@ -538,7 +537,7 @@
+     return TRUE;
+ }
+ 
+-static BOOL silver_init_doomed( TEB *teb )
++BOOL silver_init_doomed( TEB *teb )
+ {
+     volatile BYTE *flags = silver_init_flags( teb );
+     return flags && flags[1];
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -4038,6 +4038,8 @@
+                 ret = futex_wait( futex, 0, NULL );
+ 
+             if (ret == -1 && errno == ETIMEDOUT && !early) return STATUS_TIMEOUT;
++            /* ended in this wait while it starts up: it has to let go of its locks now, not when the time is over */
++            if (ret == -1 && errno == EINTR && silver_init_doomed( NtCurrentTeb() )) return STATUS_TIMEOUT;
+         }
+         return STATUS_ALERTED;
+     }
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -476,6 +476,7 @@
+ }
+ 
+ extern BOOL silver_section_doom(void);
++extern BOOL silver_init_doomed( TEB *teb );
+ 
+ /* Silver Palace (runtime/patches in silver-palace-launcher), silver-exit-locks v1: a program that ends still has its other
+  * threads for a moment, they end when they let go of their locks. So the locks go on to work. Only when one was left
