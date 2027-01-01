@@ -112,7 +112,7 @@ int main( int argc, char **argv )
     hwnd = CreateWindowW( L"imecomp", L"imecomp", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 500, 300, 0, 0, 0, 0 );
     SetForegroundWindow( hwnd );
     SetFocus( hwnd );
-    pump( 3000 );
+    pump( 7000 ); /* ci-imecomp.sh brings it to the front */
     printf( "focus %d, foreground %d\n", GetFocus() == hwnd, GetForegroundWindow() == hwnd );
     draws = ask_text_services();
     printf( "the program %s\n", draws ? "draws the letters in the making" : "leaves the letters in the making to the system" );

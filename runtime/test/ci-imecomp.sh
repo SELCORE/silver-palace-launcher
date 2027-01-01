@@ -11,7 +11,10 @@ cp "$dll" "$LOGS/old.dll"
 typed() { # <name> <keys> <text as hex> -> exit code of the program
   local pid i=60
   WINEDEBUG=+imm,+msctf "$WINE" ci-imecomp.exe "$2" "$3" > "$LOGS/$1.txt" 2> "$LOGS/$1.trace" & pid=$!
-  sleep 8; screencapture -x "$LOGS/$1.png" || true
+  sleep 3   # the input method only talks to the app in front, and a program started from a script isn't
+  osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" || echo "could not bring $1 to the front"
+  sleep 1; echo "in front: $(lsappinfo info -only name "$(lsappinfo front)")"
+  sleep 5; screencapture -x "$LOGS/$1.png" || true
   while kill -0 $pid 2>/dev/null && [ $i -gt 0 ]; do sleep 1; i=$((i - 1)); done
   [ $i -gt 0 ] || { echo "no end in sight, killed"; kill $pid; }
   wait $pid

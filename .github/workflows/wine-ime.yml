@@ -31,7 +31,8 @@ jobs:
           softwareupdate --install-rosetta --agree-to-license || true
           gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
           mkdir w && tar -xf wine.tar.xz -C w
-          wine="$(find w -path '*/bin/wine' | head -1)";           x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe runtime/test/ci-imecomp.c -limm32 -lole32 -luuid
+          wine="$(find w -path '*/bin/wine' | head -1)"
+          x86_64-w64-mingw32-gcc -O1 -Wall -o ci-imecomp.exe runtime/test/ci-imecomp.c -limm32 -lole32 -luuid
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/${wine%/bin/wine}/lib:/usr/lib"
           "$wine" wineboot -i; "${wine}server" -w || true
       - name: The fixed msctf.dll
