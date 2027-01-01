@@ -39,3 +39,4 @@ late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and h
 - 1203 ntdll: ten thread pool faults, threads waited for each other forever or the program ended (ours: no cancel callback without a cancel)
 - 1204 ntdll: crashes of a program that ends itself while its threads work, threads killed in their first moments (ours)
 - 1205 ntdll, wow64, win32u: a program that ends while its threads are busy: early end, hang, broken heap, assert without a gpu (ours)
+- 1206 ntdll, wineserver: threads ended from outside: locks left behind, threads and pipes left behind, failed CreateThread, 32-bit crash (ours)

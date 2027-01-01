@@ -1,0 +1,150 @@
+ntdll, wineserver: a thread that is ended from outside (TerminateThread, or the whole program ends) no longer breaks the
+others. four things:
+- killed while it cleaned up after itself, it kept the loader lock and the process heap for ever and every other thread
+  hung. it finishes that part first now, like a thread that starts
+- killed before the server knew its unix id, it got no signal and stood there for ever with its stack and five pipes
+- its handle that came in late made the request of another thread fail, mostly CreateThread ("invalid parameter")
+- 32-bit: the kill that has to wait for a lock came back without the segment registers, the next use of fs crashed and the
+  exception ate the whole stack
+test: sp-killending.c
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4684,6 +4684,10 @@
+ 
+     RtlProcessFlsData( NtCurrentTeb()->FlsSlots, 1 );
+ 
++    /* as in loader_init: a kill from here on waits until the thread has let go of the loader lock and the heap,
++     * it is on its way out anyway */
++    silver_init_flags()[2] = 1;
++    __asm__ __volatile__( "" ::: "memory" );
+     RtlEnterCriticalSection( &loader_section );
+ 
+     if (!NtCurrentTeb()->SkipThreadAttach)
+@@ -4729,6 +4733,11 @@
+     RtlFreeThreadActivationContextStack();
+ 
+     heap_thread_detach();
++
++    __asm__ __volatile__( "" ::: "memory" );
++    silver_init_flags()[2] = 0;
++    __asm__ __volatile__( "" ::: "memory" );
++    if (silver_init_flags()[1]) NtTerminateThread( NtCurrentThread(), 0 );
+ }
+ 
+ 
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -2027,6 +2027,15 @@
+ {
+     void *teb;
+     int reply_pipe = init_thread_pipe();
++    sigset_t quit;
++
++    /* The server has its own copy by now. A thread killed before the server knows its unix tid gets no signal:
++     * with this end still open it waited for the reply for ever, and its stack and pipes stayed. */
++    close( reply_pipe );
++    /* blocked by NtCreateThreadEx, so that a kill doesn't leave the pipes behind */
++    sigemptyset( &quit );
++    sigaddset( &quit, SIGQUIT );
++    pthread_sigmask( SIG_UNBLOCK, &quit, NULL );
+ 
+     /* always send the native TEB */
+     if (!(teb = NtCurrentTeb64())) teb = NtCurrentTeb();
+@@ -2042,7 +2051,6 @@
+         *suspend = reply->suspend;
+     }
+     SERVER_END_REQ;
+-    close( reply_pipe );
+ }
+ 
+ NTSTATUS WINAPI NtAllocateReserveObject( HANDLE *handle, const OBJECT_ATTRIBUTES *attr,
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2805,12 +2805,16 @@
+ {
+     ucontext_t *ucontext = init_handler( sigcontext );
+ 
+-    if (!is_inside_syscall( RSP_sig(ucontext) ) && silver_futex_doom( NtCurrentTeb() )) return;  /* silver-futex-kill v2 */
++    if (!is_inside_syscall( RSP_sig(ucontext) ) && silver_futex_doom( NtCurrentTeb() )) goto later;  /* silver-futex-kill v2 */
+ 
+-    if (silver_init_doom( NtCurrentTeb() )) return;  /* starting up, holds the loader lock (Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-kill-in-thread-init v1) */
+-    if (silver_section_doom()) return;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
++    if (silver_init_doom( NtCurrentTeb() )) goto later;  /* starting up, holds the loader lock (Silver Palace (runtime/build-wine.sh in silver-palace-launcher), silver-kill-in-thread-init v1) */
++    if (silver_section_doom()) goto later;  /* holds an ntdll lock: ends when it lets go (silver-kill-in-section v3) */
+     if (get_syscall_frame() && !is_inside_syscall( RSP_sig(ucontext) )) user_mode_abort_thread( 0, get_syscall_frame() );
+     abort_thread( 0 );
++
++later:
++    /* the thread goes on for a moment: give 32-bit code its segment registers back, it crashed at the next use of fs */
++    leave_handler( ucontext );
+ }
+ 
+ 
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -1100,6 +1100,17 @@
+ }
+ 
+ 
++/* for a thread that ends: SIGQUIT as well, which is not in server_block_set. A kill that came after the thread
++ * had taken itself out of nb_threads took it out a second time, and the whole process ended too early. */
++static void block_last_signals(void)
++{
++    sigset_t set = server_block_set;
++
++    sigaddset( &set, SIGQUIT );
++    pthread_sigmask( SIG_BLOCK, &set, NULL );
++}
++
++
+ /***********************************************************************
+  *           pthread_exit_wrapper
+  */
+@@ -1485,7 +1496,9 @@
+         return status;
+     }
+ 
++    /* with SIGQUIT: a kill in the middle would leave the pipe and the TEB behind. The new thread gets the same mask. */
+     pthread_sigmask( SIG_BLOCK, &server_block_set, &sigset );
++    block_last_signals();
+ 
+     if ((status = virtual_alloc_teb( &teb ))) goto done;
+ 
+@@ -1559,17 +1572,6 @@
+ 
+ #endif
+ 
+-/* for a thread that ends: SIGQUIT as well, which is not in server_block_set. A kill that came after the thread
+- * had taken itself out of nb_threads took it out a second time, and the whole process ended too early. */
+-static void block_last_signals(void)
+-{
+-    sigset_t set = server_block_set;
+-
+-    sigaddset( &set, SIGQUIT );
+-    pthread_sigmask( SIG_BLOCK, &set, NULL );
+-}
+-
+-
+ /***********************************************************************
+  *           abort_thread
+  */
+--- a/server/request.c
++++ b/server/request.c
+@@ -408,10 +408,14 @@
+     if (ret == sizeof(data))
+     {
+         struct thread *thread;
++        unsigned int error = get_error();
+ 
+         if (data.tid) thread = get_thread_from_id( data.tid );
+         else thread = (struct thread *)grab_object( get_process_first_thread( process ));
+ 
++        /* the sender may be gone: no error for the request of another thread that is being handled */
++        set_error( error );
++
+         if (!thread || thread->process != process || thread->state == TERMINATED)
+         {
+             if (debug_level)
