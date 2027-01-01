@@ -41,3 +41,4 @@ late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and h
 - 1205 ntdll, wow64, win32u: a program that ends while its threads are busy: early end, hang, broken heap, assert without a gpu (ours)
 - 1206 ntdll, wineserver: threads ended from outside: locks left behind, threads and pipes left behind, failed CreateThread, 32-bit crash (ours)
 - 1207 ntdll: killed threads leave the line for the loader lock, FLS lock covered (ours)
+- 1208 ntdll: a thread killed inside of stdio, opendir, localtime and so on ends when the call is over, programs that read the process list while they end crashed or hung (ours)
