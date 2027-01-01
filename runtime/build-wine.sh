@@ -8877,10 +8877,17 @@ PY
 # Patch files that go on top of the edits above (runtime/patches/wine-cx26.3/late), so their lines are the ones of the
 # finished files. They have to fit exactly.
 silver_late_patches() {
-  local src="$1" dir p
+  local src="$1" dir p i done_up_to=0
+  local -a all
   dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches/wine-cx26.3/late"
-  for p in "$dir"/*.patch; do
-    if (cd "$src" && patch -p1 -R --dry-run -s -f -F0 < "$p" > /dev/null 2>&1); then echo "already ${p##*/}"; continue; fi
+  all=("$dir"/*.patch)
+  # a later patch may change the lines of an earlier one: the last one that can be taken out again tells how far the tree is
+  for ((i = ${#all[@]}; i > 0; i--)); do
+    (cd "$src" && patch -p1 -R --dry-run -s -f -F0 < "${all[i - 1]}" > /dev/null 2>&1) && { done_up_to=$i; break; }
+  done
+  for ((i = 0; i < ${#all[@]}; i++)); do
+    p="${all[i]}"
+    if ((i < done_up_to)); then echo "already ${p##*/}"; continue; fi
     (cd "$src" && patch -p1 --dry-run -s -f -F0 < "$p") || { echo "doesn't fit: ${p##*/}" >&2; return 1; }
     (cd "$src" && patch -p1 -s -f -F0 --no-backup-if-mismatch < "$p") || return 1
   done
