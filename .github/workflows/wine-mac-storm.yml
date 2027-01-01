@@ -1,0 +1,54 @@
+name: wine-mac-storm
+
+# Builds the whole Wine on a hosted mac (no dxmt, no game parts) and runs every storm test there. Nothing is uploaded.
+# Takes 1 to 2 hours, so only when this file or the storm tests' runner is changed.
+on:
+  push:
+    paths: [".github/workflows/wine-mac-storm.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: wine-mac-storm-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  storm:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      GH_TOKEN: ${{ github.token }}
+      WORK: ${{ github.workspace }}/wine-work
+    steps:
+      - uses: actions/checkout@v4
+      - name: A silent sound device
+        run: |
+          brew install --cask blackhole-2ch > /dev/null
+          sudo killall coreaudiod; sleep 5
+      - name: Tools, source, and the libraries of the last release
+        run: |
+          brew install mingw-w64 bison freetype gnutls sdl2 > /dev/null
+          softwareupdate --install-rosetta --agree-to-license || true
+          runtime/build-wine.sh fetch > fetch.log 2>&1 || { tail -20 fetch.log; exit 1; }
+          gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w
+          lib="$(dirname "$(find "$PWD/w" -name 'libfreetype.6.dylib' | head -1)")"; echo "LIBS_X86=$lib" >> "$GITHUB_ENV"
+          mkdir link; for l in freetype gnutls SDL2; do ln -s "$(find "$lib" -maxdepth 1 -name "lib$l*.dylib" | head -1)" "link/lib$l.dylib"; done; ls -l link
+      - name: Build
+        run: |
+          export PATH="$(brew --prefix bison)/bin:$PATH"; link="$PWD/link"; mkdir build && cd build
+          export FREETYPE_CFLAGS="-I$(brew --prefix freetype)/include/freetype2" FREETYPE_LIBS="-L$link -lfreetype"
+          export GNUTLS_CFLAGS="-I$(brew --prefix gnutls)/include -I$(brew --prefix nettle)/include" GNUTLS_LIBS="-L$link -lgnutls"
+          export SDL2_CFLAGS="-I$(brew --prefix sdl2)/include/SDL2" SDL2_LIBS="-L$link -lSDL2"
+          arch -x86_64 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" CC="clang -arch x86_64" CFLAGS=-O2 CROSSCFLAGS=-O2 \
+            --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --disable-tests --without-vulkan --without-opengl --without-gstreamer \
+            --without-cups --without-ffmpeg --without-krb5 --with-coreaudio > ../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
+          grep -E 'SONAME_LIB(FREETYPE|GNUTLS|SDL2)' include/config.h
+          arch -x86_64 make -k -j"$(sysctl -n hw.ncpu)" > ../make.log 2>&1 || { grep -nE ' error: |ndefined symbol|\*\*\* \[' ../make.log | cut -c1-300 | head -40; exit 1; }
+          arch -x86_64 make install > ../install.log 2>&1 || { tail -20 ../install.log; exit 1; }
+          cp "$LIBS_X86"/*.dylib "$RUNNER_TEMP/wine/lib/"
+          cd ..; grep -c 'warning:' make.log || true
+      - name: Storms
+        env:
+          WINEMSYNC: "1"
+        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
