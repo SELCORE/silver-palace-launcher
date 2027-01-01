@@ -72,6 +72,9 @@ ok "low-spec twice, then back to before: all of it" "$(fn 'setting metalfx') $(v
 fresh game wine; pick low > /dev/null; levels 90 2 2; pick low > /dev/null
 ok "low-spec again after a change in the game: that one is backed up" "$(is) $(grep -rl 'FrameRateLimit=90' "$SILVER_HOME/backups" | wc -l | tr -d ' ')" "custom low wine 1"
 n="$(ls "$SILVER_HOME/backups" | wc -l)"; pick low > /dev/null; ok "and a press without a change backs nothing up" "$(ls "$SILVER_HOME/backups" | wc -l)" "$n"
+fresh game wine; rm -rf "$SILVER_HOME/backups"; : > "$SILVER_HOME/backups"; fn 'cmd_low_spec on' > /dev/null 2>&1; r=$?
+ok "low-spec when the graphics can't be backed up: said, and nothing changed" "$((r != 0)) $([ -e "$SILVER_HOME/low-spec.saved" ] && echo on || echo off) $(val FrameRateLimit)" "1 off 144.000000"
+rm "$SILVER_HOME/backups"; fn 'cmd_low_spec on' > /dev/null; fn 'cmd_low_spec off' > /dev/null; ok "and once there is room: there and back" "$(val FrameRateLimit) $(val sg.ShadowQuality)" "144.000000 3"
 fresh game wine; pick quiet > /dev/null; levels 60 0 1; ok "changed in the game's menu: near the one that was picked" "$(is)" "custom quiet graphics"
 fresh game wine; put runtime_flavor=arm64; pick quiet > /dev/null; ok "arm64 Wine: quiet is not low-spec" "$(is)" "quiet quiet"
 out="$(pick low)"; ok "arm64 Wine: low-spec leaves the Wine alone" "$(grep -c runtime_suggest <<< "$out") $(is)" "0 low low"
