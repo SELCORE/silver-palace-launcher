@@ -123,7 +123,7 @@ gpu_live_start() { # <게임 pid>
 # 파일이 GPU_LIVE_MAX바이트를 넘으면 받기를 그만둬요 (기록과 보고서에는 그때까지 받은 줄이면 충분해요).
 GPU_STALL_SECS=10
 GPU_LIVE_MAX=8000000
-gpu_live_check() { # <지금> ; 상태는 전역 gls_first, gls_n, 본 것은 watch_look이 look_*에 둬요
+gpu_live_check() { # <지금> ; 상태는 전역 gls_first(이어지기 시작한 때), gls_seen(마지막으로 늘어난 때), gls_n(그때까지 줄 수), 본 것은 watch_look이 look_*에 둬요
   local n="$look_ignored"
   [ -f "$GPU_LIVE" ] || return 0
   [ -f "$GPU_LIVE_PID" ] || return 0   # 이번 판은 이미 그만 받았어요
@@ -138,9 +138,11 @@ gpu_live_check() { # <지금> ; 상태는 전역 gls_first, gls_n, 본 것은 wa
     if [ "$n" -gt 0 ] && [ ! -f "$GPUSTALL_FLAG" ]; then echo "$1" > "$GPUSTALL_FLAG"; gpu_stalled "$1"; fi
     gpu_live_stop; return 0
   fi
-  [ "$n" -gt 0 ] || return 0
-  if [ -z "$gls_first" ]; then gls_first=$1; gls_n=$n; return 0; fi
-  if [ ! -f "$GPUSTALL_FLAG" ] && [ $(( $1 - gls_first )) -ge $GPU_STALL_SECS ] && [ "$n" -gt "$gls_n" ]; then
+  [ "$n" -gt "$gls_n" ] || return 0
+  # 한동안 안 늘다가 다시 나온 줄은 새로 걸린 거예요: 한참 전에 걸렸다 풀린 것과 이어서 세면 멀쩡한 게임을 멈췄다고 알리고, 감시도 거기서 끝나요
+  if [ -z "$gls_first" ] || [ $(( $1 - gls_seen )) -gt $GPU_STALL_SECS ]; then gls_first=$1; fi
+  gls_seen=$1; gls_n=$n
+  if [ ! -f "$GPUSTALL_FLAG" ] && [ $(( $1 - gls_first )) -ge $GPU_STALL_SECS ]; then
     echo "$1" > "$GPUSTALL_FLAG"; gpu_live_stop; gpu_stalled "$1"
   fi
   return 0
