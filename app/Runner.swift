@@ -53,6 +53,7 @@ final class Runner: ObservableObject {
 
     // MARK: 시작과 주기적인 확인
     private var timer: Timer?
+    var playSigns: PlaySigns?   // what the watcher's files looked like at the last look, nil without a game
     var dlGate = PollGate(), statusGate = PollGate()   // one each for download-status and status (Poll.swift)
     var newsSeen = Date.distantPast
     var statusLoaded = false

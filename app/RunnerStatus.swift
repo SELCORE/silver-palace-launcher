@@ -132,20 +132,32 @@ extension Runner {
     }
     /// The timer's turn, every 3 s: starts whichever of the two status commands is due. Active they run every 3 s
     /// (download-status) and 6 s (status) as before, at rest and during a game less often (PollPace), and never a second one while
-    /// the first is still going (PollGate).
+    /// the first is still going (PollGate). During a game the files of the watcher say when there is something to read.
     func pollDue() {
-        let pace = PollPace(atRest: atRest, windowOpen: windowOpen, playing: justPlaying)
+        let signs = justPlaying ? PlaySigns(folder: playFolder) : nil
+        let pace = PollPace(atRest: atRest, windowOpen: windowOpen, playing: justPlaying, watched: signs?.watched ?? false)
         if dlGate.begin(every: pace.download) { readDownload() }
-        if !busy, statusGate.begin(every: pace.status) {
-            run(["status"], quiet: true) { out, _ in
-                _ = self.statusGate.finished()
-                self.applyStatus(Runner.parse(out))
-            }
+        if !busy {
+            let news = signs != nil && signs != playSigns
+            playSigns = signs
+            if news ? statusGate.beginNow() : statusGate.begin(every: pace.status) { readStatus() }
+        }
+        if signs != nil {
+            let now = PlaySigns.live(folder: playFolder)
+            if now != status["live"] { status["live"] = now }
         }
         // 창을 닫아 두어도 30분마다 공식 소식을 봐요 (새 점검·업데이트 공지 알림). 창이 열려 있으면 메인 화면이 받아서 넘겨줘요
         if !windowOpen && GameAlerts.enabled && newsSeen.timeIntervalSinceNow < -Self.newsInterval {
             newsSeen = Date()
             Task { let n = OfficialNews(); await n.load(); self.noteNews(n.items) }
+        }
+    }
+    private var playFolder: String { (status["home"] ?? "") + "/playtime" }
+    private func readStatus() {
+        run(["status"], quiet: true) { out, _ in
+            let more = self.statusGate.finished()
+            self.applyStatus(Runner.parse(out))
+            if more && !self.busy && self.statusGate.beginNow() { self.readStatus() }
         }
     }
     static let newsInterval: TimeInterval = 30 * 60

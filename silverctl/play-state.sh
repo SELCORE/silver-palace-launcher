@@ -34,6 +34,7 @@ PERF_SERIES="$PLAY_DIR/perf-series"
 SENSOR_SERIES="$PLAY_DIR/sensors-series"   # spsensors가 10초마다 적는 CPU/GPU 전력(W)과 온도(°C): "<epoch> <cpu W> <gpu W> <cpu °C> <gpu °C>"
 FPS_HISTORY="$PLAY_DIR/fps-history"
 WATCH_PID="$PLAY_DIR/watch.pid"
+GAME_PID_FILE="$PLAY_DIR/game.pid"   # 감시꾼이 보고 있는 게임의 pid. 앱이 이것과 watch.pid로 판이 그대로인지 봐요 (app/PlaySigns.swift)
 GM_FORCED="$PLAY_DIR/game-mode-forced"
 GM_LOG="$LOG_DIR/game-mode.log"   # 게임 모드를 켜고 되돌린 기록 (문제 보고에 실려요)
 HANG_CPU=2          # 게임 프로세스 CPU가 이보다 낮고 (코어 하나 기준 %)

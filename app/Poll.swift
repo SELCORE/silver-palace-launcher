@@ -44,21 +44,23 @@ struct PollGate {
 }
 
 /// How often the two commands run, in seconds. At rest they slow down, more so with the window closed.
-/// While a game is just being played the download is looked at less often too: it can't change without the official
-/// launcher, and every look takes a bit of CPU from the game. The status stays quick, it tells about a frozen game.
+/// While a game is just being played every look takes a bit of CPU from the game. The download can't change without the
+/// official launcher. The status is read seldom while the watcher next to the game is there: it leaves a file for everything
+/// the app has to know (PlaySigns), and the app then reads at once. Without the watcher the status stays quick.
 /// Anything the app starts itself reads the state right away, whatever the pace.
 enum PollPace {
-    case active, playing, restOpen, restClosed
+    case active, playing, watched, restOpen, restClosed
     /// The timer fires at the fastest pace; the gates decide what is due.
     static let tick: TimeInterval = 3
 
-    init(atRest: Bool, windowOpen: Bool, playing: Bool = false) {
-        if playing { self = .playing } else if !atRest { self = .active } else if windowOpen { self = .restOpen } else { self = .restClosed }
+    init(atRest: Bool, windowOpen: Bool, playing: Bool = false, watched: Bool = false) {
+        if playing && watched { self = .watched } else if playing { self = .playing } else if !atRest { self = .active } else if windowOpen { self = .restOpen } else { self = .restClosed }
     }
     var download: TimeInterval {
         switch self {
         case .active: return 3
         case .playing: return 15
+        case .watched: return 30
         case .restOpen: return 6
         case .restClosed: return 15
         }
@@ -67,7 +69,7 @@ enum PollPace {
         switch self {
         case .active, .playing: return 6
         case .restOpen: return 12
-        case .restClosed: return 30
+        case .watched, .restClosed: return 30
         }
     }
 }

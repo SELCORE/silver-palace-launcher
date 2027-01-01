@@ -32,7 +32,7 @@ watch() { fn "$1" cmd_play_watch > "$T/$1/out"; echo $? > "$T/$1/rc"; date +%s >
 alive() { local p; p="$(cat "$T/$1/home/playtime/watch.pid" 2>/dev/null)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo alive || echo dead; }
 played() { awk -v s="$(cat "$T/$1/start")" '{ n++; a = $1 - s; d = $2 - $1 } END { print n + 0, (a >= 0 && a <= 4 ? "from the start" : "from " a), d }' "$T/$1/home/playtime/sessions.log" 2>/dev/null || echo none; }
 
-middle() { game middle 46; watch middle & sleep 7; lock middle; sleep 33; alive middle > "$T/middle/during"; free middle; wait; }   # over a sign of life (30 s)
+middle() { game middle 46; watch middle & sleep 7; lock middle; sleep 33; alive middle > "$T/middle/during"; cat "$T/middle/home/playtime/game.pid" > "$T/middle/seen"; free middle; wait; }   # over a sign of life (30 s)
 end() { game end 38; watch end & sleep 34; lock end; wait; fn end cmd_status > "$T/end/status"; echo $? > "$T/end/status-rc"; fn end cmd_download_status > "$T/end/dl"; echo $? > "$T/end/dl-rc"; free end; fn end cmd_status > /dev/null; }
 begin() { game begin 14; lock begin; watch begin & sleep 5; free begin; wait; }
 middle & end & begin & wait
@@ -40,6 +40,7 @@ middle & end & begin & wait
 PASS=0 FAIL=0
 ok() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "  ok   $1"; else FAIL=$((FAIL + 1)); echo "  FAIL $1: got '$2', want '$3'"; fi; }
 ok "nothing can be written for half a minute: the watcher stays" "$(cat "$T/middle/during")" alive
+ok "  it says which game it watches, and takes that back at the end" "$(cat "$T/middle/seen") $(ls "$T/middle/home/playtime/game.pid" 2>/dev/null)" "$(cat "$T/middle/pids") "
 r="$(played middle)"; ok "  the session is in the record from its start, all of it ($r s)" "${r% *} $([ "${r##* }" -ge 38 ] 2>/dev/null && echo long)" "1 from the start long"
 ok "  it ends clean" "$(cat "$T/middle/rc") $(grep -c '^오류' "$T/middle/out")" "0 0"
 ok "still full when the game quits: the app's status keeps answering" "$(cat "$T/end/status-rc") $(grep -c '^game_running=0' "$T/end/status")" "0 1"

@@ -28,7 +28,7 @@ play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감�
     if ! play_session_close; then return 0; fi   # 지금은 아무것도 못 적어요. 앱의 상태 확인까지 멈추지 않게 다음에 해요
     ( gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
       rm -f "$GPUSTALL_FLAG" ) >/dev/null 2>&1 &
-    rm -f "$HUNG_FLAG" "$SHADER_PREP"; gpu_live_stop; game_mode_force_end
+    rm -f "$HUNG_FLAG" "$SHADER_PREP" "$GAME_PID_FILE"; gpu_live_stop; game_mode_force_end
   fi
   return 0
 }
@@ -97,7 +97,7 @@ cmd_play_watch() {
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
   local memw=""   # 노는 동안 볼 메모리 표시: low, big, 빈칸이면 안 봐요. 한 판에 하나만이라 알림이 겹치지 않아요
   local fz_seen fz_still fz_last fz_n fz_file fz_job frozen=0 REPLY
-  gls_first=""; gls_n=0   # gpu_live_check
+  gls_first=""; gls_seen=0; gls_n=0   # gpu_live_check
   live_mb="-"; live_fps="-"; mem_low_n=0; mem_big_n=0   # live_sample, mem_low_check, mem_big_check
   # 무엇이 안 돼도 게임이 꺼질 때까지 남아요: 한 줄 못 적었다고(디스크 가득) 멈추면 게임이 멈춘 걸 아무도 못 보고 플레이 시간도 사라져요
   set +e
@@ -156,7 +156,8 @@ cmd_play_watch() {
         pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"; look_gpu_none
         play_restart_note "game restarted itself (pid $glp -> $pid)"
       fi
-      gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_n=0
+      gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_seen=0; gls_n=0
+      write_from "$GAME_PID_FILE" echo "$pid" || rm -f "$GAME_PID_FILE"   # 없으면 앱이 예전처럼 자주 봐요
     fi
     gpu_live_check "$now"
     if [ $((now - lt)) -ge $LIVE_EVERY ]; then
@@ -242,7 +243,7 @@ cmd_play_watch() {
   notch_watch_end
   if [ -n "$sp" ]; then kill "$sp" 2>/dev/null || true; fi
   if game_patching $(( $(date +%s) - now + UPDATE_LAST )); then upd=1; fi   # 받은 직후에 꺼졌나요 (아래 검사들이 시간을 써서 지금 봐요)
-  rm -f "$LIVE_FILE" "$SHADER_PREP"
+  rm -f "$LIVE_FILE" "$SHADER_PREP" "$GAME_PID_FILE"
   [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
   if [ $warm = 1 ]; then rm -f "$PLAY_OPEN"; else
     play_open_mark; play_session_close || missed "write down the play time"   # 다시 뜨는지 기다린 시간은 플레이 시간에 넣지 않아요
