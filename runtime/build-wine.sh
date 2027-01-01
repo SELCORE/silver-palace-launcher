@@ -3908,6 +3908,7 @@ silver_volume_root dlls/kernelbase/volume.c|kernelbase: GetVolumeInformationW ac
 silver_audio_cushion dlls/winecoreaudio.drv|winecoreaudio: shared-mode playback gets a buffer of at least WINE_SILVER_AUDIO_MIN_MS (default 60, 0 = off), float sound fades out and in around a gap instead of clicking, gaps are logged (silver-audio:, WINE_SILVER_AUDIO_LOG=0 off)
 silver_audio_device dlls/winecoreaudio.drv|winecoreaudio: latency questions go to the output device in use, so they no longer fail once the headphones that the sound started on are gone
 silver_audio_moment dlls/winecoreaudio.drv|winecoreaudio: while headphones are connected or taken off, a playing stream still gets its latency (no error that stops a game's sound), and a program that starts at that moment waits for the device, half a second at most
+silver_audio_first .|xaudio2, avrt: the thread that mixes a game's sound goes before all others, as on Windows (it ran like any other and came too late when all cores were busy), and so does one that a game itself calls an audio thread
 silver_spawn dlls/ntdll/unix|ntdll: a new process's loader starts with posix_spawn instead of a double fork(), which held up the whole parent (a game's picture and sound) for tens of ms per GB of its memory (WINE_SILVER_SPAWN=0 turns it off)
 silver_native_fullscreen dlls/winemac.drv|winemac.drv: the game's window can go into a full-screen Space of its own (green button, Window > Enter Full Screen, Ctrl+Cmd+F), windowed or full screen (WINE_SILVER_NATIVE_FULLSCREEN=0 turns it off)
 silver_cursor_hold dlls/winemac.drv|winemac.drv: in a full-screen game a mouse move over another app's overlay no longer brings the hidden Mac cursor back, and a cursor the game wants hidden is hidden again within 0.5 s if it shows (silver-cursor: lines in the log; WINE_SILVER_CURSOR_HOLD=0 turns it off)
@@ -8497,6 +8498,167 @@ swap("""    SIZE_T i = 0;
 open(p, 'w').write(s)
 print('applied ' + mark)
 PYEOF
+}
+
+# --- sound: audio threads go first ---------------------------------------------------------------------
+#
+# On Windows the threads that feed the sound card run above all ordinary ones ("Pro Audio"): XAudio2's own mixing thread
+# always, a program's own after AvSetMmThreadCharacteristics. In Wine XAudio2's ran like any other, and avrt said yes and
+# did nothing. When all cores are busy such a thread comes too late for its 10 ms and the sound crackles. Both get the
+# priority now that Wine's other sound threads (mmdevapi, dsound, winmm) have. Only the audio tasks: "Games" and the
+# rest stay as they are, a game's own threads don't get in each other's way.
+# WINE_SILVER_AUDIO_PRIO=0 turns it off.
+# Test: runtime/test/sp-audiolate.c.
+silver_audio_first() { # <source tree>
+  python3 -I - "$1/dlls/avrt/main.c" "$1/libs/faudio/src/FAudio_platform_win32.c" <<'PY'
+import sys
+mark = 'silver-audio-first v1'
+def edit(path, swaps):
+    s = open(path, encoding='utf-8').read()
+    if mark in s:
+        print('already ' + mark + ' ' + path)
+        return
+    for old, new in swaps:
+        if s.count(old) != 1:
+            sys.exit('ERROR: %s is not as expected (silver-audio-first): %s' % (path, old))
+        s = s.replace(old, new)
+    open(path, 'w', encoding='utf-8').write(s)
+    print('applied ' + mark + ' ' + path)
+note = '/* Silver Palace (runtime/build-wine.sh in silver-palace-launcher), ' + mark + ': '
+
+edit(sys.argv[1], [
+("""static inline WCHAR *strdupAW(const char *src)
+""", note + """a thread that asks for an audio task runs at
+ * the priority of wine's own sound threads until it gives the task back */
+struct silver_task
+{
+    struct silver_task *next;
+    DWORD tid;
+    int before;     /* the thread's priority before, or THREAD_PRIORITY_ERROR_RETURN for a task that raises nothing */
+};
+static struct silver_task *silver_tasks;
+static CRITICAL_SECTION silver_cs;
+static CRITICAL_SECTION_DEBUG silver_cs_debug =
+{
+    0, 0, &silver_cs,
+    { &silver_cs_debug.ProcessLocksList, &silver_cs_debug.ProcessLocksList },
+      0, 0, { (DWORD_PTR)(__FILE__ ": silver_cs") }
+};
+static CRITICAL_SECTION silver_cs = { &silver_cs_debug, -1, 0, 0, 0, 0 };
+static LONG silver_last_index;
+
+static BOOL silver_audio_task(const WCHAR *name)
+{
+    static const WCHAR *const names[] = { L"Audio", L"Pro Audio", L"Capture", L"Playback", L"Low Latency" };
+    WCHAR off[2];
+    unsigned int i;
+
+    if (GetEnvironmentVariableW(L"WINE_SILVER_AUDIO_PRIO", off, 2) == 1 && off[0] == '0') return FALSE;
+    for (i = 0; i < ARRAY_SIZE(names); i++) if (!lstrcmpiW(name, names[i])) return TRUE;
+    return FALSE;
+}
+
+static HANDLE silver_start_task(BOOL audio, DWORD *index)
+{
+    struct silver_task *task;
+
+    if (!(task = malloc(sizeof(*task))))
+    {
+        SetLastError(ERROR_OUTOFMEMORY);
+        return NULL;
+    }
+    task->tid = GetCurrentThreadId();
+    task->before = audio ? GetThreadPriority(GetCurrentThread()) : THREAD_PRIORITY_ERROR_RETURN;
+    if (task->before != THREAD_PRIORITY_ERROR_RETURN)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    EnterCriticalSection(&silver_cs);
+    task->next = silver_tasks;
+    silver_tasks = task;
+    LeaveCriticalSection(&silver_cs);
+    if (!*index) *index = InterlockedIncrement(&silver_last_index);
+    return task;
+}
+
+static inline WCHAR *strdupAW(const char *src)
+"""),
+("""    FIXME("(%s,%p): stub\\n", debugstr_w(name), index);
+""", """    TRACE("(%s,%p)\\n", debugstr_w(name), index);
+"""),
+("""        SetLastError(ERROR_INVALID_HANDLE);
+        return NULL;
+    }
+
+    return (HANDLE)0x12345678;
+}
+
+BOOL WINAPI AvQuerySystemResponsiveness""", """        SetLastError(ERROR_INVALID_HANDLE);
+        return NULL;
+    }
+
+    return silver_start_task(silver_audio_task(name), index);
+}
+
+BOOL WINAPI AvQuerySystemResponsiveness"""),
+("""    FIXME("(%p): stub\\n", AvrtHandle);
+    return TRUE;
+""", """    struct silver_task **ptr, *task = NULL;
+
+    TRACE("(%p)\\n", AvrtHandle);
+
+    EnterCriticalSection(&silver_cs);
+    for (ptr = &silver_tasks; *ptr; ptr = &(*ptr)->next)
+    {
+        /* only the thread itself can give it back, as on windows */
+        if (*ptr != AvrtHandle || (*ptr)->tid != GetCurrentThreadId()) continue;
+        task = *ptr;
+        *ptr = task->next;
+        break;
+    }
+    LeaveCriticalSection(&silver_cs);
+    if (!task)
+    {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    /* leave it alone when the program has set another one meanwhile */
+    if (task->before != THREAD_PRIORITY_ERROR_RETURN && GetThreadPriority(GetCurrentThread()) == THREAD_PRIORITY_TIME_CRITICAL)
+        SetThreadPriority(GetCurrentThread(), task->before);
+    free(task);
+    return TRUE;
+"""),
+("""    FIXME("(%s,%s,%p): stub\\n", debugstr_w(task1), debugstr_w(task2), index);
+
+    if (!task1 || task2)
+""", """    TRACE("(%s,%s,%p)\\n", debugstr_w(task1), debugstr_w(task2), index);
+
+    if (!task1)
+"""),
+("""    return (HANDLE)0x12345678;
+}
+""", """    return silver_start_task(silver_audio_task(task1) || (task2 && silver_audio_task(task2)), index);
+}
+"""),
+])
+
+edit(sys.argv[2], [
+("""	FAudio_set_thread_name(__func__);
+
+	hr = IAudioClient_GetService(
+""", """	FAudio_set_thread_name(__func__);
+	FAudio_PlatformThreadPriority(FAUDIO_THREAD_PRIORITY_HIGH);
+
+	hr = IAudioClient_GetService(
+"""),
+("""	/* FIXME */
+""", """	""" + note + """the mixing thread has to
+	 * be in time whatever else runs */
+	WCHAR off[2];
+	if (GetEnvironmentVariableW(L"WINE_SILVER_AUDIO_PRIO", off, 2) == 1 && off[0] == '0') return;
+	SetThreadPriority(GetCurrentThread(), priority == FAUDIO_THREAD_PRIORITY_HIGH ? THREAD_PRIORITY_TIME_CRITICAL :
+			priority == FAUDIO_THREAD_PRIORITY_LOW ? THREAD_PRIORITY_LOWEST : THREAD_PRIORITY_NORMAL);
+"""),
+])
+PY
 }
 
 # Retina mode (the launcher's Retina setting) and the display's refresh rate. winemac.drv remembers

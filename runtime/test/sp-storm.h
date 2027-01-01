@@ -38,7 +38,7 @@ static void bad( const char *what, unsigned long a, unsigned long b )
 
     if (InterlockedIncrement( &problems ) > 40) return;
     EnterCriticalSection( &print_cs );
-    printf( "WRONG in %s: %s (%lu, %lu), error %lu\n", op_name( self->op ), what, a, b, error );
+    printf( "WRONG in %s: %s (%lu, %lu), error %lu\n", op_name( self ? self->op : -1 ), what, a, b, error );
     LeaveCriticalSection( &print_cs );
 }
 static void passed( int line )

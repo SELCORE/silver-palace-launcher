@@ -1,7 +1,7 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
 # are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-memnumbers, sp-memcopy, sp-concvector, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
-# sp-netstorm, sp-drvstorm, sp-soundstorm, sp-procstorm, sp-libstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
+# sp-netstorm, sp-drvstorm, sp-soundstorm, sp-procstorm, sp-libstorm, sp-sysstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
 # silence as the only sound. Needs mingw-w64, and clang with lld for sp-cxxerror. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -65,6 +65,7 @@ for arch in "$@"; do
   cc -o sp-soundstorm.exe "$HERE/sp-soundstorm.c" -lole32 -loleaut32 -luuid -ldsound -lwinmm -ldxguid
   cc -o sp-procstorm.exe "$HERE/sp-procstorm.c" -ldbghelp -luser32
   cc -o sp-libstorm.exe "$HERE/sp-libstorm.c" -lws2_32 -lwinhttp -lmfplat -lmfuuid -lgdiplus -limm32 -lcrypt32 -lole32 -luuid -luser32 -lgdi32 -ladvapi32
+  cc -o sp-sysstorm.exe "$HERE/sp-sysstorm.c" -lbcrypt -lcrypt32 -lwintrust -liphlpapi -lsetupapi -lole32 -loleaut32 -luuid -lwbemuuid -lshell32 -lversion -lpowrprof -lavrt -lws2_32 -ladvapi32 -lshlwapi -lwininet -lsecur32
   x86_64-w64-mingw32-gcc -O2 -Wall -DSP_SYS "${ddk[@]}" -nostdlib -Wl,--dynamicbase -Wl,--subsystem,native -Wl,-e,DriverEntry \
     -o sp-drvstorm.sys "$HERE/sp-drvstorm.c" -lntoskrnl || { echo "can't build the driver"; exit 2; }
   run "$TMP/$arch/sp-exitwait.exe" 1
@@ -87,6 +88,7 @@ for arch in "$@"; do
     run "$TMP/$arch/sp-soundstorm.exe" "$SECONDS_EACH" 6 $seed
     run "$TMP/$arch/sp-procstorm.exe" "$SECONDS_EACH" 4 $seed
     run "$TMP/$arch/sp-libstorm.exe" "$SECONDS_EACH" 6 $seed
+    run "$TMP/$arch/sp-sysstorm.exe" "$SECONDS_EACH" 6 $seed
   done
 done
 [ $failed = 0 ] && echo "all fine" || { echo "$failed failed"; exit 1; }
