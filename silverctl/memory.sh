@@ -157,24 +157,35 @@ mem_guard_quit() { # <Wine 전체 MB> <게임 MB> <압박 단계> <Wine pid들> 
 #   3. 게임 창이 있으면 (이번 판에 본 적이 있거나 지금 있으면) 다시 돌게 놓아주고, 이 판에서는 더 재지 않아요.
 #      창이 있는 게임은 메모리를 많이 써도 끄지 않아요.
 #   4. 창이 없으면 꺼요 (mem_guard_quit).
-mem_guard_check() { # <게임 pid (CPU 시간을 적을 프로세스)> [record: 적기만 하고 아무것도 멈추지 않아요]
+mem_guard_hold() { # <게임 pid들>  멈추기 전에 적어요: 못 적으면(디스크 가득) 멈추지 않아요. 깨울 사람이 없을 수 있어요
+  local p
+  write_from "$MEM_HELD" echo $1 || return 1
+  for p in $1; do kill -STOP "$p" 2>/dev/null || true; done
+}
+mem_guard_wake() { # 멈춰 둔 게임이 있으면 다시 돌게 해요
+  local p held=""
+  [ -f "$MEM_HELD" ] || return 0
+  first_line "$MEM_HELD"; held=" $REPLY "
+  for p in $(game_pids_wine "$(wine_pids_lsof)"); do case "$held" in *" $p "*) kill -CONT "$p" 2>/dev/null || true ;; esac; done
+  rm -f "$MEM_HELD"
+}
+mem_guard_check() { # <게임 pid (CPU 시간을 적을 프로세스)>
   local lw pids mb gmb np th lvl gp p tag
   lw="$(wine_pids_lsof)"; gp="$(game_pids_wine "$lw")"; pids="$(wine_pids_all "$lw" "$gp")"
   for tag in "" " (checked again)"; do
     # shellcheck disable=SC2086
     read -r mb gmb np th <<< "$(wine_mem_sample $pids)"; lvl="$(mem_pressure)"
     echo "$(date +%H:%M:%S) $mb $gmb $np $lvl $(game_cpu_time "${1:-}") ${th:-0}$tag" >> "$MEM_SERIES"
-    [ "${2:-}" != record ] || return 1
     mem_guard_over "$mb" "$lvl" || return 1
   done
-  for p in $gp; do kill -STOP "$p" 2>/dev/null || true; done
+  mem_guard_hold "$gp" || missed "stop the game while looking for its window"
   if [ -f "$GAMEWIN_FLAG" ] || gamewin_now; then
     : > "$GAMEWIN_FLAG"
-    for p in $gp; do kill -CONT "$p" 2>/dev/null || true; done
+    for p in $gp; do kill -CONT "$p" 2>/dev/null || true; done; rm -f "$MEM_HELD"
     echo "$(date +%H:%M:%S) over the limit, but the game has a window: left running" >> "$MEM_SERIES"
     return 1
   fi
-  mem_guard_quit "$mb" "$gmb" "$lvl" "$pids" "$gp"
+  mem_guard_quit "$mb" "$gmb" "$lvl" "$pids" "$gp"; rm -f "$MEM_HELD"
   return 0
 }
 # 메모리 지킴이가 보는 값을 그대로 찍어요 (아무것도 바꾸거나 끄지 않아요). --short면 프로세스 표는 빼요.

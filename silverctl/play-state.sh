@@ -30,6 +30,7 @@ GPU_LIVE="$PLAY_DIR/gpu-live.log"    # 이번 판에서 macOS 로그에 찍힌 �
 GPU_LIVE_PID="$PLAY_DIR/gpu-live.pid"
 GPU_HANGS="$PLAY_DIR/gpu-hangs"      # GPU 멈춤마다 한 줄 "<때> <그 판의 MetalFX 0/1> <Metal 4 0/1> <stall|crash>" (판마다 한 번, 최근 20줄)
 MEM_SERIES="$PLAY_DIR/memory-series"
+MEM_HELD="$PLAY_DIR/mem-held"        # 메모리 지킴이가 창을 확인하느라 잠깐 멈춰 둔 게임의 pid들. 그 사이에 감시꾼이 죽으면 다음 감시꾼이 깨워요
 PERF_SERIES="$PLAY_DIR/perf-series"
 SENSOR_SERIES="$PLAY_DIR/sensors-series"   # spsensors가 10초마다 적는 CPU/GPU 전력(W)과 온도(°C): "<epoch> <cpu W> <gpu W> <cpu °C> <gpu °C>"
 FPS_HISTORY="$PLAY_DIR/fps-history"
@@ -44,7 +45,8 @@ HANG_QUIT_AFTER=60  # 자동 종료를 켜 두면 멈춘 뒤 이만큼(초) 더 
 MEM_GUARD_PCT=70    # 게임 창이 한 번도 안 뜬 채 Wine 프로세스 모두의 메모리가 맥 메모리의 이만큼(%)을 넘으면 꺼요
 MEM_GUARD_CRIT=40   # macOS 메모리 압박이 '위험'(4)이면 이만큼(%)에서 꺼요
 MEM_GUARD_EVERY=5   # 창이 뜨기 전에는 이만큼(초)마다 재요
-MEM_RECORD_SECS=600 # 설정 mem_guard=0이면 아무것도 멈추지 않고 이만큼(초) 동안 적기만 해요 (문제 보고에 실려요)
+MEM_GUARD_LONG=600  # 이만큼(초) 지나도 창을 못 봤으면 (창 확인이 안 되는 판) MEM_GUARD_SLOW초마다만 재요: 한 번에 lsof와 pgrep을 여럿 띄워요
+MEM_GUARD_SLOW=30
 GAME_RESPAWN_WAIT=25   # 게임 프로세스가 없어진 뒤 이만큼(초) 다시 뜨는지 봐요 (핫픽스를 받은 게임은 스스로 다시 켜져요: 맥에서 9~11초)
 SLEEP_GAP=90        # 3초마다 보는 감시꾼이 이만큼(초) 넘게 못 봤으면 그동안 맥이 잠들었던 거예요 (뚜껑을 닫음)
 PERF_EVERY=60       # 게임하는 동안 이만큼(초)마다 성능(게임 메모리, CPU, FPS)을 한 줄 적어요

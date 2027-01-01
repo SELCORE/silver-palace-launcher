@@ -98,7 +98,7 @@ play_slept() { # <깨어난 때>  게임을 켠 채 맥이 잠든 시간은 논 
 cmd_play_watch() {
   local woke=""
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
-  local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
+  local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 bg=0 want armed mc=0 mw=$MEM_GUARD_EVERY wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
   local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
@@ -124,7 +124,7 @@ cmd_play_watch() {
   [[ "$woke" =~ ^[0-9]{1,12}$ ]] || woke=""
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
   play_open_mark; hb=$now
-  rm -f "$HUNG_FLAG"; freeze_begin
+  rm -f "$HUNG_FLAG"; freeze_begin; mem_guard_wake
   if warm_running; then warm=1; fi   # 셰이더 미리 데우기 판: 플레이 시간과 FPS 기록에 넣지 않아요
   mtl4="$(metal4_active && echo 1 || echo 0)"
   rm -f "$GPUSTALL_FLAG" "$MEMLOW_FLAG" "$MEMBIG_FLAG"; : > "$GPU_LIVE"
@@ -188,12 +188,11 @@ cmd_play_watch() {
     # 메모리 지킴이: 이번 판에서 게임 창을 볼 때까지만 재요 (mem_guard_check). 게임시작이 기다리다 놓친 창(5분 넘게
     # 걸린 첫 실행, 공식 실행기 창에서 직접 켠 게임)은 30초마다 뒤에서 찾아봐요. 찾으면 표시를 남기고 지킴이는 물러나요.
     if [ "$armed" != 0 ] && [ -f "$GAMEWIN_FLAG" ]; then armed=0; fi
-    if [ "$armed" = 2 ] && [ $((now - w0)) -ge $MEM_RECORD_SECS ]; then armed=0; fi
     if [ "$armed" != 0 ]; then
-      if [ $((now - mc)) -ge $MEM_GUARD_EVERY ]; then
+      if [ $((now - w0)) -ge $MEM_GUARD_LONG ]; then mw=$MEM_GUARD_SLOW; fi
+      if [ $((now - mc)) -ge $mw ]; then
         mc=$now
-        if [ "$armed" = 2 ]; then mem_guard_check "$pid" record || true
-        elif mem_guard_check "$pid"; then break; fi
+        if mem_guard_check "$pid"; then break; fi
       fi
       if [ $((now - wc)) -ge 30 ] && ! play_starting && { [ -z "$wp" ] || ! kill -0 "$wp" 2>/dev/null; }; then
         wc=$now; ( if gamewin_now; then : > "$GAMEWIN_FLAG"; fi ) & wp=$!
