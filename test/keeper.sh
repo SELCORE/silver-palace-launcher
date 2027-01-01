@@ -25,7 +25,10 @@ X
   sleep 90 & echo $! > "$D/launcher"; echo $! > "$D/pids"
 }
 ctl() { HOME="$D/user" SILVER_HOME="$H" /bin/bash "$D/ctl.sh" "$1" > /dev/null 2>> "$D/err"; }
-keepers() { pgrep -f "$D/ctl.sh launcher-keeper" | while read -r p; do pgrep -f "$D/ctl.sh launcher-keeper" | grep -qx "$(ps -o ppid= -p "$p" | tr -d ' ')" || echo "$p"; done | wc -l | tr -d ' '; }   # its subshells don't count
+keepers() { # its subshells don't count
+  local all p n=0; all=" $(pgrep -f "$D/ctl.sh launcher-keeper" | tr '\n' ' ')"
+  for p in $all; do case "$all" in *" $(ps -o ppid= -p "$p" | tr -d ' ') "*) ;; *) n=$((n + 1)) ;; esac; done; echo $n
+}
 launcher() { case "$(ps -o stat= -p "$(cat "$D/launcher")" 2>/dev/null)" in T*) echo asleep ;; ""|Z*) echo gone ;; *) echo awake ;; esac; }
 soon() { local i; for i in $(seq 40); do [ "$($1)" != "$2" ] || break; sleep 0.2; done; $1; }   # <question> <answer>  up to 8 s
 PASS=0 FAIL=0
