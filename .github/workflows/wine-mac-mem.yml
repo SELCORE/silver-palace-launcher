@@ -11,6 +11,7 @@ on:
       - runtime/test/sp-standstill.c
       - runtime/test/sp-audiolate.c
       - runtime/test/sp-manyblocks.c
+      - runtime/test/ci-callcost.c
 
 permissions:
   contents: read
@@ -38,6 +39,7 @@ jobs:
           softwareupdate --install-rosetta --agree-to-license > /dev/null 2>&1 || true
           sysctl hw.memsize hw.ncpu
           for a in arm64 x86_64; do clang -arch $a -O2 -Wall -o bf runtime/test/ci-bigfree.c; echo "== $a"; ./bf 1024; done
+          for a in arm64 x86_64; do clang -arch $a -O2 -Wall -o cc runtime/test/ci-callcost.c; echo "== single calls, $a"; ./cc; done
       - name: The released Wine
         run: |
           brew install mingw-w64 > /dev/null

@@ -18,6 +18,19 @@ int main( int argc, char **argv )
     unsigned int seed = 1;
 
     QueryPerformanceFrequency( &freq );
+    {   /* without the timer in every turn: what a call costs before it does anything */
+        LONG (WINAPI *nothing)( void ) = (void *)GetProcAddress( GetModuleHandleA( "ntdll.dll" ), "NtGetCurrentProcessorNumber" );
+        MEMORY_BASIC_INFORMATION info;
+        double x = now(), y;
+        for (int i = 0; i < 20000; i++) now();
+        y = now(); printf( "timer %.2f us", (y - x) / 20000 ); x = now();
+        for (int i = 0; i < 20000; i++) nothing();
+        y = now(); printf( ", NtGetCurrentProcessorNumber %.2f", (y - x) / 20000 ); x = now();
+        for (int i = 0; i < 20000; i++) VirtualQuery( &info, &info, sizeof(info) );
+        y = now(); printf( ", VirtualQuery %.2f", (y - x) / 20000 ); x = now();
+        for (int i = 0; i < 20000; i++) SetEvent( (HANDLE)(ULONG_PTR)0xdead0 );
+        y = now(); printf( ", SetEvent on nothing %.2f us\n", (y - x) / 20000 );
+    }
     printf( "blocks   alloc  worst | touch | query | protect | decommit | free   worst  (us a call)\n" );
     for (int want = 1000; want <= max; want *= 4)
     {
