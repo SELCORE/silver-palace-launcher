@@ -105,6 +105,9 @@
 # - win32u, user32: memory that was never given back: a full picture of an embedded browser window for every new size it
 #   got, two or four bitmaps for every window shown (silver_window_leaks), and the text for every look at the clipboard
 #   (silver_clipboard_leak).
+# - msctf: Korean, Japanese and Chinese letters show up in the game's chat while they are typed, not only after Space
+#   (silver_active_keyboard). imm32: a letter that was half typed when the chat closed, or that walking around in Korean
+#   mode left behind, no longer starts the next chat (silver_ime_leftover).
 # - winhttp: an answer that comes in pieces, the first one a single byte, no longer arrives empty (silver_http_chunk).
 # - ntdll: throwing away a timer queue while two or more of its timers are at work no longer loops for ever
 #   (silver_timer_queue).
