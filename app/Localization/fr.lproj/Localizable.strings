@@ -139,6 +139,8 @@
 "런처 업데이트" = "Mises à jour du lanceur";
 "입력" = "Saisie";
 "왼쪽 Command 키를 Ctrl로 쓰기" = "Utiliser la touche Commande gauche comme Ctrl";
+"왼쪽 Option 키를 Alt로 쓰기" = "Utiliser la touche Option gauche comme Alt";
+"Alt는 게임에서 마우스 커서를 보여 주는 키예요. 특수문자는 오른쪽 Option으로 입력할 수 있어요." = "Alt affiche le curseur de la souris dans le jeu. Les caractères spéciaux restent accessibles avec la touche Option droite.";
 "실험" = "Expérimental";
 "안티치트" = "Anti-triche";
 "언어" = "Langue";

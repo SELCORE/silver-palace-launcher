@@ -450,10 +450,12 @@ struct SettingsPanel: View {
             Section {
                 Toggle("게임 안 글자 입력 보정 (한글·일본어·중국어)", isOn: r.toggle("game_hangul"))
                 Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
+                Toggle("왼쪽 Option 키를 Alt로 쓰기", isOn: r.toggle("left_opt_alt"))
             } header: {
                 Text("입력")
             } footer: {
-                FoldNote(lines: ["게임에서 한글 같은 조합형 글자가 자모로 풀려 나오면 켜 두세요. 맥 입력기가 글자를 다 만든 뒤에 게임에 넘겨요."])
+                FoldNote(lines: ["게임에서 한글 같은 조합형 글자가 자모로 풀려 나오면 켜 두세요. 맥 입력기가 글자를 다 만든 뒤에 게임에 넘겨요.",
+                                 "Alt는 게임에서 마우스 커서를 보여 주는 키예요. 특수문자는 오른쪽 Option으로 입력할 수 있어요."])
             }
             Section {
                 LabeledContent("버튼 그림") {

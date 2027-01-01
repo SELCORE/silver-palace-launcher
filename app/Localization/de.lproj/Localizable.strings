@@ -139,6 +139,8 @@
 "런처 업데이트" = "Launcher-Updates";
 "입력" = "Eingabe";
 "왼쪽 Command 키를 Ctrl로 쓰기" = "Linke Befehlstaste als Strg verwenden";
+"왼쪽 Option 키를 Alt로 쓰기" = "Linke Wahltaste als Alt verwenden";
+"Alt는 게임에서 마우스 커서를 보여 주는 키예요. 특수문자는 오른쪽 Option으로 입력할 수 있어요." = "Alt zeigt im Spiel den Mauszeiger an. Sonderzeichen kannst du weiterhin mit der rechten Wahltaste eingeben.";
 "실험" = "Experimentell";
 "안티치트" = "Anti-Cheat";
 "언어" = "Sprache";
