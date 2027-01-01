@@ -67,14 +67,31 @@ jobs:
         with:
           path: ccache
           key: wine-mac-storm-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Storms
-        env:
-          WINEMSYNC: "1"
-        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
       - name: The 32-bit storm that hung once, again and again
-        if: always()
         env:
           WINEMSYNC: "1"
           STORM_ONLY: sp-memstorm 6 - 100 25
           STORM_PATIENCE: "50"
         run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 i686
+      - name: Numbers to put next to the ones of the released Wine (wine-mac-mem)
+        if: always()
+        env:
+          WINEMSYNC: "1"
+          WINEDEBUG: "-all"
+          WINEDLLOVERRIDES: mscoree,mshtml=
+          WINEPREFIX: ${{ github.workspace }}/numbers
+        run: |
+          wine="$RUNNER_TEMP/wine/bin/wine"; export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/wine/lib:/usr/lib"
+          "$wine" wineboot -i; "$RUNNER_TEMP/wine/bin/wineserver" -w || true
+          for t in "bigfree 1024 4" "standstill 512 2" "audiolate 5 4" "manyblocks 64000"; do
+            read -r name args <<< "$t"; echo "== $name"
+            x86_64-w64-mingw32-gcc -O2 -static -o "$name.exe" "runtime/test/sp-$name.c" -lpsapi -lavrt -lole32
+            # shellcheck disable=SC2086
+            "$wine" "$name.exe" $args || true
+          done
+          "$RUNNER_TEMP/wine/bin/wineserver" -k || true
+      - name: Storms
+        if: always()
+        env:
+          WINEMSYNC: "1"
+        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
