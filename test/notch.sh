@@ -84,9 +84,9 @@ fresh; fn 'notch_begin; echo notch_fit=0 > "$SILVER_HOME/settings.conf"; notch_b
 fresh; fn notch_begin; D=1800x1125@2 fn 'notch_begin; echo "$SILVER_DISPLAY $NOTCH_FULL"; notch_end; echo "$SILVER_DISPLAY"' > "$T/o"; ok "app started again below the notch: the whole size is not forgotten" "$(tr '\n' ' ' < "$T/o")" "1800x1125@2 1800x1169@2 1800x1169@2 "
 
 echo "== an old watcher ends while the next game starts"
-fresh; /bin/bash "$T/run.sh" 'export SILVER_DISPLAY=1800x1169@2; notch_begin; sleep 6' & sp=$!; sleep 3
+fresh; /bin/bash "$T/run.sh" 'export SILVER_DISPLAY=1800x1169@2; notch_begin; while [ ! -e "$T/started" ]; do sleep 0.3; done' & sp=$!; sleep 3
 fn "game_respawned() { return 1; }; seq() { echo 1; }; cmd_play_watch" >/dev/null; ok "the start's screen stays" "$(screen below)" below
-wait $sp; fn "game_respawned() { return 1; }; seq() { echo 1; }; cmd_play_watch" >/dev/null; ok "and goes back when no start is left" "$(screen full)" full
+: > "$T/started"; wait $sp; fn "game_respawned() { return 1; }; seq() { echo 1; }; cmd_play_watch" >/dev/null; ok "and goes back when no start is left" "$(screen full)" full
 
 echo "== broken on purpose"
 fresh; echo none > "$T/how"; alive wine; fn cmd_play >/dev/null; ok "no notch: nothing is closed" "$(screen full) $(cat "$T/quits" 2>/dev/null)" "full "
