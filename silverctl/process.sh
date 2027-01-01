@@ -17,8 +17,9 @@ res_exe() { # <이름>  앱에 함께 든 Windows 도우미 (앱 안에서는 �
 }
 spwin_exe() { res_exe spwin.exe; }
 # ‘실행기 보기’ 표시 파일 경로도 넘겨요: 사용자가 실행기를 보는 중이면 spwin이 숨기지 않아요 (확인과 숨기기 사이에 누른 경우도)
-spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+spwin() { local e; e="$(spwin_exe)" || return 2; SPWIN_SHOW_FLAG="$(winpath "$SHOW_FLAG")" w "$e" "$@" 2>/dev/null | LC_ALL=C tr -d '\r'; return "${PIPESTATUS[0]}"; }
 GAME_PAT="$EXE_AT"'SilverPalaceClient(-Win64-Shipping)?\.exe'
+GAME_WINDOW_PAT="$EXE_AT"'SilverPalaceClient-Win64-Shipping\.exe'; GAME_STARTER_PAT="$EXE_AT"'SilverPalaceClient\.exe'
 # 한 번에 찾기: pgrep 한 번이 맥에서 12ms쯤이라, 몇 초마다 도는 status와 download-status는 처음에 proc_snap으로 게임,
 # 공식 실행기, 이 런처의 wineserver를 한 번에 찾아 두고, game_up, launcher_pids, launcher_up, wine_running, procs_named가
 # 그걸 봐요. 찾아 둔 건 1~2초만 믿어요 (SECONDS: 이 스크립트가 켜진 뒤 흐른 초). 그래서 오래 도는 명령과, 무언가를
@@ -124,13 +125,13 @@ wine_orphans_clear() {
 pid_file_alive() {
   local p
   [ -f "$1" ] || return 1
-  while read -r p || [ -n "$p" ]; do [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null && return 0; done < "$1" 2>/dev/null
+  while read -r p || [ -n "$p" ]; do [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null && return 0; done 2>/dev/null < "$1"
   return 1
 }
 game_pid() { # 게임 창을 가진 프로세스 (Shipping exe, 없으면 맨 위 exe)
-  local p
-  p="$(pgrep -f "$EXE_AT"'SilverPalaceClient-Win64-Shipping\.exe' 2>/dev/null | head -1 || true)"
-  [ -n "$p" ] || p="$(pgrep -f "$EXE_AT"'SilverPalaceClient\.exe' 2>/dev/null | head -1 || true)"
+  local p=""
+  read -r p < <(exec pgrep -f "$GAME_WINDOW_PAT" 2>/dev/null) || true
+  [ -n "$p" ] || read -r p < <(exec pgrep -f "$GAME_STARTER_PAT" 2>/dev/null) || true
   echo "$p"
 }
 # 게임 프로세스가 뜬 지 몇 초 됐나요 (없으면 0). ps의 etime은 [[일-]시:]분:초예요.

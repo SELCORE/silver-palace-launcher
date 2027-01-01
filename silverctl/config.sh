@@ -4,7 +4,7 @@
 # 베타 앱(Beta Silver Palace Launcher.app, build-app.sh CHANNEL=beta)은 이 스크립트 옆에 channel 파일(beta)이 있어요.
 # 정식 앱과 섞이지 않게 데이터 폴더도 따로 쓰고(처음 켤 때 정식 앱 폴더를 APFS로 복제해요, beta_home_seed), 베타 파일(앱 업데이트와
 # 베타 Wine)은 GitHub이 아니라 비공개 베타 서버(beta/worker.js, Cloudflare R2)에서 베타 코드를 보여 주고 받아요 (beta_*).
-CHANNEL=""; if [ -f "$SELF_DIR/channel" ]; then IFS= read -r CHANNEL < "$SELF_DIR/channel" 2>/dev/null || true; fi
+CHANNEL=""; if [ -f "$SELF_DIR/channel" ]; then IFS= read -r CHANNEL 2>/dev/null < "$SELF_DIR/channel" || true; fi
 [ "${CHANNEL//[^a-z]/}" = beta ] && CHANNEL=beta || CHANNEL=stable
 STABLE_HOME_NAME="Silver Palace Launcher"
 if [ "$CHANNEL" = beta ]; then APP_HOME_NAME="Beta Silver Palace Launcher"; else APP_HOME_NAME="$STABLE_HOME_NAME"; fi
@@ -54,6 +54,7 @@ D3DMETAL_RELEASES="
 METALFX_DEFAULT=1
 # 공식 PC 설치 파일: 공식 사이트(silverpalace.elementagames.com)의 PC 다운로드 단추와 같은 공개 주소예요. 늘 최신 설치
 # 파일로 넘겨줘요. 체크섬을 따로 내지 않아서, 받을 때 https, elementagames.com 주소, 크기, Windows 실행 파일 머리를 확인해요.
+OFFICIAL_SITE="https://silverpalace.elementagames.com/"
 INSTALLER_URL="https://hestore.elementagames.com/api/he/download?appId=sdk_launchen_prod&source=KHNpZ21vYnx8KQ&platform=global_prod"
 # 위 주소(hestore, 아시아에 있는 서버 하나)가 답하지 않을 때 쓰는 공식 CDN(EdgeOne)의 설치 파일 주소. 12/16에 위 주소가 넘겨준 곳이에요.
 # 공식 실행기는 깔린 뒤 스스로 업데이트해서, 이 파일이 조금 오래돼도 괜찮아요.

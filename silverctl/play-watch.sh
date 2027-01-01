@@ -8,37 +8,74 @@ watch_start() {
   SILVER_UI=0 nohup /bin/bash "$SELF" play-watch >/dev/null 2>&1 &
   return 0
 }
-play_session_close() { # 열린 판을 기록으로 옮겨요
+play_session_close() { # 열린 판을 기록으로 옮겨요. 못 적으면(디스크 가득) 열린 채로 두고 1: 다음에 play_close_stale이 다시 해요
   local s="" e=""
   [ -f "$PLAY_OPEN" ] || return 0
-  read -r s e < "$PLAY_OPEN" || true
-  if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; fi
-  rm -f "$PLAY_OPEN"
+  read -r s e 2>/dev/null < "$PLAY_OPEN" || true
+  if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$e" =~ ^[0-9]+$ ]] && [ "$e" -gt "$s" ]; then
+    { printf '%s %s\n' "$s" "$e" >> "$PLAY_LOG"; } 2>/dev/null || return 1
+  fi
+  rm -f "$PLAY_OPEN" 2>/dev/null
 }
 play_close_stale() { # 감시꾼 없이 열려 있는 판: 게임이 돌면 감시꾼을 다시 붙이고, 아니면 닫아요
-  game_mode_stale   # 판이 이미 닫혔어도 봐요
+  local st gs=0
+  game_mode_stale; notch_stale   # 판이 이미 닫혔어도 봐요
   [ -f "$PLAY_OPEN" ] || return 0
   watch_alive && return 0
   if game_up; then watch_start; else
-    ( st="$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null)"
-      gs=0; [ ! -f "$GPUSTALL_FLAG" ] || gs=1
-      gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
+    st="$(awk '{print $1; exit}' "$PLAY_OPEN" 2>/dev/null || true)"   # 판을 닫기 전에 읽어 둬요: 뒤에서 읽으면 그새 파일이 없어져요
+    [ ! -f "$GPUSTALL_FLAG" ] || gs=1
+    if ! play_session_close; then return 0; fi   # 지금은 아무것도 못 적어요. 앱의 상태 확인까지 멈추지 않게 다음에 해요
+    ( gpu_crash_scan "$st" "$(metalfx_active && echo 1 || echo 0)" "$(metal4_active && echo 1 || echo 0)"; crash_scan "$st"; session_verdict "$st" "$gs"
       rm -f "$GPUSTALL_FLAG" ) >/dev/null 2>&1 &
-    play_session_close; rm -f "$HUNG_FLAG" "$SHADER_PREP"; gpu_live_stop; game_mode_force_end
+    rm -f "$HUNG_FLAG" "$SHADER_PREP"; gpu_live_stop; game_mode_force_end
   fi
   return 0
 }
-game_log() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것
-  local d f t bt=0 best=""
-  for d in "$(game_dir)/SilverPalace/Saved/Logs" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Logs; do
+game_log_read() { # 게임(언리얼)이 쓰는 로그 가운데 가장 최근 것을 REPLY에. 감시꾼이 3초마다 봐서 프로그램을 띄우지 않아요
+  local d f best=""
+  game_dir_read
+  for d in "$REPLY/SilverPalace/Saved/Logs" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved/Logs; do
     [ -d "$d" ] || continue
     for f in "$d"/*.log; do
       [ -f "$f" ] || continue
-      t="$(stat -f%m "$f" 2>/dev/null || echo 0)"
-      if [ "$t" -gt "$bt" ]; then bt=$t; best="$f"; fi
+      if [ -z "$best" ] || [ "$f" -nt "$best" ]; then best="$f"; fi
     done
   done
-  echo "$best"
+  REPLY="$best"
+}
+game_log() { local REPLY; game_log_read; echo "$REPLY"; }
+# 감시꾼이 3초마다 보는 것을 한 번에: 게임 프로세스, 게임 로그가 조용해진 지 몇 초, macOS가 남긴 GPU 오류 줄 (Swift 판: core/Watching.swift)
+look_pid=""; look_log=""; look_quiet=""; look_fault=0; look_ignored=0; look_bytes=0
+watch_look() { # <지금>
+  local CORE_FACTS="" REPLY l now="$1" gpu=0
+  if [ -f "$GPU_LIVE" ] && [ -f "$GPU_LIVE_PID" ]; then gpu=1; fi
+  if core_on; then
+    core_fact window_pattern "$GAME_WINDOW_PAT"; core_fact starter_pattern "$GAME_STARTER_PAT"
+    core_fact now "$now"; core_fact gpu_live "$gpu"; game_dir_read; core_fact game_folder "$REPLY"
+  fi
+  look_pid=""; look_log=""; look_quiet=""; look_gpu_none
+  while IFS= read -r l; do
+    case "$l" in
+      pid=*) look_pid="${l#*=}" ;; log=*) look_log="${l#*=}" ;; log_quiet=*) look_quiet="${l#*=}" ;;
+      gpu_fault=*) look_fault="${l#*=}" ;; gpu_ignored=*) look_ignored="${l#*=}" ;; gpu_bytes=*) look_bytes="${l#*=}" ;;
+    esac
+  done < <(core_answer watch-look watch_look_lines)
+}
+look_gpu_none() { look_fault=0; look_ignored=0; look_bytes=0; }
+watch_look_lines() {
+  local REPLY lg t="" n=0 fault=0 size=0
+  echo "pid=$(game_pid)"
+  game_log_read; lg="$REPLY"; if [ -n "$lg" ]; then t=$(( now - $(stat -f%m "$lg" 2>/dev/null || echo 0) )); fi
+  echo "log=$lg"; echo "log_quiet=$t"
+  if [ "$gpu" = 1 ]; then
+    if LC_ALL=C grep -aqE '\[D3DMetal[]:]|SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null; then   # 거의 늘 없어요: 있을 때만 따로 세요
+      if LC_ALL=C grep -aq '\[D3DMetal[]:]' "$GPU_LIVE" 2>/dev/null; then fault=1; fi
+      n="$(LC_ALL=C grep -ac 'SubmissionsIgnored' "$GPU_LIVE" 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    fi
+    size="$(file_size "$GPU_LIVE")"
+  fi
+  echo "gpu_fault=$fault"; echo "gpu_ignored=$n"; echo "gpu_bytes=$size"
 }
 hang_mark() { # <pid> <cpu> <게임 로그>
   local f; mkdir -p "$LOG_DIR" "$PLAY_DIR"
@@ -51,30 +88,39 @@ hang_mark() { # <pid> <cpu> <게임 로그>
   } 2>/dev/null | redact > "$f"
   echo "$(date +%s) $f" > "$HUNG_FLAG"
 }
+play_open_mark() { write_from "$PLAY_OPEN" echo "$start $now" || missed "write down that the game is open"; }   # cmd_play_watch의 start, now. 못 적으면 앞의 것이 남아요
 cmd_play_watch() {
   local sp="" pw lt=0 lhl="" loff=0 lfr=-1
-  local i now start="" seen="" hb=0 pid cpu lg t quiet low=0 hung=0 hung_at=0 fp bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
+  local i now start="" seen="" hb=0 pid="" cpu lg t quiet low=0 hung=0 hung_at=0 bg=0 want armed mc=0 wc=0 wp="" w0 mfx mtl4
   local inc_done=0 warm=0 k
   local shp=0 slong=0 sk0=0 skb=0 sgrow=0 sq=() gstall=0
   local pt=0 pcs="" wt="" hl="" hoff=0 hfr=-1 ph cs mb hud sz fa fl gm rec glp="" upd=0
-  local mlow=0
+  local memw=""   # 노는 동안 볼 메모리 표시: low, big, 빈칸이면 안 봐요. 한 판에 하나만이라 알림이 겹치지 않아요
+  local fz_seen fz_still fz_last fz_n fz_file fz_job frozen=0 REPLY
   gls_first=""; gls_n=0   # gpu_live_check
-  live_mb="-"; mem_low_n=0   # live_sample, mem_low_check
+  live_mb="-"; live_fps="-"; mem_low_n=0; mem_big_n=0   # live_sample, mem_low_check, mem_big_check
+  # 무엇이 안 돼도 게임이 꺼질 때까지 남아요: 한 줄 못 적었다고(디스크 가득) 멈추면 게임이 멈춘 걸 아무도 못 보고 플레이 시간도 사라져요
+  set +e
   mkdir -p "$PLAY_DIR"
-  if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
-  echo $$ > "$WATCH_PID"
+  while :; do
+    if watch_alive && [ "$(cat "$WATCH_PID")" != "$$" ]; then return 0; fi
+    if write_from "$WATCH_PID" echo $$; then break; fi
+    # 이름을 못 적으면 감시꾼이 여럿 붙을 수 있어서 적힐 때까지 기다려요. 열린 판이 있으면 앱의 상태 확인이 곧 다시 불러요
+    if [ -f "$PLAY_OPEN" ] || ! game_up; then return 0; fi
+    sleep 3
+  done
   # 공식 실행기를 거치면 게임 창이 뜨기까지 몇 분 걸려요
   for i in $(seq 120); do game_up && break; sleep 3; done
-  if ! game_up; then play_session_close; rm -f "$WATCH_PID"; return 0; fi
+  if ! game_up; then play_session_close; notch_watch_end; rm -f "$WATCH_PID"; return 0; fi
   now="$(date +%s)"
   [ -f "$PLAY_OPEN" ] && read -r start seen < "$PLAY_OPEN" || true
   [[ "$start" =~ ^[0-9]+$ ]] || start=$now
-  echo "$start $now" > "$PLAY_OPEN"; hb=$now
-  rm -f "$HUNG_FLAG"
+  play_open_mark; hb=$now
+  rm -f "$HUNG_FLAG"; freeze_begin
   if warm_running; then warm=1; fi   # 셰이더 미리 데우기 판: 플레이 시간과 FPS 기록에 넣지 않아요
   mtl4="$(metal4_active && echo 1 || echo 0)"
-  rm -f "$GPUSTALL_FLAG" "$MEMLOW_FLAG"; : > "$GPU_LIVE"
-  if [ $warm = 0 ] && mem_low_watched; then mlow=1; fi
+  rm -f "$GPUSTALL_FLAG" "$MEMLOW_FLAG" "$MEMBIG_FLAG"; : > "$GPU_LIVE"
+  if [ $warm = 0 ]; then if mem_low_watched; then memw=low; else memw=big; fi; fi
   gpu_log_marks || true
   mfx="$(metalfx_active && echo 1 || echo 0)"   # 게임은 켤 때의 환경 값을 써요: 판 중간에 설정을 바꿔도 이 값이에요
   # armed: 1 지켜봐요, 0 물러났어요 (0.4.3부터 메모리 감시는 늘 켜져 있어요. 끌 이유가 없어서 스위치를 뺐어요)
@@ -87,25 +133,27 @@ cmd_play_watch() {
   sensors_start
   keep_awake_on -d   # 컨트롤러로만 놀 때 화면 보호기나 화면 꺼짐이 끼어들지 않게 (게임이 꺼지면 이 감시꾼과 함께 끝나요)
   if [ "$(setting game_mode_force)" = 1 ]; then game_mode_force_begin; fi
-  while game_up || game_respawned; do
+  while [ -n "$pid" ] || game_up || game_respawned; do   # 방금 본 게임은 3초 뒤에 다시 봐요. 안 보이면 여기서 한 번 더 확인해요
     sleep 3
-    now="$(date +%s)"
+    t="$(date +%s)"; watch_look "$t"; pid="$look_pid"; [ -n "$pid" ] || continue
+    now=$t   # 판의 끝은 게임을 마지막으로 본 때예요
     if [ $((now - hb)) -ge 30 ]; then
-      echo "$start $now" > "$PLAY_OPEN"; hb=$now
+      play_open_mark; hb=$now
       # 숨긴 공식 실행기는 게임 창이 뜨고 곧 꺼요 (launcher-close-soon). 여기서는 30초마다 다시 봐서, 게임 창이 늦게
       # 떴거나 그 뒤에 새로 뜬 실행기도 끄거나, 끄지 않는 설정이면 백그라운드 우선순위로 낮춰요. 게임은 창이 뜬 뒤에는
       # 실행기 없이도 계속 돌아요.
       want="$(launcher_after_game)"
       if [ $want = 1 ] || [ $bg = 1 ]; then launcher_bg $want; bg=$want; fi
     fi
-    pid="$(game_pid)"; [ -n "$pid" ] || continue
     # 게임 프로세스가 바뀌면(공식 실행기가 다시 띄운 경우) 그 pid로 다시 받아요
     if [ "$pid" != "$glp" ]; then
       # 앞 프로세스가 없어졌으면 게임이 스스로 다시 켜진 거예요 (맨 위 exe에서 Shipping exe로 바뀐 거면 둘 다 살아 있어요).
       # 앞 게임의 멈춤 표시와 기준값을 새 게임에 쓰지 않아요
       if [ -n "$glp" ] && ! kill -0 "$glp" 2>/dev/null; then
         [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
-        pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"
+        if [ $fz_still != 0 ] || [ -n "$fz_file" ]; then freeze_over "the game restarted itself"; fi
+        fz_seen=0; hud_rebase; lfr=-1; hfr=-1
+        pcs=""; low=0; hung=0; rm -f "$HUNG_FLAG" "$GPUSTALL_FLAG"; : > "$GPU_LIVE"; look_gpu_none
         play_restart_note "game restarted itself (pid $glp -> $pid)"
       fi
       gpu_live_start "$pid"; glp="$pid"; gls_first=""; gls_n=0
@@ -115,7 +163,8 @@ cmd_play_watch() {
       lt=$now
       if [ -z "$lhl" ]; then lhl="$(hud_log_now)"; [ -z "$lhl" ] || loff="$(file_size "$lhl")"; fi   # 처음에는 기준만 잡아요
       live_sample "$pid"
-      if [ $mlow = 1 ] && [ -f "$GAMEWIN_FLAG" ] && mem_low_check "$now" "$live_mb"; then mlow=0; fi
+      if [ $warm = 0 ]; then freeze_step "$now" "$pid" "$live_fps"; fi
+      if [ -n "$memw" ] && [ -f "$GAMEWIN_FLAG" ] && "mem_${memw}_check" "$now" "$live_mb"; then memw=""; fi
       # 셰이더 준비 판: 저장분 크기를 재요. 지난 1분(여섯 번)의 크기를 sq에 두고, 창이 뜨고 2분 뒤부터 1분 동안 거의 안 커졌으면 잦아든 거예요
       if [ $shp = 1 ]; then
         skb="$(shader_kb)"; sq+=("$skb"); [ ${#sq[@]} -le 7 ] || sq=("${sq[@]:1}")
@@ -140,19 +189,23 @@ cmd_play_watch() {
         wc=$now; ( if gamewin_now; then : > "$GAMEWIN_FLAG"; fi ) & wp=$!
       fi
     fi
-    cpu="$(ps -o %cpu= -p "$pid" 2>/dev/null | tr -d ' ' || true)"; cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
-    quiet=1; lg="$(game_log)"
-    if [ -n "$lg" ]; then t="$(stat -f%m "$lg" 2>/dev/null || echo 0)"; [ $((now - t)) -ge $HANG_QUIET ] || quiet=0; fi
-    fp="$(front_pid)"
+    # 멈췄는지는 싼 것부터 봐요: 게임 로그가 조용할 때만 CPU를 재고, CPU도 안 쓸 때만 맨 앞 앱을 물어봐요 (test/watch-cost.sh가 세요)
+    quiet=1; lg="$look_log"; if [ -n "$look_quiet" ] && [ "$look_quiet" -lt $HANG_QUIET ]; then quiet=0; fi
+    cpu=100
+    if [ $quiet = 1 ]; then
+      cpu=""; read -r cpu < <(exec ps -o %cpu= -p "$pid" 2>/dev/null) || true
+      cpu="${cpu%%.*}"; [[ "$cpu" =~ ^[0-9]+$ ]] || cpu=100
+    fi
     # 게임 창이 뒤에 있으면 일부러 쉬는 걸 수 있어서, 처음 멈춤은 게임이 맨 앞일 때만 세요
-    if [ "$cpu" -lt $HANG_CPU ] && [ $quiet = 1 ] && { [ $hung = 1 ] || [ "$fp" = "$pid" ]; }; then
+    if [ "$cpu" -lt $HANG_CPU ] && { [ $hung = 1 ] || [ "$(front_pid)" = "$pid" ]; }; then
       low=$((low + 1))
     else
-      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; fi
+      low=0; if [ $hung = 1 ]; then hung=0; rm -f "$HUNG_FLAG"; [ $fz_still != 0 ] || ! kill -0 "$pid" 2>/dev/null || freeze_over "the game went on"; fi   # 방금 꺼졌으면 CPU를 못 읽어서 여기로 와요
     fi
     if [ $hung = 0 ] && [ $low -ge $HANG_CHECKS ]; then
       hung=1; hung_at=$now; hang_mark "$pid" "$cpu" "$lg"
-      if [ $inc_done = 0 ]; then incident_capture hang & inc_done=1; fi
+      if [ -z "$fz_file" ]; then freeze_start hang "the game used almost no CPU and its log stood still" "$pid"; fi   # HUD 기록이 없는 판(안전 모드)
+      if [ $inc_done = 0 ]; then ( for ((i = 0; i < FREEZE_LIMIT; i++)); do freeze_busy || break; sleep 1; done; incident_capture hang ) & inc_done=1; fi
     fi
     # 1분마다 성능 한 줄 (perf-series). 처음에는 기준값만 잡아요: CPU 시간, 실행기 로그의 지금 끝
     if [ "$rec" != full ]; then
@@ -171,12 +224,12 @@ cmd_play_watch() {
         t="$(hud_log_now)"; if [ "$t" != "$hl" ]; then hl="$t"; hoff=0; fi
         if [ -n "$hl" ]; then
           sz="$(file_size "$hl")"; [ "$sz" -ge "$hoff" ] || hoff=0
-          hud="$(hud_fps "$hl" $(( hoff > 8192 ? hoff - 8192 : 0 )) "$hfr")"; hoff=$sz
+          hud_from_read "$hl" "$hoff" "$sz"; hud="$(hud_fps "$hl" "$REPLY" "$hfr")"; hoff=$sz
         fi
       fi
       read -r fa fl gm t <<< "$hud"; if [[ "$t" =~ ^-?[0-9]+$ ]]; then hfr=$t; fi
       pw="$(sensors_since "$pt")"
-      echo "$(( (now - w0) / 60 )) $(date +%H:%M) $ph $([ "$fp" = "$pid" ] && echo y || echo n) ${mb:-0} $(( (cs - pcs) * 100 / (now - pt) )) $fa $fl $gm $pw" >> "$PERF_SERIES"
+      echo "$(( (now - w0) / 60 )) $(date +%H:%M) $ph $([ "$(front_pid)" = "$pid" ] && echo y || echo n) ${mb:-0} $(( (cs - pcs) * 100 / (now - pt) )) $fa $fl $gm $pw" >> "$PERF_SERIES"
       pcs="$cs"; pt=$now
     fi
     if [ $hung = 1 ] && [ "$(setting auto_quit)" = 1 ] && [ $((now - hung_at)) -ge $HANG_QUIT_AFTER ]; then
@@ -186,12 +239,13 @@ cmd_play_watch() {
     fi
   done
   game_mode_force_end   # 판을 닫기 전에 먼저 돌려놔요 (판을 닫은 뒤에 끊기면 아무도 안 돌려놨어요)
+  notch_watch_end
   if [ -n "$sp" ]; then kill "$sp" 2>/dev/null || true; fi
   if game_patching $(( $(date +%s) - now + UPDATE_LAST )); then upd=1; fi   # 받은 직후에 꺼졌나요 (아래 검사들이 시간을 써서 지금 봐요)
   rm -f "$LIVE_FILE" "$SHADER_PREP"
   [ ! -f "$GPUSTALL_FLAG" ] || gstall=1
   if [ $warm = 1 ]; then rm -f "$PLAY_OPEN"; else
-    echo "$start $now" > "$PLAY_OPEN"; play_session_close   # 다시 뜨는지 기다린 시간은 플레이 시간에 넣지 않아요
+    play_open_mark; play_session_close || missed "write down the play time"   # 다시 뜨는지 기다린 시간은 플레이 시간에 넣지 않아요
     fps_history_add
     session_stats_add || true
     # 창까지 켜고 3분 넘게 논 판은 셰이더를 만들어 둔 걸로 봐요 (다음 판은 안내하지 않아요)
@@ -200,9 +254,11 @@ cmd_play_watch() {
     if [ -f "$GAMEWIN_FLAG" ] && [ $(( $(date +%s) - start )) -ge 180 ]; then shader_warm_mark 2>/dev/null || true; fi
   fi
   gpu_live_stop
-  rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG"
+  [ -z "$fz_file" ] || frozen=1
+  rm -f "$HUNG_FLAG" "$GAMEWIN_FLAG" "$GPUSTALL_FLAG" "$FREEZE_STILL"
   if [ $bg = 1 ]; then launcher_bg 0; fi
   rm -f "$WATCH_PID"
+  freeze_end   # 여기부터는 다음 판의 감시꾼이 이미 붙었을 수 있어요: 뜨는 중인 기록을 1분까지 기다리는 동안 새 판이 감시 없이 돌지 않게
   gpu_crash_scan "$start" "$mfx" "$mtl4" wait || true
   crash_scan "$start" wait || true
   if [ $warm = 0 ]; then session_verdict "$start" "$gstall" || true; fi
@@ -210,10 +266,11 @@ cmd_play_watch() {
   # 판 중간에 이미 떴으면(화면 멈춤, 멈춤 감지) 또 뜨지 않아요.
   if [ $inc_done = 0 ]; then
     k=""
-    if flag_since "$GPUCRASH_FLAG" "$start"; then k=gpu-crash
+    if flag_since "$GPUCRASH_FLAG" "$start"; then k="gpu-crash"
     elif flag_since "$CRASH_FLAG" "$start"; then k=crash
     elif flag_since "$AUTOQUIT_FLAG" "$start"; then k=hang-quit
-    elif flag_since "$MEMQUIT_FLAG" "$start"; then k=memory; fi
+    elif flag_since "$MEMQUIT_FLAG" "$start"; then k=memory
+    elif [ $frozen = 1 ]; then k=freeze; fi
     if [ -n "$k" ]; then incident_capture "$k"; fi
   fi
   if [ $warm = 0 ] && [ $upd = 1 ]; then update_restart_maybe "$start" || true; fi
@@ -240,7 +297,16 @@ game_saved_dirs() {
   for d in "$(game_dir)/SilverPalace/Saved" "$DRIVE_C"/users/*/AppData/Local/SilverPalace/Saved; do [ -d "$d" ] && echo "$d"; done
   return 0
 }
+update_answer() { # <명령> <셸 판 함수>  yes=1이면 0. core/Watching.swift
+  [ "$(core_answer "$1" "$2")" = yes=1 ]
+}
+update_facts() { CORE_FACTS=""; if core_on; then core_fact now "$(date +%s)"; core_fact game_folder "$(game_dir)"; fi; }
 game_patching() { # <초>  그 안에 게임이 받은 업데이트 파일이 있어요
+  local CORE_FACTS within="$1"
+  update_facts; core_fact within "$within"; update_answer game-patching game_patching_lines
+}
+game_patching_lines() { if game_patching_look "$within"; then echo yes=1; else echo yes=0; fi; }
+game_patching_look() {
   local s d
   while IFS= read -r s; do
     for d in PersistentDownloadDir StartupDownloadDir Paks; do
@@ -252,9 +318,14 @@ game_patching() { # <초>  그 안에 게임이 받은 업데이트 파일이 �
 # 지금 켜져 있는 게임의 버전 확인이 끝났고 받은 업데이트도 없나요? 그래야 공식 실행기를 꺼도 돼요.
 # 확인이 끝나면 게임이 Version.txt를 새로 써요 (켜고 40~70초 뒤, 받을 게 있으면 받기 시작할 때도 써서 20초 더 지켜봐요).
 update_settled() {
-  local age s v f=0; age="$(game_age)"
+  local CORE_FACTS age; age="$(game_age)"
   [ "$age" -gt 0 ] || return 1
-  if game_patching "$(( age < UPDATE_QUIET ? age : UPDATE_QUIET ))"; then return 1; fi
+  update_facts; core_fact age "$age"; core_fact quiet "$UPDATE_QUIET"; update_answer update-settled update_settled_lines
+}
+update_settled_lines() { if update_settled_look; then echo yes=1; else echo yes=0; fi; }
+update_settled_look() {
+  local s v f=0
+  if game_patching_look "$(( age < UPDATE_QUIET ? age : UPDATE_QUIET ))"; then return 1; fi
   [ "$age" -lt "$UPDATE_QUIET" ] || return 0
   while IFS= read -r s; do
     v="$s/Version/Version.txt"; [ -f "$v" ] || continue

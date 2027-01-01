@@ -91,7 +91,7 @@ Abas do dia a dia:
 
 Abas **Para solução de problemas** (normalmente não precisa mexer):
 
-- **Avançado**: Modo para Macs mais fracos, fechar automaticamente jogo travado, log de diagnóstico, reparar launcher, relatar problema, verificação, Wine (padrão/leve), procurar o jogo, cache de shaders, variáveis de ambiente e proxy, início do jogo e launcher oficial, Modo de Jogo do macOS, limite de memória gráfica em Macs de 16 GB, apagar logs automaticamente, desinstalar
+- **Avançado**: fechar automaticamente jogo travado, log de diagnóstico, reparar launcher, relatar problema, verificação, Wine (padrão/leve), procurar o jogo, cache de shaders, variáveis de ambiente e proxy, início do jogo e launcher oficial, Modo de Jogo do macOS, limite de memória gráfica em Macs de 16 GB, apagar logs automaticamente, desinstalar
 - **Experimental**: recursos pouco testados ou que podem levar a banimento da conta: compatibilidade tpshell, Metal 4, ray tracing, geração de quadros FSR via MetalFX, Wine arm64 (sem Rosetta), troca de conta. Só ative se souber o que eles fazem.
 
 ## Recursos úteis
@@ -123,6 +123,6 @@ O launcher procura uma versão nova ao abrir e a cada 30 minutos. Com **Ajustes 
 - Se a tela do jogo estiver preta ou parecer travada, clique na janela do jogo para trazê-la para a frente. Coberta por outras janelas, ela para de desenhar.
 - **Avançado > Verificação > Verificar tudo** verifica Wine, ambiente Windows, arquivos do jogo, espaço livre, launcher oficial e conexão com a internet sem mudar nada, e mostra um botão de correção quando dá.
 - Se não resolver, tente **Avançado > Reparar launcher**. Ele fecha os processos do Wine que sobraram e arruma de novo o Wine, o ambiente Windows e os arquivos gráficos (sem mexer nos arquivos do jogo).
-- Se o jogo travar em cenas ou os gráficos aparecerem quebrados, ligue **Avançado > Modo para Macs mais fracos**.
+- Se o jogo travar em cenas ou os gráficos aparecerem quebrados, ligue **Gráficos > Modo de desempenho > Máquinas modestas**.
 - Se ainda não funcionar, envie por **Relatar um problema…** um relatório em inglês, sem dados pessoais, como issue no GitHub. A descrição pode ser em português. Se estiver tudo funcionando, conte pra gente com **Funciona: compartilhar os resultados do meu Mac**.
 - Perguntas frequentes: [FAQ](FAQ.pt-BR.md). Detalhes técnicos (linha de comando, build, runtime do Wine): [README em inglês](../README.md).

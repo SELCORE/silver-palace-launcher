@@ -91,7 +91,7 @@ Tabs für den Alltag:
 
 Tabs **Zur Fehlerbehebung** (normalerweise musst du hier nichts ändern):
 
-- **Erweitert**: Low-Spec-Modus, eingefrorenes Spiel automatisch beenden, Diagnoseprotokoll, Launcher reparieren, Problem melden, Prüfung, Wine (Standard/Low-Spec), Spiel suchen, Shader-Cache, Umgebungsvariablen und Proxy, Spielstart und offizieller Launcher, macOS-Spielmodus, Grafikspeicher-Limit auf 16-GB-Macs, automatisches Löschen von Logs, Launcher deinstallieren
+- **Erweitert**: eingefrorenes Spiel automatisch beenden, Diagnoseprotokoll, Launcher reparieren, Problem melden, Prüfung, Wine (Standard/Low-Spec), Spiel suchen, Shader-Cache, Umgebungsvariablen und Proxy, Spielstart und offizieller Launcher, macOS-Spielmodus, Grafikspeicher-Limit auf 16-GB-Macs, automatisches Löschen von Logs, Launcher deinstallieren
 - **Experimentell**: Funktionen, die kaum getestet sind oder zu einer Kontosperre führen können: tpshell-Kompatibilität, Metal 4, Raytracing, FSR-Frame-Generation über MetalFX, arm64-Wine (ohne Rosetta), Kontowechsel. Schalte sie nur ein, wenn du weißt, was sie tun.
 
 ## Praktische Funktionen
@@ -123,6 +123,6 @@ Beim Start und alle 30 Minuten sucht der Launcher nach einer neuen Version. Ist 
 - Ist der Spielbildschirm schwarz oder wirkt eingefroren, klick auf das Spielfenster, um es nach vorne zu holen. Verdeckt von anderen Fenstern hört das Spiel auf zu zeichnen.
 - **Erweitert > Prüfung > Alles prüfen** prüft Wine, Windows-Umgebung, Spieldateien, freien Speicher, offiziellen Launcher und Internetverbindung, ohne etwas zu ändern, und bietet einen Reparaturknopf an, wo es einen gibt.
 - Hilft das nicht, probier **Erweitert > Launcher reparieren**. Das beendet übrig gebliebene Wine-Prozesse und richtet Wine, Windows-Umgebung und Grafikdateien neu ein (Spieldateien bleiben unberührt).
-- Hängt das Spiel in Zwischensequenzen oder ist die Grafik kaputt, schalte **Erweitert > Low-Spec-Modus** ein.
+- Hängt das Spiel in Zwischensequenzen oder ist die Grafik kaputt, schalte **Grafik > Leistungsmodus > Schwache Hardware** ein.
 - Sonst schick über **Problem melden …** einen englischen Bericht ohne persönliche Daten als GitHub-Issue. Die Beschreibung kannst du auf Deutsch schreiben. Wenn alles läuft, sag es uns mit **Läuft: Ergebnisse meines Macs teilen**.
 - Häufige Fragen: [FAQ](FAQ.de.md). Technische Details (Befehlszeile, Build, Wine-Runtime): [englische README](../README.md).

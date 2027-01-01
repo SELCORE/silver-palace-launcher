@@ -167,11 +167,15 @@ struct SetupModePicker: View {
                     }
                     Toggle("MetalFX 업스케일러 (DLSS)", isOn: r.toggle("metalfx"))
                         .disabled((r.settings["engine"] ?? "d3dmetal") != "d3dmetal")
-                    Picker("게임 그래픽", selection: r.binding("start_preset", quiet: true)) {
-                        Text("게임 기본").tag(""); Text("조용히").tag("quiet"); Text("균형").tag("balanced"); Text("성능").tag("performance")
+                    // 아직 아무것도 고르지 않았으면 게임이 정한 그래픽으로 켜져요
+                    Picker("성능 설정", selection: Binding(get: { r.perf?.mode }, set: { r.setPerf($0, quiet: true) })) {
+                        if r.perf?.mode == nil || r.game.isEmpty { Text(r.perf?.ownMix == nil ? "게임 기본" : "직접").tag(PerfMode?.none) }
+                        ForEach(PerfMode.allCases, id: \.self) { Text(verbatim: $0.name).tag(PerfMode?.some($0)) }
                     }
-                    Text("게임을 한 번 켠 뒤 그다음 게임시작부터 적용돼요.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if let m = r.perf?.mode { Text(m.note).font(.caption).foregroundStyle(.secondary) }
+                    if r.perf?.isPending == true {
+                        Text("게임을 한 번 켠 뒤 그다음 게임시작부터 적용돼요.").font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("Retina 해상도 (선명하지만 더 무거워요)", isOn: r.toggle("retina"))
                 }
                 Section("게임할 때") {
@@ -183,21 +187,14 @@ struct SetupModePicker: View {
                 Section("입력") {
                     Toggle("게임 안 글자 입력 보정 (한글·일본어·중국어)", isOn: r.toggle("game_hangul"))
                     Toggle("왼쪽 Command 키를 Ctrl로 쓰기", isOn: r.toggle("left_cmd_ctrl"))
+                    Toggle("왼쪽 Option 키를 Alt로 쓰기", isOn: r.toggle("left_opt_alt"))
                     Picker("버튼 그림", selection: r.binding("pad_icons", quiet: true)) {
                         Text("게임 기본").tag("game"); Text(verbatim: "PlayStation").tag("ps"); Text(verbatim: "Xbox").tag("xbox")
                     }
                 }
                 // 고급: 접어 둬요. 권장값 그대로 두면 되는 것, 문제가 있을 때만 바꾸는 것
                 Section(isExpanded: $showAdvanced) {
-                    Picker("Wine 종류", selection: Binding(get: { r.status["runtime_flavor"] ?? r.settings["runtime_flavor"] ?? "standard" },
-                                                      set: { v in
-                        // Wine이 이미 깔려 있으면 그 자리에서 바꿔 끼우고, 아직이면 설정만 바꿔서 처음 준비할 때 그 판을 받아요
-                        if r.wineReady { r.setRuntimeFlavor(v) } else { r.status["runtime_flavor"] = v; r.binding("runtime_flavor", quiet: true).wrappedValue = v }
-                    })) {
-                        Text("기본").tag("standard"); Text("저사양").tag("lite")
-                    }
                     Toggle("Metal HUD (FPS와 GPU 시간 표시)", isOn: r.toggle("metal_hud"))
-                    Toggle("배터리일 때는 ‘조용히’로 켜기", isOn: r.toggle("power_preset"))
                     Toggle("게임하는 동안 macOS 게임 모드 켜기", isOn: r.toggle("game_mode_force"))
                         .disabled(r.settings["game_mode_tool"] != "1")
                     Toggle("게임 창이 뜨면 공식 실행기 끄기", isOn: r.toggle("launcher_close"))
@@ -216,6 +213,7 @@ struct SetupModePicker: View {
                 }
             }
             .formStyle(.grouped).toggleStyle(.switch).controlSize(.small)
+            .onAppear { r.loadPerf() }
             .scrollContentBackground(.hidden)
             .foregroundStyle(Color(nsColor: .labelColor))
             .frame(height: 280)   // 창 안에 들어가게: 아래에 단추와 사용권 줄이 있어요 (test/first-setup.sh가 재요)
@@ -321,7 +319,7 @@ struct MacCheckSummary: View {
             case "raytracing": return String(localized: "레이 트레이싱")
             case "fsr_metalfx": return String(localized: "FSR 프레임 생성을 MetalFX로 (실험)")
             case "env_vars": return String(localized: "직접 넣은 환경 변수")
-            case "low_spec": return String(localized: "저사양 호환")
+            case "low_spec": return PerfMode.low.name
             default: return String(k)
             }
         }
@@ -329,16 +327,9 @@ struct MacCheckSummary: View {
     }
     static func recLine(_ m: [String: String]) -> String {
         var items: [String] = []
-        switch m["rec_preset"] {
-        case "quiet": items.append(String(localized: "게임 그래픽 ‘조용히’"))
-        case "balanced": items.append(String(localized: "게임 그래픽 ‘균형’"))
-        case "performance": items.append(String(localized: "게임 그래픽 ‘성능’"))
-        default: break
-        }
+        if let mode = PerfMode(rawValue: m["rec_perf"] ?? "") { items.append(String(localized: "성능 설정 ‘\(mode.name)’")) }
         items.append(m["rec_retina"] == "1" ? String(localized: "Retina 켬") : String(localized: "Retina 끔"))
         if m["rec_vram_cap"] == "1" { items.append(String(localized: "그래픽 메모리 상한")) }
-        if m["rec_runtime_flavor"] == "lite" { items.append(String(localized: "저사양 Wine")) }
-        if m["rec_power_preset"] == "1" { items.append(String(localized: "배터리일 때 ‘조용히’")) }
         if let f = m["rec_bg_fps"] { items.append(String(localized: "안 보일 때 \(f) FPS")) }
         return String(localized: "추천: \(items.joined(separator: ", "))")
     }
@@ -356,8 +347,9 @@ struct MacCheckSheet: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 게임 그래픽 프리셋(게임이 꺼져 있을 때, 바꾸기 전 설정은 백업), Retina, 그래픽 메모리 상한, 배터리 설정, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성, 직접 넣은 환경 변수와 저사양 호환은 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요.")
+            Text("칩, 메모리, GPU 코어 수와 팬이 있는지 보고 어울리는 값을 골라요. 넣으면 성능 설정(게임 그래픽은 게임이 꺼져 있을 때 바꾸고 전 설정은 백업해요), Retina, 그래픽 메모리 상한, 안 보일 때 FPS가 바뀌어요. 레이 트레이싱, FSR 프레임 생성과 직접 넣은 환경 변수는 꺼요. 엔진, DirectX, MetalFX, 프록시와 tpshell은 그대로 둬요.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if r.macSpec["rec_perf"] == "low" { Text("이 맥에는 저사양을 추천해서 MetalFX도 꺼요. 성능 설정에서 전 설정으로 돌아갈 수 있어요.").font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let env = r.settings["env_vars"], !env.isEmpty {   // 지우면 되돌릴 수 없어서 복사해 둘 수 있게 보여 줘요
                 Text("지워질 환경 변수 (필요하면 복사해 두세요)").font(.system(size: 12)).foregroundStyle(Ink.waiting)
                 Text(verbatim: env).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
@@ -368,7 +360,7 @@ struct MacCheckSheet: View {
                 Button("닫기") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("추천 설정 넣기") { r.applyMacCheck(); dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(r.macSpec.isEmpty || r.busy || r.gameRunning)
+                    .disabled(r.macSpec.isEmpty || r.perfBlocked(PerfMode(rawValue: r.macSpec["rec_perf"] ?? "")))
             }
         }
         .padding(20)

@@ -67,6 +67,8 @@ enum PollGateTest {
         ok("at rest it is slower, slowest with the window closed",
            restOpen.download > active.download && restOpen.status > active.status
                && restClosed.download > restOpen.download && restClosed.status > restOpen.status)
+        let playing = PollPace(atRest: false, windowOpen: true, playing: true)
+        ok("while playing: the download seldom, the status as often as before", playing.download == 15 && playing.status == active.status)
         ok("the timer is as fast as the fastest pace", PollPace.tick <= active.download)
         ok("a lost run is given more time than the slowest pace", PollGate.lostAfter > restClosed.status)
 

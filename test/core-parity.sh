@@ -116,7 +116,7 @@ damage() { # <round>
     my ($seed, $now, $home) = @ARGV; srand($seed);
     my @w = ($now, $now - 3, $now - 20, $now - 45, $now - 500, $now - 4000, $now - 90000, $now - 86400 * 13, $now - 86400 * 15, 0, 1, 1, 0, 60, 118, 45.5, "-", "-1", "007", "ok", "bad", "building", "settled",
              "gpu", "raytracing", "x", "1.", ".5", "1.2.3", "12abc", "1e3", "a=b", "\xed\x95\x9c", "\xff\xfe", "\$(id)", "*", "%s", "\\n");
-    my @files = qw(open hung gpu-stall auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends shader-prep live sessions.log fps-history);
+    my @files = qw(open hung gpu-stall auto-quit mem-quit mem-low mem-big gpu-crash gpu-hangs crash crash-cause bad-ends shader-prep live sessions.log fps-history);
     my $line = sub { my $n = int(rand(10)); my $s = join((rand() < .9 ? " " : "\t"), map { $w[int(rand(@w))] } 1 .. $n); $s = " $s" if rand() < .05; $s .= " " if rand() < .05; $s .= "\r" if rand() < .03; $s };
     my $good = sub { my ($f) = @_; my $t = $w[int(rand(8))];
       return "$t building 1000 " . int(rand(500)) . " -5 1" if $f eq "shader-prep"; return "$t 118 3500 71 65" if $f eq "live";
@@ -130,8 +130,11 @@ damage() { # <round>
       open(my $o, ">", "$home/$f") or die; print $o $s; close $o;
     }' "$1" "$(date +%s)" "$H"
 }
-home; for f in open auto-quit mem-quit mem-low gpu-crash gpu-hangs crash crash-cause bad-ends sessions.log fps-history; do printf '%s 5 \xff\xfe 3\n\xff\n%s %s 60\n' "$((NOW - 9000))" "$((NOW - 8000))" "$((NOW - 7000))" > "$P/$f"; done; cp "$P/crash" "$H/.safe-result"; same "bytes that are not text in every record"
+home; for f in open auto-quit mem-quit mem-low mem-big gpu-crash gpu-hangs crash crash-cause bad-ends sessions.log fps-history; do printf '%s 5 \xff\xfe 3\n\xff\n%s %s 60\n' "$((NOW - 9000))" "$((NOW - 8000))" "$((NOW - 7000))" > "$P/$f"; done; cp "$P/crash" "$H/.safe-result"; same "bytes that are not text in every record"
 SILVER_CORE=shell /bin/bash "$CTL" status > "$T/out" 2>/dev/null; if grep -aq '^playtime_total=[1-9]' "$T/out"; then good; else bad "playtime is gone when one record is damaged"; fi
+# a record that was cut off before its line end, and the next one written right behind it
+home; for f in open gpu-hangs crash-cause bad-ends sessions.log; do printf '%s%s gpu 1\n' "$((NOW - 40))" "$((NOW - 20))" > "$P/$f"; done; printf '%s %s%s\n' "$((NOW - 40))" "$((NOW - 30))" "$((NOW - 20))" >> "$P/sessions.log"; same "two times that ran together"
+SILVER_CORE=shell /bin/bash "$CTL" status > "$T/out" 2>/dev/null; if grep -aqx 'bad_ends=' "$T/out" && grep -aqx 'gpu_hangs=' "$T/out" && grep -aqx 'playtime_total=0' "$T/out"; then good; else bad "two times that ran together are taken for one"; fi
 echo "== damaged record files, nothing running (SEED=$SEED)"
 home; for ((i = 0; i < ROUNDS / 2; i++)); do damage $((SEED + i)); same "damage $((SEED + i))"; done
 if [ "${QUIET:-0}" != 1 ]; then
@@ -174,7 +177,9 @@ seen 10 -50000000 10; dsame "grown" downloading; seen 10 9000000 10; dsame "shru
 seen 3 0 20; dsame "still for 20 s" downloading; seen 3 0 45; dsame "still for 45 s" paused; seen 3 0 -500; dsame "a change in the future" downloading
 part a.zip.002 300; part b.zip.x; part .c.zip.9 0; part d.zip.zip.0; mkdir -p "$D/Downloading/1.0.0.0_1.0.1.0/in/a.zip.7" "$D/Downloading/z_9"; part "1.0.0.0_1.0.1.0/in/패치 1.zip.12" 123456
 ln "$D/Downloading/a.zip.001" "$D/Downloading/second.zip.3"; ln -s "$H" "$D/Downloading/l_1"; ln -s a.zip.001 "$D/Downloading/l.zip.5"; : > "$D/Downloading/0_file"; dsame "parts, a patch folder, links" downloading
-[ "$(sed -n 's/^parts=//p;s/^target=//p' "$T/out" | tr '\n' ' ')" = "6 1.0.1.0 " ] && good || bad "parts and target: $(grep -E '^(parts|target)' "$T/out" | tr '\n' ' ')"
+[ "$(sed -n 's/^parts=//p;s/^from=//p;s/^target=//p' "$T/out" | tr '\n' ' ')" = "6 1.0.0.0 1.0.1.0 " ] && good || bad "parts and versions: $(grep -E '^(parts|from|target)' "$T/out" | tr '\n' ' ')"
+for n in "1.0.1.0_1.0.1.0" _1.0.1.0 1.0.0.0_ "a b_c_d" "패치_1" '$(id)_*'; do dhome; mkdir -p "$D/Downloading/$n"; dsame "version folder '$n'" downloading
+  [ "$(grep -E '^(from|target)=' "$T/out")" = "from=${n%%_*}"$'\n'"target=${n#*_}" ] && good || bad "versions of '$n': $(grep -E '^(from|target)' "$T/out" | tr '\n' ' ')"; done
 : > "$H/.launcher-shown"; echo "failed 3" > "$H/cache/game-update.result"; printf 'dl_hours=1-7\ndl_limit=5\n' > "$H/settings.conf"; dsame "limits, launcher shown, last result" downloading
 rm -rf "$D/Downloading"; mkdir "$T/elsewhere"; echo x > "$T/elsewhere/a.zip.1"; ln -s "$T/elsewhere" "$D/Downloading"; rm "$S"; dsame "the download folder is a link" downloading
 dhome; part a; for b in '' x '1 2' "0 0 0" "089 0899 08" "5 5 5 5" "-1 5 5" "9999999999999 1 1" "1 9999999999999999999 1" '$(id) 1 1' "$(date +%s) 5 5 "; do printf '%s\n' "$b" > "$S"; files_same "sample '$b'"; same "sample '$b'" download-status; done
@@ -291,7 +296,7 @@ nothing 1
 last 1
 game_mode_tool 1
 V
-for k in metal_hud left_cmd_ctrl metalfx game_hangul auto_quit tpshell launcher_bg launcher_close launcher_warm mem_guard metal4 vram_cap raytracing fsr_metalfx accounts pad_sdl display_auto rec_mode rec_hud; do keep $k 1; keep $k yes; done
+for k in metal_hud left_cmd_ctrl left_opt_alt metalfx game_hangul auto_quit tpshell launcher_bg launcher_close launcher_warm mem_guard metal4 vram_cap raytracing fsr_metalfx accounts pad_sdl display_auto rec_mode rec_hud notch_fit; do keep $k 1; keep $k yes; done
 keep extra_args $'a\nengine=dxmt'; keep env_vars $'A=1\nDYLD_INSERT_LIBRARIES=x'; keep extra_args $'a\037b\rc'
 for m in shell only; do
   cp -p "$T/set.start" "$H/settings.conf"; SILVER_CORE=$m /bin/bash "$CTL" set extra_args $'x\nengine=dxmt' >/dev/null 2>&1

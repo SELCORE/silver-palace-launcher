@@ -7,9 +7,11 @@ MEM_AWK='function mb(v,   u, n) { gsub(/[+-]/, "", v); u = substr(v, length(v));
   return n }'
 # "<Wine 전체 MB> <게임 MB> <프로세스 수> <게임 스레드 수>"를 찍어요 (스레드 수는 게임 프로세스 가운데 가장 큰 값, 모르면 0). top 한 번으로 재고, top이 답하지 않으면 RSS 합으로 대신해요 (적게 잡혀요).
 wine_mem_sample() { # [pid …]
-  local pids="$*" args=() p gp out=""
+  local pids="$*" args=() p gp out="" CORE_FACTS=""
   for p in $pids; do args+=(-pid "$p"); done
   [ ${#args[@]} -gt 0 ] || { echo "0 0 0 0"; return 0; }
+  # Swift 판(core/MemoryUse.swift)은 top 없이 같은 값을 바로 읽어요. top은 "11G"처럼 반올림해서 둘이 조금 달라요: 견주지 않아요
+  if core_on; then core_fact game_pattern "$GAME_PAT"; core_fact pids "${pids//$'\n'/ }"; if core_do memory-use; then return 0; fi; fi
   gp=" $(pgrep -f "$GAME_PAT" 2>/dev/null | tr '\n' ' ' || true)"
   out="$(timed 10 top -l 1 "${args[@]}" -stats pid,mem,threads 2>/dev/null | awk -v gp="$gp" "$MEM_AWK"'
     f && NF >= 2 { m = mb($2); t += m; c++; if (index(gp, " " $1 " ")) { g += m; if ($3 + 0 > th) th = $3 + 0 } }
@@ -57,12 +59,32 @@ MEM_LOW_CHECKS=3   # 이만큼 (LIVE_EVERY초마다) 이어지면
 mem_low_watched() { # 이 판을 볼까요: 상한이 도움이 될 수 있는데 꺼져 있는 판만
   [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64 && [ "$(setting vram_cap)" != 1 ] && vram_cap_fits
 }
+MAC_MB=""
+mac_mb_once() { [ -n "$MAC_MB" ] || MAC_MB="$(mac_memory_mb)"; }   # 감시꾼은 10초마다 봐요: 맥의 메모리는 안 바뀌니 한 번만 물어요
 mem_low_check() { # <지금> <게임 MB|->  0 = 표시를 남겼어요 (이 판은 그만 봐요). 이어진 횟수는 전역 mem_low_n
-  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( $(mac_memory_mb) / 2 )) ] && [ "$(mem_pressure)" -ge 2 ]; then
+  mac_mb_once
+  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( MAC_MB / 2 )) ] && [ "$(mem_pressure)" -ge 2 ]; then
     mem_low_n=$((mem_low_n + 1))
   else mem_low_n=0; fi
   [ "$mem_low_n" -ge $MEM_LOW_CHECKS ] || return 1
-  write_from "$MEMLOW_FLAG" echo "$1 $2" 2>/dev/null || true
+  write_from "$MEMLOW_FLAG" echo "$1 $2" 2>/dev/null || missed "note that the memory ran low"
+}
+# 노는 동안 게임 하나가 너무 커졌나요. 24GB 맥의 기록(12/30, 네 판 6.5시간, D3DMetal)에서 불러오기가 아닌 0.4~0.9초 멈춤은 거의
+# 게임이 17.3GB를 넘은 뒤에만 나왔고, 게임을 껐다 켜면 메모리가 줄어요. 앱이 한 번 알려요. 맥 메모리의 71%면 24GB에서 17GB예요.
+# 메모리가 다른 맥과 DXMT, arm64는 재 본 적이 없어서, 거기서는 메모리 압박도 '주의' 이상일 때만 세요.
+MEM_BIG_PCT=71
+MEM_BIG_CHECKS=6   # 이만큼 (LIVE_EVERY초마다) 이어지면. 불러올 때 잠깐 커졌다가 4~5GB씩 줄기도 해요
+mem_big_measured() { # 이 숫자를 잰 것과 같은 맥인가요
+  local mac; mac="$(mac_memory_mb)"
+  [ "$mac" -ge 20480 ] && [ "$mac" -le 28672 ] && [ "$(engine_current)" = d3dmetal ] && ! runtime_arm64
+}
+mem_big_check() { # <지금> <게임 MB|->  0 = 표시를 남겼어요 (이 판은 그만 봐요). 이어진 횟수는 전역 mem_big_n
+  mac_mb_once
+  if [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge $(( MAC_MB * MEM_BIG_PCT / 100 )) ] && { mem_big_measured || [ "$(mem_pressure)" -ge 2 ]; }; then
+    mem_big_n=$((mem_big_n + 1))
+  else mem_big_n=0; fi
+  [ "$mem_big_n" -ge $MEM_BIG_CHECKS ] || return 1
+  write_from "$MEMBIG_FLAG" echo "$1 $2" 2>/dev/null || missed "note that the game got very big"
 }
 # 그 뒤에 메모리 지킴이가 게임을 껐나요
 mem_quit_since() { # <epoch 초>

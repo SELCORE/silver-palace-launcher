@@ -24,6 +24,8 @@ jobs:
           git ls-files -z '*.sh' .githooks | xargs -0 shellcheck -S warning
       - name: Translations
         run: python3 app/Localization/check-strings.py
+      - name: Every setting still has its row, and the FAQ sends people to the right tab
+        run: python3 test/settings-rows.py --selftest && python3 test/settings-rows.py
       - name: Commit authors and messages
         if: github.event_name == 'push'
         env:
@@ -39,13 +41,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [arm64-shader-store, beta-merge, broken-tools, core-parity, find-game, first-install, game-lang, game-mode, game-settings, hotfix-restart, licenses, mem-low, parts, play-guards, poll-cost, recommended, report-values, runtime-break, setup-break, start-follow, update-apply, update-back, who-is-the-game, wine-orphans, wine-recovery]
+        test: [alt-key, arm64-shader-store, beta-merge, broken-files, broken-tools, core-parity, crash-cause, find-game, first-install, freeze, game-lang, game-mode, game-settings, hidden-errors, hotfix-restart, licenses, mem-low, notch, pad-check, parts, perf-mode, play-guards, play-numbers, poll-cost, recommended, report-values, runtime-break, settings-code, setup-break, snapshots, start-follow, update-all, update-apply, update-back, update-wine, watching, watch-cost, watch-full, who-is-the-game, wine-orphans, wine-recovery]
     steps:
       - uses: actions/checkout@v4
-      - name: strace (poll-cost counts the processes a command starts with it, wine-recovery and game-settings kill at a file command)
-        if: contains(fromJSON('["poll-cost", "wine-recovery", "game-settings"]'), matrix.test)
+      - name: strace (poll-cost and watch-cost count the processes with it, wine-recovery, game-settings and snapshots kill at a file command)
+        if: contains(fromJSON('["poll-cost", "watch-cost", "wine-recovery", "game-settings", "snapshots"]'), matrix.test)
         run: command -v strace || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
       - run: ./test/${{ matrix.test }}.sh
+      - name: hotfix-restart once more, with the Swift side looking at the game
+        if: ${{ !cancelled() && matrix.test == 'hotfix-restart' }}
+        run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/hotfix-restart.sh
+      - name: the watcher once more, with the Swift side looking at the game
+        if: ${{ !cancelled() && (matrix.test == 'watch-cost' || matrix.test == 'watch-full' || matrix.test == 'broken-files') }}
+        run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/${{ matrix.test }}.sh
       - name: runtime-break once more, with the Swift side changing Wine
         if: ${{ !cancelled() && matrix.test == 'wine-recovery' }}
         run: ./build-core.sh build/silvercore && CORE_FILE="$PWD/build/silvercore" ./test/runtime-break.sh
@@ -63,9 +71,24 @@ jobs:
       - name: Both sides clean up a cut off change of Wine the same way (temp folders)
         if: ${{ !cancelled() }}
         run: STEP=5 ./test/wine-recovery.sh
+      - name: Both sides make, put back and clear snapshots the same way (temp folders)
+        if: ${{ !cancelled() }}
+        run: STEP=5 ROUNDS=10 ./test/snapshots.sh
       - name: Both sides set the same things in the game's own settings files (temp folders, made up files)
         if: ${{ !cancelled() }}
         run: ./test/game-settings.sh
+      - name: Both sides make and read settings codes the same way (good, broken and made up ones)
+        if: ${{ !cancelled() }}
+        run: ./test/settings-code.sh
+      - name: Both sides make the same numbers from the records of a game (made up and damaged ones)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=40 ./test/play-numbers.sh
+      - name: Both sides see the same when they watch a game (fake processes, made up logs)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=15 ./test/watching.sh
+      - name: Both sides find the same cause for a game that ended badly (made up records)
+        if: ${{ !cancelled() }}
+        run: ROUNDS=30 ./test/crash-cause.sh
       - name: Both sides follow a game start the same way (made up lines)
         if: ${{ !cancelled() }}
         run: ./test/start-follow.sh
@@ -92,12 +115,20 @@ jobs:
         run: ./test/parts.sh
       - name: Mac tools that fail or stop early, two writers at once (temp folders)
         run: ./test/broken-tools.sh
+      - name: The left Option key is Alt in the game, and only there (fake wine)
+        run: ./test/alt-key.sh
       - name: Break the self update on purpose (temp folders, fake github)
         if: ${{ !cancelled() }}
         run: ./test/self-update.sh 3
       - name: Break changing Wine and a launcher update that can't start (temp folders, fake wine, fake app). linux does every kill, here every 6th
         if: ${{ !cancelled() }}
         run: STEP=6 ./test/runtime-break.sh & a=$!; ./test/update-back.sh; b=$?; wait $a && exit $b
+      - name: An update closes leftover Wine by itself, a game only when the player said so (temp folders, fake wine, fake app)
+        if: ${{ !cancelled() }}
+        run: ./test/update-wine.sh
+      - name: The one update button goes on after the launcher replaced itself, and never twice (app/UpdateAll.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/update-all.sh
       - name: The app goes back by itself after two starts that never got ready (app/StartGuard.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/start-guard.sh
@@ -110,6 +141,9 @@ jobs:
       - name: Hotfix restart, the game has to come back after it updated itself (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/hotfix-restart.sh
+      - name: Nothing can be written in the middle of a game, the watcher has to stay (temp folders, fake game)
+        if: ${{ !cancelled() }}
+        run: ./test/watch-full.sh
       - name: Who counts as the game (fake processes with real command lines)
         if: ${{ !cancelled() }}
         run: ./test/who-is-the-game.sh
@@ -119,9 +153,24 @@ jobs:
       - name: What a problem report shows and hides, and the power numbers in it (made up values)
         if: ${{ !cancelled() }}
         run: ./test/report-values.sh
+      - name: The game below the notch, and the screen always goes back (fake switch, temp folders; the real one is only asked)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/notch.sh
+      - name: The game freezes, where it stands gets written down and the login key doesn't (temp folders, fake game; sample is the mac's own once)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/freeze.sh
       - name: The mac runs out of memory while playing, the notice comes once (temp folders, fake game)
         if: ${{ !cancelled() }}
         run: ./test/mem-low.sh
+      - name: Other apps that use a lot of memory, and when to say so (app/HeavyApps.swift, a fake app that holds 500 MB)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./test/heavy-apps.sh
+      - name: Which controllers are connected, and how (app/PadInfo.swift with made up hardware)
+        if: ${{ !cancelled() }}
+        run: ./test/pad-check.sh
       - name: The log's copy button never copies what it couldn't mask (app/LogCopy.swift with the real silverctl and broken ones)
         if: ${{ !cancelled() }}
         run: ./test/log-copy.sh
@@ -137,6 +186,9 @@ jobs:
       - name: Recommended settings really turn off ray tracing, fsr frame gen and own env vars (temp folders)
         if: ${{ !cancelled() }}
         run: ./test/recommended.sh
+      - name: One performance setting for graphics, battery, features and Wine, never changed before it is picked (temp folders)
+        if: ${{ !cancelled() }}
+        run: ./test/perf-mode.sh
       - name: Game Mode goes back to automatic after a play (temp folders, fake tool)
         if: ${{ !cancelled() }}
         run: ./test/game-mode.sh
@@ -152,12 +204,18 @@ jobs:
       - name: The app's gate in front of those commands, never two of the same at once (app/Poll.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/poll-gate.sh
+      - name: What silverctl prints reaches the app whole, also a short answer (app/ToolOutput.swift with a test program)
+        if: ${{ !cancelled() }}
+        run: ./test/tool-output.sh
       - name: Download speed and time left, no 0 MB/s between two bursts (app/Download.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/download-speed.sh
       - name: The links in the main window fit in every language (app/WrapRow.swift with a test program)
         if: ${{ !cancelled() }}
         run: ./test/wrap-row.sh
+      - name: Nothing that failed is taken for done, full disk or stuck Wine (temp folders, no wine)
+        if: ${{ !cancelled() }}
+        run: ./test/hidden-errors.sh
       - name: The Install button goes through everything, and on when a part breaks (temp folders, no wine, no network)
         if: ${{ !cancelled() }}
         run: ./test/first-install.sh

@@ -6,13 +6,23 @@ struct WrapRow: Layout {
     var spacing: CGFloat = 12, lineSpacing: CGFloat = 4
 
     /// Which views share a line. One that is wider than the room gets a line of its own.
-    static func lines(_ widths: [CGFloat], room: CGFloat, spacing: CGFloat) -> [Range<Int>] {
-        var out: [Range<Int>] = [], first = 0, used: CGFloat = 0
-        for (i, w) in widths.enumerated() {
-            if i > first, used + spacing + w > room + 0.5 { out.append(first..<i); first = i; used = w }
-            else { used += (i > first ? spacing : 0) + w }
+    /// They stay in order, unless letting a later one fill the end of a line saves a whole line.
+    static func lines(_ widths: [CGFloat], room: CGFloat, spacing: CGFloat) -> [[Int]] {
+        let ordered = fill(widths, room: room, spacing: spacing, skipping: false)
+        let packed = fill(widths, room: room, spacing: spacing, skipping: true)
+        return packed.count < ordered.count ? packed : ordered
+    }
+
+    private static func fill(_ widths: [CGFloat], room: CGFloat, spacing: CGFloat, skipping: Bool) -> [[Int]] {
+        var out: [[Int]] = [], left = Array(widths.indices)
+        while let first = left.first {
+            var line = [first], rest: [Int] = [], used = widths[first]
+            for i in left.dropFirst() {
+                if (skipping || rest.isEmpty) && used + spacing + widths[i] <= room + 0.5 { line.append(i); used += spacing + widths[i] }
+                else { rest.append(i) }
+            }
+            out.append(line); left = rest
         }
-        if first < widths.count { out.append(first..<widths.count) }
         return out
     }
 

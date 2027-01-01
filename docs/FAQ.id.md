@@ -2,7 +2,7 @@
 
 [English](FAQ.en.md) · [한국어](FAQ.ko.md) · [日本語](FAQ.ja.md) · [简体中文](FAQ.zh-Hans.md) · [繁體中文](FAQ.zh-Hant.md) · [ไทย](FAQ.th.md) · [Français](FAQ.fr.md) · [Deutsch](FAQ.de.md) · [Español](FAQ.es.md) · [Русский](FAQ.ru.md) · [Português (Brasil)](FAQ.pt-BR.md) · **Bahasa Indonesia**
 
-Cari sesuai masalahmu. Tiap jawaban berisi penyebab, cara memperbaiki, dan pengaturan yang dipakai (launcher 0.5.0). Buka pengaturan lewat tombol **Pengaturan** di layar utama atau ⌘,. Ada tujuh tab: **Umum**, **Grafis**, **Game**, dan **Ruang** untuk sehari-hari, lalu **Pemecahan masalah**, **Lanjutan**, dan **Eksperimental** untuk mengatasi masalah. Bingung mulai dari mana? Tekan **Pemecahan masalah > Perbaiki otomatis**, lalu **Periksa saja**. Kalau masih gagal, laporkan masalahnya atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
+Cari sesuai masalahmu. Tiap jawaban berisi penyebab, cara memperbaiki, dan pengaturan yang dipakai (launcher 0.5.0). Buka pengaturan lewat tombol **Pengaturan** di layar utama atau ⌘,. Ada tujuh tab: **Umum**, **Grafis**, **Game**, dan **Ruang** untuk sehari-hari, lalu **Pemecahan masalah**, **Lanjutan**, dan **Eksperimental** untuk mengatasi masalah. Pengaturan yang jarang dipakai dilipat jadi satu baris, klik untuk membukanya. Bingung mulai dari mana? Tekan **Pemecahan masalah > Perbaiki otomatis**, lalu **Periksa saja**. Kalau masih gagal, laporkan masalahnya atau tanya di [Discord](https://discord.gg/y9mxJv2ctT).
 
 - [Sebelum mulai](#sebelum-mulai) (9)
 - [Instalasi dan unduhan](#instalasi-dan-unduhan) (18)
@@ -35,7 +35,7 @@ Untuk memperkecil risiko, jangan sentuh tab **Eksperimental**. Ray tracing, Meta
 
 - **Chip**: hanya Apple Silicon (M1 atau lebih baru). Mac Intel tidak bisa.
 - **macOS**: disarankan 27. Dari 26.6 ke atas game juga sudah terbukti bisa dibuka. Di 26.2 dan 15.5 jendela game tidak pernah muncul. Untuk 26.3 sampai 26.5 belum ada laporan. Launcher-nya sendiri bisa dibuka mulai macOS 14.
-- **Memori**: minimal 16 GB. Dengan 8 GB game ini sulit dimainkan: di M2 8 GB, ada yang hanya mendapat sekitar 1 sampai 10 FPS, padahal **Mode spesifikasi rendah** sudah aktif dan grafis paling rendah.
+- **Memori**: minimal 16 GB. Dengan 8 GB game ini sulit dimainkan: di M2 8 GB, ada yang hanya mendapat sekitar 1 sampai 10 FPS, padahal **Spesifikasi rendah** sudah aktif dan grafis paling rendah.
 - **Ruang kosong**: sekitar 124 GB untuk unduhan pertama, ditambah beberapa GB untuk Wine dan lingkungan Windows.
 - **Rosetta 2**: wajib.
 
@@ -199,7 +199,7 @@ Ruang kosong salah dibaca untuk lokasi di disk eksternal. Sudah diperbaiki di Si
 Launcher kehilangan lokasi game. Sebelum mengunduh ulang, coba berurutan. ([#11](https://github.com/SELCORE/silver-palace-launcher/issues/11))
 
 - Kalau memakai disk eksternal, pastikan sudah terhubung
-- Tekan **Lanjutan > Mencari game > Cari lagi** (selama launcher terbuka, ia juga mencari sendiri tiap 30 detik)
+- Tekan **Game > Mencari game > Cari lagi** (selama launcher terbuka, ia juga mencari sendiri tiap 30 detik)
 - Di tempat yang sama, pilih program game dengan **Pilih file eksekusi secara manual**
 - Kalau folder game ada di tempat lain, pakai **Game > Impor folder game…**
 
@@ -225,11 +225,11 @@ Kalau tetap gagal, unduh dmg sendiri dan ganti aplikasi di folder Aplikasi. Game
 
 ### 30. Versi baru bermasalah. Bisa kembali?
 
-Bisa, versi sebelum pembaruan disimpan. Tekan tombol kembali di bagian pembaruan launcher pada tab **Umum**. Kalau belum pernah memperbarui lewat aplikasi, tombolnya tidak ada. Setelah itu, laporkan apa yang salah supaya bisa diperbaiki.
+Bisa, versi sebelum pembaruan disimpan. Tekan tombol dengan nomor versinya di **Pemecahan masalah > Kembali ke versi sebelumnya**. Kalau belum pernah memperbarui lewat aplikasi, tombolnya tidak ada. Setelah itu, laporkan apa yang salah supaya bisa diperbaiki.
 
 ### 31. Bagaimana patch game dipasang?
 
-Tekan **Main**. Launcher resmi mencari patch dan mengunduhnya. Setelah selesai, tekan **Main** lagi. Untuk memeriksa lebih dulu, tekan **Periksa pembaruan game** di layar utama.
+Tekan **Main**. Launcher resmi mencari patch dan mengunduhnya. Setelah selesai, tekan **Main** lagi. Untuk memeriksa lebih dulu, tekan **Perbarui semua** di layar utama.
 
 Kalau **Lanjutan > Mulai game dan launcher resmi > Periksa patch game otomatis** menyala (bawaan), ia juga memeriksa dan mengunduh tiap 6 jam selama jendela tertutup, launcher ada di bar menu, dan Mac tersambung ke daya.
 
@@ -302,7 +302,7 @@ Penyebab pastinya masih kami cari.
 ### 44. Game tertutup tak lama setelah dibuka
 
 - Perbarui launcher ke 0.4.6 atau lebih baru. Dulu ray tracing bisa tetap menyala di pengaturan game walau sudah dimatikan di launcher, dan game mati dalam satu menit. Itu sudah diperbaiki.
-- Nyalakan **Pemecahan masalah > Mode spesifikasi rendah** dan coba lagi. Kalau berhasil, penyebabnya pengaturan grafis.
+- Pilih **Spesifikasi rendah** di **Grafis > Mode performa** dan coba lagi. Kalau berhasil, penyebabnya pengaturan grafis.
 - Kalau pernah mengisi sesuatu di **Lanjutan > Variabel lingkungan**, kosongkan.
 - Kalau masih tertutup, laporkan segera setelahnya. Data sesi terakhir akan ikut di laporan.
 
@@ -412,19 +412,20 @@ Coba satu per satu, mulai dari yang paling berpengaruh.
 - Main beberapa kali lagi. Awalnya lambat karena shader sedang dibuat.
 - Matikan **Grafis > Layar > Resolusi Retina (lebih tajam tetapi lebih berat)**
 - Pakai upscaler di game (DLSS, TSR, FSR) dengan kualitas Seimbang atau Performa
-- Tekan **Seimbang** atau **Senyap** di **Grafis > Grafis game**
+- Tekan **Seimbang** atau **Senyap** di **Grafis > Mode performa**
 - Turunkan kabut volumetrik, pencahayaan, dan bayangan di game
 - Colokkan daya, matikan mode daya rendah, dan tutup aplikasi berat seperti browser
 
 ### 63. Apa yang diubah tombol Senyap, Seimbang, dan Performa?
 
-Hanya batas FPS dan tingkat kualitas di file pengaturan game. Resolusi, anti-aliasing, dan frame generation tidak berubah.
+Tiga yang pertama hanya mengubah batas FPS dan tingkat kualitas di file pengaturan game. Resolusi, anti-aliasing, dan frame generation tidak berubah. **Spesifikasi rendah** juga mematikan fitur berat seperti MetalFX dan ray tracing.
 
 - **Senyap**: 60 FPS, kualitas rendah. Bagus untuk kipas dan baterai.
-- **Seimbang**: 60 FPS, kualitas sedang
-- **Performa**: 120 FPS, kualitas tinggi
+- **Seimbang**: 60 FPS, kualitas sedang. Pindah ke ‘Senyap’ saat dibuka dengan baterai.
+- **Performa**: 120 FPS, kualitas tinggi. Pindah ke ‘Senyap’ saat dibuka dengan baterai.
+- **Spesifikasi rendah**: 60 FPS, kualitas rendah. Fitur berat dimatikan dan memakai Wine spek rendah.
 
-Kalau tombolnya abu-abu, game sedang berjalan atau file pengaturannya belum ada. Buka game sekali, tutup, lalu coba lagi. Pengaturan lama dicadangkan, dan **Kembalikan** di bawahnya mengembalikannya.
+Kalau tombolnya abu-abu, game sedang berjalan. Tutup dulu lalu tekan lagi. Kalau game belum pernah dibuka, grafisnya berlaku mulai pembukaan kedua. Pengaturan game yang lama dicadangkan, dan **Kembalikan** di bawahnya mengembalikannya. Kalau kamu mengubah satu per satu dan tidak cocok dengan keempatnya, tidak ada tombol yang menyala dan baris di bawahnya menyebutkan apa yang berbeda.
 
 ### 64. Bagaimana melihat FPS?
 
@@ -475,7 +476,7 @@ Setelah membeku, menunggu tidak membantu. Pakai **Paksa keluar**.
 
 ### 72. Cutscene macet atau gambarnya rusak
 
-Nyalakan dulu **Pemecahan masalah > Mode spesifikasi rendah**. Satu tombol ini mematikan Metal 4, MetalFX, ray tracing, dan frame generation FSR, mengurangi memori grafis, mengatur grafis game ke **Senyap**, dan memilih Wine ringan. Kalau dimatikan, pengaturan lamamu kembali.
+Pilih dulu **Spesifikasi rendah** di **Grafis > Mode performa**. Sekali tekan, Metal 4, MetalFX, ray tracing, dan frame generation FSR dimatikan, memori grafis dikurangi, grafis game diatur seperti **Senyap**, dan Wine ringan dipakai. **Kembali ke pengaturan sebelum ‘Spesifikasi rendah’** mengembalikan pengaturan lamamu.
 
 Kalau membaik, nyalakan lagi satu per satu untuk menemukan penyebabnya.
 
@@ -491,7 +492,7 @@ Matikan **Resolusi Retina (lebih tajam tetapi lebih berat)**. Kalau skala layar 
 
 ### 75. Notch MacBook menutupi bagian atas game
 
-Layar penuh juga memakai area di samping notch. Launcher belum punya pengaturan supaya gambar hanya di bawahnya. Kalau mengganggu, pakai mode jendela di game.
+Layar penuh juga memakai area di samping notch. Nyalakan **Grafis > Layar > Tampilkan game di bawah notch** di pengaturan lalu buka ulang game. Bagian di samping notch tetap hitam selama bermain, dan layar kembali seperti semula saat game ditutup. Tombol ini hanya muncul di Mac yang punya notch.
 
 ### 76. Bisa memakai ray tracing?
 
@@ -595,13 +596,13 @@ Di pengaturan game. Launcher tidak mengubah suara. Kalau memilih suara baru, gam
 
 Itu normal saat game memakai seluruh GPU, tapi bisa dikurangi banyak. Di Mac pengembang, kipas menjadi tenang setelah FPS dibatasi 60, frame generation dimatikan, dan mode energi diatur ke Otomatis.
 
-- Tekan **Senyap** di **Grafis > Grafis game**, atau atur batas FPS game ke 60
+- Tekan **Senyap** di **Grafis > Mode performa**, atau atur batas FPS game ke 60
 - Di **Pengaturan Sistem > Baterai**, ganti mode energi dari daya tinggi ke Otomatis
 - Biarkan **Lanjutan > Mulai game dan launcher resmi > Tutup launcher resmi setelah jendela game muncul** menyala. Kalau tidak, launcher resmi terus memakai satu inti CPU
 
 ### 96. Ingin main lebih lama dengan baterai
 
-Nyalakan **Grafis > Grafis game > Pakai ‘Senyap’ saat memakai baterai**. Kalau dibuka dengan baterai, ia memakai 60 FPS dan kualitas rendah, dan kalau dibuka saat dicolok, pengaturanmu kembali. Mencabut daya di tengah permainan tidak langsung mengubah apa pun. Meredupkan layar juga membantu.
+Nyalakan **Grafis > Mode performa > Pakai ‘Senyap’ saat memakai baterai**. Kalau dibuka dengan baterai, ia memakai 60 FPS dan kualitas rendah, dan kalau dibuka saat dicolok, pengaturanmu kembali. Mencabut daya di tengah permainan tidak langsung mengubah apa pun. Meredupkan layar juga membantu.
 
 ### 97. Memori 16 GB atau kurang, dan tersendat atau tertutup
 
@@ -610,7 +611,7 @@ Nyalakan **Grafis > Grafis game > Pakai ‘Senyap’ saat memakai baterai**. Kal
 - Turunkan kualitas tekstur di game
 - Matikan **Resolusi Retina (lebih tajam tetapi lebih berat)**
 
-Untuk melakukan semuanya sekaligus, nyalakan **Pemecahan masalah > Mode spesifikasi rendah**.
+Untuk melakukan semuanya sekaligus, pilih **Spesifikasi rendah** di **Grafis > Mode performa**.
 
 ### 98. Makin lama main makin lambat
 
@@ -622,7 +623,7 @@ Laporan berisi memori, CPU, dan FPS per menit dari sesi terakhir, jadi laporan y
 
 ### 99. Apa bedanya Wine ringan?
 
-Bagian yang hampir tidak dipakai game dihilangkan. Pilih di **Lanjutan** > Wine > **Jenis**. Unduhannya sekitar 56 MB (yang standar sekitar 295 MB) dan menghemat sekitar 1 GB disk. FPS tidak naik. Kalau bermasalah, kembali ke **Standar** kapan saja. Game dan login tetap ada.
+Bagian yang hampir tidak dipakai game dihilangkan. Pilih di **Grafis > Mode performa > Pilih sendiri-sendiri > Jenis Wine**. Unduhannya sekitar 56 MB (yang standar sekitar 295 MB) dan menghemat sekitar 1 GB disk. FPS tidak naik. Kalau bermasalah, kembali ke **Standar** kapan saja. Game dan login tetap ada.
 
 ### 100. Perlukah Mode Game macOS dinyalakan?
 

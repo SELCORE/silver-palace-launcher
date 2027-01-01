@@ -91,7 +91,7 @@ Onglets de tous les jours :
 
 Onglets **Pour le dépannage** (inutile d’y toucher d’habitude) :
 
-- **Avancé** : Mode basse config, fermeture auto d’un jeu figé, journal de diagnostic, réparer le lanceur, signaler un problème, vérification, Wine (standard/léger), recherche du jeu, cache de shaders, variables d’environnement et proxy, démarrage du jeu et lanceur officiel, mode Jeu de macOS, limite de mémoire graphique sur Mac 16 Go, suppression auto des journaux, désinstallation
+- **Avancé** : fermeture auto d’un jeu figé, journal de diagnostic, réparer le lanceur, signaler un problème, vérification, Wine (standard/léger), recherche du jeu, cache de shaders, variables d’environnement et proxy, démarrage du jeu et lanceur officiel, mode Jeu de macOS, limite de mémoire graphique sur Mac 16 Go, suppression auto des journaux, désinstallation
 - **Expérimental** : fonctions peu testées ou qui peuvent faire bannir le compte : compatibilité tpshell, Metal 4, ray tracing, génération d’images FSR via MetalFX, Wine arm64 (sans Rosetta), changement de compte. Ne les activez que si vous savez ce qu’elles font.
 
 ## Fonctions pratiques
@@ -123,6 +123,6 @@ Le lanceur cherche une nouvelle version au démarrage puis toutes les 30 minutes
 - Si l’écran du jeu est noir ou semble figé, cliquez sur la fenêtre du jeu pour la mettre au premier plan. Cachée derrière d’autres fenêtres, elle arrête de s’afficher.
 - **Avancé > Bilan > Tout vérifier** vérifie Wine, l’environnement Windows, les fichiers du jeu, l’espace libre, le lanceur officiel et la connexion Internet sans rien changer, et propose un bouton de correction quand c’est possible.
 - Si ça ne suffit pas, essayez **Avancé > Réparer le lanceur**. Il ferme les processus Wine restants et remet en place Wine, l’environnement Windows et les fichiers graphiques (sans toucher aux fichiers du jeu).
-- Si le jeu se fige dans une cinématique ou si l’image est corrompue, essayez **Avancé > Mode basse config**.
+- Si le jeu se fige dans une cinématique ou si l’image est corrompue, essayez **Graphismes > Mode de performances > Configuration modeste**.
 - Sinon, envoyez via **Signaler un problème…** un rapport en anglais, sans données personnelles, sous forme d’issue GitHub. Vous pouvez écrire la description en français. Si tout marche, dites-le avec **Ça marche : partager les résultats de mon Mac**.
 - Questions fréquentes : [FAQ](FAQ.fr.md). Détails techniques (ligne de commande, compilation, runtime Wine) : [README en anglais](../README.md).

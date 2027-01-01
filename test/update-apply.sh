@@ -77,8 +77,29 @@ touch "$G/SilverPalaceClient.exe"; mv "$D/home/cache" "$D/cache2"; ln -s "$D/cac
 old; echo "0 0" > "$M"; for i in $(seq 12); do s > "$D/p$i" & done; for j in $(jobs -p | tail -12); do wait "$j"; done
 ok "12 checks at once agree" "$(cat "$D"/p* | sort -u)" installing; ok "no temp files left" "$(ls "$D/cache2" | grep -c 'applying\.')" 0
 
+echo "== download history (what a problem report shows)"
+mk hist; HI="$D/home/cache/download-history"; dl="$G/Downloading"; DS="$D/home/cache/download-sample"; mkdir -p "$D/home/cache"
+# <steps>: what the keeper saw, one after another. b <bytes>: the size of the folder, v <name>: the version folder
+h() { rm -rf "$HI" "$dl"; fn "b() { echo \"1 \$1 1\" > '$DS'; }; v() { rm -rf '$dl'; mkdir -p \"$dl/\$1\"; }; dlh_on=0 dlh_name='' dlh_max=0; $1"; cut -d' ' -f3- "$HI" 2>/dev/null | tr '\n' '|'; }
+M1=1048576; F=$((45000 * M1))
+ok "first install, then the whole game again (issue 25)" "$(h "mkdir -p '$dl'; b $M1; dl_history_see downloading; b $F; dl_history_see downloading; b 0; rm -rf '$dl'; dl_history_see installing; dl_history_see 'done'; dl_history_see 'done'; v 1.0.0.0_1.0.1.0; b $M1; dl_history_see downloading; b $F; dl_history_see downloading; dl_history_see 'done'")" \
+  "started, no version folder, 1 MB|finished, no version folder, 45000 MB|started, 1.0.0.0 -> 1.0.1.0, 1 MB|finished, 1.0.0.0 -> 1.0.1.0, 45000 MB|"
+ok "the same version again shows" "$(h "v 1.0.1.0_1.0.1.0; b $M1; dl_history_see downloading")" "started, 1.0.1.0 -> 1.0.1.0, 1 MB|"
+ok "size while unpacking doesn't shrink it" "$(h "v 1_2; b $F; dl_history_see downloading; b $M1; dl_history_see installing; dl_history_see 'done'")" "started, 1 -> 2, 45000 MB|finished, 1 -> 2, 45000 MB|"
+ok "another version takes over" "$(h "v 1_2; b $M1; dl_history_see downloading; v 1_3; dl_history_see downloading")" "started, 1 -> 2, 1 MB|stopped, 1 -> 2, 1 MB|started, 1 -> 3, 1 MB|"
+ok "nothing downloaded: no line" "$(h "dl_history_see 'done'; dl_history_see none; b 0; dl_history_see downloading; b x; dl_history_see downloading; rm -f '$DS'; dl_history_see downloading; dl_history_see ''")" ""
+ok "odd folder names can't break a line" "$(h "v 'a
+b\`c_\$(id)<x>'; b $M1; dl_history_see downloading")" 'started, a?b?c -> ??id??x?, 1 MB|'
+ok "a very long name is cut" "$(h "v 1_$(printf '%0200d' 0); b $M1; dl_history_see downloading" | wc -c | tr -d ' ')" 79
+ok "keeps the last 40 lines" "$(h "for i in \$(seq 60); do dl_history_add started 1_\$i 0; done" >/dev/null; echo "$(grep -c . "$HI") $(tail -1 "$HI" | cut -d' ' -f3-)")" "40 started, 1 -> 60, 0 MB"
+ok "can't be written: no word, no stop" "$(h "mkdir '$HI'; v 1_2; b $M1; dl_history_see downloading; echo went on")" "went on"
+rm -rf "$HI"
+
 wait
 echo "== real keeper"
+hist() { cut -d' ' -f3- "$T/$1/home/cache/download-history" | sed 's/, [0-9]* MB$//' | tr '\n' '|'; }
+ok "history: update that finished" "$(hist open)$(hist closed)" "started, 1.0.0.0 -> 1.0.1.0|finished, 1.0.0.0 -> 1.0.1.0|started, 1.0.0.0 -> 1.0.1.0|finished, 1.0.0.0 -> 1.0.1.0|"
+ok "history: official launcher died halfway" "$(hist dies)" "started, 1.0.0.0 -> 1.0.1.0|stopped, 1.0.0.0 -> 1.0.1.0|"
 r() { cat "$T/$1/result"; }
 ok "app open: update finishes, then the launcher is paused" "$(r open)" "finished paused"
 ok "app closed: update finishes, then the launcher is closed" "$(r closed) $(cat "$T/closed/keeper")" "finished closed ended"

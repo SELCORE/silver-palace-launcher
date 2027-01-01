@@ -41,6 +41,10 @@ extension Path {
         #endif
         guard succeeds(["cp", "-Rp", text, new.text], within: 3600) else { throw Failed(path: new) }
     }
+    /// One file with its date and rights. A link gives the file it points to.
+    func copyFile(to new: Path) throws {
+        guard succeeds(["cp", "-p", text, new.text], within: 600) else { throw Failed(path: new) }
+    }
     /// Are the system programs in this Windows folder arm64 ones? The machine value in kernel32.dll's PE header says so.
     var isForArm64: Bool {
         guard let head = (self / "system32/kernel32.dll").read(limit: 65536)?.bytes, head.count >= 64 else { return false }
@@ -212,7 +216,6 @@ struct WineSwap {
 }
 
 private extension Home {
-    var windows: Path { prefix.folder / "drive_c/windows" }
     var asideWindows: Path { prefix.folder / "drive_c/windows.arm64" }
     var newWindows: Path { prefix.folder / "drive_c/windows.new" }
     var droppedWindows: Path { prefix.folder / "drive_c/windows.drop" }
