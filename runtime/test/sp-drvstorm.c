@@ -724,7 +724,7 @@ int main( int argc, char **argv )
     GetModuleFileNameA( NULL, sys_path, sizeof(sys_path) );
     strcpy( strrchr( sys_path, '\\' ) + 1, "sp-drvstorm.sys" );
     manager = OpenSCManagerA( NULL, NULL, SC_MANAGER_ALL_ACCESS );
-    sprintf( main_name, "sp-drv-%lu", GetCurrentProcessId() );
+    sprintf( main_name, "sp-drv-%lu-t%lu", GetCurrentProcessId(), GetTickCount() );  /* the service stays, and a process id comes back */
     sprintf( shared_names[0], "%s-a", main_name );
     sprintf( shared_names[1], "%s-b", main_name );
     if (!manager || !(service = install( main_name )) || !StartServiceA( service, 0, NULL ) ||
