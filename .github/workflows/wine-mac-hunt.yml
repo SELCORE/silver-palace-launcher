@@ -96,7 +96,7 @@ jobs:
           export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/wine/lib:/usr/lib"; wine="$RUNNER_TEMP/wine/bin/wine"; server="$RUNNER_TEMP/wine/bin/wineserver"
           export WINEMSYNC=1 WINEDEBUG=-all WINEPREFIX="$PWD/hunt"; "$wine" wineboot -i > /dev/null 2>&1
           "$wine" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f > /dev/null 2>&1; "$server" -k || true
-"$wine" back.exe 6 code,modules | tr -d '\r' || true
+          "$wine" back.exe 6 code,modules | tr -d '\r' || true
           x86_64-w64-mingw32-gcc -O2 -static -w -o kern.exe runtime/test/sp-kernstorm.c -lws2_32 -lsynchronization
           x86_64-w64-mingw32-gcc -O2 -static -w -o app.exe runtime/test/sp-appstorm.c -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lgdi32 -lpdh -lwinmm -lrpcrt4 -lsecur32
           x86_64-w64-mingw32-gcc -O2 -static -w -o sys.exe runtime/test/sp-sysstorm.c -lbcrypt -lcrypt32 -lwintrust -liphlpapi -lsetupapi -lole32 -loleaut32 -luuid -lwbemuuid -lshell32 -lversion -lpowrprof -lavrt -lws2_32 -ladvapi32 -lshlwapi -lwininet -lsecur32
