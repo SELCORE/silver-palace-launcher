@@ -1,0 +1,43 @@
+winhttp: no crash when a request without a connection is asked for its websocket or gets data
+
+WinHttpWebSocketCompleteUpgrade and WinHttpWriteData used the connection of the request without a look whether there is
+one. After a failed connect, or before the send, the program crashed. They fail with ERROR_WINHTTP_INCORRECT_HANDLE_STATE
+now, as on windows. A connection without a certificate was given back twice too.
+
+test: sp-noconnect.c
+
+Ours, not in wine.
+
+--- a/dlls/winhttp/request.c
++++ b/dlls/winhttp/request.c
+@@ -1720,6 +1720,7 @@
+     if (netconn->secure && !(request->server_cert = netconn_get_certificate( netconn )))
+     {
+         free( addressW );
++        request->netconn = NULL;
+         netconn_release( netconn );
+         return ERROR_WINHTTP_SECURE_FAILURE;
+     }
+@@ -3341,7 +3342,8 @@
+     DWORD ret;
+     int num_bytes;
+ 
+-    ret = netconn_send( request->netconn, buffer, to_write, &num_bytes, NULL );
++    if (!request->netconn) ret = ERROR_WINHTTP_INCORRECT_HANDLE_STATE;
++    else ret = netconn_send( request->netconn, buffer, to_write, &num_bytes, NULL );
+ 
+     if (async)
+     {
+@@ -3512,6 +3514,12 @@
+         SetLastError( ERROR_WINHTTP_INCORRECT_HANDLE_TYPE );
+         return NULL;
+     }
++    if (!request->netconn)  /* never connected, or the connection is gone */
++    {
++        release_object( &request->hdr );
++        SetLastError( ERROR_WINHTTP_INCORRECT_HANDLE_STATE );
++        return NULL;
++    }
+     if (!(socket = calloc( 1, sizeof(*socket) )))
+     {
+         release_object( &request->hdr );

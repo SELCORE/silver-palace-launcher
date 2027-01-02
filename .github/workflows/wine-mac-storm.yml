@@ -75,6 +75,12 @@ jobs:
         run: |
           cc -O1 -o selfread runtime/test/sp-selfread.c; mkdir empty; ./selfread empty 20
           runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 20 i686 x86_64
+      - name: Waits of the thread pool, one never came back here once
+        if: always()
+        env:
+          WINEMSYNC: "1"
+          STORM_ONLY: sp-libstorm 6 poolwait,mfwait,websocket,names 1 10
+        run: runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 30 x86_64 i686
       - name: Numbers to put next to the ones of the released Wine (wine-mac-mem)
         if: always()
         env:

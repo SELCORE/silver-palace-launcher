@@ -207,7 +207,14 @@ static void op_poolwait( void )   /* other waits that are given up must not take
         if (rnd( 2 )) Sleep( 0 );
         if (rnd( 2 )) { SetThreadpoolWait( wait, NULL, NULL ); continue; }
         SetEvent( event );
-        CHECK( !WaitForSingleObject( done, 20000 ), i, 0 );
+        if (WaitForSingleObject( done, 20000 ))   /* slow, or lost? and was the signal taken? */
+        {
+            BOOL left = !WaitForSingleObject( event, 0 );
+
+            if (left) SetEvent( event );
+            DWORD late = WaitForSingleObject( done, 8000 );
+            CHECK( !"no callback in 20 s (signal not taken, callback later)", left, !late );
+        }
     }
     SetThreadpoolWait( wait, NULL, NULL );
     WaitForThreadpoolWaitCallbacks( wait, TRUE );
