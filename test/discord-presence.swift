@@ -85,8 +85,17 @@ final class Count: @unchecked Sendable { var n = 0 }   // only touched on the on
         do {
             let f = folder(), g = game(), all = (0..<10).map { _ in DiscordPresence(program: program, folder: f, lookAgainAfter: 0) }
             for d in all { let pid = g.processIdentifier; d.update(playing: true, enabled: true) { pid } }
-            all.forEach { $0.settle() }; usleep(1_000_000)
-            ok("ten launchers at once: one copy", copies(f).count == 1, copies(f)); g.terminate(); _ = soon { copies(f).isEmpty }
+            all.forEach { $0.settle() }
+            ok("ten launchers at once: one copy", soon { copies(f).count == 1 }, copies(f))
+            usleep(500_000); ok("  and it stays", copies(f).count == 1, copies(f)); g.terminate(); _ = soon { copies(f).isEmpty }
+        }
+        do {   // the copy needs a moment to start: whatever happens to its file or the game in it must not be missed
+            let f = folder(), d = DiscordPresence(program: program, folder: f, lookAgainAfter: 0), g = game()
+            for ms in stride(from: UInt32(0), to: 300, by: 5) { tick(d, g); usleep(ms * 1000); tick(d, g, on: false) }
+            ok("switched off while it starts, 60 times: none stays", soon { copies(f).isEmpty }, copies(f)); g.terminate(); _ = soon { copies(f).isEmpty }
+            let h = folder(), e = DiscordPresence(program: program, folder: h, lookAgainAfter: 0)
+            for ms in stride(from: UInt32(0), to: 300, by: 10) { let g = game(); tick(e, g); usleep(ms * 1000); g.terminate(); g.waitUntilExit() }
+            ok("the game ends while it starts, 30 times: none stays", soon { copies(h).isEmpty }, copies(h)); tick(e, nil, on: false)
         }
         print(failed == 0 ? "passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
