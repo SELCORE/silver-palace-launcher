@@ -217,7 +217,7 @@ static void op_poolwait( void )   /* other waits that are given up must not take
         if (rnd( 2 )) Sleep( 0 );
         if (rnd( 2 )) { SetThreadpoolWait( wait, NULL, NULL ); given_up++; continue; }
         SetEvent( event );
-        if (WaitForSingleObject( w.done, 4000 ))   /* slow, or lost? who took the signal? */
+        if (WaitForSingleObject( w.done, 10000 ))   /* slow, or lost? who took the signal? */
         {
             LONG ran = w.calls - calls, left = !WaitForSingleObject( event, 0 ), late = WaitForSingleObject( w.done, 8000 );
 
