@@ -76,7 +76,8 @@ jobs:
             export WINEMSYNC=$m WINEPREFIX="$PWD/hunt-$m"; WINEDEBUG=-all "$wine" wineboot -i > /dev/null 2>&1
             WINEDEBUG=-all "$wine" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f > /dev/null 2>&1; "$server" -k || true
             for ops in poolwait poolwait,mfwait poolwait,names poolwait,websocket poolwait,mfwait,websocket,names; do
-              echo "== msync $m: $ops"; WINEDEBUG=-all,err+all "$wine" lib.exe 25 6 1 "$ops" > out 2> err || true
+              echo "== msync $m: $ops"; WINEDEBUG=-all,err+all "$wine" lib.exe 25 6 $((m + 1)) "$ops" > out 2> err || true
               tr -d '\r' < out | grep -v '^ *WRONG' | head -14; grep -aE 'msync|err:' err | sort | uniq -c | sort -rn | head -4
             done; "$server" -k || true
           done
+# 1216 in

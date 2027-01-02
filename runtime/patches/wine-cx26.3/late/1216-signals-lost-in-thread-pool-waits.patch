@@ -1,0 +1,24 @@
+ntdll: a signal was lost with msync when a thread pool wait was given up right before
+
+SetThreadpoolWait keeps the old duplicate of a handle until the pool thread stopped waiting on it, so that a signal it took can
+be given back (silver-pool-waits). The list for these handles starts as NULL, and RtlReAllocateHeap() does nothing for NULL,
+so it never kept one. The handle was closed at once, the signal went nowhere, or to whatever got the same handle value.
+
+test: sp-libstorm.c, poolwait. On a mac with msync 20 of 20 runs lost some (5 of 11397 calls), none without msync
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/threadpool.c
++++ b/dlls/ntdll/threadpool.c
+@@ -399,7 +399,10 @@
+     if (new_capacity < count)
+         new_capacity = max_capacity;
+ 
+-    if (!(new_elements = RtlReAllocateHeap( GetProcessHeap(), 0, *elements, new_capacity * size )))
++    /* RtlReAllocateHeap() does nothing for a NULL pointer */
++    if (*elements) new_elements = RtlReAllocateHeap( GetProcessHeap(), 0, *elements, new_capacity * size );
++    else new_elements = RtlAllocateHeap( GetProcessHeap(), 0, new_capacity * size );
++    if (!new_elements)
+         return FALSE;
+ 
+     *elements = new_elements;
