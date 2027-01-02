@@ -1,0 +1,24 @@
+winhttp: a connection that is cut off left 4 GB of data to read that are not there
+
+A failed recv gave -1 bytes back, and read_more_data added that to what it has. WinHttpQueryDataAvailable said 4294967295 bytes
+then, and WinHttpReadData handed out whatever lies behind the buffer until the program crashed.
+
+test: sp-noconnect.c (cut off in the headers, in the body and in a chunk)
+
+Ours, not in wine.
+
+--- a/dlls/winhttp/net.c
++++ b/dlls/winhttp/net.c
+@@ -661,7 +661,11 @@
+         return ERROR_SUCCESS;
+     }
+ 
+-    if ((*recvd = sock_recv( conn->socket, buf, len, flags )) < 0) return WSAGetLastError();
++    if ((*recvd = sock_recv( conn->socket, buf, len, flags )) < 0)
++    {
++        *recvd = 0;  /* the caller adds it to what it has */
++        return WSAGetLastError();
++    }
+     return ERROR_SUCCESS;
+ }
+ 
