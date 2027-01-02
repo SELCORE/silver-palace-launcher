@@ -1,0 +1,27 @@
+ntdll: a work object that is submitted more than once could leave its callbacks, and others, in the queue for ever
+
+The pool starts a thread when as many things are queued or running as it has threads. A worker that takes an object with more
+callbacks to go puts it back in the queue, that is one more, but nobody looked whether there is a thread for it. When the
+callbacks that run wait for something, the rest never ran, and the next object that was submitted stood behind them.
+On windows they all run.
+
+test: sp-poolshort.c, 12 of 14 rounds stood before, 0 now
+
+Ours, not in wine.
+
+--- a/dlls/ntdll/threadpool.c
++++ b/dlls/ntdll/threadpool.c
+@@ -2568,7 +2568,13 @@
+              * the end of the pool list. Otherwise remove it from the pool. */
+             list_remove( &object->pool_entry );
+             if (object->num_pending_callbacks > 1)
++            {
+                 tp_object_prio_queue( object );
++                /* The rest of them need a thread too. When all others are at work nobody is left for them, and the next
++                 * object that is submitted would only get one thread for both. */
++                if (pool->num_busy_workers > pool->num_workers && pool->num_workers < pool->max_workers)
++                    tp_new_worker_thread( pool );
++            }
+ 
+             tp_object_execute( object, FALSE );
+ 
