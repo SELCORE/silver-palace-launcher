@@ -11,10 +11,14 @@
 #import <AppKit/AppKit.h>
 #import <mach-o/dyld.h>
 #import <sys/file.h>
+#import <sys/stat.h>
 
-static dispatch_source_t end_on(dispatch_source_type_t type, uintptr_t what, unsigned long events) {
+// Ends this when `events` happen to `what`. That is only noticed from some moment after this call on, so once it is watched
+// `gone` looks whether it happened before.
+static dispatch_source_t end_on(dispatch_source_type_t type, uintptr_t what, unsigned long events, BOOL (^gone)(void)) {
     dispatch_source_t s = dispatch_source_create(type, what, events, dispatch_get_main_queue());
     dispatch_source_set_event_handler(s, ^{ exit(0); });
+    dispatch_source_set_registration_handler(s, ^{ if (gone()) exit(0); });
     dispatch_resume(s);
     return s;
 }
@@ -44,9 +48,13 @@ int main(int argc, char **argv) {
             | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
         [dot orderFrontRegardless];
 
-        NSArray *ends = @[ end_on(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)game, DISPATCH_PROC_EXIT),
-                           end_on(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)file, DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME) ];
-        if (kill(game, 0) || access(path, F_OK)) return 0;   // gone before anyone was watching
+        const char *at = path;
+        NSArray *ends = @[
+            end_on(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)game, DISPATCH_PROC_EXIT, ^BOOL { return kill(game, 0) != 0; }),
+            end_on(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)file, DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME, ^BOOL {
+                struct stat mine, now;   // a new file under the same name isn't this one any more
+                return fstat(file, &mine) || stat(at, &now) || mine.st_ino != now.st_ino || mine.st_dev != now.st_dev;
+            }) ];
         [app run];
         (void)ends;
     }
