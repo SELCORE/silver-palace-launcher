@@ -48,3 +48,4 @@ late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and h
 - 1212 winhttp: a request without a connection crashed the program when it was asked for a websocket or got data (ours)
 - 1213 ntdll: the thread pool had one thread too few when a work object was submitted more than once, callbacks that wait for each other never ran (ours)
 - 1214 winhttp: a connection that was cut off left 4 GB of garbage to read, then a crash (ours)
+- 1215 ntdll: a higher thread limit of a thread pool counts for what is queued already (ours)
