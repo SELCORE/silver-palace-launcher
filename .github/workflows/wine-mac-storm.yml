@@ -75,7 +75,7 @@ jobs:
         run: |
           cc -O1 -o selfread runtime/test/sp-selfread.c; mkdir empty; ./selfread empty 20
           runtime/test/sp-storm.sh "$RUNNER_TEMP/wine" 20 i686 x86_64
-      - name: Waits of the thread pool, one never came back here once
+      - name: Waits of the thread pool, 20 of 20 runs lost some before late/1216
         if: always()
         env:
           WINEMSYNC: "1"
