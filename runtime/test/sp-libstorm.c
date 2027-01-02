@@ -491,7 +491,9 @@ static void op_websocket( void )
     con = WinHttpConnect( ws_session, L"127.0.0.1", port, 0 );
     req = WinHttpOpenRequest( con, NULL, L"/x", NULL, NULL, NULL, 0 );
     CHECK( WinHttpSetOption( req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0 ), 0, 0 );
-    CHECK( WinHttpSendRequest( req, NULL, 0, NULL, 0, 0, 0 ) && WinHttpReceiveResponse( req, NULL ), 0, 0 );
+    DWORD start = GetTickCount();   /* failed on github now and then: at once, or after a wait? */
+    CHECK( WinHttpSendRequest( req, NULL, 0, NULL, 0, 0, 0 ), GetTickCount() - start, port );
+    CHECK( WinHttpReceiveResponse( req, NULL ), GetTickCount() - start, port );
     ws = WinHttpWebSocketCompleteUpgrade( req, 0 );
     CHECK( ws, 0, 0 );
     WinHttpCloseHandle( req );
