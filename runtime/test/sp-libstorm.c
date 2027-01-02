@@ -194,33 +194,43 @@ static void op_mfwait( void )   /* a waiting work item hears of its event or tha
     IMFAsyncCallback_Release( &cb->iface );
 }
 
-static void CALLBACK pool_wait( PTP_CALLBACK_INSTANCE instance, void *arg, PTP_WAIT wait, TP_WAIT_RESULT res ) { SetEvent( arg ); }
+struct pool_wait { HANDLE done; LONG calls; };
+static void CALLBACK pool_wait( PTP_CALLBACK_INSTANCE instance, void *arg, PTP_WAIT wait, TP_WAIT_RESULT res )
+{
+    struct pool_wait *w = arg;
+    InterlockedIncrement( &w->calls );
+    SetEvent( w->done );
+}
 static void op_poolwait( void )   /* other waits that are given up must not take the signal of this one */
 {
-    HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL ), done = CreateEventW( NULL, FALSE, FALSE, NULL );
-    PTP_WAIT wait = CreateThreadpoolWait( pool_wait, done, NULL );
+    HANDLE event = CreateEventW( NULL, FALSE, FALSE, NULL );
+    struct pool_wait w = { CreateEventW( NULL, FALSE, FALSE, NULL ) };
+    PTP_WAIT wait = CreateThreadpoolWait( pool_wait, &w, NULL );
+    int given_up = 0;
 
     CHECK( wait, 0, 0 );
     for (int i = 0; i < 4; i++)
     {
+        LONG calls = w.calls;
+
         SetThreadpoolWait( wait, event, NULL );
         if (rnd( 2 )) Sleep( 0 );
-        if (rnd( 2 )) { SetThreadpoolWait( wait, NULL, NULL ); continue; }
+        if (rnd( 2 )) { SetThreadpoolWait( wait, NULL, NULL ); given_up++; continue; }
         SetEvent( event );
-        if (WaitForSingleObject( done, 20000 ))   /* slow, or lost? and was the signal taken? */
+        if (WaitForSingleObject( w.done, 4000 ))   /* slow, or lost? who took the signal? */
         {
-            BOOL left = !WaitForSingleObject( event, 0 );
+            LONG ran = w.calls - calls, left = !WaitForSingleObject( event, 0 ), late = WaitForSingleObject( w.done, 8000 );
 
-            if (left) SetEvent( event );
-            DWORD late = WaitForSingleObject( done, 8000 );
-            CHECK( !"no callback in 20 s (signal not taken, callback later)", left, !late );
+            printf( "poolwait %d: %d given up before, signal %s, callback ran %ld times, now %ld, done %s\n", i, given_up,
+                    left ? "still there" : "gone", ran, w.calls - calls, late ? "never" : "late" );
+            CHECK( !"the callback of a wait did not come", i, given_up );
         }
     }
     SetThreadpoolWait( wait, NULL, NULL );
     WaitForThreadpoolWaitCallbacks( wait, TRUE );
     CloseThreadpoolWait( wait );
     CloseHandle( event );
-    CloseHandle( done );
+    CloseHandle( w.done );
 }
 
 static void op_mfevents( void )
