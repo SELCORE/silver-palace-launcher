@@ -1,0 +1,86 @@
+name: wine-mac-hunt
+
+# Looks for one bug at a time on a hosted mac: memory that a program gave back and still pays for.
+on:
+  push:
+    paths: [".github/workflows/wine-mac-hunt.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: wine-mac-hunt-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  storm:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      GH_TOKEN: ${{ github.token }}
+      WORK: ${{ github.workspace }}/wine-work
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - uses: actions/checkout@v4
+      - name: A silent sound device
+        run: |
+          brew install --cask blackhole-2ch > /dev/null
+          sudo killall coreaudiod; sleep 5
+      - name: Tools, source, and the libraries of the last release
+        run: |
+          brew install mingw-w64 bison freetype gnutls sdl2 ccache > /dev/null
+          softwareupdate --install-rosetta --agree-to-license || true
+          runtime/build-wine.sh fetch > fetch.log 2>&1 || { tail -20 fetch.log; exit 1; }
+          gh release download wine-sp17-lite -R "$GITHUB_REPOSITORY" -p '*.tar.xz' -O wine.tar.xz
+          mkdir w && tar -xf wine.tar.xz -C w
+          lib="$(dirname "$(find "$PWD/w" -name 'libfreetype.6.dylib' | head -1)")"; echo "LIBS_X86=$lib" >> "$GITHUB_ENV"
+          # sfnt2fon runs during the build and has to find freetype, so its full path goes into the copy that it is linked with
+          mkdir link; cp "$lib"/*.dylib link/; install_name_tool -id "$PWD/link/libfreetype.6.dylib" link/libfreetype.6.dylib
+          codesign -f -s - link/libfreetype.6.dylib
+          ln -s libfreetype.6.dylib link/libfreetype.dylib; ln -s libgnutls.30.dylib link/libgnutls.dylib; ln -s libSDL2-2.0.0.dylib link/libSDL2.dylib
+      - uses: actions/cache/restore@v4
+        with:
+          path: ccache
+          key: wine-mac-storm-${{ github.run_id }}
+          restore-keys: wine-mac-storm-
+      - name: Build
+        run: |
+          export PATH="$(brew --prefix bison)/bin:$PATH"; link="$PWD/link"; mkdir build && cd build
+          export FREETYPE_CFLAGS="-I$(brew --prefix freetype)/include/freetype2" FREETYPE_LIBS="-L$link -lfreetype"
+          export GNUTLS_CFLAGS="-I$(brew --prefix gnutls)/include -I$(brew --prefix nettle)/include" GNUTLS_LIBS="-L$link -lgnutls"
+          export SDL2_CFLAGS="-I$(brew --prefix sdl2)/include/SDL2" SDL2_LIBS="-L$link -lSDL2"
+          arch -x86_64 "$WORK/wine-src/configure" --prefix="$RUNNER_TEMP/wine" CC="ccache clang -arch x86_64" \
+            x86_64_CC="ccache x86_64-w64-mingw32-gcc" i386_CC="ccache i686-w64-mingw32-gcc" ac_cv_lib_soname_vulkan=libMoltenVK.dylib CFLAGS=-O2 CROSSCFLAGS=-O2 \
+            --build=x86_64-apple-darwin --enable-archs=i386,x86_64 --disable-tests --without-opengl --without-gstreamer \
+            --without-cups --without-ffmpeg --without-krb5 --with-coreaudio > ../configure.log 2>&1 || { tail -30 ../configure.log; exit 1; }
+          grep -E 'SONAME_LIB(FREETYPE|GNUTLS|SDL2|VULKAN)' include/config.h
+          # first what broke before: a font needs the built sfnt2fon to start, win32u needs a name for vulkan (never loaded here)
+          arch -x86_64 make -j"$(sysctl -n hw.ncpu)" fonts/coure.fon dlls/win32u/all > ../font.log 2>&1 || { tail -30 ../font.log; exit 1; }
+          arch -x86_64 make -k -j"$(sysctl -n hw.ncpu)" > ../make.log 2>&1 || { grep -nE ' error: |ndefined symbol|not loaded|\*\*\* \[' ../make.log | cut -c1-300 | head -40; exit 1; }
+          arch -x86_64 make install > ../install.log 2>&1 || { tail -20 ../install.log; exit 1; }
+          cp "$LIBS_X86"/*.dylib "$RUNNER_TEMP/wine/lib/"
+          cd ..; grep -c 'warning:' make.log || true
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ccache
+          key: wine-mac-storm-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: What grows
+        env:
+          WINEDLLOVERRIDES: mscoree,mshtml=
+        run: |
+          x86_64-w64-mingw32-gcc -O2 -static -o lib.exe runtime/test/sp-libstorm.c -lws2_32 -lwinhttp -lmfplat -lmfuuid -lgdiplus -limm32 -lcrypt32 -lole32 -luuid -luser32 -lgdi32 -ladvapi32
+          x86_64-w64-mingw32-gcc -O2 -static -o back.exe runtime/test/sp-memback.c -lws2_32
+          export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/wine/lib:/usr/lib"; wine="$RUNNER_TEMP/wine/bin/wine"; server="$RUNNER_TEMP/wine/bin/wineserver"
+          export WINEMSYNC=1 WINEDEBUG=-all WINEPREFIX="$PWD/hunt"; "$wine" wineboot -i > /dev/null 2>&1
+          "$wine" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f > /dev/null 2>&1; "$server" -k || true
+          "$wine" back.exe 8 | tr -d '\r' || true
+          for ops in mfwait poolwait names modules websocket mfown mfserial mftimer dwrite gdiplus winevent ime snapshot jit; do
+            "$wine" lib.exe 48 4 1 "$ops" > out 2>&1 & p=$!
+            line="$ops:"
+            for k in 1 2 3; do sleep 14; line+=" $(footprint -p $p 2>/dev/null | awk '/phys_footprint:/ { print $2, $3; exit }') /"; done
+            [ "$k" != 3 ] || footprint -p $p 2>/dev/null | head -16 > "fp-$ops" || true
+            wait $p || true; echo "$line server $(ps -o rss= -p "$(pgrep -x wineserver | head -1)") KB, $(tr -d '\r' < out | head -1)"
+          done; "$server" -k || true
+          for f in fp-dwrite fp-mfown fp-poolwait; do echo "== $f"; cat "$f"; done

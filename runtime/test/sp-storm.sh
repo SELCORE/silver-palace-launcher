@@ -1,6 +1,6 @@
 #!/bin/bash
 # sp-storm.sh <wine folder> [seconds per storm] [x86_64|i686]...: programs that freeze, lose results or don't end when Wine's locks
-# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-memnumbers, sp-memcopy, sp-regsave, sp-badresult, sp-dying, sp-poolhang, sp-poolshort, sp-exitrace, sp-exitmix, sp-killending, sp-killquery, sp-noconnect, sp-concvector, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
+# are wrong (sp-exitwait, sp-closewalk, sp-classrace, sp-svcwait, sp-late, sp-soundfirst, sp-memnumbers, sp-memback, sp-memcopy, sp-regsave, sp-badresult, sp-dying, sp-poolhang, sp-poolshort, sp-exitrace, sp-exitmix, sp-killending, sp-killquery, sp-noconnect, sp-concvector, sp-cxxerror, sp-winstorm, sp-kernstorm, sp-memstorm, sp-appstorm,
 # sp-netstorm, sp-drvstorm, sp-soundstorm, sp-procstorm, sp-libstorm, sp-sysstorm), in a throwaway prefix with the null graphics driver, so nothing shows up on the screen, and with
 # silence as the only sound. Needs mingw-w64, and clang with lld for sp-cxxerror. Exit code 0 = all fine. Works on linux too (wine-linux.yml).
 set -uo pipefail
@@ -60,6 +60,7 @@ for arch in "$@"; do
   cc -o sp-late.exe "$HERE/sp-late.c" -lwinmm -lsynchronization
   cc -o sp-soundfirst.exe "$HERE/sp-soundfirst.c"
   cc -o sp-memnumbers.exe "$HERE/sp-memnumbers.c"
+  cc -o sp-memback.exe "$HERE/sp-memback.c" -lws2_32
   cc -o sp-memcopy.exe "$HERE/sp-memcopy.c"
   cc -o sp-regsave.exe "$HERE/sp-regsave.c" -ladvapi32
   cc -Wno-incompatible-pointer-types -std=gnu11 -o sp-badresult.exe "$HERE/sp-badresult.c" -lntdll
@@ -99,6 +100,7 @@ for arch in "$@"; do
   run "$TMP/$arch/sp-late.exe" 40; grep late "$TMP/out" | tr -d '\r' | sed 's/^/      /'   # numbers to look at, a busy machine is late too
   run "$TMP/$arch/sp-soundfirst.exe" 40
   run "$TMP/$arch/sp-memnumbers.exe"
+  run "$TMP/$arch/sp-memback.exe" 2
   run "$TMP/$arch/sp-memcopy.exe" quick
   run "$TMP/$arch/sp-regsave.exe" write; "$SERVER" -k; "$SERVER" -w; run "$TMP/$arch/sp-regsave.exe" check   # saved and read again
   run "$TMP/$arch/sp-badresult.exe"
