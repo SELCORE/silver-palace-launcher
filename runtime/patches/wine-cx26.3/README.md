@@ -50,3 +50,4 @@ late/ goes on top of all the edits of build-wine.sh (silver_late_patches), and h
 - 1214 winhttp: a connection that was cut off left 4 GB of garbage to read, then a crash (ours)
 - 1215 ntdll: a higher thread limit of a thread pool counts for what is queued already (ours)
 - 1216 ntdll: a thread pool wait that was given up could swallow the next signal with msync, for good (ours)
+- 1217 imm32, rtworkq, dwrite, xaudio2, faudio: small leaks, one font for every text box among them (ours)
