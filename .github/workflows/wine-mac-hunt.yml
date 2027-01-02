@@ -10,6 +10,17 @@ concurrency:
   group: wine-mac-hunt-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  rosetta:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: What rosetta keeps of code that is gone
+        run: |
+          softwareupdate --install-rosetta --agree-to-license || true; sw_vers -productVersion
+          clang -arch x86_64 -O1 -Wall -o rosetta-code runtime/test/rosetta-code.c
+          for way in norun unmap rw none icache wipe fixed decommit same flip; do ./rosetta-code $way 400 || echo "$way: exit $?"; done
+          ./rosetta-code unmap 1600
   storm:
     runs-on: macos-26
     timeout-minutes: 240
@@ -27,7 +38,15 @@ jobs:
         run: |
           brew install --cask blackhole-2ch > /dev/null
           sudo killall coreaudiod; sleep 5
+      - name: A compiler for the tests
+        run: brew install mingw-w64 > /dev/null; softwareupdate --install-rosetta --agree-to-license || true
+      - uses: actions/cache@v4
+        id: built
+        with:
+          path: ${{ runner.temp }}/wine
+          key: wine-mac-built-${{ hashFiles('runtime/build-wine.sh', 'runtime/patches/wine-cx26.3/**') }}
       - name: Tools, source, and the libraries of the last release
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
           brew install mingw-w64 bison freetype gnutls sdl2 ccache > /dev/null
           softwareupdate --install-rosetta --agree-to-license || true
@@ -40,11 +59,13 @@ jobs:
           codesign -f -s - link/libfreetype.6.dylib
           ln -s libfreetype.6.dylib link/libfreetype.dylib; ln -s libgnutls.30.dylib link/libgnutls.dylib; ln -s libSDL2-2.0.0.dylib link/libSDL2.dylib
       - uses: actions/cache/restore@v4
+        if: steps.built.outputs.cache-hit != 'true'
         with:
           path: ccache
           key: wine-mac-storm-${{ github.run_id }}
           restore-keys: wine-mac-storm-
       - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
           export PATH="$(brew --prefix bison)/bin:$PATH"; link="$PWD/link"; mkdir build && cd build
           export FREETYPE_CFLAGS="-I$(brew --prefix freetype)/include/freetype2" FREETYPE_LIBS="-L$link -lfreetype"
@@ -62,7 +83,7 @@ jobs:
           cp "$LIBS_X86"/*.dylib "$RUNNER_TEMP/wine/lib/"
           cd ..; grep -c 'warning:' make.log || true
       - uses: actions/cache/save@v4
-        if: always()
+        if: steps.built.outputs.cache-hit != 'true'
         with:
           path: ccache
           key: wine-mac-storm-${{ github.run_id }}-${{ github.run_attempt }}
@@ -75,12 +96,18 @@ jobs:
           export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/wine/lib:/usr/lib"; wine="$RUNNER_TEMP/wine/bin/wine"; server="$RUNNER_TEMP/wine/bin/wineserver"
           export WINEMSYNC=1 WINEDEBUG=-all WINEPREFIX="$PWD/hunt"; "$wine" wineboot -i > /dev/null 2>&1
           "$wine" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f > /dev/null 2>&1; "$server" -k || true
-          "$wine" back.exe 8 | tr -d '\r' || true
-          for ops in mfwait poolwait names modules websocket mfown mfserial mftimer dwrite gdiplus winevent ime snapshot jit; do
-            "$wine" lib.exe 48 4 1 "$ops" > out 2>&1 & p=$!
-            line="$ops:"
-            for k in 1 2 3; do sleep 14; line+=" $(footprint -p $p 2>/dev/null | awk '/phys_footprint:/ { print $2, $3; exit }') /"; done
-            [ "$k" != 3 ] || footprint -p $p 2>/dev/null | head -16 > "fp-$ops" || true
-            wait $p || true; echo "$line server $(ps -o rss= -p "$(pgrep -x wineserver | head -1)") KB, $(tr -d '\r' < out | head -1)"
-          done; "$server" -k || true
-          for f in fp-dwrite fp-mfown fp-poolwait; do echo "== $f"; cat "$f"; done
+"$wine" back.exe 6 code,modules | tr -d '\r' || true
+          x86_64-w64-mingw32-gcc -O2 -static -w -o kern.exe runtime/test/sp-kernstorm.c -lws2_32 -lsynchronization
+          x86_64-w64-mingw32-gcc -O2 -static -w -o app.exe runtime/test/sp-appstorm.c -lws2_32 -liphlpapi -lwinhttp -lwininet -lcrypt32 -lbcrypt -lole32 -loleaut32 -luuid -lwbemuuid -lwindowscodecs -lshell32 -lshlwapi -lsetupapi -lversion -ladvapi32 -luser32 -lgdi32 -lpdh -lwinmm -lrpcrt4 -lsecur32
+          x86_64-w64-mingw32-gcc -O2 -static -w -o sys.exe runtime/test/sp-sysstorm.c -lbcrypt -lcrypt32 -lwintrust -liphlpapi -lsetupapi -lole32 -loleaut32 -luuid -lwbemuuid -lshell32 -lversion -lpowrprof -lavrt -lws2_32 -ladvapi32 -lshlwapi -lwininet -lsecur32
+          look() { # <exe> <op>: what grows by kind, a third into the run and at its end
+            "$wine" $1.exe 30 4 1 $2 > out 2>&1 & p=$!
+            sleep 10; footprint -p $p > a 2>/dev/null || true; sleep 16; footprint -p $p > b 2>/dev/null || true; wait $p || true
+            echo "== $1 $2: $(grep -o 'Footprint: [0-9.]* .B' a) -> $(grep -o 'Footprint: [0-9.]* .B' b), $(tr -d '\r' < out | grep -m1 calls | cut -c1-40)"
+            python3 runtime/test/mem-kinds.py a b
+          }
+          for op in websocket modules dwrite; do look lib $op; done
+          for op in thread kill dll heap sock pipe file map iocp fiber pool tpwait fault process; do look kern $op; done
+          for op in http ahttp inet tls xml rpc timers; do look app $op; done
+          for op in voices engines xinput devices display; do look sys $op; done
+          "$server" -k || true
